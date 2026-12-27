@@ -2,8 +2,9 @@
 /**
  * 034 T008 synthetic tamper guard for the PG 18 supervised allow-list
  * (specs/034-restaurant-phase5-e2e-closure/supervision-verification.md §5
- * "Missing test cases to author", item 2), authored against candidate
- * 3cc85e5c2c75878b06ceebdfe850fa8204f8ed47.
+ * "Missing test cases to author", item 2). The runtime sources are identical
+ * at candidates 3cc85e5c2c75878b06ceebdfe850fa8204f8ed47 and
+ * 4dbda5b840aa7f8fd1eb4e5bb7bfc6aeb3e7ef08 (this file's commit).
  *
  * Pins ALLOWED_PG18_SUITES against an independently transcribed canonical list
  * (never derived from the runtime constant), exercises isAllowedPg18Suite
@@ -14,7 +15,9 @@
  * Strictly synthetic: caller-supplied environments and injected fakes only.
  * The runtime module is deliberately import-inert, so this suite opens no
  * connection, reads no live environment and touches no database. It authorizes
- * no supervised run and requests no OD-2 decision.
+ * no supervised run and requests no OD-2 decision. Every it.each table uses
+ * explicit object rows so titles carry only labels and codes — never env
+ * content, paths or credentials — and no array row is ever spread.
  */
 
 import type { PoolConfig } from 'pg'
@@ -27,6 +30,7 @@ import {
   resolveSupervisedSuiteContext,
   runSuiteLocalAdminHook,
   type PgPoolLike,
+  type SuiteAdminAction,
   type SupervisedRuntimeErrorCode,
 } from '../test-support/restaurant-pg18-supervised-runtime'
 
@@ -57,6 +61,7 @@ const UNLISTED_SUITE = 'src/lib/pos/__tests__/unlisted-suite.pg.test.ts'
 const DEFAULT_SUITE = 'src/lib/pos/__tests__/restaurant-service-charge-concurrency.pg.test.ts'
 
 const BASE_NOW_MS = Date.parse('2026-12-23T12:00:00.000Z')
+const PAST_EXPIRY_ISO = '2026-12-23T11:59:59.000Z'
 const FUTURE_EXPIRY_ISO = '2026-12-23T12:05:00.000Z'
 
 const RAW_URL_SAMPLE = 'postgres://qa_admin:allowlist-secret@127.0.0.1:55678/qa_admin_034'
@@ -104,68 +109,113 @@ function catchRuntimeError(run: () => unknown): SupervisedRuntimeError {
   throw new Error('Expected the supervised runtime to refuse, but the call resolved.')
 }
 
-type RejectedEnvCase = readonly [label: string, env: Record<string, string | undefined>, expectedCode: SupervisedRuntimeErrorCode]
+/**
+ * Explicit object rows on every it.each table: Jest never spreads them, the
+ * titles interpolate only `$label` / `$expectedCode`, and no env content,
+ * path data or credential ever reaches a test title.
+ */
+interface SuiteRefusalCase {
+  readonly label: string
+  readonly value: unknown
+}
+
+interface RejectedEnvCase {
+  readonly label: string
+  readonly env: Record<string, string | undefined>
+  readonly expectedCode: SupervisedRuntimeErrorCode
+}
 
 const REJECTED_ENV_CASES: readonly RejectedEnvCase[] = [
-  [
-    'a raw URL under a forbidden key before the missing supervision flags',
-    { [SUPERVISED_ENV_KEYS.SUITE]: DEFAULT_SUITE, DATABASE_URL: RAW_URL_SAMPLE },
-    'RAW_URL_REJECTED',
-  ],
-  ['an environment without any supervision flag', {}, 'SUPERVISED_MODE_REQUIRED'],
-  [
-    'partial supervision flags before the allow-list check',
-    { [SUPERVISED_ENV_KEYS.SUPERVISED]: '1', [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE },
-    'SUPERVISED_MODE_REQUIRED',
-  ],
-  [
-    'an unlisted suite before the lease manifest',
-    makeSupervisedEnv({
+  {
+    label: 'a raw URL under a forbidden key before the missing supervision flags',
+    env: { [SUPERVISED_ENV_KEYS.SUITE]: DEFAULT_SUITE, DATABASE_URL: RAW_URL_SAMPLE },
+    expectedCode: 'RAW_URL_REJECTED',
+  },
+  {
+    label: 'an environment without any supervision flag',
+    env: {},
+    expectedCode: 'SUPERVISED_MODE_REQUIRED',
+  },
+  {
+    label: 'partial supervision flags before the allow-list check',
+    env: { [SUPERVISED_ENV_KEYS.SUPERVISED]: '1', [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE },
+    expectedCode: 'SUPERVISED_MODE_REQUIRED',
+  },
+  {
+    label: 'an unlisted suite before the lease manifest',
+    env: makeSupervisedEnv({
       [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE,
       [SUPERVISED_ENV_KEYS.LEASE_MANIFEST]: '{not-json',
     }),
-    'UNLISTED_SUITE_REJECTED',
-  ],
-  [
-    'an unlisted suite under valid flags',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE }),
-    'UNLISTED_SUITE_REJECTED',
-  ],
-  [
-    'a malformed lease manifest JSON',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_MANIFEST]: '{not-json' }),
-    'SUPERVISED_LEASE_INVALID',
-  ],
-  [
-    'a lease manifest missing leaseId',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_MANIFEST]: makeLeaseJson({ leaseId: undefined }) }),
-    'SUPERVISED_LEASE_INVALID',
-  ],
-  [
-    'a missing lease expiry',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: undefined }),
-    'SUPERVISED_LEASE_INVALID',
-  ],
-  [
-    'a lease expiry without the strict ISO-8601 instant form',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: '2026-12-23 12:05:00.000Z' }),
-    'SUPERVISED_LEASE_INVALID',
-  ],
+    expectedCode: 'UNLISTED_SUITE_REJECTED',
+  },
+  {
+    label: 'an unlisted suite under valid flags',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE }),
+    expectedCode: 'UNLISTED_SUITE_REJECTED',
+  },
+  {
+    label: 'a malformed lease manifest JSON after the allow-list check',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_MANIFEST]: '{not-json' }),
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
+  {
+    label: 'a lease manifest missing leaseId',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_MANIFEST]: makeLeaseJson({ leaseId: undefined }) }),
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
+  {
+    label: 'a missing lease expiry after the lease manifest check',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: undefined }),
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
+  {
+    label: 'a lease expiry without the strict ISO-8601 instant form',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: '2026-12-23 12:05:00.000Z' }),
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
+  {
+    label: 'an expired lease after every earlier check',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: PAST_EXPIRY_ISO }),
+    expectedCode: 'SUPERVISED_LEASE_EXPIRED',
+  },
 ]
 
 // Runtime-level codes the CLI suite's hook fail-closed table does not cover:
-// the env-based unlisted-suite refusal and the strict ISO expiry parse.
-const REFUSED_HOOK_ENV_CASES: readonly RejectedEnvCase[] = [
-  [
-    'an unlisted suite',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE }),
-    'UNLISTED_SUITE_REJECTED',
-  ],
-  [
-    'a lease expiry without the strict ISO-8601 instant form',
-    makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: '2026-12-23 12:05:00.000Z' }),
-    'SUPERVISED_LEASE_INVALID',
-  ],
+// the env-based unlisted-suite refusal and the strict ISO expiry parse, each
+// through both suite admin actions.
+interface RefusedHookCase {
+  readonly label: string
+  readonly env: Record<string, string | undefined>
+  readonly action: SuiteAdminAction
+  readonly expectedCode: SupervisedRuntimeErrorCode
+}
+
+const REFUSED_HOOK_CASES: readonly RefusedHookCase[] = [
+  {
+    label: 'an unlisted suite',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE }),
+    action: 'create_database',
+    expectedCode: 'UNLISTED_SUITE_REJECTED',
+  },
+  {
+    label: 'an unlisted suite',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.SUITE]: UNLISTED_SUITE }),
+    action: 'drop_database',
+    expectedCode: 'UNLISTED_SUITE_REJECTED',
+  },
+  {
+    label: 'a lease expiry without the strict ISO-8601 instant form',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: '2026-12-23 12:05:00.000Z' }),
+    action: 'create_database',
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
+  {
+    label: 'a lease expiry without the strict ISO-8601 instant form',
+    env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: '2026-12-23 12:05:00.000Z' }),
+    action: 'drop_database',
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
 ]
 
 describe('1. The supervised allow-list pins exactly the ten canonical suites', () => {
@@ -182,38 +232,44 @@ describe('1. The supervised allow-list pins exactly the ten canonical suites', (
 })
 
 describe('2. isAllowedPg18Suite refuses every non-canonical suite form', () => {
-  it.each([undefined, null, 42, true, {}, [DEFAULT_SUITE]])(
-    'refuses non-string suite input %j',
-    (suiteValue) => {
-      expect(isAllowedPg18Suite(suiteValue)).toBe(false)
-    },
-  )
+  it.each<SuiteRefusalCase>([
+    { label: 'an undefined value', value: undefined },
+    { label: 'a null value', value: null },
+    { label: 'a number', value: 42 },
+    { label: 'a boolean', value: true },
+    { label: 'an empty object', value: {} },
+    // The row value stays a real array object: object rows are never spread,
+    // so the membership gate receives the array intact and must refuse it whole.
+    { label: 'an array wrapping a listed suite path', value: [DEFAULT_SUITE] },
+  ])('refuses $label as a supervised suite path', ({ value }) => {
+    expect(isAllowedPg18Suite(value)).toBe(false)
+  })
 
-  it.each([
-    ['an empty string', ''],
-    ['a whitespace-only string', '   '],
-    ['Windows backslash separators', 'src\\lib\\pos\\__tests__\\order-to-kitchen-concurrency.pg.test.ts'],
-    ['a parent traversal segment', '../order-to-kitchen-concurrency.pg.test.ts'],
-    ['an embedded traversal segment', 'src/lib/pos/__tests__/../__tests__/order-to-kitchen-concurrency.pg.test.ts'],
-    ['a leading ./ segment', './src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts'],
-    ['an absolute POSIX path', '/src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts'],
-    ['an uppercase Windows drive path', 'C:/src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts'],
-    ['a lowercase Windows drive path', 'c:/src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts'],
-    ['a Windows drive path with backslashes', 'C:\\src\\lib\\pos\\__tests__\\order-to-kitchen-concurrency.pg.test.ts'],
-    ['an uppercase rewrite of a listed path', 'SRC/LIB/POS/__TESTS__/order-to-kitchen-concurrency.pg.test.ts'],
-    ['a listed suite name with a different extension', 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.tsx'],
-    ['a deeper directory than any listed path', 'src/lib/pos/__tests__/nested/order-to-kitchen-concurrency.pg.test.ts'],
-    ['a trailing slash', 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts/'],
-    ['trailing whitespace', 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts '],
-    ['an unlisted suite under a listed directory', UNLISTED_SUITE],
-    ['a real sibling suite excluded from the allow-list by design', EXCLUDED_SIBLING_SUITE],
-  ])('refuses %s as a supervised suite path', (_label, suiteValue) => {
-    expect(isAllowedPg18Suite(suiteValue)).toBe(false)
+  it.each<SuiteRefusalCase>([
+    { label: 'an empty string', value: '' },
+    { label: 'a whitespace-only string', value: '   ' },
+    { label: 'Windows backslash separators', value: 'src\\lib\\pos\\__tests__\\order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'a parent traversal segment', value: '../order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'an embedded traversal segment', value: 'src/lib/pos/__tests__/../__tests__/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'a leading ./ segment', value: './src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'an absolute POSIX path', value: '/src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'an uppercase Windows drive path', value: 'C:/src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'a lowercase Windows drive path', value: 'c:/src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'a Windows drive path with backslashes', value: 'C:\\src\\lib\\pos\\__tests__\\order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'an uppercase rewrite of a listed path', value: 'SRC/LIB/POS/__TESTS__/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'a listed suite name with a different extension', value: 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.tsx' },
+    { label: 'a deeper directory than any listed path', value: 'src/lib/pos/__tests__/nested/order-to-kitchen-concurrency.pg.test.ts' },
+    { label: 'a trailing slash', value: 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts/' },
+    { label: 'trailing whitespace', value: 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts ' },
+    { label: 'an unlisted suite under a listed directory', value: UNLISTED_SUITE },
+    { label: 'a real sibling suite excluded from the allow-list by design', value: EXCLUDED_SIBLING_SUITE },
+  ])('refuses $label as a supervised suite path', ({ value }) => {
+    expect(isAllowedPg18Suite(value)).toBe(false)
   })
 })
 
 describe('3. resolveSupervisedSuiteContext refuses in its fixed order before any lifecycle', () => {
-  it.each(REJECTED_ENV_CASES)('refuses %s with %s', (_label, env, expectedCode) => {
+  it.each<RejectedEnvCase>(REJECTED_ENV_CASES)('refuses $label with $expectedCode', ({ env, expectedCode }) => {
     expect(catchRuntimeError(() => resolveSupervisedSuiteContext(env, { now: () => BASE_NOW_MS })).code).toBe(
       expectedCode,
     )
@@ -263,14 +319,17 @@ describe('4. Refused supervision environments reach no lifecycle seam', () => {
     })
   }
 
-  it.each(REJECTED_ENV_CASES)('constructs no raw pool when the parser refuses %s', (_label, env, expectedCode) => {
-    const createPool = makeNeverConstructingPoolFactory()
-    const error = catchRuntimeError(() =>
-      createSupervisedPgPool({ env, expectedSuite: DEFAULT_SUITE, now: () => BASE_NOW_MS, createPool }),
-    )
-    expect(error.code).toBe(expectedCode)
-    expect(createPool).not.toHaveBeenCalled()
-  })
+  it.each<RejectedEnvCase>(REJECTED_ENV_CASES)(
+    'constructs no raw pool when the parser refuses $label',
+    ({ env, expectedCode }) => {
+      const createPool = makeNeverConstructingPoolFactory()
+      const error = catchRuntimeError(() =>
+        createSupervisedPgPool({ env, expectedSuite: DEFAULT_SUITE, now: () => BASE_NOW_MS, createPool }),
+      )
+      expect(error.code).toBe(expectedCode)
+      expect(createPool).not.toHaveBeenCalled()
+    },
+  )
 
   it('constructs no raw pool for an environment whose lease expires exactly at the observed instant', () => {
     const createPool = makeNeverConstructingPoolFactory()
@@ -286,16 +345,34 @@ describe('4. Refused supervision environments reach no lifecycle seam', () => {
     expect(createPool).not.toHaveBeenCalled()
   })
 
-  it.each(REFUSED_HOOK_ENV_CASES)(
-    'runs no suite create_database hook when the parser refuses %s',
-    async (_label, env, expectedCode) => {
+  it.each<RefusedHookCase>(REFUSED_HOOK_CASES)(
+    'runs no $action hook when the parser refuses $label',
+    async ({ env, action, expectedCode }) => {
       const hook = jest.fn(async () => 'must-never-run')
-      await expect(
-        runSuiteLocalAdminHook(env, 'create_database', hook, { now: () => BASE_NOW_MS }),
-      ).rejects.toMatchObject({ name: 'SupervisedRuntimeError', code: expectedCode })
+      await expect(runSuiteLocalAdminHook(env, action, hook, { now: () => BASE_NOW_MS })).rejects.toMatchObject({
+        name: 'SupervisedRuntimeError',
+        code: expectedCode,
+      })
       expect(hook).not.toHaveBeenCalled()
     },
   )
+
+  it('runs each suite admin hook exactly once under a local non-supervised environment, proving the refusal cases are wired', async () => {
+    const createHook = jest.fn(async () => 'created-locally')
+    const dropHook = jest.fn(async () => 'dropped-locally')
+
+    const createResult = await runSuiteLocalAdminHook({ PATH: '/usr/bin' }, 'create_database', createHook, {
+      now: () => BASE_NOW_MS,
+    })
+    const dropResult = await runSuiteLocalAdminHook({ PATH: '/usr/bin' }, 'drop_database', dropHook, {
+      now: () => BASE_NOW_MS,
+    })
+
+    expect(createResult).toEqual({ skipped: false, value: 'created-locally' })
+    expect(dropResult).toEqual({ skipped: false, value: 'dropped-locally' })
+    expect(createHook).toHaveBeenCalledTimes(1)
+    expect(dropHook).toHaveBeenCalledTimes(1)
+  })
 
   it('constructs the raw pool exactly once for a fully valid environment, proving the zero-construction refusals are wired', async () => {
     const end = jest.fn(async () => undefined)
