@@ -1,0 +1,469 @@
+import {
+  deriveCompanyEligibility,
+  type CompanyEligibilityFacts,
+  type EligibilityAccountFact,
+  type EligibilityMembershipFact,
+} from '@/lib/billing/company-eligibility'
+
+const ACCOUNT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const TENANT_A = '10000000-0000-4000-8000-000000000001'
+const TENANT_B = '20000000-0000-4000-8000-000000000002'
+const TENANT_C = '30000000-0000-4000-8000-000000000003'
+const TENANT_PAID = '40000000-0000-4000-8000-000000000004'
+const TENANT_FOREIGN = '50000000-0000-4000-8000-000000000005'
+
+const JAN = new Date('2026-01-01T00:00:00.000Z')
+const FEB = new Date('2026-02-01T00:00:00.000Z')
+const MAR = new Date('2026-03-01T00:00:00.000Z')
+const TRIAL_USED_AT = new Date('2026-01-15T00:00:00.000Z')
+
+const DEFAULT_PLAN = {
+  priceYearly: '50.000',
+  currency: 'KWD',
+  version: 1,
+}
+
+function accountFact(
+  overrides: Partial<EligibilityAccountFact> = {},
+): EligibilityAccountFact {
+  return {
+    id: ACCOUNT_ID,
+    isSuperAdmin: false,
+    trialUsedAt: null,
+    hasUsableCredit: false,
+    ...overrides,
+  }
+}
+
+function membershipFact(
+  overrides: Partial<EligibilityMembershipFact> = {},
+): EligibilityMembershipFact {
+  return {
+    tenantId: TENANT_A,
+    name: 'Alpha Company',
+    slug: 'alpha-company',
+    tenantStatus: 'active',
+    tenantCreatedAt: JAN,
+    isOwner: true,
+    isActive: true,
+    subscription: {
+      status: 'trial',
+      isPaid: false,
+      subscribedPriceYearly: null,
+    },
+    ...overrides,
+  }
+}
+
+function facts(
+  overrides: Partial<CompanyEligibilityFacts> = {},
+): CompanyEligibilityFacts {
+  return {
+    account: accountFact(),
+    memberships: [],
+    plan: { ...DEFAULT_PLAN },
+    ...overrides,
+  }
+}
+
+function paidCompany(
+  overrides: Partial<EligibilityMembershipFact> = {},
+): EligibilityMembershipFact {
+  return membershipFact({
+    tenantId: TENANT_PAID,
+    name: 'Paid Company',
+    slug: 'paid-company',
+    subscription: {
+      status: 'active',
+      isPaid: true,
+      subscribedPriceYearly: '40.000',
+    },
+    ...overrides,
+  })
+}
+
+describe('deriveCompanyEligibility', () => {
+  it('blocks creation for an unpaid owned company and quotes only the current upgrade price', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        memberships: [
+          membershipFact({
+            subscription: {
+              status: 'trial',
+              isPaid: false,
+              // A stray snapshot on an unpaid subscription is not paid history.
+              subscribedPriceYearly: '40.000',
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual({
+      canCreateCompany: false,
+      reason: 'upgrade_required',
+      existingCompanies: [
+        {
+          tenantId: TENANT_A,
+          name: 'Alpha Company',
+          slug: 'alpha-company',
+          subscriptionStatus: 'trial',
+          isPaid: false,
+          locked: false,
+          historicalPaidAmount: null,
+          historicalCurrency: null,
+          upgradeQuote: { amount: '50.000', currency: 'KWD' },
+        },
+      ],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: TENANT_A,
+    })
+  })
+
+  it('allows a new company while an expired paid company stays locked and historical', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          paidCompany({
+            tenantStatus: 'locked',
+            subscription: {
+              status: 'locked',
+              isPaid: true,
+              subscribedPriceYearly: '40.000',
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual({
+      canCreateCompany: true,
+      reason: 'none',
+      existingCompanies: [
+        {
+          tenantId: TENANT_PAID,
+          name: 'Paid Company',
+          slug: 'paid-company',
+          subscriptionStatus: 'locked',
+          isPaid: true,
+          locked: true,
+          historicalPaidAmount: '40.000',
+          historicalCurrency: 'KWD',
+          upgradeQuote: null,
+        },
+      ],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: 'paid',
+      upgradeTargetTenantId: null,
+    })
+  })
+
+  it('treats a credit-built company as unpaid when isPaid is false even if its status is active', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          membershipFact({
+            subscription: {
+              status: 'active',
+              isPaid: false,
+              subscribedPriceYearly: '40.000',
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result.canCreateCompany).toBe(false)
+    expect(result.reason).toBe('upgrade_required')
+    expect(result.upgradeTargetTenantId).toBe(TENANT_A)
+    expect(result.nextCompanyFlow).toBeNull()
+    expect(result.existingCompanies).toEqual([
+      {
+        tenantId: TENANT_A,
+        name: 'Alpha Company',
+        slug: 'alpha-company',
+        subscriptionStatus: 'active',
+        isPaid: false,
+        locked: false,
+        historicalPaidAmount: null,
+        historicalCurrency: null,
+        upgradeQuote: { amount: '50.000', currency: 'KWD' },
+      },
+    ])
+  })
+
+  it('reports a null historical snapshot for a paid company that has no recorded amount', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          paidCompany({
+            subscription: {
+              status: 'active',
+              isPaid: true,
+              subscribedPriceYearly: null,
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual({
+      canCreateCompany: true,
+      reason: 'none',
+      existingCompanies: [
+        {
+          tenantId: TENANT_PAID,
+          name: 'Paid Company',
+          slug: 'paid-company',
+          subscriptionStatus: 'active',
+          isPaid: true,
+          locked: false,
+          historicalPaidAmount: null,
+          historicalCurrency: null,
+          upgradeQuote: null,
+        },
+      ],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: 'paid',
+      upgradeTargetTenantId: null,
+    })
+  })
+
+  it('lists only active owned companies and ignores invitations and inactive owner links', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          membershipFact({
+            tenantId: TENANT_FOREIGN,
+            name: 'Foreign Company',
+            slug: 'foreign-company',
+            isOwner: false,
+            isActive: true,
+            subscription: {
+              status: 'trial',
+              isPaid: false,
+              subscribedPriceYearly: null,
+            },
+          }),
+          membershipFact({
+            tenantId: TENANT_B,
+            name: 'Inactive Link Company',
+            slug: 'inactive-link-company',
+            isOwner: true,
+            isActive: false,
+            subscription: {
+              status: 'trial',
+              isPaid: false,
+              subscribedPriceYearly: null,
+            },
+          }),
+          paidCompany(),
+        ],
+      }),
+    )
+
+    expect(result.canCreateCompany).toBe(true)
+    expect(result.reason).toBe('none')
+    expect(result.nextCompanyFlow).toBe('paid')
+    expect(result.upgradeTargetTenantId).toBeNull()
+    expect(result.existingCompanies.map((company) => company.tenantId)).toEqual([
+      TENANT_PAID,
+    ])
+  })
+
+  it('orders owned companies by creation date then tenant id and targets the earliest unpaid one', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          membershipFact({
+            tenantId: TENANT_C,
+            name: 'Charlie Company',
+            slug: 'charlie-company',
+            tenantCreatedAt: MAR,
+          }),
+          membershipFact({
+            tenantId: TENANT_B,
+            name: 'Bravo Company',
+            slug: 'bravo-company',
+            tenantCreatedAt: FEB,
+          }),
+          paidCompany({ tenantCreatedAt: JAN }),
+          membershipFact({
+            tenantId: TENANT_A,
+            name: 'Alpha Company',
+            slug: 'alpha-company',
+            tenantCreatedAt: FEB,
+          }),
+        ],
+      }),
+    )
+
+    expect(result.reason).toBe('upgrade_required')
+    expect(result.existingCompanies.map((company) => company.tenantId)).toEqual([
+      TENANT_PAID,
+      TENANT_A,
+      TENANT_B,
+      TENANT_C,
+    ])
+    expect(result.upgradeTargetTenantId).toBe(TENANT_A)
+    expect(result.nextCompanyCost).toEqual({
+      amount: '50.000',
+      currency: 'KWD',
+      planVersion: 1,
+    })
+  })
+
+  it.each([
+    {
+      scenario: 'a fresh account gets the one trial',
+      trialUsedAt: null as Date | null,
+      hasUsableCredit: false,
+      memberships: [] as EligibilityMembershipFact[],
+      expected: 'trial',
+    },
+    {
+      scenario: 'an unused trial takes precedence over an available credit',
+      trialUsedAt: null as Date | null,
+      hasUsableCredit: true,
+      memberships: [] as EligibilityMembershipFact[],
+      expected: 'trial',
+    },
+    {
+      scenario: 'a used trial with a usable credit and no owned company rebuilds with the credit',
+      trialUsedAt: TRIAL_USED_AT,
+      hasUsableCredit: true,
+      memberships: [] as EligibilityMembershipFact[],
+      expected: 'credit',
+    },
+    {
+      scenario: 'a used trial without a usable credit and no owned company pays',
+      trialUsedAt: TRIAL_USED_AT,
+      hasUsableCredit: false,
+      memberships: [] as EligibilityMembershipFact[],
+      expected: 'paid',
+    },
+    {
+      scenario: 'an owned paid company suppresses both trial and credit flows for the next company',
+      trialUsedAt: null as Date | null,
+      hasUsableCredit: true,
+      memberships: [paidCompany()],
+      expected: 'paid',
+    },
+  ])('$scenario → $expected', ({ trialUsedAt, hasUsableCredit, memberships, expected }) => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt, hasUsableCredit }),
+        memberships,
+      }),
+    )
+
+    expect(result.canCreateCompany).toBe(true)
+    expect(result.reason).toBe('none')
+    expect(result.nextCompanyFlow).toBe(expected)
+    expect(result.nextCompanyCost).toEqual({
+      amount: '50.000',
+      currency: 'KWD',
+      planVersion: 1,
+    })
+    expect(result.upgradeTargetTenantId).toBeNull()
+  })
+
+  it('returns the superadmin refusal without granting a flow', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ isSuperAdmin: true }),
+      }),
+    )
+
+    expect(result).toEqual({
+      canCreateCompany: false,
+      reason: 'superadmin',
+      existingCompanies: [],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: null,
+    })
+  })
+
+  it('fails closed when an owned company has no subscription row or the plan is unreadable', () => {
+    const unresolved = {
+      canCreateCompany: false,
+      reason: 'subscription_unresolved',
+      existingCompanies: [],
+      nextCompanyCost: null,
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: null,
+    }
+
+    expect(
+      deriveCompanyEligibility(
+        facts({
+          memberships: [membershipFact({ subscription: null })],
+        }),
+      ),
+    ).toEqual(unresolved)
+
+    expect(
+      deriveCompanyEligibility(
+        facts({
+          memberships: [membershipFact()],
+          plan: null,
+        }),
+      ),
+    ).toEqual(unresolved)
+  })
+
+  it('keeps literal historical amounts separate from current KWD prices and plan version', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          paidCompany({ tenantCreatedAt: JAN }),
+          membershipFact({ tenantCreatedAt: FEB }),
+        ],
+        plan: {
+          priceYearly: '75.125',
+          currency: 'KWD',
+          version: 7,
+        },
+      }),
+    )
+
+    expect(result.existingCompanies).toEqual([
+      {
+        tenantId: TENANT_PAID,
+        name: 'Paid Company',
+        slug: 'paid-company',
+        subscriptionStatus: 'active',
+        isPaid: true,
+        locked: false,
+        historicalPaidAmount: '40.000',
+        historicalCurrency: 'KWD',
+        upgradeQuote: null,
+      },
+      {
+        tenantId: TENANT_A,
+        name: 'Alpha Company',
+        slug: 'alpha-company',
+        subscriptionStatus: 'trial',
+        isPaid: false,
+        locked: false,
+        historicalPaidAmount: null,
+        historicalCurrency: null,
+        upgradeQuote: { amount: '75.125', currency: 'KWD' },
+      },
+    ])
+    expect(result.nextCompanyCost).toEqual({
+      amount: '75.125',
+      currency: 'KWD',
+      planVersion: 7,
+    })
+    expect(result.upgradeTargetTenantId).toBe(TENANT_A)
+  })
+})
