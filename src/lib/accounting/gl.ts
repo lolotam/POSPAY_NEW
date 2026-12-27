@@ -233,29 +233,6 @@ export class GLFiscalYearNotFoundError extends Error {
 }
 
 /**
- * The refusal of a CLOSED fiscal year of the company of the voucher.
- *
- * Both ledger writers (createGLEntries and createExactGLEntries) raise it,
- * each with its historical message text preserved VERBATIM: callers classify
- * closed-year failures by message (the regex guard of
- * src/lib/accounting/salon-payroll.ts) as well as by instance, so a changed
- * sentence would reroute an existing refusal to a server fault.
- *
- * The mapping to HTTP is ROUTE-LOCAL: the employee-advance cancellation
- * answers 409 GL_FISCAL_YEAR_CLOSED after the rollback of its transaction,
- * while the shared mapper (src/lib/accounting/gl-refusal.ts) stays 400-only
- * by contract and never maps this class.
- */
-export class GLFiscalYearClosedError extends Error {
-  readonly code = 'GL_FISCAL_YEAR_CLOSED'
-
-  constructor(message: string) {
-    super(message)
-    this.name = 'GLFiscalYearClosedError'
-  }
-}
-
-/**
  * The plan of every transaction of the process.
  *
  * The plan is kept for a TRANSACTION only. A handle that is not a
@@ -609,7 +586,7 @@ export async function createGLEntries(
     }
     if (!skipFiscalYearValidation) {
       if (fy.isClosed) {
-        throw new GLFiscalYearClosedError(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`)
+        throw new Error(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`)
       }
       if (postingDate < fy.startDate || postingDate > fy.endDate) {
         throw new Error(`Posting date ${postingDate} is outside fiscal year "${fy.name}" (${fy.startDate} to ${fy.endDate})`)
@@ -1235,7 +1212,7 @@ export async function createExactGLEntries(
       `,
     )
     if (!period) throw new Error('The fiscal year of the voucher is not one of this company')
-    if (period.is_closed) throw new GLFiscalYearClosedError('The fiscal year ' + period.name + ' is closed')
+    if (period.is_closed) throw new Error('The fiscal year ' + period.name + ' is closed')
     if (postingDate < period.start_date || postingDate > period.end_date) {
       throw new Error('The posting date ' + postingDate + ' is outside the fiscal year ' + period.name)
     }

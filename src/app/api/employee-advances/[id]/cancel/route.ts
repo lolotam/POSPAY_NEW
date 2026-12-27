@@ -6,7 +6,7 @@ import { withTenantTransaction } from '@/lib/db'
 import { employeeAdvances, tenants } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { GLAccountInvalidError, GLFiscalYearClosedError, GLFiscalYearNotFoundError, reverseGLEntries } from '@/lib/accounting/gl'
+import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { cancelEmployeeAdvanceSchema } from '@/lib/validation/schemas/hr'
@@ -84,16 +84,13 @@ export async function POST(
         return NextResponse.json({ error: 'Advance cannot be cancelled in current status' }, { status: 400 })
       }
 
-      // Reverse GL entries if advance was disbursed (GL posted during
-      // disbursement). The reversal is NOT swallowed (033 payroll corrections
-      // §4.3, same fail-closed rule as the payroll-run cancel): a refusal of
-      // the ledger rolls the whole transaction back before the cancellation
-      // can commit. An empty reversal list is a legitimate no-op: the advance
-      // never posted a voucher (no default accounts configured at
-      // disbursement, or an imported historical advance), or its voucher is
-      // already reversed (the double-reversal guard answers []).
+      // Reverse GL entries if advance was disbursed (GL posted during disbursement)
       if (advance.status === 'disbursed' || advance.status === 'partially_recovered') {
-        await reverseGLEntries(db, session.user.tenantId, 'employee_advance', advance.id)
+        try {
+          await reverseGLEntries(db, session.user.tenantId, 'employee_advance', advance.id)
+        } catch (glError) {
+          logError('api/employee-advances/[id]/cancel/gl-reversal', glError)
+        }
       }
 
       const [updated] = await db
@@ -122,34 +119,6 @@ export async function POST(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
-
-    // Route-local mapping of the typed ledger refusals (033 payroll
-    // corrections §4.3). The transaction of withTenantTransaction has already
-    // rolled back before this catch runs, so the advance keeps its prior
-    // status and the ledger keeps its rows: every answer below is produced
-    // AFTER the rollback, and none of them broadcasts (cancelledId stays
-    // null). The shared glRefusal stays 400-only; the closed-year 409 is
-    // mapped here and nowhere else. Typed refusals never pass through the
-    // generic 500 logError path, so SQL and infrastructure failures stay
-    // separated in monitoring.
-    if (error instanceof GLFiscalYearClosedError) {
-      return NextResponse.json(
-        { error: error.message, code: error.code },
-        { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
-      )
-    }
-    if (error instanceof GLFiscalYearNotFoundError) {
-      return NextResponse.json(
-        { error: error.message, code: error.code },
-        { status: 400, headers: { 'Cache-Control': 'private, no-store' } },
-      )
-    }
-    if (error instanceof GLAccountInvalidError) {
-      return NextResponse.json(
-        { error: error.message, code: error.code },
-        { status: 400, headers: { 'Cache-Control': 'private, no-store' } },
-      )
-    }
 
     logError('api/employee-advances/[id]/cancel', error)
     return NextResponse.json({ error: 'Failed to cancel employee advance' }, { status: 500 })
