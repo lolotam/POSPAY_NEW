@@ -303,6 +303,66 @@ export function fulfilmentSnapshotColumns(line: FulfilmentOrderLine): Fulfilment
   }
 }
 
+export interface SaleVoidSnapshotLine {
+  itemUnitId?: string | null
+  unitCode?: string | null
+  baseUnitCode?: string | null
+  conversionFactor?: string | null
+  quantityIncrement?: string | null
+  unitVersion?: number | null
+  baseQuantity?: string | null
+}
+
+export function countCompleteSaleUnitSnapshots(saleLines: readonly SaleVoidSnapshotLine[]): number {
+  let complete = 0
+  for (const line of saleLines) {
+    const columns = [
+      line.itemUnitId, line.unitCode, line.baseUnitCode, line.conversionFactor,
+      line.quantityIncrement, line.unitVersion, line.baseQuantity,
+    ]
+    const present = columns.filter(value => value != null).length
+    if (present !== 0 && present !== columns.length) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The stored invoice line carries an incomplete unit snapshot')
+    }
+    if (present === columns.length) complete += 1
+  }
+  return complete
+}
+
+export interface SaleVoidStockLine {
+  itemId: string | null
+  trackStock: boolean
+  quantity: string
+  baseQuantity?: string | null
+}
+
+export interface PlannedSaleVoidStockRestore {
+  itemId: string
+  quantity: string
+  baseMills: bigint
+}
+
+export function planSaleVoidStockRestore(saleLines: readonly SaleVoidStockLine[]): PlannedSaleVoidStockRestore[] {
+  const restores = new Map<string, { itemId: string; mills: bigint }>()
+  for (const line of saleLines) {
+    if (!line.trackStock || !line.itemId) continue
+    const mills = line.baseQuantity != null
+      ? storedPositiveMills(line.baseQuantity, 'The stored invoice line base quantity must be positive')
+      : parseBaseQuantityText(line.quantity, { allowNegative: true }).mills
+    if (mills <= ZERO) continue
+
+    const key = line.itemId.toLowerCase()
+    const existing = restores.get(key)
+    restores.set(key, {
+      itemId: existing?.itemId ?? line.itemId,
+      mills: assertResultingBalance(existing?.mills ?? ZERO, mills).mills,
+    })
+  }
+  return [...restores.entries()]
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .map(([, { itemId, mills }]) => ({ itemId, quantity: formatBaseQuantity(mills), baseMills: mills }))
+}
+
 /** One locked sale line of a sales-order invoice being voided. */
 export interface SalesOrderInvoiceVoidSaleLine {
   /** The stored source order-line identity of the modern invoice line; never guessed from itemId. */

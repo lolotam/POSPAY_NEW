@@ -6,13 +6,20 @@ import { depositPriorReturnedTotal as sumPriorReturnedTotals } from '@/lib/appoi
 import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
 import { serviceDeposits } from '@/lib/db/schema'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
-import {replaceVoidedSplitPart} from '@/lib/pos/restaurant-bill-void-split'
+import {
+  hasPendingSplitAttempt,
+  lockVoidedSplitAncestry,
+  materializeVoidedSplitPartReplacement,
+  planVoidedSplitPartReplacement,
+  type LockedSplitVoidAncestry,
+  type PlannedVoidedSplitPartReplacement,
+} from '@/lib/pos/restaurant-bill-void-split'
 import {SplitError} from '@/lib/pos/restaurant-bill-split'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { flushEffects } from '@/lib/effects/scope'
-import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, items, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
+import { restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, items, itemSerialNumbers, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -57,7 +64,12 @@ import { AbortWrite } from '@/lib/idempotency'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
-import { planSalesOrderInvoiceVoid, type SalesOrderInvoiceVoidPlan } from '@/lib/uom/fulfilment'
+import {
+  countCompleteSaleUnitSnapshots,
+  planSaleVoidStockRestore,
+  planSalesOrderInvoiceVoid,
+  type SalesOrderInvoiceVoidPlan,
+} from '@/lib/uom/fulfilment'
 import { uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
 import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
@@ -807,29 +819,41 @@ export async function GET(
  */
 async function lockVoidStockRows(
   tx: TenantDb,
-  input: { tenantId: string; warehouseId: string | null; itemIds: string[] },
+  input: { tenantId: string; warehouseId: string | null; itemIds: string[]; serialNumberIds?: string[] },
 ): Promise<void> {
   const { tenantId, warehouseId } = input
   const itemIds = [...new Set(input.itemIds)].sort()
-  if (!warehouseId || itemIds.length === 0) return
+  if (itemIds.length > 0) {
+    await tx
+      .select({ id: items.id })
+      .from(items)
+      .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+      .orderBy(asc(items.id))
+      .for('key share')
 
-  await tx
-    .select({ id: items.id })
-    .from(items)
-    .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
-    .orderBy(asc(items.id))
-    .for('key share')
+    if (warehouseId) {
+      await tx
+        .select({ id: warehouseStock.id })
+        .from(warehouseStock)
+        .where(and(
+          eq(warehouseStock.tenantId, tenantId),
+          eq(warehouseStock.warehouseId, warehouseId),
+          inArray(warehouseStock.itemId, itemIds),
+        ))
+        .orderBy(asc(warehouseStock.itemId))
+        .for('update')
+    }
+  }
 
-  await tx
-    .select({ id: warehouseStock.id })
-    .from(warehouseStock)
-    .where(and(
-      eq(warehouseStock.tenantId, tenantId),
-      eq(warehouseStock.warehouseId, warehouseId),
-      inArray(warehouseStock.itemId, itemIds),
-    ))
-    .orderBy(asc(warehouseStock.itemId))
-    .for('update')
+  const sortedSerialIds = [...new Set(input.serialNumberIds)].sort()
+  if (sortedSerialIds.length > 0) {
+    await tx
+      .select({ id: itemSerialNumbers.id })
+      .from(itemSerialNumbers)
+      .where(and(eq(itemSerialNumbers.tenantId, tenantId), inArray(itemSerialNumbers.id, sortedSerialIds)))
+      .orderBy(asc(itemSerialNumbers.id))
+      .for('update')
+  }
 }
 // Issue 19: PUT to void a sale directly
 export async function PUT(
@@ -938,6 +962,15 @@ export async function PUT(
           ? await lockDiningTables(tx as unknown as TenantDb, session.user.tenantId, [voidLinkedOrder.tableId])
           : []
 
+        const splitAncestry: LockedSplitVoidAncestry | null = voidLinkedOrder?.splitMode
+          ? await lockVoidedSplitAncestry(tx as unknown as TenantDb, {
+              tenantId: session.user.tenantId,
+              branchId: voidLinkedOrder.branchId,
+              order: voidLinkedOrder,
+              scope: scopeOf(session),
+            })
+          : null
+
         // Match create-invoice: lock the sales order before the invoice,
         // customer and stock. Keep this lock through fulfillment restoration.
         const [linkedOrder] = saleBranch.salesOrderId
@@ -963,8 +996,12 @@ export async function PUT(
         if (!sale) {
           throw new Error('NOT_FOUND')
         }
-        if (sale.salesOrderId !== saleBranch.salesOrderId) {
-          throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice changed sales orders. Retry the void.')
+        if (sale.salesOrderId !== saleBranch.salesOrderId ||
+          (sale.restaurantOrderId ?? null) !== (saleBranch.restaurantOrderId ?? null)) {
+          throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice changed orders. Retry the void.')
+        }
+        if (sale.restaurantBillPartId && voidLinkedOrder && !splitAncestry) {
+          throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice split state changed. Retry the void.')
         }
 
         if (sale.customerId) await tx.select({ id: customers.id }).from(customers)
@@ -1001,15 +1038,9 @@ export async function PUT(
           throw new Error('CANNOT_VOID_RETURN')
         }
 
-        if (deliveryPart && voidLinkedOrder) {
-          const [pending] = await tx.select({ id: restaurantBillParts.id }).from(restaurantBillParts).where(and(
-            eq(restaurantBillParts.tenantId, sale.tenantId), eq(restaurantBillParts.branchId, voidLinkedOrder.branchId),
-            eq(restaurantBillParts.orderId, voidLinkedOrder.id), sql`${restaurantBillParts.pendingAttemptKey} IS NOT NULL`,
-          )).limit(1)
-          if (pending) {
-            const code = 'SPLIT_DELIVERY_VOID_PENDING'
-            throw new AbortWrite(errorResponse(request, { error: code, code }, { status: 409, issue: { code } }))
-          }
+        if (deliveryPart && splitAncestry && hasPendingSplitAttempt(splitAncestry)) {
+          const code = 'SPLIT_DELIVERY_VOID_PENDING'
+          throw new AbortWrite(errorResponse(request, { error: code, code }, { status: 409, issue: { code } }))
         }
 
         // Fix round 4 (HIGH-1): the customer row is locked BEFORE the gift
@@ -1098,16 +1129,6 @@ export async function PUT(
             `GIFT_CARD_SPENT:The gift card ${usedGiftCard.cardNumber} of this invoice was already used, so the invoice cannot be voided`,
           )
         }
-        // Only a card that nobody touched is closed with the invoice.
-        if (issuedGiftCards.length > 0) {
-          await tx.update(giftCards)
-            .set({ status: 'inactive' })
-            .where(and(
-              eq(giftCards.tenantId, session.user.tenantId),
-              eq(giftCards.purchaseSaleId, id),
-            ))
-        }
-
         // Station 1.8 (spec section 5): the void puts the goods back into the
         // stock location of the invoice, so that stock location has to sit on
         // the branch of the invoice. A stock location that was moved to
@@ -1144,6 +1165,18 @@ export async function PUT(
         const instant = await sampleOperationClock(tx)
         const eventTime = new Date(instant)
         const preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
+        const plannedSplitReplacement: PlannedVoidedSplitPartReplacement | null =
+          deliveryPart && voidLinkedOrder && splitAncestry && sale.restaurantBillPartId
+            ? await planVoidedSplitPartReplacement(tx as unknown as TenantDb, {
+                tenantId: sale.tenantId,
+                branchId: voidLinkedOrder.branchId,
+                order: voidLinkedOrder,
+                ancestry: splitAncestry,
+                saleId: id,
+                partId: sale.restaurantBillPartId,
+                scope: scopeOf(session),
+              })
+            : null
 
         // Get sale items to restore stock (RLS scopes the query)
         // Lines are read in the order of the warehouse_stock row they lock (itemId,
@@ -1160,12 +1193,10 @@ export async function PUT(
           orderBy: [asc(saleItems.itemId), asc(saleItems.id)],
         })
 
-        // Every row of the stock the two loops below lock is taken here, before
-        // the first insert of those loops: the items first, then the rows of
-        // `warehouse_stock`, both by identifier (docs/pospay/LOCK_ORDER.md,
-        // rules 11 and 12). The lines the second loop re-reserves are locked as
-        // well, so an invoice of a sales order passes every line that names an
-        // item; without one, only the lines whose item tracks stock.
+        const snapshottedSaleLineCount = countCompleteSaleUnitSnapshots(saleItemsList)
+
+        // Lock the full inventory set in item, warehouse stock, then serial order
+        // before any tracked write. Include items whose SO reservations may be restored.
         await lockVoidStockRows(tx as unknown as TenantDb, {
           tenantId: session.user.tenantId,
           warehouseId: sale.warehouseId,
@@ -1176,6 +1207,7 @@ export async function PUT(
                 (Array.isArray(line.item) ? line.item[0] : line.item)?.trackStock === true)
             )
             .map((line) => line.itemId as string),
+          serialNumberIds: saleItemsList.flatMap(line => line.serialNumberIds ?? []),
         })
 
         // Station 6.1 (T110): an invoice of a sales order whose lines carry the
@@ -1194,25 +1226,6 @@ export async function PUT(
           if (saleItemStockTargets.has(itemKey)) continue
           const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
           saleItemStockTargets.set(itemKey, { itemId: saleItem.itemId, trackStock: item?.trackStock === true })
-        }
-        let snapshottedSaleLineCount = 0
-        if (sale.salesOrderId) {
-          for (const line of saleItemsList) {
-            const snapshotColumns = [
-              line.itemUnitId,
-              line.unitCode,
-              line.baseUnitCode,
-              line.conversionFactor,
-              line.quantityIncrement,
-              line.unitVersion,
-              line.baseQuantity,
-            ]
-            const presentColumns = snapshotColumns.filter((value) => value !== null && value !== undefined).length
-            if (presentColumns !== 0 && presentColumns !== snapshotColumns.length) {
-              throw uomError('UOM_SNAPSHOT_INVALID', 'The stored invoice line carries an incomplete unit snapshot')
-            }
-            if (presentColumns === snapshotColumns.length) snapshottedSaleLineCount += 1
-          }
         }
         // Only an invoice carrying at least one accepted UOM snapshot takes
         // planSalesOrderInvoiceVoid. Legacy pre-upgrade invoices and pure
@@ -1271,14 +1284,12 @@ export async function PUT(
 
         // Station 6.1 (T110): the physical restore of the void is planned once
         // and written once, grouped, before the serials and the order counters.
-        // A snapshotted (or line-linked) invoice restores the saved base
-        // quantity of every tracked catalogue item from its reversal plan; a
-        // legacy invoice restores the stored quantity of every tracked line.
+        // Restore the saved base quantities where present; only legacy lines
+        // fall back to their stored commercial quantities.
         // Both run through the single loop below: one stock read, one stock
         // update or insert and one movement per item.
         const stockRestores: Array<{ itemId: string; qty: string }> = []
         if (sale.warehouseId) {
-          const voidWarehouseId = sale.warehouseId
           if (salesOrderVoidPlan) {
             for (const [itemKey, restoreMills] of [...salesOrderVoidPlan.stockRestore.entries()].sort(([left], [right]) => left.localeCompare(right))) {
               const target = saleItemStockTargets.get(itemKey)
@@ -1286,20 +1297,31 @@ export async function PUT(
               stockRestores.push({ itemId: target.itemId, qty: formatBaseQuantity(restoreMills) })
             }
           } else {
-            // Station 4.5, section 1.6: a stored quantity is decimal text at
-            // scale three. It is read as integer thousandths and written back
-            // as decimal text, never through a binary float.
-            for (const saleItem of saleItemsList) {
-              const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
-              if (!item?.trackStock || !saleItem.itemId) continue
-              const qtyMills = saleItem.baseQuantity != null
-                ? parseBaseQuantityText(saleItem.baseQuantity, { allowNegative: false }).mills
-                : parseBaseQuantityText(saleItem.quantity, { allowNegative: true }).mills
-              if (qtyMills <= BigInt(0)) continue
-              stockRestores.push({ itemId: saleItem.itemId, qty: formatBaseQuantity(qtyMills) })
+            const plannedRestores = planSaleVoidStockRestore(saleItemsList.map(line => {
+              const item = Array.isArray(line.item) ? line.item[0] : line.item
+              return {
+                itemId: line.itemId, trackStock: item?.trackStock === true,
+                quantity: line.quantity, baseQuantity: line.baseQuantity,
+              }
+            }))
+            for (const restore of plannedRestores) {
+              stockRestores.push({ itemId: restore.itemId, qty: restore.quantity })
             }
           }
+        }
 
+        // Only a card that nobody touched is closed with the invoice.
+        if (issuedGiftCards.length > 0) {
+          await tx.update(giftCards)
+            .set({ status: 'inactive' })
+            .where(and(
+              eq(giftCards.tenantId, session.user.tenantId),
+              eq(giftCards.purchaseSaleId, id),
+            ))
+        }
+
+        if (sale.warehouseId) {
+          const voidWarehouseId = sale.warehouseId
           for (const restore of stockRestores) {
             // Lock and get warehouse stock (RLS scopes the query)
             const [existingStock] = await tx
@@ -1633,39 +1655,6 @@ export async function PUT(
           restoredSalesOrderId = voidSalesOrderId
         }
 
-        // The ledger writes of this transaction span every fiscal year of the
-        // vouchers that are reversed. The plan of the transaction collects them
-        // BEFORE the first write, so the locks are taken in one order (the
-        // years by identifier, then the accounts by identifier) and the
-        // transaction never waits for the closing of a year while it holds an
-        // account (P1-2 of the fourth review).
-        await planGLReversals(tx, session.user.tenantId, [
-          { voucherType: 'sale', voucherId: id },
-          { voucherType: 'gift_card_sale', voucherId: id },
-          { voucherType: 'payment', voucherId: id },
-          ...voidedPayments.map((payment) => ({
-            voucherType: 'payment',
-            voucherId: payment.id,
-          })),
-          { voucherType: 'credit_payment', voucherId: id },
-          ...(sale.workOrderId
-            ? [{ voucherType: 'work_order_invoice', voucherId: sale.workOrderId }]
-            : []),
-        ])
-
-        // Reverse GL entries for all voucher types associated with this sale
-        await postVoidToGL(tx, session.user.tenantId, 'sale', id)
-        await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', id)
-        await postVoidToGL(tx, session.user.tenantId, 'payment', id)
-        for (const voidedPayment of voidedPayments) {
-          await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
-        }
-        await postVoidToGL(tx, session.user.tenantId, 'credit_payment', id)
-        // If this sale was from a work order invoice, also reverse WIP-to-COGS entries
-        if (sale.workOrderId) {
-          await postVoidToGL(tx, session.user.tenantId, 'work_order_invoice', sale.workOrderId)
-        }
-
         // Void the sale
         const [voidedSale] = await tx.update(sales)
           .set({
@@ -1708,11 +1697,13 @@ export async function PUT(
           // void writes the part that replaces it in the same transaction: the
           // part carries the amount of the voided part, the fee of the delivery
           // moves to it and the digest of the allocation is written again.
-          await replaceVoidedSplitPart(tx as unknown as TenantDb, {
-            tenantId: sale.tenantId, branchId: voidLinkedOrder.branchId, order: voidLinkedOrder,
-            saleId: id, partId: sale.restaurantBillPartId!, actor: userId,
-            version: version.updatedAt.toISOString(), scope: scopeOf(session),
-          })
+          if (plannedSplitReplacement) {
+            await materializeVoidedSplitPartReplacement(tx as unknown as TenantDb, {
+              tenantId: sale.tenantId, branchId: voidLinkedOrder.branchId, order: voidLinkedOrder,
+              plan: plannedSplitReplacement, actor: userId,
+              version: version.updatedAt.toISOString(), scope: scopeOf(session),
+            })
+          }
           updatedOrder = voidLinkedOrder
         } else if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
           const {tableId,orderType} = voidLinkedOrder
@@ -1765,6 +1756,39 @@ export async function PUT(
         // salon commission does not own writes nothing at all.
         if (preparedVoid) {
           await postSalonReversals(tx, preparedVoid, { saleId: sale.id, branchId: sale.branchId })
+        }
+
+        // The ledger writes of this transaction span every fiscal year of the
+        // vouchers that are reversed. The plan of the transaction collects them
+        // BEFORE the first write, so the locks are taken in one order (the
+        // years by identifier, then the accounts by identifier) and the
+        // transaction never waits for the closing of a year while it holds an
+        // account (P1-2 of the fourth review).
+        await planGLReversals(tx, session.user.tenantId, [
+          { voucherType: 'sale', voucherId: id },
+          { voucherType: 'gift_card_sale', voucherId: id },
+          { voucherType: 'payment', voucherId: id },
+          ...voidedPayments.map((payment) => ({
+            voucherType: 'payment',
+            voucherId: payment.id,
+          })),
+          { voucherType: 'credit_payment', voucherId: id },
+          ...(sale.workOrderId
+            ? [{ voucherType: 'work_order_invoice', voucherId: sale.workOrderId }]
+            : []),
+        ])
+
+        // Reverse GL entries for all voucher types associated with this sale
+        await postVoidToGL(tx, session.user.tenantId, 'sale', id)
+        await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', id)
+        await postVoidToGL(tx, session.user.tenantId, 'payment', id)
+        for (const voidedPayment of voidedPayments) {
+          await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+        }
+        await postVoidToGL(tx, session.user.tenantId, 'credit_payment', id)
+        // If this sale was from a work order invoice, also reverse WIP-to-COGS entries
+        if (sale.workOrderId) {
+          await postVoidToGL(tx, session.user.tenantId, 'work_order_invoice', sale.workOrderId)
         }
 
         // WS-2/WS-3: Return affected itemIds and warehouseId for specific broadcasts
