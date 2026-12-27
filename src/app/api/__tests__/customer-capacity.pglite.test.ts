@@ -1171,12 +1171,15 @@ it('AC-01: the 12.000 sale refuses at one minor unit above and passes at equalit
     await ledger(f, true)
     // The sale writer validates the request warehouse against the open shift of
     // the cashier, so the boundary sale is placed at the shift's own location.
-    const shift = (await pg.query(
+    const shift = (await pg.query<{ id: string; warehouse_id: string }>(
       `select id, warehouse_id from pos_opening_entries where tenant_id = $1 and user_id = $2 and status = 'open'
        order by opening_time desc limit 1`,
       [tenantId, scope.userId],
     )).rows[0]
-    const warehouseId = shift.warehouse_id as string
+    if (!shift || !shift.warehouse_id) {
+      throw new Error(`customer-capacity AC-01 fixture: no open pos_opening_entries shift with warehouse_id for user ${scope.userId} in tenant ${tenantId}`)
+    }
+    const warehouseId = shift.warehouse_id
     await pg.query(
       `insert into warehouse_stock(tenant_id, warehouse_id, item_id, current_stock) values($1,$2,$3,6)
        on conflict(warehouse_id, item_id, tenant_id) do update set current_stock = 6`,
