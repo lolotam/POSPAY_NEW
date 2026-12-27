@@ -22,6 +22,7 @@ import {
 } from '@/components/payroll/PayslipDownloadButton'
 import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { readSlipAdjustments, selectPayslipTableComponents } from '@/lib/payroll/payslip-selection'
 import { PayrollPendingItems } from '@/components/leave/PayrollPendingItems'
 import { touchTarget } from '@/components/attendance/presentation'
 import type { Submission } from '@/components/attendance/submission'
@@ -324,9 +325,12 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
     )
   }
 
-  const earnings = slip.components.filter((c) => c.componentType === 'earning')
-  const deductions = slip.components.filter((c) => c.componentType === 'deduction' && !c.isPayableByEmployer)
-  const employerContributions = slip.components.filter((c) => c.isPayableByEmployer)
+  const { earnings, deductions, employerContributions } = selectPayslipTableComponents(slip.components)
+  const adjustments = readSlipAdjustments(slip.evidence)
+  const hasAbsenceReduction = Number(adjustments.absenceReduction) !== 0
+  const hasUnpaidReduction = Number(adjustments.unpaidReduction) !== 0
+  const hasOvertimePay = Number(adjustments.overtimePay) !== 0
+  const hasAdjustments = hasAbsenceReduction || hasUnpaidReduction || hasOvertimePay
   const isSalonSlip = slip.evidence != null && slip.payrollRun != null && slip.payrollRun.reviewVersion !== null
   const isPaidSlip = slip.paidAt != null || slip.paymentReference != null || slip.paymentMethod != null
   const isMultiMember = isSalonSlip && (slip.payrollRun?.totalEmployees ?? 0) > 1
@@ -482,6 +486,41 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
             <p className="text-xl font-bold mt-1"><bdi dir="ltr">{fmt(slip.netPay, currency)}</bdi></p>
           </div>
         </div>
+
+        {/* Salon adjustments (payroll corrections §4.2): the frozen
+            absence/unpaid/overtime values of the slip's evidence, gated
+            per-row on non-zero exactly like the employee view and the PDF.
+            Legacy slips without evidence and all-zero evidence show nothing. */}
+        {hasAdjustments && (
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+              {hasAbsenceReduction && (
+                <div className="min-w-0">
+                  <dt className="text-pp-fg-muted break-words">{t('mySalarySlipDetail.absenceReduction')}</dt>
+                  <dd className="font-medium">
+                    <bdi dir="ltr">{fmt(adjustments.absenceReduction, currency)}</bdi>
+                  </dd>
+                </div>
+              )}
+              {hasUnpaidReduction && (
+                <div className="min-w-0">
+                  <dt className="text-pp-fg-muted break-words">{t('mySalarySlipDetail.unpaidReduction')}</dt>
+                  <dd className="font-medium">
+                    <bdi dir="ltr">{fmt(adjustments.unpaidReduction, currency)}</bdi>
+                  </dd>
+                </div>
+              )}
+              {hasOvertimePay && (
+                <div className="min-w-0">
+                  <dt className="text-pp-fg-muted break-words">{t('mySalarySlipDetail.overtimePay')}</dt>
+                  <dd className="font-medium">
+                    <bdi dir="ltr">{fmt(adjustments.overtimePay, currency)}</bdi>
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
 
         {/* Working Days */}
         <div className="bg-pp-surface rounded border border-pp-border p-4">
