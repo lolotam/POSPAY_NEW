@@ -32,7 +32,7 @@ import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sa
 import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
-import { planGLReversals } from '@/lib/accounting/gl'
+import { lockTenantUsageForGL, planGLReversals } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { voidSaleSchema } from '@/lib/validation/schemas/sales'
@@ -1753,8 +1753,13 @@ export async function PUT(
 
         // Station 4.5 (section 1.6, item 4): the earnings of the invoice are
         // reversed in the same transaction as the status change. An invoice the
-        // salon commission does not own writes nothing at all.
-        if (preparedVoid) {
+        // salon commission does not own writes nothing at all. Take Slot 12
+        // tenant_usage before postSalonReversals locks salon_commission_periods
+        // so service-only voids share POST /api/sales's tenant_usage ->
+        // salon_commission_periods order while keeping GL planning and writes
+        // strictly last (Slot 13).
+        if (preparedVoid && preparedVoid.rows.length > 0) {
+          await lockTenantUsageForGL(tx, session.user.tenantId)
           await postSalonReversals(tx, preparedVoid, { saleId: sale.id, branchId: sale.branchId })
         }
 
