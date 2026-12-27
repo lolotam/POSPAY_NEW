@@ -389,6 +389,20 @@ export async function cascadeDeleteTenant(
     }
     await tx.delete(kitchenOrders).where(eq(kitchenOrders.tenantId, tenantId))
     await tx.delete(restaurantOrderItems).where(eq(restaurantOrderItems.tenantId, tenantId))
+    // Station 5.8 (023): the financial statements of the delivery platforms name
+    // the platform orders, their invoices and the lines of those invoices. A
+    // historical database can predate the station, so the columns of the
+    // statements are asked for first. The returns go first: they name the
+    // collections they come from. This is the controlled privileged erasure the
+    // guards of drizzle/0192_restaurant_delivery_platforms.sql allow for.
+    if (await tenantColumnExists(tx, 'restaurant_platform_financial_lines', 'original_sale_item_id')) {
+      await tx.execute(sql`DELETE FROM restaurant_platform_financial_lines WHERE tenant_id = ${tenantId} AND original_sale_item_id IS NOT NULL`)
+    }
+    await deleteTenantTableIfExists(tx, 'restaurant_platform_financial_lines', tenantId)
+    if (await tenantColumnExists(tx, 'restaurant_platform_financials', 'original_sale_id')) {
+      await tx.execute(sql`DELETE FROM restaurant_platform_financials WHERE tenant_id = ${tenantId} AND original_sale_id IS NOT NULL`)
+    }
+    await deleteTenantTableIfExists(tx, 'restaurant_platform_financials', tenantId)
     await tx.delete(restaurantOrders).where(eq(restaurantOrders.tenantId, tenantId))
     // Delivery configuration rows go after the orders that name an area and
     // before the branches and users their foreign keys reference.
@@ -436,6 +450,12 @@ export async function cascadeDeleteTenant(
     await tx.delete(payments).where(eq(payments.tenantId, tenantId))
     await tx.delete(saleItems).where(eq(saleItems.tenantId, tenantId))
     await tx.delete(sales).where(eq(sales.tenantId, tenantId))
+    // Station 5.8 (023): the delivery platforms and their terms name the orders
+    // and the invoices that were removed above, the people of the company and
+    // the branches. The terms go first: they name the platforms. A historical
+    // database can predate the station.
+    await deleteTenantTableIfExists(tx, 'restaurant_delivery_platform_branches', tenantId)
+    await deleteTenantTableIfExists(tx, 'restaurant_delivery_platforms', tenantId)
     await deleteTenantRows(tx, SHIFT_AND_PROFILE_TABLES, tenantId)
     await deleteTenantTableIfExists(tx, 'sales_order_items', tenantId)
     await deleteTenantTableIfExists(tx, 'sales_orders', tenantId)

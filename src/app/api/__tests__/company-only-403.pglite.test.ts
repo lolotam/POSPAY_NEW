@@ -229,6 +229,7 @@ type ColumnInfo = {
   is_nullable: string
   column_default: string | null
   is_identity: string | null
+  is_generated: string | null
   character_maximum_length: number | null
 }
 
@@ -298,7 +299,7 @@ async function columnsOf(table: string): Promise<ColumnInfo[]> {
   if (cached) return cached
   const result = await pglite.query(
     `SELECT column_name, data_type, udt_name, is_nullable, column_default, is_identity,
-            character_maximum_length
+            is_generated, character_maximum_length
      FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = $1
      ORDER BY ordinal_position`,
@@ -413,7 +414,10 @@ function knownParentId(table: string, branch: RowBranch, rowIndex: number): stri
 /** True when a column has no default and refuses NULL. */
 function isRequiredColumn(column: ColumnInfo): boolean {
   return (
-    column.is_nullable === 'NO' && column.column_default === null && column.is_identity !== 'YES'
+    column.is_nullable === 'NO' &&
+    column.column_default === null &&
+    column.is_identity !== 'YES' &&
+    column.is_generated !== 'ALWAYS'
   )
 }
 
@@ -577,6 +581,7 @@ async function buildRow(
       continue
     }
     for (const { column, refColumn } of group.columns) {
+      if (byName.get(column)?.is_generated === 'ALWAYS') continue
       if (!(refColumn in parent)) {
         throw new Error(
           `${table}.${column} points at ${group.refTable}.${refColumn}, which the parent row does not carry`
@@ -587,6 +592,7 @@ async function buildRow(
   }
 
   for (const column of columns) {
+    if (column.is_generated === 'ALWAYS') continue
     const name = column.column_name
 
     // The row the route looks up carries the id of the oracle.

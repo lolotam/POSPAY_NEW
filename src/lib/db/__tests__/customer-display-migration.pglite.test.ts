@@ -1,11 +1,12 @@
 /** @jest-environment node */
 import type { PGlite } from '@electric-sql/pglite'
-import { applyPendingMigrations, createMigratedPglite } from '../test-support/replay-migrations'
+import { applyJournaledMigration, applyPendingMigrations, createMigratedPglite } from '../test-support/replay-migrations'
 import { seedDisplayFixture, cover, type Site } from '../test-support/customer-display-fixture'
 import { commercialSnapshot, kitchenSnapshot, collectionSnapshot, activityCount } from '../test-support/customer-display-assertions'
 
 jest.setTimeout(120000)
 const predecessor = '0189_lock_tenant_usage_for_gl'
+const migration = '0190_restaurant_customer_display'
 let pg: PGlite
 let a: Site, other: Site, b: Site
 beforeAll(async () => {
@@ -17,7 +18,9 @@ beforeAll(async () => {
     await activityCount(pg, site.tenantId),
   ]))
   const before = await capture()
-  await applyPendingMigrations(pg, predecessor)
+  // Only the customer display migration: later migrations may legitimately add columns to restaurant_orders or sales.
+  await applyPendingMigrations(pg, predecessor,
+    (tx, tag) => tag === migration ? applyJournaledMigration(tx, tag) : Promise.resolve())
   expect(await capture()).toEqual(before)
 })
 afterAll(async () => { await pg?.close() })

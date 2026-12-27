@@ -3,11 +3,30 @@ import type { ZodType, ZodError } from 'zod'
 import { errorResponse } from '@/lib/errors/response'
 import { isErrorCode, isValidParams, type ErrorCode, type ErrorParams } from '@/lib/errors/catalogue'
 import type { FieldIssue } from '@/lib/errors/contract'
+// Station 5.8 (023): the reader that tells a refusal of the station from an
+// ordinary validation issue. Its module is pure and never imports this one.
+import { extractPlatformValidationRefusal } from './schemas/delivery-platforms'
 
 type ValidationSuccess<T> = { success: true; data: T }
 type ValidationFailure = { success: false; response: NextResponse }
 type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
 type BodyValidationOptions = { keepNulls?: boolean; moneyFields?: string[]; preserveBlankFields?: readonly string[]; preserveNullFields?: readonly string[]; preserveIdentifierFields?: readonly string[]; strictBody?: boolean; checkRaw?: (body: unknown) => NextResponse | null }
+
+/**
+ * The key a schema carries to refuse a raw body itself (station 5.8, 023). The
+ * guard of `validateBody` reads it before anything is stripped.
+ *
+ * The symbol is well known on purpose: a schema that reaches the client bundle
+ * names the key with `Symbol.for` and never imports this module, which is a
+ * server one.
+ */
+const RAW_BODY_GUARD_SYMBOL = Symbol.for('pospay.validation.checkRaw')
+
+/** The refusal a schema writes for a raw body: the status, the code and the sentence. */
+type RawBodyGuardRefusal = { status: number; code: string; error: string }
+
+/** The guard a schema carries: its refusal of the raw body, or null when it refuses nothing. */
+type RawBodyGuard = (body: unknown) => RawBodyGuardRefusal | null
 
 /** The refusal of the validator, as the contract describes it. */
 type ZodIssue = ZodError['issues'][number]
@@ -32,6 +51,9 @@ type CustomZodIssue = Extract<ZodIssue, { code: 'custom' }>
  * Use `preserveNullFields` to retain explicit nulls in selected top-level fields.
  * Use `preserveBlankFields` to pass nulls and empty strings through for
  * specific top-level fields when both values have update semantics.
+ *
+ * A schema may carry the raw-body guard of station 5.8: the guard reads the
+ * body before anything is stripped and its refusal is answered as it is.
  *
  * A non-JSON Content-Type is refused with 415 so a cross-site "simple" request
  * (text/plain, form) cannot reach a JSON route without a CORS preflight (SC5).
@@ -101,6 +123,18 @@ export async function validateBody<T>(
   const refusal = options?.checkRaw?.(rawBody)
   if (refusal) return { success: false, response: refusal }
 
+  // Station 5.8 (023): a schema that carries the raw-body guard refuses the
+  // body it was given before anything is stripped, so an explicit null or an
+  // empty string is refused with the code of the station and is never removed
+  // as an empty value on the way to the schema.
+  const rawBodyGuard = (schema as ZodType<T> & { [RAW_BODY_GUARD_SYMBOL]?: RawBodyGuard })[RAW_BODY_GUARD_SYMBOL]
+  const guarded = rawBodyGuard?.(rawBody)
+  if (guarded) {
+    return {
+      success: false,
+      response: errorResponse(request, { error: guarded.error, code: guarded.code }, { status: guarded.status }),
+    }
+  }
 
   // Strip empty strings and (unless keepNulls is true) null values before Zod parses
   const preprocessed = options?.strictBody ? rawBody : stripNullValues(rawBody, options)
@@ -135,6 +169,11 @@ export async function validateBody<T>(
  * into the error contract also receives the descriptor of the refusal and
  * the descriptor of every field.
  *
+ * A query that is refused with a code of station 5.8 (023) is answered as
+ * that refusal, with its status and its code, the way `validateBody` answers
+ * the raw-body guard of a schema (review round 5). Every other refused query
+ * is answered as it always was.
+ *
  * Usage:
  *   const parsed = validateSearchParams(request, customersListSchema)
  *   if (!parsed.success) return parsed.response
@@ -152,6 +191,17 @@ export function validateSearchParams<T>(
 
   const result = schema.safeParse(params)
   if (!result.success) {
+    const platformRefusal = extractPlatformValidationRefusal(result.error)
+    if (platformRefusal) {
+      return {
+        success: false,
+        response: errorResponse(
+          request,
+          { error: platformRefusal.error, code: platformRefusal.code },
+          { status: platformRefusal.status },
+        ),
+      }
+    }
     return {
       success: false,
       response: errorResponse(

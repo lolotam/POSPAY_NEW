@@ -4,34 +4,36 @@
 
 **Tier**: Heavy
 
-**Migration**: `0188_restaurant_delivery_platforms.sql`, actual number assigned by PM.
+**Migration**: `0192_restaurant_delivery_platforms.sql`, actual number assigned by PM.
 
 **Tests**: Required. Establish the relevant failing tests before implementing behavior. Use two-tenant PGlite for persistence.
 
 `[P]` identifies independently executable work after its prerequisites. It does not authorize concurrent edits to shared files.
 
-New filenames are proposed. No implementation, migration or test execution is claimed.
+New filenames are proposed. Outside Slice 1 no implementation, migration or test execution is claimed.
+
+**Slice 1 status (2026-12-26)**: `T004`–`T011` and `T013` are implemented on branch `feat/023-delivery-platforms-s1` and wait for the repository gates and the shared review. Their boxes are checked for the code only: a checked box here is not a passed gate. The first shared review round was answered by hardening the guards of `drizzle/0192_restaurant_delivery_platforms.sql`, by live schemas that fail closed on every platform command, and by the readers of the station. `T012` and every task from Phase 3 on are not started.
 
 ## Phase 1 — Setup and integration inventory
 
 - [ ] T001 Verify the integration head, owner decisions Q1–Q8 and the implementation boundaries of `specs/019-service-charge/plan.md`, `specs/020-delivery-zones-hours/plan.md` and `specs/023-delivery-platforms-p1/plan.md`.
 - [ ] T002 [P] Inventory all restaurant identity, payment defaults, return fallbacks, stock restoration, reporting, print and offline consumers in `src/app/api/sales/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts`, `src/lib/pos/offline/` and `src/lib/reports/sales.ts`. Record the implementation inventory in `specs/023-delivery-platforms-p1/plan.md`.
 - [ ] T003 [P] Review `AGENTS.md`, `.agents/skills/ui-sdk/SKILL.md`, the applicable `node_modules/next/dist/docs/` guides and ui-sdk documentation before implementation.
-- [ ] T004 [P] Establish shared two-tenant, two-branch fixtures in `src/lib/db/test-support/delivery-platform-fixture.ts`, extending `restaurant-fixture.ts`, `offline-fixture.ts` and `shift-checkout.ts` with roles, rates, stock, tax, accounting and historical orders.
+- [x] T004 [P] Establish shared two-tenant, two-branch fixtures in `src/lib/db/test-support/delivery-platform-fixture.ts`, extending `restaurant-fixture.ts`, `offline-fixture.ts` and `shift-checkout.ts` with roles, rates, stock, tax, accounting and historical orders. **Slice 1 — implemented 2026-12-26, pending CI/review**
 
 **Checkpoint**: The implementation baseline, supported permission behavior and fixture inventory are established.
 
 ## Phase 2 — Foundational schema, contracts and transaction discipline
 
-- [ ] T005 [P] Write migration compatibility tests in `src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts` for additive defaults, immutable identity, permanent uniqueness, source shapes, branch configurations, financial evidence, disabled configurations and historical direct orders.
-- [ ] T006 [P] Write two-tenant isolation and grant tests in `src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts` for all new tables, cross-tenant references, branch policies, commercial evidence, platform orders, sale lines, corrections and waste links.
-- [ ] T007 [P] Write strict schema and refusal tests in `src/lib/validation/schemas/__tests__/delivery-platforms.test.ts` covering all platform inputs, reference normalization, monetary precision, invalid origin, unsupported collection, identity changes and stable refusal codes.
-- [ ] T008 Implement the catalogue, branch configuration, order fields, accounting mapping, sale marker, financial and line evidence, waste linkage and applicable composite references from `plan.md` §§5.1–5.8 in `src/lib/db/schema.ts`.
-- [ ] T009 Obtain the PM-assigned migration number. Implement `drizzle/0188_restaurant_delivery_platforms.sql`, `drizzle/meta/0188_snapshot.json` and `drizzle/meta/_journal.json` according to `plan.md` §5.10, including immutable guards, indexes, forced RLS and minimized grants.
-- [ ] T010 Update `src/lib/db/test-support/replay-migrations.ts`, `src/lib/db/test-support/replay-pglite.ts` and `src/lib/db/test-support/app-user-grant-expectations.ts`. Verify T005 and T006 against the actual migration.
-- [ ] T011 Implement strict platform schemas in `src/lib/validation/schemas/delivery-platforms.ts`, `src/lib/validation/schemas/restaurant.ts` and `src/lib/validation/schemas/sales.ts`. Preserve legacy request compatibility while discriminating platform commands.
+- [x] T005 [P] Write migration compatibility tests in `src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts` for additive defaults, immutable identity, permanent uniqueness, source shapes, branch configurations, financial evidence, disabled configurations and historical direct orders. **Slice 1 — implemented 2026-12-26, pending CI/review**
+- [x] T006 [P] Write two-tenant isolation and grant tests in `src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts` for all new tables, cross-tenant references, branch policies, commercial evidence, platform orders, sale lines, corrections and waste links. **Slice 1 — implemented 2026-12-26, pending CI/review**
+- [x] T007 [P] Write strict schema and refusal tests in `src/lib/validation/schemas/__tests__/delivery-platforms.test.ts` covering all platform inputs, reference normalization, monetary precision, invalid origin, unsupported collection, identity changes and stable refusal codes. **Slice 1 — implemented 2026-12-26, pending CI/review**
+- [x] T008 Implement the catalogue, branch configuration, order fields, accounting mapping, sale marker, financial and line evidence, waste linkage and applicable composite references from `plan.md` §§5.1–5.8 in `src/lib/db/schema.ts`. **Slice 1 — implemented 2026-12-26, pending CI/review**
+- [x] T009 Obtain the PM-assigned migration number. Implement `drizzle/0192_restaurant_delivery_platforms.sql`, `drizzle/meta/0192_snapshot.json` and `drizzle/meta/_journal.json` according to `plan.md` §5.10, including immutable guards, indexes, forced RLS and minimized grants. **Slice 1 — implemented 2026-12-26, pending CI/review**
+- [x] T010 Update `src/lib/db/test-support/replay-migrations.ts`, `src/lib/db/test-support/replay-pglite.ts` and `src/lib/db/test-support/app-user-grant-expectations.ts`. Verify T005 and T006 against the actual migration. **Slice 1 — implemented 2026-12-26, pending CI/review**
+- [x] T011 Implement strict platform schemas in `src/lib/validation/schemas/delivery-platforms.ts`, `src/lib/validation/schemas/restaurant.ts` and `src/lib/validation/schemas/sales.ts`. Preserve legacy request compatibility while discriminating platform commands. **Slice 1 — implemented 2026-12-26, pending CI/review**
 - [ ] T012 Document the coordinated platform policy lock position and operation sequences in `docs/pospay/LOCK_ORDER.md`. Verify integration with the actual station 020 lock position and storage-tracked table set before adding business writers.
-- [ ] T013 Implement shared immutable source recognition, scoped lookup and platform refusal helpers in `src/lib/pos/delivery-platform.ts` and apply the existing `AbortWrite` transaction behavior from `src/lib/pos/restaurant-bill.ts`.
+- [x] T013 Implement shared immutable source recognition, scoped lookup and platform refusal helpers in `src/lib/pos/delivery-platform.ts` and apply the existing `AbortWrite` transaction behavior from `src/lib/pos/restaurant-bill.ts`. **Slice 1 — implemented 2026-12-26, pending CI/review**
 
 **Checkpoint**: The schema can represent the feature without reclassifying any historical sale or enabling an ordinary platform payment method.
 
@@ -66,6 +68,9 @@ New filenames are proposed. No implementation, migration or test execution is cl
 - [ ] T027 [P] [US2] Add duplicate creation and initial policy acceptance races in `src/lib/pos/__tests__/delivery-platform-concurrency.pg.test.ts` following the isolated PostgreSQL restriction in `plan.md` §14.3.
 - [ ] T028 [US2] Implement canonical reference validation and scoped creation in `src/lib/pos/delivery-platform.ts` and `src/app/api/restaurant-orders/route.ts`. Lock platform configuration before `RO` allocation and rely on the permanent unique index for final conflict arbitration.
 - [ ] T029 [US2] Extend `src/app/api/restaurant-orders/route.ts` GET and `src/app/api/restaurant-orders/[id]/route.ts` GET with scoped platform/reference lookup, accepted identity and cashier-safe projections.
+
+  **Scope exception of Slice 1, sustained (Sol review 2, P1 #4; owner-approved in review round 4, 2026-12-26)**: Slice 1 adds the platform columns to `restaurant_orders` and leaves both GET routes and the `omitInternalDeliveryEvidence` projection that `src/lib/pos/restaurant-kitchen.ts` applies untouched. That projection removes `deliveryDraftConfirmation` only, so an answer that spreads a whole order row would carry `platformCommissionBps` and every other commercial platform field to a cashier as soon as a platform order exists. The exception holds only while the live create route keeps its fail-closed guard. `T029` (Slice 3, US2) is a mandatory blocker before any live route adopts `createPlatformAwareRestaurantOrderSchema`: it strips `platformCommissionBps` and all commercial platform fields from `GET /api/restaurant-orders`, from `GET /api/restaurant-orders/[id]` and from `omitInternalDeliveryEvidence`, and proves the strip with negative cashier-projection tests (no answer to a cashier names a commission, a rate, a policy revision or a platform money field). Until `T029` passes, the live create route reads `createRestaurantOrderSchema`.
+
 - [ ] T030 [US2] Enforce permanent identity and stale-version checks in `src/app/api/restaurant-orders/[id]/route.ts`, `src/app/api/restaurant-orders/[id]/items/route.ts`, `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts` and `src/app/api/restaurant-orders/[id]/resume/route.ts`.
 - [ ] T031 [US2] Extend `src/lib/pos/restaurant-open-orders.ts` and `src/lib/pos/restaurant-queue.ts` with confirmed platform identity, authorized recovery, existing-order selection and preserved park/resume behavior.
 - [ ] T032 [US2] Implement `src/components/restaurant/DeliveryPlatformEntry.tsx` and `src/components/restaurant/DeliveryPlatformIdentity.tsx`. Integrate `src/components/pos/DeliveryOrderFields.tsx`, `src/app/c/[slug]/pos/page.tsx` and `src/app/c/[slug]/restaurant/orders/page.tsx`.
@@ -204,7 +209,7 @@ New filenames are proposed. No implementation, migration or test execution is cl
 - [ ] T106 Run the isolated scripted service, calculator and correction matrices from SC-001, SC-003 and SC-005–SC-010. Record actual counts, accepted totals and discrepancies in `specs/023-delivery-platforms-p1/verification.md`.
 - [ ] T107 Measure SC-004 under normal connected service, notification loss, response loss and late commits using the existing kitchen reconciliation controls. Record observations in `specs/023-delivery-platforms-p1/verification.md`.
 - [ ] T108 Coordinate the ten-person cashier usability exercise for SC-002 using `specs/023-delivery-platforms-p1/spec.md`. Record participant count, success count and elapsed times without claiming synthetic tests satisfy the human target.
-- [ ] T109 Review the final implementation against `docs/pospay/LOCK_ORDER.md`, `drizzle/0188_restaurant_delivery_platforms.sql` and `.specify/memory/constitution.md`. Confirm the assigned migration number, journal ordering, trigger implications and historical compatibility.
+- [ ] T109 Review the final implementation against `docs/pospay/LOCK_ORDER.md`, `drizzle/0192_restaurant_delivery_platforms.sql` and `.specify/memory/constitution.md`. Confirm the assigned migration number, journal ordering, trigger implications and historical compatibility.
 - [ ] T110 Run the authorized repository TypeScript, ESLint, migration-validation and Jest gates defined in `docs/pospay/PIPELINE.md`. Record actual results and any isolated reruns in `specs/023-delivery-platforms-p1/verification.md`.
 - [ ] T111 Complete independent heavy review and debate under `docs/pospay/PIPELINE.md`. Record findings, fixes and verification evidence in `specs/023-delivery-platforms-p1/analyze.md`.
 - [ ] T112 Reconcile final AC coverage and implementation boundaries in `specs/023-delivery-platforms-p1/spec.md`, `plan.md`, `tasks.md` and `analyze.md`. The lead prepares the station delivery and the PM coordinates migration numbering and merge.
@@ -424,5 +429,5 @@ Every referenced task below is a test or explicit verification task. Implementat
 
 **Acceptance coverage**: 110 of 110 acceptance criteria have at least one proposed test or verification task.
 
-**Execution status**: All implementation, verification, migration and quality-gate tasks remain unexecuted.
+**Execution status** (2026-12-26): Slice 1 (`T004`–`T011`, `T013`) is implemented and pending the repository gates and the shared review. `T012` and every task from Phase 3 on remain unexecuted, and so does every verification and quality-gate task of Phase 11.
 
