@@ -1,5 +1,5 @@
 # P2.4b implementation spec — remaining UI parts on ui-sdk
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## Summary
 
 One PR. Preserve each file, export, prop, default, callback argument, and caller. The money grid has three distinct contracts worth protecting: the number an editor emits, the text a cell displays, and the total the footer computes. Test each independently.

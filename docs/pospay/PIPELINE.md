@@ -1,5 +1,5 @@
 # Delivery pipeline (owner decision, 2026-12-02)
-
+> Routing, tier, review-count and routine merge directions are superseded by [the binding 25 December policy](../delivery-pipeline.md). Preserve applicable station safeguards, workflow and evidence. Do not dispatch using the older roster.
 > **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
 
 Every roadmap station (one subtask of the roadmap) goes through these stages. Claude (the

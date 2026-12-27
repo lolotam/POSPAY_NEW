@@ -1,5 +1,5 @@
 # ui-sdk trial: Button, Input, Label
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## Goal and scope
 
 Replace the native roots inside PosPay’s `Button`, `Input`, and `Label` wrappers with the corresponding `@ui-sdk/react` parts. The owner’s 2026-12-02 decision makes the existing PosPay rendering the visual baseline, including focus, hover, disabled, and loading states. Every current caller must compile and work without edits.

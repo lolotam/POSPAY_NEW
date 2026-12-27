@@ -1,5 +1,5 @@
 # Station QA — POS cash shifts and payment prefills
-
+> Scoped source for [POS](../../modules/register/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Stage 2 draft. Evidence baseline: `622801b9`, the supplied worktree and its locally tracked `pospay/main`. Proposed work only. No migration required.
 
 ## Goal

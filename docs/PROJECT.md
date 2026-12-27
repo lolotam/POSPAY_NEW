@@ -1,0 +1,18 @@
+# POSPAY_NEW
+
+Retail, supermarket, restaurant and salon operations share tenant-scoped products, documents, staff and accounts. Automotive and dealership functionality has separate acceptance. Follow [the release boundary](ROADMAP.md) before interpreting package completeness. The [agent entry](../AGENTS.md), [Claude adapter](../CLAUDE.md), [local setup](../README.md) and [contributor rules](../CONTRIBUTING.md) apply across modules.
+
+## Start with the assignment
+
+1. Open [Team](management/TEAM.md), then only your role. Use `python -B -X utf8 docs/management/execution/context.py ROLE ID` from the root. Omit ID for that role's planning queue. Older IDs resolve via `previousUnitMap`. A queue is not a grant.
+2. Read the [module](MODULES.md) and package section. Resolve exact source, line range, surrounding cases and amendments using the returned fields and [source catalog](management/SOURCES.md). Empty leads require investigation. Historical classifications have no live test authority.
+3. Check [ownership and holds](management/COORDINATION.md), [issues and decisions](ISSUES.md), implementation leads and relevant assertions. Read [architecture](engineering/ARCHITECTURE.md), [business invariants](engineering/BUSINESS-INVARIANTS.md), [UI](engineering/FRONTEND.md) and [testing](engineering/TESTING.md) where applicable. Stop before unauthorized activity.
+4. Use [delivery](management/DELIVERY.md) to record evidence. [Automation](management/AUTOMATION.md) explains offline checks, future prerequisites and limits.
+
+## Implementation views
+
+[01 Historical testing](status/01-DONE-TESTED.md) · [02 Pending verification](status/02-DONE-UNTESTED.md) · [03 Partial](status/03-PARTIALLY-IMPLEMENTED.md) · [04 Not started](status/04-NOT-STARTED.md) · [Unresolved](ISSUES.md#unresolved-packages)
+
+## Authority
+
+The [registry](management/PROJECT-STATUS.json) owns local units and evidence joins. Source clauses, [the constitution](../.specify/memory/constitution.md), [policy](delivery-pipeline.md) and cited owner decisions control meaning. Generated navigation never changes them. [Transfer](pospay/handoff/README.md) and historical briefs retain evidence only. The [migration register](management/migration.json), [TODO](management/TODO.json) and [phase report](management/PHASE-04.2.md) document this transition.

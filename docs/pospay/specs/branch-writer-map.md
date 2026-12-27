@@ -1,5 +1,5 @@
 # Station 1.8 — Branch writer map (K10 / R13)
-
+> Scoped source for [BR](../../modules/branches/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Inventory of every writer inserting into the Station 1.8 target tables listed in `docs/pospay/specs/platform-foundation.md` §1.8 (`sales`, `payments`, `refunds`, `stock_movements`, `pos_opening_entries`, `pos_closing_entries`, `purchases`, `purchase_orders`, `stock_transfers`, `held_sales`, `restaurant_orders`, `work_orders`, `appointments`, `day_end_sessions`), mapped from source inspection of `src/`.
 
 For `warehouses` and `pos_profiles` (which gained nullable `branch_id` in Station 1.7 and become `NOT NULL` in Station 1.8), see `docs/pospay/specs/station-1.7-activities-branches.md` §3 and `src/lib/branches/service.ts`.

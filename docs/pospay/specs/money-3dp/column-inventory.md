@@ -1,5 +1,5 @@
 # Column inventory: numeric columns and their 3-decimal targets
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 Station: money-3dp (P0 money foundation). Deliverable of PR 1. See [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md).
 
 ## How this was produced

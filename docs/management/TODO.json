@@ -1,0 +1,567 @@
+[
+ {
+  "id": "042-01",
+  "agent": "Lead",
+  "problem": "Uncommitted baseline",
+  "scopeAndSources": "Git + all files",
+  "dependsOn": null,
+  "objectiveAndActions": "Snapshot and restore samples",
+  "deliverableAndVerification": "inventory.json + before.zip match all SHA256",
+  "status": "VERIFIED",
+  "evidence": "Private recovery before.zip 6449 byte comparisons, 4 extractions, prior ZIP CRC OK"
+ },
+ {
+  "id": "042-02",
+  "agent": "A",
+  "problem": "Scattered sources",
+  "scopeAndSources": "All Markdown and config",
+  "dependsOn": "01",
+  "objectiveAndActions": "Map consumers and destinations",
+  "deliverableAndVerification": "Account for every initial path in migration.json",
+  "status": "VERIFIED",
+  "evidence": "migration.json covers 1107 original Markdown paths. A verified the recovery inventory."
+ },
+ {
+  "id": "042-03",
+  "agent": "B",
+  "problem": "Source drift",
+  "scopeAndSources": "specs, .specify, Spec Kit, legacy contracts",
+  "dependsOn": "01",
+  "objectiveAndActions": "Check clauses, IDs and tooling",
+  "deliverableAndVerification": "Source hashes + per-source coverage",
+  "status": "PARTIAL",
+  "evidence": "All 7122 source records inspected computationally, including secondary spans. See REVIEW-042.json evidencePass for individual examples across 36 stations. 2104 source relationships, 338 criteria with section context only. No blanket implementation certification.",
+  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence."
+ },
+ {
+  "id": "042-04",
+  "agent": "C",
+  "problem": "Hidden legacy obligations",
+  "scopeAndSources": "docs/pospay, reorganization-discovery",
+  "dependsOn": "01",
+  "objectiveAndActions": "Separate evidence, runbooks and obsolete navigation",
+  "deliverableAndVerification": "Destination or explicit protection for each",
+  "status": "VERIFIED",
+  "evidence": "130/130 docs/pospay sources including the retired roster accounted for. 48 owner journeys, all 17 retired discovery records and all 550 historical document rows reconciled. Two large discovery tables used targeted reading plus complete record comparison. No historical pass or roster promoted.",
+  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence."
+ },
+ {
+  "id": "042-05",
+  "agent": "D",
+  "problem": "Fragmented packages",
+  "scopeAndSources": "docs/modules + src",
+  "dependsOn": "01",
+  "objectiveAndActions": "Trace packages and regenerate module views",
+  "deliverableAndVerification": "All 52 and 71 resolve to code or explicit investigation",
+  "status": "VERIFIED",
+  "evidence": "52 module pages and 23 larger queue pages generated. Each module has a selected source trace, not full implementation proof."
+ },
+ {
+  "id": "042-06",
+  "agent": "E",
+  "problem": "Competing instructions",
+  "scopeAndSources": "Root and hidden agent trees",
+  "dependsOn": "01",
+  "objectiveAndActions": "Check consumers and simplify entry points",
+  "deliverableAndVerification": "Binding gates retained and UI copies match",
+  "status": "VERIFIED",
+  "evidence": "16 unused adapters retired. 14 entry points. UI mirror and 7 Spec Kit entry checks passed."
+ },
+ {
+  "id": "042-07",
+  "agent": "F",
+  "problem": "Redundant records",
+  "scopeAndSources": "Management and category docs",
+  "dependsOn": "01",
+  "objectiveAndActions": "Consolidate tools, roles and generated views",
+  "deliverableAndVerification": "Seven role contexts and four categories resolve",
+  "status": "VERIFIED",
+  "evidence": "All seven role queues and four category projections verified. F scope overrun corrected by coordinator."
+ },
+ {
+  "id": "042-08",
+  "agent": "G",
+  "problem": "Overbroad batches",
+  "scopeAndSources": "925 units, source clauses, INF",
+  "dependsOn": "03",
+  "objectiveAndActions": "Split, reprioritize, repair prerequisites",
+  "deliverableAndVerification": "Acyclic units, closure and mapped gaps",
+  "status": "VERIFIED",
+  "evidence": "Local planning scope only. 925 seeds including 889 flagged, 2175 successor units, 6118 edges with full topological traversal, 54 split groups and 131 original role corrections. 031 family references resolved. Outstanding source qualifications remain assigned for investigation. No approval or live eligibility.",
+  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence."
+ },
+ {
+  "id": "042-09",
+  "agent": "H",
+  "problem": "Unclear verification",
+  "scopeAndSources": "Engineering, test sources, policy",
+  "dependsOn": "03",
+  "objectiveAndActions": "Trace constraints and test intents",
+  "deliverableAndVerification": "Test inventory and engineering guidance",
+  "status": "PARTIAL",
+  "evidence": "1827 complete file inputs, 14105 declarations, 66278 expect expressions. 68 declarations without resolved matchers have specific dispositions. Static review and selected deep reads do not constitute independent semantic proof for every assertion.",
+  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence."
+ },
+ {
+  "id": "042-10",
+  "agent": "Lead",
+  "problem": "Parallel roots",
+  "scopeAndSources": "All migrated paths",
+  "dependsOn": "02–09",
+  "objectiveAndActions": "Check, migrate, retire and recheck",
+  "deliverableAndVerification": "Valid local tools, links and recovery",
+  "status": "VERIFIED",
+  "evidence": "Pre-removal graph and hash checks, derived views, offline schema, synthetic fixture, bridge and replay checks passed."
+ },
+ {
+  "id": "042-11",
+  "agent": "I",
+  "problem": "Independent challenge",
+  "scopeAndSources": "Final tree",
+  "dependsOn": "10",
+  "objectiveAndActions": "Read-only evidence review and repair",
+  "deliverableAndVerification": "Findings resolved or escalated",
+  "status": "VERIFIED",
+  "evidence": "Independent I checked all 6449 archived paths, 1146 registered items and 5303 untouched entries. Five nonblocking findings addressed. Structural review only.",
+  "continuation": "Additional structural review completed before final graph adjustments. Findings M1 and M2 addressed in migration.json continuation. Final checks by lead."
+ },
+ {
+  "id": "042-12",
+  "agent": "Lead",
+  "problem": "Release uncertainty",
+  "scopeAndSources": "Git, register and checks",
+  "dependsOn": "11",
+  "objectiveAndActions": "Reconcile counts and limitations",
+  "deliverableAndVerification": "Completion report with explicit readiness",
+  "status": "VERIFIED",
+  "evidence": "PHASE-04.2.md and migration.json. Isolated HEAD, all added paths, exact tracked and untracked state, 554 Markdown and no graph errors. Phase remains PARTIAL.",
+  "continuation": "Updated report, corrected format P04.2, one new permanent audit index. Follow the latest section in PHASE-04.2.md."
+ },
+ {
+  "id": "042-13",
+  "agent": "Lead + read-only research",
+  "dependsOn": "042-12",
+  "scopeAndSources": "Historical document and role registry",
+  "objectiveAndActions": "Reconcile prior receipts, instructions, seven queues and original identifiers",
+  "deliverableAndVerification": "validated scope, preserved source and graph",
+  "definitionOfDone": "Verify and retain evidence of validated scope, preserved source and graph",
+  "status": "VERIFIED",
+  "evidence": "Historical role/graph reconciliation only. prepare.py and verify.py passed 2175 units, 7122 source rows and 1827 suites. 042-03/09 retain semantic gaps."
+ },
+ {
+  "id": "043-01",
+  "agent": "Lead",
+  "dependsOn": "042-12",
+  "scopeAndSources": "Git and release reservations",
+  "objectiveAndActions": "Check actual branch tips, active work, overlaps and deployment boundary",
+  "deliverableAndVerification": "pinned Git and reported ownership evidence",
+  "definitionOfDone": "Verify and retain evidence of pinned Git and reported ownership evidence",
+  "status": "VERIFIED",
+  "evidence": "2026-12-27 main 1209ff84, master local only at b4dd35bf on intake. See COORDINATION.md for frozen rows. CI and Dokploy runbook name main. Hosting runtime not directly inspected."
+ },
+ {
+  "id": "043-02",
+  "agent": "Lead",
+  "dependsOn": "043-01",
+  "scopeAndSources": "Isolated master and pospay",
+  "objectiveAndActions": "Verify target, exclude local data, review and commit authorized baseline",
+  "deliverableAndVerification": "reproducible clean baseline with no private artifacts",
+  "definitionOfDone": "Verify and retain evidence of reproducible clean baseline with no private artifacts",
+  "status": "IN_PROGRESS",
+  "evidence": "Reviewed the incoming snapshot, archived the 185 nondeleted paths privately, filtered private locations. Local-only pospay remote configured for owner-selected target. No approval inferred for new tooling."
+ },
+ {
+  "id": "043-03",
+  "agent": "Lead",
+  "dependsOn": "043-02",
+  "scopeAndSources": "Approved publication",
+  "objectiveAndActions": "Verify remote collision and deployment rules before ordinary push",
+  "deliverableAndVerification": "remote master matching local target without main mutation",
+  "definitionOfDone": "Verify and retain evidence of remote master matching local target without main mutation",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "043-04",
+  "agent": "Lead",
+  "dependsOn": "043-02",
+  "scopeAndSources": "Local execution checkouts",
+  "objectiveAndActions": "Provision and inspect seven distinct role branches with the approved root",
+  "deliverableAndVerification": "HEAD, role, queue and isolation check in every worktree",
+  "definitionOfDone": "Verify and retain evidence of HEAD, role, queue and isolation check in every worktree",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "043-05",
+  "agent": "Lead",
+  "dependsOn": "043-04",
+  "scopeAndSources": "PR and ownership rules",
+  "objectiveAndActions": "Bind branch and task creation to admission and reservations",
+  "deliverableAndVerification": "wrong base, dirty tree and unauthorized branch refused",
+  "definitionOfDone": "Verify and retain evidence of wrong base, dirty tree and unauthorized branch refused",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-01",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "043-02"
+  ],
+  "scopeAndSources": "Capture canonical scope",
+  "objectiveAndActions": "Implement and challenge Capture canonical scope using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
+  "definitionOfDone": "Verify and retain evidence of All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-02",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-01"
+  ],
+  "scopeAndSources": "Version identity map",
+  "objectiveAndActions": "Implement and challenge Version identity map using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Stable external node and local ID stay bijective across split, rename, conflict and restore",
+  "definitionOfDone": "Verify and retain evidence of Stable external node and local ID stay bijective across split, rename, conflict and restore",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-03",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-02"
+  ],
+  "scopeAndSources": "Project field adapter",
+  "objectiveAndActions": "Implement and challenge Project field adapter using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Private sandbox schema, seven role views and gate fields reconcile to an authorized export",
+  "definitionOfDone": "Verify and retain evidence of Private sandbox schema, seven role views and gate fields reconcile to an authorized export",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-04",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-02"
+  ],
+  "scopeAndSources": "Issue publisher",
+  "objectiveAndActions": "Implement and challenge Issue publisher using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Timeout plus replay yields exactly one redacted issue, unknown outcome quarantined",
+  "definitionOfDone": "Verify and retain evidence of Timeout plus replay yields exactly one redacted issue, unknown outcome quarantined",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-05",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-03",
+   "INF-04"
+  ],
+  "scopeAndSources": "Outbox and reconciliation",
+  "objectiveAndActions": "Implement and challenge Outbox and reconciliation using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Replay a partial remote write without duplicate IDs, detect concurrent edits",
+  "definitionOfDone": "Verify and retain evidence of Replay a partial remote write without duplicate IDs, detect concurrent edits",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-06",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-01"
+  ],
+  "scopeAndSources": "Persistent state",
+  "objectiveAndActions": "Implement and challenge Persistent state using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Atomic transitions survive crashes and restore an ordered version history",
+  "definitionOfDone": "Verify and retain evidence of Atomic transitions survive crashes and restore an ordered version history",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-07",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-06"
+  ],
+  "scopeAndSources": "Identity and permissions",
+  "objectiveAndActions": "Implement and challenge Identity and permissions using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Reject foreign role, revoked grant, expired session and unauthorized writes",
+  "definitionOfDone": "Verify and retain evidence of Reject foreign role, revoked grant, expired session and unauthorized writes",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-08",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-06",
+   "INF-07"
+  ],
+  "scopeAndSources": "Atomic claim",
+  "objectiveAndActions": "Implement and challenge Atomic claim using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Two competing workers produce exactly one lease and one rejection",
+  "definitionOfDone": "Verify and retain evidence of Two competing workers produce exactly one lease and one rejection",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-09",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-08"
+  ],
+  "scopeAndSources": "File and domain exclusion",
+  "objectiveAndActions": "Implement and challenge File and domain exclusion using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Normalize case, parents, aliases and shared domains and deny conflicting writes atomically",
+  "definitionOfDone": "Verify and retain evidence of Normalize case, parents, aliases and shared domains and deny conflicting writes atomically",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-10",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-09"
+  ],
+  "scopeAndSources": "Migration lease",
+  "objectiveAndActions": "Implement and challenge Migration lease using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "One PM-issued journal, SQL and snapshot family, refuse reserved or applied numbers",
+  "definitionOfDone": "Verify and retain evidence of One PM-issued journal, SQL and snapshot family, refuse reserved or applied numbers",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-11",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-09",
+   "INF-10"
+  ],
+  "scopeAndSources": "Conflict-aware selection",
+  "objectiveAndActions": "Implement and challenge Conflict-aware selection using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Bridge and claim agree under contention, skip conflicting READY units and recheck atomically",
+  "definitionOfDone": "Verify and retain evidence of Bridge and claim agree under contention, skip conflicting READY units and recheck atomically",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-12",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-08"
+  ],
+  "scopeAndSources": "Renewal and fencing",
+  "objectiveAndActions": "Implement and challenge Renewal and fencing using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Missed heartbeat parks writer, stale token cannot publish after reassignment",
+  "definitionOfDone": "Verify and retain evidence of Missed heartbeat parks writer, stale token cannot publish after reassignment",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-13",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-12"
+  ],
+  "scopeAndSources": "Recovery",
+  "objectiveAndActions": "Implement and challenge Recovery using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Restore durable checkpoint with PM reconciliation, preserve dirty tree on interrupted write",
+  "definitionOfDone": "Verify and retain evidence of Restore durable checkpoint with PM reconciliation, preserve dirty tree on interrupted write",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-14",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-05",
+   "INF-07",
+   "INF-11",
+   "INF-12"
+  ],
+  "scopeAndSources": "Authenticated MCP",
+  "objectiveAndActions": "Implement and challenge Authenticated MCP using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Authorized clients read scoped data, deny unauthorized mutation and audit revoked access",
+  "definitionOfDone": "Verify and retain evidence of Authorized clients read scoped data, deny unauthorized mutation and audit revoked access",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-15",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-06",
+   "INF-07"
+  ],
+  "scopeAndSources": "Audit log",
+  "objectiveAndActions": "Implement and challenge Audit log using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Record ordered actor, version, correlation, decision and evidence without secrets and detect tampering",
+  "definitionOfDone": "Verify and retain evidence of Record ordered actor, version, correlation, decision and evidence without secrets and detect tampering",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-16",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-05",
+   "INF-15"
+  ],
+  "scopeAndSources": "Retry and quotas",
+  "objectiveAndActions": "Implement and challenge Retry and quotas using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Respect Retry-After, bounded retries and quarantine ambiguous writes under injected faults",
+  "definitionOfDone": "Verify and retain evidence of Respect Retry-After, bounded retries and quarantine ambiguous writes under injected faults",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-17",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-07",
+   "INF-15"
+  ],
+  "scopeAndSources": "Budget admission",
+  "objectiveAndActions": "Implement and challenge Budget admission using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Refuse excess concurrency, spend, tokens and unapproved provider before invocation",
+  "definitionOfDone": "Verify and retain evidence of Refuse excess concurrency, spend, tokens and unapproved provider before invocation",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-18",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-13",
+   "INF-14",
+   "INF-16",
+   "INF-17"
+  ],
+  "scopeAndSources": "Isolated runner",
+  "objectiveAndActions": "Implement and challenge Isolated runner using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "One granted unit per worker on a verified checkout, no ambient authority or second writer",
+  "definitionOfDone": "Verify and retain evidence of One granted unit per worker on a verified checkout, no ambient authority or second writer",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-19",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-18"
+  ],
+  "scopeAndSources": "Pause and cancellation",
+  "objectiveAndActions": "Implement and challenge Pause and cancellation using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Drain safely on cancel, resume explicitly with fencing after a crash",
+  "definitionOfDone": "Verify and retain evidence of Drain safely on cancel, resume explicitly with fencing after a crash",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-20",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-18"
+  ],
+  "scopeAndSources": "Independent review",
+  "objectiveAndActions": "Implement and challenge Independent review using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Refuse self or family collision, carry three rounds across handoff and block a fourth",
+  "definitionOfDone": "Verify and retain evidence of Refuse self or family collision, carry three rounds across handoff and block a fourth",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-21",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-20"
+  ],
+  "scopeAndSources": "Test handoff",
+  "objectiveAndActions": "Implement and challenge Test handoff using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Independent author records the scoped failing and passing candidate with exact SHA",
+  "definitionOfDone": "Verify and retain evidence of Independent author records the scoped failing and passing candidate with exact SHA",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-22",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-21"
+  ],
+  "scopeAndSources": "Defect cycle",
+  "objectiveAndActions": "Implement and challenge Defect cycle using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Failed test produces reproducible NEEDS FIX and independent retest, no self-closure",
+  "definitionOfDone": "Verify and retain evidence of Failed test produces reproducible NEEDS FIX and independent retest, no self-closure",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-23",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-20",
+   "INF-22"
+  ],
+  "scopeAndSources": "PR and CI adapter",
+  "objectiveAndActions": "Implement and challenge PR and CI adapter using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Stale head, missed gate, unresolved finding, wrong remote and production trigger each prevent delivery",
+  "definitionOfDone": "Verify and retain evidence of Stale head, missed gate, unresolved finding, wrong remote and production trigger each prevent delivery",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-24",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-19",
+   "INF-23"
+  ],
+  "scopeAndSources": "Recovery rehearsal",
+  "objectiveAndActions": "Implement and challenge Recovery rehearsal using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Simulate outage, lease expiry and partial delivery, reconcile state with zero duplicate effects",
+  "definitionOfDone": "Verify and retain evidence of Simulate outage, lease expiry and partial delivery, reconcile state with zero duplicate effects",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "INF-25",
+  "agent": "Lead + bounded contributors",
+  "dependsOn": [
+   "INF-24"
+  ],
+  "scopeAndSources": "Controlled pilot",
+  "objectiveAndActions": "Implement and challenge Controlled pilot using the exact canonical unit and isolated fixtures.",
+  "deliverableAndVerification": "Separate approval, one low-risk path through failed verification, fix, retest and audited closure",
+  "definitionOfDone": "Verify and retain evidence of Separate approval, one low-risk path through failed verification, fix, retest and audited closure",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "044-VERIFY",
+  "agent": "Independent review and lead",
+  "dependsOn": "INF-24",
+  "scopeAndSources": "Management infrastructure",
+  "objectiveAndActions": "Review risk, correct findings and recheck offline and authorized integrations separately",
+  "deliverableAndVerification": "evidence by capability and remaining gates",
+  "definitionOfDone": "Verify and retain evidence of evidence by capability and remaining gates",
+  "status": "PENDING",
+  "evidence": null
+ },
+ {
+  "id": "045-PREP",
+  "agent": "Lead",
+  "dependsOn": "044-VERIFY",
+  "scopeAndSources": "Unlaunched pilot",
+  "objectiveAndActions": "Select a bounded task with review, testing, recovery and owner checkpoint",
+  "deliverableAndVerification": "complete pilot brief without admission or launches",
+  "definitionOfDone": "Verify and retain evidence of complete pilot brief without admission or launches",
+  "status": "PENDING",
+  "evidence": null
+ }
+]

@@ -1,5 +1,5 @@
 # F3: shift expected cash counts the money actually kept
-
+> Scoped source for [POS](../../modules/register/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Follow-up F3 of `docs/pospay/specs/money-3dp/follow-ups.md`.
 
 Owner decision, 2026-12-05 (card, recommended option): expected cash per payment method is the money

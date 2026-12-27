@@ -1,5 +1,5 @@
 # Allowlist: the two-decimal money sites that stay
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 The money module (`src/lib/money`) rounds every amount at the currency's decimals
 (three for KWD, BHD and OMR, two for the rest). This file lists every place where a
 two-decimal money value, a `ROUND(..., 2)` or a `0.01` tolerance is kept on purpose,

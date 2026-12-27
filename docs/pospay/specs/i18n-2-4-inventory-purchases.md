@@ -1,5 +1,5 @@
 # Station 2.4 — Inventory and purchasing in Arabic and English (spec delta)
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 **Draft 2026-12-10.** Inherits every rule of `i18n-foundation.md` and `i18n-2-3-sales-pos.md` (English is a regression contract, ICU plurals, logical classes, `<bdi dir="ltr">` for codes, stable API values, formatting untouched until 2.7, responsive rules at 390/820/1024/1440 RTL+LTR). This delta lists only what is new. `T` = `src/app/c/[slug]`, `D` = `src/app/(dashboard)`, `C` = `src/components`.
 
 ## Goal

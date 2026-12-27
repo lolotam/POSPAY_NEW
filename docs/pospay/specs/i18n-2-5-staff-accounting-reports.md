@@ -1,5 +1,5 @@
 # Station 2.5 — Staff, accounting and reports in Arabic and English
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 **Stage 2 station spec · 2026-12-10 · Tier: light**
 
 ## Goal

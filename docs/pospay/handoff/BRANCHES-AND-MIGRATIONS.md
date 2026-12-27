@@ -1,5 +1,5 @@
 # Recovery ledger and migration queue
-
+> Transfer evidence only. Retain recovery restrictions. Do not dispatch from this historical queue. Use [the independent workspace register](../../management/COORDINATION.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [First actions](NEXT-ACTIONS.md)
 
 **As of 2026-12-21.** Source `main` and the local tracking ref both pointed to `073217ebf7630c732bbaa5e9e97dcef200610f1c` before this documentation change. Historical local hashes identify checkpoints on the outgoing machine, **not fetchable promises**. Do not confuse an old commit on `main` with the uncommitted changes sitting on top of it.

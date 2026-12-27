@@ -1,5 +1,5 @@
 # P2.4a implementation spec — remaining UI parts on ui-sdk
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## Summary
 
 One PR, one retained UI part per commit, no caller edits. **All four select migrations are `STOP - needs decision`.** Their callback signatures can be preserved inside the existing files. The installed SDK changes observable keyboard behavior in each case. The decisions below identify exactly what the owner would be accepting. The other parts and the deletion commit can proceed independently.

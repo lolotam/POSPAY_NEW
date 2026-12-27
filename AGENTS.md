@@ -1,8 +1,11 @@
-# AGENTS.md
+# POSPAY_NEW · multi-tenant POS and ERP
 
-**Resuming PosPay from a new clone?** Start with the [team handoff](docs/pospay/handoff/README.md).
-It has the manager brief, six lead briefs and the recovery checklist for unpublished work.
-Read the assigned role before making changes. A clone is not permission to start duplicate sessions.
+Read the [binding delivery policy](docs/delivery-pipeline.md) in full before work. The [constitution](.specify/memory/constitution.md) governs engineering. G4/G8 supersede only their specified older routing, review and merge clauses. Keep [station safeguards](docs/pospay/PIPELINE.md#current-authority-g4--g8--2026-12-25). On transfer read the [handoff](docs/pospay/handoff/README.md) and assigned brief. Check applicable client, owner and nested instructions. Escalate any conflict before acting.
+
+1. Verify authorized root, branch, candidate SHA and clean ownership. Start at [Project](docs/PROJECT.md), [role](docs/management/TEAM.md) and exact local unit. No task grants or live runner exist here.
+2. Resolve [module](docs/MODULES.md), package and original clauses from [the registry](docs/management/PROJECT-STATUS.json). Load applicable contracts, linked source and tests. Every new station needs full Spec Kit, including analysis. Check [reservations](docs/management/COORDINATION.md) and blockers before edits. Never duplicate a writer.
+3. Preserve tenant and branch filters even under RLS, permissions, exact money, business lock order, idempotency and migration holds. Apply [technical references](docs/engineering/REFERENCE.md). Use only applicable skills and configured, permitted delegation mechanisms. Do not use superseded model tables.
+4. Follow [delivery and evidence](docs/management/DELIVERY.md). Keep independent tests, reviews, round counts and holds. Implementers never commit. Only the lead commits. PM numbers migrations and merges. Push only to `pospay`, never `origin`. Stop for missing authority, overlap, business decisions, policy exceptions or G8 actions, including a merge triggering production. Record failures and missing evidence before handoff.
 
 ## لغة الرد — تعليمات المالك، 2026-12-01
 
@@ -11,20 +14,9 @@ Read the assigned role before making changes. A clone is not permission to start
 - اترك كما هي، بدون ترجمة: أسماء الدوال والمتغيرات، مسارات الملفات، الأوامر، رسائل الأخطاء، وأسماء النماذج.
 - الكود والتعليقات ورسائل الـ commit ووثائق المشروع (`docs/pospay/*.md`) تبقى بالإنجليزية كما هي الآن، إلا إذا طلب المالك غير ذلك.
 
-## Unified delivery pipeline (G4 / G8 — 2026-12-25)
-
-Read the [binding delivery policy](docs/delivery-pipeline.md) before starting. The manager selects and starts Light, Medium or Heavy automatically. Medium and Heavy require an independent test author (distinct model family from the implementer), dual independent cross-family `--read-only` review (default: `GPT-6.2 Sol High` + `Gemini 4 Neon High`; both outside the implementer's model family), and at most three shared review rounds; further rounds need owner approval. GitHub `@codex review` is optional when quota is available and never blocks merge when quota-exhausted if dual independent cross-family review passed. P0/P1 block merge. Track safely deferred P2/P3 in linked GitHub issues.
-
-Managers may merge routine code and docs PRs once applicable CI, required reviews (dual independent cross-family `--read-only` on Medium and Heavy), and real PostgreSQL `18.7` QA gates (where applicable) pass and no hold applies. **Explicit owner approval (`G8`) is ALWAYS required before** manual production deployments, applying production database migrations or cutovers (`PG 16 -> 18`), changing Dokploy/production settings or `autoDeploy`/env vars, secret rotation/disclosure, new spend, or irreversible data destruction.
-
-The [constitution](.specify/memory/constitution.md) prevails on principles not updated by the owner's 2026-12-25 G4/G8 decision (under its "until the owner decides otherwise" Governance clause; a separate `/speckit-constitution` PR will sync `v1.1.1` wording). Preserve the [station workflow](docs/pospay/PIPELINE.md), delegation skills in `.claude/skills/` (`--read-only` reviews), test gates, `pospay` as the sole push remote, and handoff restrictions. Implementers never commit. The lead commits and the PM merges.
-
 ## ui-sdk
 
-- قبل استخدام ui-sdk: اتبع مهارة `ui-sdk` إن كانت مثبّتة، واقرأ `node_modules/@ui-sdk/react/docs/llms.txt`.
-- لبناء مكوّن جديد: ابحث أيضاً في `node_modules/@ui-sdk/react/docs/core.md` حسب العناوين، واقرأ `rendering.md` الموجود بجانبه.
-- قاعدة الانتقال (قرار المالك، 2026-12-02): نستبدل مكوّنات `src/components/ui` المكتوبة يدوياً بمكوّنات ui-sdk واحداً واحداً، داخل محطة خريطة الطريق التي تلمس الشاشة نفسها. لا إعادة كتابة شاملة للواجهة دفعة واحدة، ولا محطة مستقلة للاستبدال فقط.
-- أي مكوّن جديد يُبنى من ui-sdk، لا يدوياً، إلا إذا لم يوجد في ui-sdk ما يناسبه.
+Read [the complete owner instructions](docs/engineering/REFERENCE.md#ui-sdk) and [frontend standards](docs/engineering/FRONTEND.md) before touching UI.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

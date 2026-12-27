@@ -1,5 +1,5 @@
-﻿# Station 1.8 — Operations tied to the branch
-
+# Station 1.8 — Operations tied to the branch
+> Scoped source for [BR](../../modules/branches/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## 1. Delivery contract
 
 A posted operation carries the branch where it happened. A payment against an old invoice inherits the invoice branch. Moving a register tomorrow cannot change yesterday's shift, sale, payment or stock ledger. A transfer has two independently stored endpoints.

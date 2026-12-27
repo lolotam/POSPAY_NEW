@@ -1,5 +1,5 @@
 # 06 · Inventory and customers — stage 6
-
+> Transfer evidence only. Retain recovery restrictions. Do not dispatch from this historical queue. Use [the independent workspace register](../../management/COORDINATION.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [Recovery ledger](BRANCHES-AND-MIGRATIONS.md) · [Units spec](../../../specs/018-units-of-measure/spec.md) · [Units tasks](../../../specs/018-units-of-measure/tasks.md)
 
 **Own:** inventory quantities, units, reservations, physical stock movements, cost and customer policy. Keep a single active writer for this area. The old desktop handover and CLI lead are not two independent assignments.

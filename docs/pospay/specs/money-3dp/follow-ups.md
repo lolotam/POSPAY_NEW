@@ -1,5 +1,5 @@
 # Money-3dp follow-up tasks
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 Found while writing the PR 5 money correctness tests (2026-12-04). The owner decided to track them as separate follow-up tasks; none is fixed by Task-1.
 
 | # | Issue | Where | Why it is separate |

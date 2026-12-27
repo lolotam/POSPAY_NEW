@@ -1,5 +1,5 @@
 # Station 3.4 — Split payment at the POS
-
+> Scoped source for [PAY](../../modules/payments/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: approved by the owner on 2026-12-10. Migration slot: `0149`.
 
 One sale can be paid with several tenders (cash, card, KNET, gift cards) from the same POS payment screen. Each tender shows under its own method in the shift and in the reports.

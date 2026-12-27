@@ -1,5 +1,5 @@
 # Research: money-3dp
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 Phase 0 of the plan. Measured on branch `feat/money-3dp` at commit `40c84c0` (= `pospay/main`), 2026-12-03.
 Nothing was run against a database and no migration was executed; database findings come from reading
 `src/lib/db/schema.ts` and the SQL in `drizzle/`.

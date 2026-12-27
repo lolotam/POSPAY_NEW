@@ -1,5 +1,5 @@
 # Contract: shared money module (`src/lib/money`)
-
+> Scoped source for [MONEY](../../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../../management/PROJECT-STATUS.json).
 Public API that PR 3 must deliver. It is the only place that rounds, adds, multiplies, compares, parses or
 formats money. The internal representation is `bigint` minor units (owner decision 2, 2026-12-03);
 the contract below does not expose it, so it holds for either choice.

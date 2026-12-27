@@ -1,0 +1,48 @@
+# 02 · DONE-UNTESTED
+[Modules](../MODULES.md) · [Unresolved and blocked](../ISSUES.md)
+Generated classification, never release approval. Historical runs need independent verification on the candidate.
+
+- [ID](../modules/identity/README.md#id) · Handle sign-in and uniform recovery acknowledgement without coupling visible response to email delivery. · T2
+- [ACC](../modules/accounts/README.md#acc) · Keep the person, selected company and available memberships consistent during transfer and invitation. · T2
+- [ORG](../modules/companies/README.md#org) · Initialize business-specific company settings, currency and tenant-scoped preferences. · T2
+- [BR](../modules/branches/README.md#br) · Resolve effective branch access when a user switches locations or a shared row is consumed. · T2
+- [ACL](../modules/permissions/README.md#acl) · Apply effective grants, including revocation, at screen and write boundaries. · T2
+- [ADMIN](../modules/platform/README.md#admin) · Separate system-operator actions and tenant lifecycle operations from customer company routes. · T2
+- [BILL](../modules/billing/README.md#bill) · Tie plan usage and wallet updates to one accepted subscription transaction. · T2
+- [POS](../modules/register/README.md#pos) · Reconcile opening cash, cart actions and closing totals by cashier and trading day. · T2
+- [SALE](../modules/sales/README.md#sale) · Commit invoice lines and tender effects once, then respect original limits on later collection or refund. · T2
+- [RET](../modules/sales/README.md#ret) · Commit invoice lines and tender effects once, then respect original limits on later collection or refund. · T2
+- [PAY](../modules/payments/README.md#pay) · Bind terminal and split payments to a sale and distinguish provider callbacks from local capture. · T2
+- [CUS](../modules/customers/README.md#cus) · Maintain scoped customer identity, editing and transaction history through duplicate handling. · T2
+- [LOY](../modules/loyalty/README.md#loy) · Redeem points and gift balances once and reverse the original allocation on cancellation. · T2
+- [STOCK](../modules/inventory/README.md#stock) · Reconcile physical balances with transfers, counts, batch allocations, waste and opening cutover. · T2
+- [WH](../modules/warehouses/README.md#wh) · Bind the allowed warehouse and stock position to branch transfer and receiving actions. · T2
+- [SUP](../modules/suppliers/README.md#sup) · Carry validated terms and requisition lines into a scoped supplier purchase. · T2
+- [GL](../modules/accounting/README.md#gl) · Reconcile sale and refund vouchers to line costs, posting configuration and the period close. · T2
+- [MONEY](../modules/money/README.md#money) · Keep currency scale, rounding and residuals consistent from entry to persistence and display. · T2
+- [REST](../modules/restaurant/README.md#rest) · Keep the saved bill consistent through seating, service charge, split, kitchen edits and settlement. · T2
+- [SPLIT](../modules/restaurant/README.md#split) · Keep the saved bill consistent through seating, service charge, split, kitchen edits and settlement. · T2
+- [FEE](../modules/restaurant/README.md#fee) · Keep the saved bill consistent through seating, service charge, split, kitchen edits and settlement. · T2
+- [KDS](../modules/kitchen/README.md#kds) · Preserve preparation state, routing, claim ownership and corrections while station activation is held. · T2
+- [PRINT](../modules/printing/README.md#print) · Distinguish original claims from copies across receipt, label and kitchen printing. · T2
+- [DISPLAY](../modules/customer-display/README.md#display) · Present a minimal public pickup state and revoke or reassign a paired device safely. · T2
+- [OFF](../modules/offline/README.md#off) · Recover device actions once, preserve cashier evidence and distinguish handoff from physical printing. · T2
+- [DEL](../modules/delivery/README.md#del) · Quote delivery by branch, time and area while keeping ordinary and external settlement distinct. · T2
+- [SALON](../modules/salon/README.md#salon) · Reconcile staff statements with booking, deposit, attendance and payroll evidence across a salon day. · T2
+- [BOOK](../modules/appointments/README.md#book) · Reserve eligible staff time and account for waitlist offers, deposits, disputes and no-shows. · T2
+- [COMM](../modules/commissions/README.md#comm) · Tie performer allocation to the original line, reversal fraction and eventual payout. · T2
+- [DEP](../modules/appointments/README.md#dep) · Reserve eligible staff time and account for waitlist offers, deposits, disputes and no-shows. · T2
+- [HR](../modules/staff/README.md#hr) · Protect employee profiles, document versions, quota and expiry actions. · T2
+- [ATT](../modules/attendance/README.md#att) · Connect rolling QR and location evidence to authorized punches, corrections and shift dates. · T2
+- [LEAVE](../modules/leave/README.md#leave) · Keep approvals, cancellation and worked minutes consistent across rosters and closed payroll. · T2
+- [PAYROLL](../modules/payroll/README.md#payroll) · Translate approved attendance, leave and commissions into a controlled monthly slip and posting. · T2
+- [SALQA](../modules/salon/README.md#salqa) · Collect reproducible booking, shift, deposit, payroll and device acceptance records. · T2
+- [AUTO](../modules/workshop/README.md#auto) · Carry inspections, estimates, parts and accepted work orders into a scoped invoice. · T2
+- [DEAL](../modules/dealership/README.md#deal) · Follow allocated vehicles, trade-ins and down payments through a recorded sale. · T2
+- [MSG](../modules/notifications/README.md#msg) · Deliver messages to the intended company and recipient with traceable retry and opt-out handling. · T2
+- [FILE](../modules/files/README.md#file) · Retain parent scope, privacy and expiry from upload through retrieval and deletion. · T2
+- [WORK](../modules/jobs/README.md#work) · Recover scheduled deposit work and periodic tasks without repeating delivered effects. · T2
+- [DATA](../modules/data-exchange/README.md#data) · Trace source rows through validation and persistence with partial outcomes and safe extracts. · T2
+- [WEB](../modules/public-site/README.md#web) · Expose pricing and contact journeys with localized public metadata. · T2
+- [LAY](../modules/orders/README.md#lay) · Reconcile deferred quantities and customer payments through fulfilment, cancellation or forfeiture. · T2
+- [AUDIT](../modules/audit/README.md#audit) · Trace the actor and company behind changes and comments after scope or record changes. · T2

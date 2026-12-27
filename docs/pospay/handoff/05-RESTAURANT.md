@@ -1,5 +1,5 @@
 # 05 · Restaurant — stage 5
-
+> Transfer evidence only. Retain recovery restrictions. Do not dispatch from this historical queue. Use [the independent workspace register](../../management/COORDINATION.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [Recovery ledger](BRANCHES-AND-MIGRATIONS.md) · [Earlier stage handover](../RESTAURANT_STAGE5_HANDOVER.md)
 
 **Own:** the remaining six stations, POS and Orders integration, kitchen and dispatch behavior, receipts and reporting. Keep the queue moving on independent work when blocked. Assign one writer per file and do not apply old generated drafts as a batch.

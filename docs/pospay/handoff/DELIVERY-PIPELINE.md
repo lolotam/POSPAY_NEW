@@ -1,5 +1,5 @@
 # Delivery process for a receiving team
-
+> Transfer evidence only. Retain recovery restrictions. Do not dispatch from this historical queue. Use [the independent workspace register](../../ISSUES.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [Repository pipeline](../PIPELINE.md) · [Constitution](../../../.specify/memory/constitution.md) · [CI definition](../../../.github/workflows/ci.yml)
 
 ## Reconcile policy before dispatch

@@ -1,5 +1,5 @@
 # Spec: design system, phase 1 (tokens and living preview)
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Station of the visual-identity work. Phase 1 adds the PosPay tokens and a preview page. It does not
 change the look of any existing screen; that is phase 2 and needs the owner's approval of this
 preview first.

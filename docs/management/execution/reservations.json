@@ -1,0 +1,122 @@
+{
+ "enabled": false,
+ "writerPolicy": "exclusive normalized path or shared boundary",
+ "domains": {
+  "Sales commit": [
+   "src/app/api/sales/route.ts",
+   "src/lib/validation/schemas/sales.ts",
+   "src/lib/uom/sale.ts"
+  ],
+  "POS shell": [
+   "src/app/c/[slug]/pos/page.tsx",
+   "src/components/pos/",
+   "src/lib/pos/"
+  ],
+  "DDL and journal": [
+   "src/lib/db/schema.ts",
+   "drizzle/meta/_journal.json",
+   "drizzle/meta/0191_snapshot.json",
+   "drizzle/",
+   "src/lib/db/test-support/"
+  ],
+  "Finance": [
+   "src/lib/accounting/",
+   "src/lib/commissions/",
+   "src/lib/payments/",
+   "src/lib/money/"
+  ],
+  "Stock and holds": [
+   "src/lib/uom/",
+   "src/lib/inventory/",
+   "src/lib/stock/",
+   "src/app/api/held-sales/route.ts",
+   "docs/pospay/LOCK_ORDER.md"
+  ],
+  "Customer exposure": [
+   "src/lib/customers/credit-limit.ts",
+   "src/app/api/customers/route.ts",
+   "src/app/api/vehicle-sales/route.ts"
+  ],
+  "Identity": [
+   "src/lib/auth/",
+   "src/lib/branches/",
+   "src/lib/validation/tenant-references.ts",
+   "src/lib/db/pool.ts"
+  ],
+  "Kitchen": [
+   "src/app/api/restaurant-orders/",
+   "src/app/api/kitchen-orders/",
+   "src/lib/pos/kitchen-stations.ts"
+  ],
+  "Offline commit": [
+   "src/lib/pos/offline/",
+   "src/app/api/pos/offline/sync/route.ts",
+   "src/components/pos/"
+  ],
+  "Presentation": [
+   "messages/ar/",
+   "messages/en/",
+   "src/components/ui/"
+  ],
+  "Operations": [
+   "server.ts",
+   "railway.json",
+   "nixpacks.toml",
+   ".github/workflows/ci.yml"
+  ],
+  "Validation": [
+   "src/lib/validation/schemas/"
+  ]
+ },
+ "frozen": {
+  "018-2S": [
+   "src/lib/sales/loyalty-return.ts",
+   "src/lib/commissions/",
+   "src/lib/uom/__tests__/"
+  ],
+  "022-5A": [
+   "src/app/api/kitchen-orders/",
+   "src/lib/print/",
+   "src/lib/pos/offline/documents.ts"
+  ],
+  "023-1": [
+   "src/lib/db/schema.ts",
+   "drizzle/",
+   "src/lib/db/test-support/",
+   "src/lib/validation/schemas/",
+   "src/lib/pos/delivery-platforms/"
+  ]
+ },
+ "reportedSQL": "0192",
+ "lastCommitted": "0191",
+ "taskHolds": {
+  "018-2S": [
+   "018:T082",
+   "018:T100",
+   "018:T108"
+  ],
+  "022-5A": [
+   "022:T104",
+   "022:T105",
+   "022:T107",
+   "022:T108",
+   "022:T110",
+   "022:T111",
+   "022:T112"
+  ],
+  "023-1": [
+   "023:T004",
+   "023:T005",
+   "023:T006",
+   "023:T007",
+   "023:T008",
+   "023:T009",
+   "023:T010",
+   "023:T011",
+   "023:T013"
+  ]
+ },
+ "plannedPaths": {
+  "src/lib/pos/delivery-platforms/": "Prospective 023-1 namespace, absent at the pin. Retain the overlap fence until PM reconciliation. No implementation or permission implied."
+ }
+}

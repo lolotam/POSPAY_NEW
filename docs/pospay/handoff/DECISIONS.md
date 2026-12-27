@@ -1,5 +1,5 @@
 # Transfer decision register
-
+> Dated decision evidence. Keep each choice within its recorded scope. Use [the independent workspace register](../../ISSUES.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [Delivery process](DELIVERY-PIPELINE.md)
 
 This is a portable summary of decisions needed to resume work, not a copy of the outgoing manager's private logs or blanket authorization. Dates use Kuwait time. Check the station contracts and any later owner decisions before changing behavior.

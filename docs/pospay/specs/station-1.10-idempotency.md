@@ -1,5 +1,5 @@
 # Station 1.10 — idempotent sale, return and payment writes
-
+> Scoped source for [SALE](../../modules/sales/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: station spec, 2026-12-06. Parent spec: `platform-foundation.md` §1.10 and the binding revisions
 R4, R8, R11 and R15 in its §8. Stage-2 plan by Codex `gpt-6.2-astra` (read-only), trimmed by the
 orchestrator after checking the code. Where this file and the parent differ, this file is the

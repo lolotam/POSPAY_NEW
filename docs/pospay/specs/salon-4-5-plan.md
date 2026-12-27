@@ -1,5 +1,5 @@
 # Station 4.5 — Automatic salon commission
-
+> Scoped source for [COMM](../../modules/commissions/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 **Stage 3 revised implementation plan · 2026-12-11 · Read-only**
 
 **Baseline.** Verified against `e375af4ca76f365073cf37d84f61e9c9e43189fd`. Station 1.10 merge `1408cb3a` is an ancestor. The local `pospay/main` reference is eight commits ahead. Refresh the affected paths before assigning a migration number. All eleven owner decisions in §1.1 are binding.

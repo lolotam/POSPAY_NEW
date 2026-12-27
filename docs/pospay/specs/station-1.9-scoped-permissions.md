@@ -1,5 +1,5 @@
 # Station 1.9 — Scoped permissions
-
+> Scoped source for [ACL](../../modules/permissions/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## 1. Delivery contract
 
 A staff member can be limited to some activities or branches of the company. A scoped user sees and changes only

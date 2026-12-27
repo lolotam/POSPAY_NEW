@@ -1,0 +1,276 @@
+{
+ "active": false,
+ "platform": "GitHub Issues + one private ProjectV2",
+ "visibility": "PRIVATE",
+ "scope": "one approved repository only",
+ "fields": {
+  "Execution ID": "TEXT",
+  "Role": [
+   "PM",
+   "D1",
+   "D2",
+   "T1",
+   "T2",
+   "T3",
+   "T4"
+  ],
+  "Status": [
+   "BACKLOG",
+   "READY",
+   "IN PROGRESS",
+   "REVIEW",
+   "TESTING",
+   "VERIFIED",
+   "DONE",
+   "NEEDS FIX",
+   "BLOCKED"
+  ],
+  "Priority": [
+   "P0",
+   "P1",
+   "P2",
+   "P3"
+  ],
+  "Severity": "TEXT",
+  "Module": "TEXT",
+  "Package": "TEXT",
+  "Kind": [
+   "acceptance",
+   "delivery",
+   "evidence",
+   "gap-review",
+   "hold",
+   "investigate",
+   "protect",
+   "release-gate",
+   "test-design",
+   "triage",
+   "verify",
+   "build",
+   "infrastructure"
+  ],
+  "Dependencies": "TEXT",
+  "Gate": "TEXT",
+  "Head": "TEXT",
+  "Run outcome": [
+   "PASSED",
+   "FAILED",
+   "BLOCKED",
+   "NOT_EXECUTED",
+   "INCONCLUSIVE"
+  ],
+  "Agent": "TEXT"
+ },
+ "labels": [
+  "phase04",
+  "bug",
+  "needs-decision",
+  "role-PM",
+  "role-D1",
+  "role-D2",
+  "role-T1",
+  "role-T2",
+  "role-T3",
+  "role-T4",
+  "kind-acceptance",
+  "kind-delivery",
+  "kind-evidence",
+  "kind-gap-review",
+  "kind-hold",
+  "kind-investigate",
+  "kind-protect",
+  "kind-release-gate",
+  "kind-test-design",
+  "kind-triage",
+  "kind-verify",
+  "kind-build",
+  "kind-infrastructure"
+ ],
+ "views": [
+  {
+   "title": "PM",
+   "layout": "table",
+   "where": {
+    "Role": "PM"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "D1",
+   "layout": "table",
+   "where": {
+    "Role": "D1"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "D2",
+   "layout": "table",
+   "where": {
+    "Role": "D2"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "T1",
+   "layout": "table",
+   "where": {
+    "Role": "T1"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "T2",
+   "layout": "table",
+   "where": {
+    "Role": "T2"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "T3",
+   "layout": "table",
+   "where": {
+    "Role": "T3"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "T4",
+   "layout": "table",
+   "where": {
+    "Role": "T4"
+   },
+   "sort": [
+    "Priority",
+    "Execution ID"
+   ]
+  },
+  {
+   "title": "Progress",
+   "layout": "board",
+   "where": {},
+   "groupBy": "Status"
+  },
+  {
+   "title": "Release gates",
+   "layout": "table",
+   "where": {
+    "Kind": "release-gate"
+   },
+   "groupBy": "Gate"
+  },
+  {
+   "title": "Active",
+   "layout": "board",
+   "where": {
+    "Status": [
+     "IN PROGRESS",
+     "REVIEW",
+     "TESTING"
+    ]
+   },
+   "groupBy": "Role"
+  },
+  {
+   "title": "Failed",
+   "layout": "table",
+   "where": {
+    "Status": "NEEDS FIX"
+   },
+   "groupBy": "Package"
+  },
+  {
+   "title": "Dependencies",
+   "layout": "table",
+   "where": {
+    "Dependencies": "nonempty"
+   },
+   "groupBy": "Package"
+  },
+  {
+   "title": "Blocked",
+   "layout": "table",
+   "where": {
+    "Status": "BLOCKED"
+   },
+   "groupBy": "Role"
+  }
+ ],
+ "transitions": {
+  "BACKLOG": [
+   "READY",
+   "BLOCKED"
+  ],
+  "READY": [
+   "IN PROGRESS",
+   "BLOCKED"
+  ],
+  "IN PROGRESS": [
+   "REVIEW",
+   "BLOCKED"
+  ],
+  "REVIEW": [
+   "TESTING",
+   "NEEDS FIX",
+   "BLOCKED"
+  ],
+  "TESTING": [
+   "VERIFIED",
+   "NEEDS FIX",
+   "BLOCKED"
+  ],
+  "VERIFIED": [
+   "DONE",
+   "NEEDS FIX",
+   "BLOCKED"
+  ],
+  "DONE": [
+   "NEEDS FIX"
+  ],
+  "NEEDS FIX": [
+   "IN PROGRESS",
+   "BLOCKED"
+  ],
+  "BLOCKED": [
+   "READY"
+  ]
+ },
+ "automation": [
+  "disable default status completion on closed or merged events",
+  "single coordinator claims after dependency and version check",
+  "failure creates or reopens defect and moves to NEEDS FIX",
+  "reconcile tested and PR heads before verification",
+  "export full inventory before import and reconcile after each write"
+ ],
+ "mapping": {
+  "node": "GitHub issue node ID",
+  "executionId": "Execution ID and hidden body marker",
+  "identity": "local durable operation ledger",
+  "reviewHistory": "redacted review artifact links",
+  "testResults": "run references and latest outcome",
+  "retestHistory": "append-only redacted comments",
+  "pullRequest": "linked PR, no auto-close",
+  "owner": "authorized assignee or Agent field",
+  "reservedFiles": "coordinator lease ledger",
+  "longLists": "repository manifest and issue body by stable ID"
+ }
+}

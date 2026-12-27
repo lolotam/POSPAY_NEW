@@ -1,5 +1,5 @@
 # Data model: money-3dp
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 Derived from [spec.md](./spec.md) and [research.md](./research.md). Types marked D4 or D5 are
 owner decisions of 2026-12-03 (research.md section 2).
 

@@ -1,0 +1,15 @@
+{
+ "mcpServers": {
+  "pospay-preparation": {
+   "command": "<ABSOLUTE_PYTHON>",
+   "args": [
+    "-B",
+    "-X",
+    "utf8",
+    "<ABSOLUTE_PATH_TO_bridge.py>",
+    "--role",
+    "<ROLE>"
+   ]
+  }
+ }
+}

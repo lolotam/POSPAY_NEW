@@ -1,5 +1,5 @@
 # Station 1.7 — activities and branches
-
+> Scoped source for [ORG](../../modules/companies/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## 1. Goal
 
 Give every company a business activity and a main branch from its first committed transaction. The owner can then add sites, group them by activity and assign stock locations and registers in Settings. A warehouse remains a stock location. Its existing user assignments in `user_warehouses` and a register's existing `pos_profiles.warehouse_id` retain their meanings.

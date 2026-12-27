@@ -1,5 +1,5 @@
 # 02 · Operations and deployment
-
+> Transfer evidence only. Retain recovery restrictions. Do not dispatch from this historical queue. Use [the independent workspace register](../../management/COORDINATION.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [Delivery process](DELIVERY-PIPELINE.md)
 
 **Own:** deployment readiness, service health, migration observability, backup and rollback planning. Read the [deployment runbook](../DEPLOY_DOKPLOY.md), [PostgreSQL 18 runbook](../PG18_UPGRADE_RUNBOOK.md) and [constitution](../../../.specify/memory/constitution.md). These are references, not instructions to execute during intake.
