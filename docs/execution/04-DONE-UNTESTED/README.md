@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-اختبار القائم · PM, T2 · 812 routing records · 12 direct or inherited holds · 0 admitted.
+اختبار القائم · PM, T2 · 812 routing records · 12 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Confirm current entry points and required fixtures. Exercise positive, rejected, cross-tenant and failure paths. Route confirmed defects only.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

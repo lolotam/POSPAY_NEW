@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-القبول النهائي · PM, T1, T2, T3, T4 · 10 routing records · 10 direct or inherited holds · 0 admitted.
+القبول النهائي · PM, T1, T2, T3, T4 · 10 routing records · 10 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Collect candidate evidence, open risks and owner approvals. Verify ten exits individually, UAT and recovery. Preserve G8.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/attendance/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/my/attendance/route.ts](../../../../src/app/api/my/attendanc
 
 Data · attendance_areas, attendance_occurrences, attendance_past_corrections, attendance_past_grants, attendance_policies, attendance_qr_settings, attendance_rate_limits, attendance_records, attendance_shift_definitions, attendance_window_consumptions · history 0170_salon_qr_attendance, 0174_salon_attendance_controls. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · —. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · src/app/api/__tests__/salary-slip-pdf.pglite.test.ts ('passed', {'passed': 15})
 

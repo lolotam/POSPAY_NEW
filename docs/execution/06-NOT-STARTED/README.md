@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-تطوير جديد · D2, PM, T4 · 280 routing records · 97 direct or inherited holds · 0 admitted.
+تطوير جديد · D2, PM, T4 · 280 routing records · 97 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Require approved original contract, analysis, slots and ownership. Prepare isolated failure cases before business logic. Integrate shared writers one at a time.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

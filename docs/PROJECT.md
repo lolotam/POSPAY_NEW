@@ -8,10 +8,12 @@ Retail, supermarket, restaurant and salon operations share tenant-scoped product
 
 ## Start with the assignment
 
+Follow the [interactive T3 workflow](../agents/shared/WORKFLOW.md).
+
 1. Open [Team](management/TEAM.md), then only your role. Use `python -B -X utf8 docs/management/execution/context.py ROLE ID` from the root. Omit ID for that role's planning queue. Older IDs resolve via `previousUnitMap`. A queue is not a grant.
 2. Read the [module](MODULES.md) and package section. Resolve exact source, line range, surrounding cases and amendments using the returned fields and [source catalog](management/SOURCES.md). Empty leads require investigation. Historical classifications have no live test authority.
 3. Check [ownership and holds](management/COORDINATION.md), [issues and decisions](ISSUES.md), implementation leads and relevant assertions. Read [architecture](engineering/ARCHITECTURE.md), [business invariants](engineering/BUSINESS-INVARIANTS.md), [UI](engineering/FRONTEND.md) and [testing](engineering/TESTING.md) where applicable. Stop before unauthorized activity.
-4. Use [delivery](management/DELIVERY.md) to record evidence. [Automation](management/AUTOMATION.md) explains offline checks, future prerequisites and limits.
+4. Use [delivery](management/DELIVERY.md) to record evidence. [Automation](management/AUTOMATION.md) explains offline checks, optional autonomous controls and limits.
 
 ## Implementation views
 

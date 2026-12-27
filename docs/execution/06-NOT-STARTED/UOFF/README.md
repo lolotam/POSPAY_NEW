@@ -4,7 +4,7 @@
 
 [Module](../../../modules/units/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → New development · D2, T4 · milestone B · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → New development · D2, T4 · milestone B · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -39,7 +39,7 @@ API · [src/app/api/pos/offline/sync/route.ts](../../../../src/app/api/pos/offli
 
 Data · item_units, pos_offline_action_events, pos_offline_actions, pos_offline_challenges, pos_offline_credentials, pos_offline_credit_allocations, pos_offline_credit_decisions, pos_offline_devices, pos_offline_grants, pos_offline_policy_receipts, pos_offline_reviews, restaurant_bill_part_lines, restaurant_bill_parts · history 0183_units_of_measure, 0184_uom_legacy_lines_unguarded, 0175_restaurant_bill_split. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Offline commit. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Offline commit. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 

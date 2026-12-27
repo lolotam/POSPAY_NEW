@@ -4,7 +4,7 @@
 
 [Module](../../../modules/platform/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/sys-control/stats/route.ts](../../../../src/app/api/sys-cont
 
 Data · admin_audit_logs, admin_rate_limits, admin_sessions, super_admins, system_settings · history 0022_notification_system, 0026_unified_file_system, 0029_seed_super_admin, 0066_messaging_system, 0067_staff_chat_system, 0089_file_system_enhancements, 0113_admin_user_on_company, 0126_admin_audit_logs_super_admin, 0127_admin_session_token_hash, 0129_admin_rate_limit_bucket_key. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · —. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

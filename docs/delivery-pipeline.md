@@ -1,5 +1,7 @@
 # Unified delivery pipeline (G4 / G8 — 2026-12-25)
 
+**Owner decision · 2026-12-27.** The [interactive T3 workflow](../agents/shared/WORKFLOW.md) governs ordinary assignment, workspace reuse and coordination. It supersedes older mandatory orchestration and per-task provisioning instructions only. Use [dynamic model routing](../agents/shared/MODEL-ROUTING.md) within the family and review constraints below. Keep engineering thresholds, preimplementation review where applicable, independent verification, review limits, CI, G4 and G8.
+
 Binding delivery policy for POSPAY_NEW, owner-ratified on 2026-12-25. `G4` sets the Release 1.0 Core scope and the routine merge authority. `G8` is the hard gate for production and irreversible actions. The policy guides agents; it does not configure branch protection, provision models or activate deployments.
 
 ## Scope

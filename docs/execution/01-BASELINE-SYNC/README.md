@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-مزامنة الأساس · PM · 25 routing records · 25 direct or inherited holds · 0 admitted.
+مزامنة الأساس · PM · 25 routing records · 25 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Confirm selected blobs, provenance, migration chain and review route. Compare protected paths and upstream hashes. Run product checks on the candidate and reconcile recovery before publication.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

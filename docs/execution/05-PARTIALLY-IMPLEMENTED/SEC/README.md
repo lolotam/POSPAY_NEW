@@ -4,7 +4,7 @@
 
 [Module](../../../modules/isolation/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -37,7 +37,7 @@ API · [src/app/api/stock-takes/(id)/items/route.ts](../../../../src/app/api/sto
 
 Data · branches, stock_take_items, stock_takes, tenant_usage, tenants, user_scopes, users · history 0159_attachment_branch_scope, 0167_users_session_version, 0079_stock_takes_and_batches. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Identity. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Identity. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 

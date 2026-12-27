@@ -16,7 +16,7 @@ G4 covers Salon, Restaurant through 024, Core Store and Inventory, and Ops/go-li
 ## Parallel and sequential lanes
 
 1. PM reconciles PROV, PERF and AI, unlinked suites, original wording and ambiguous flags. Prove tenant separation and MONEY before dependent integration. Read-only analysis and isolated design can overlap. Hold private data, provider credentials and external acceptance for authorization.
-2. Resolve SEC → ID → ACC → ORG → BR → ACL. Establish CAT and WH → STOCK while MONEY → GL → PAY proceeds separately. POS → SALE → CHECK feeds stock and reversal work. Confirm invoice, credit and GL as one transaction. Keep G3 frozen and 018-2S protected.
+2. Resolve SEC → ID → ACC → ORG → BR → ACL. Establish CAT and WH → STOCK while MONEY → GL → PAY proceeds separately. POS → SALE → CHECK feeds stock and reversal work. Confirm invoice, credit and GL as one transaction. Keep G3 frozen and coordinate any further 018-2S writer directly. Prior integration does not block unrelated work.
 3. After CHECK and STOCK, prepare isolated fixtures in parallel. For integrated 035 acceptance, sequence LEDGER → BATCH → WASTE → FIFO. PROD and VAR each need FIFO, the actual 019 service line and their own owner decisions. Coordinate VAR with 006. PM sequences the PROD merge before VAR without treating PROD as a functional input to VAR. Coordinate BUY with catalog and units. UOFF needs CHECK, UNIT, OFF and SPLIT. Reconcile all writers in STOREQA.
 4. REST feeds KDS, FEE, SPLIT and DISPLAY. OFF and KDS precede STATION activation. Keep GUARD_034. Serialize PLAT manual intake and QR shared-order changes, allocate fresh SQL only after PM checks the current journal and reservations. Design independently. RESTQA needs integrated channels, originals on devices, print and delivery evidence.
 5. HR → ATT → LEAVE → PAYROLL proceeds alongside BOOK → DEP and COMM → SALON. SALQA requires the integrated candidate and accepted device records. OPS requires WORK and audited readiness. Release only after every applicable exit and owner decision.
@@ -45,14 +45,16 @@ The registry normalizes minimum staffing to ten productive days across scenarios
 | Planning, 10 productive days | 133 / 156 | 20 / 40 | Arithmetic minimum 14 developers and 16 testers. Developer shortfall 113 days. |
 | Adverse, 155% demand, 8 productive days | 206.15 / 241.80 | 16 / 32 | At least 26 developers and 31 testers by throughput alone. Shared transactions limit scaling. |
 
-Even if broader inputs were available, LEDGER → FIFO → PROD represents 24 development days at inherited rates before downstream store acceptance. D2 alone has 72 days. T2 has 73.0 days versus 2 for T1. After bounded regression, PM may cross-train T1 on independent Core regression without changing package accountability or mixing author and reviewer families. Reassign only after a new approved claim.
+Even if broader inputs were available, LEDGER → FIFO → PROD represents 24 development days at inherited rates before downstream store acceptance. D2 alone has 72 days. T2 has 73.0 days versus 2 for T1. After bounded regression, PM may cross-train T1 on independent Core regression without changing package accountability or mixing author and reviewer families. Reassign only after confirming the new owner and independent role.
 
-No measured agent throughput, live paid capacity, tester devices, reviewer availability or provider grants were established. Authorized active workers in this phase are zero. Distinguish human-equivalent estimates from model iterations. Baseline the first three representative completed candidates per lane, recording actual blocked time, review time, test slots and rework. Reforecast with observed throughput. The PM must choose more capacity, more time or an explicitly revised release scope. No release promise.
+No measured agent throughput, live paid capacity, tester devices, reviewer availability or provider grants were established. This historical estimate predates interactive assignments. Distinguish human-equivalent estimates from model iterations. Baseline the first three representative completed candidates per lane, recording actual blocked time, review time, test slots and rework. Reforecast with observed throughput. The PM must choose more capacity, more time or an explicitly revised release scope. No release promise.
 
 
 Additional PM load is outside the historical estimates. Budget a sensitivity check of 10–25 minutes per investigation for initial intake only, then re-estimate sampled engineering work, devices, review cycles and platform build separately. No measured velocity, account availability or calendar commitment exists.
 
-## Future checkpoints
+## Historical automation checkpoints
+
+The following sequence is specific to the optional automation plan. Ordinary tasks follow the [interactive workflow](../agents/shared/WORKFLOW.md).
 
 04.3 requires baseline approval, remote decision, publication authority, handovers and isolated branches. 04.4 covers the authorized infrastructure backlog. 04.5 is one controlled failure and recovery pilot. 05 requires a separate team activation decision. None is started here.
 

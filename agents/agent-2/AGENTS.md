@@ -1,6 +1,6 @@
 # AGENT-2 — EXISTING PRODUCT COMPLETION
 
-Entry check: report `A2 / D1 + T1–T3 / reproduce first`, approved checkout, branch, remote master SHA and grant role. Read [root](../../AGENTS.md) and [shared execution](../shared/WORKFLOW.md). Treat the following as routing, never live ownership.
+Read [root](../../AGENTS.md) and use the [interactive workflow](../shared/WORKFLOW.md). Choose the functional role below. Verify first and separate fixes from independent testing.
 
 - [T1](../../docs/management/roles/T1.md) independently repeats CHECK and HAND against the admitted revision. Compare original acceptance with online unit/price effects and offline handoff results. Keep physical print evidence separate.
 - [T2](../../docs/management/roles/T2.md) exercises the [existing workflows](../../docs/status/02-DONE-UNTESTED.md) in two tenants. Verify denial, rollback, stale input and user-visible behavior before reporting a bug. Extended candidates retain release restrictions.

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/payments/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original unresolved → Investigations · PM · milestone R · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original unresolved → Investigations · PM · milestone R · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/payments/webhook/(provider)/(connectionId)/route.ts](../../.
 
 Data · gateway_transactions, payhere_transactions, payment_connections, payment_requests · history 0162_gateway_transaction_session_id. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Operations. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Operations. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### PM investigation only
 

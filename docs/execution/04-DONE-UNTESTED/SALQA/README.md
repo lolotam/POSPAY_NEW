@@ -4,7 +4,7 @@
 
 [Module](../../../modules/salon/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/service-appointments/route.ts](../../../../src/app/api/servi
 
 Data · payroll_runs, salon_commission_activations, salon_commission_entries, salon_commission_periods, salon_payroll_allocations, salon_statement_lines, service_deposit_events, service_deposit_refund_instructions, service_deposit_refunds, service_deposit_work, service_deposits · history 0051_hr_payroll_module, 0145_salon_business_type, 0149_salon_item_kind, 0152_salon_sale_item_performers, 0153_salon_commission_plans, 0158_salon_automatic_commission, 0160_salon_commission_statements, 0165_salon_staff_documents, 0170_salon_qr_attendance, 0174_salon_attendance_controls, 0176_salon_leave_overtime, 0186_salon_payroll. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · —. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · src/components/payroll/__tests__/Payslip.test.tsx ('passed', {'passed': 28}) · src/app/api/__tests__/salary-slip-pdf.pglite.test.ts ('passed', {'passed': 15}) · src/lib/payroll/__tests__/payslip-selection.test.ts ('passed', {'passed': 9})
 

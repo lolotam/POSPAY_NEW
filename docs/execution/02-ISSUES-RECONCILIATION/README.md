@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-تسوية المشاكل · D1, D2, PM, T2, T3, T4 · 27 routing records · 1 direct or inherited holds · 0 admitted.
+تسوية المشاكل · D1, D2, PM, T2, T3, T4 · 27 routing records · 1 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Reproduce each source claim on the frozen product. Distinguish risks, historic evidence, owner decisions and failures. Route defects to the original PM unit.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

@@ -2,9 +2,13 @@
 
 [README](../../README.md) · [Instructions](../../AGENTS.md) · [Agent 1](../../agents/agent-1/AGENTS.md) · [Agent 2](../../agents/agent-2/AGENTS.md) · [Requests](../../agents/shared/REQUEST-ROUTING.md) · [Models](../../agents/shared/MODEL-ROUTING.md) · [Quality](../../agents/shared/QUALITY-GATES.md) · [Recovery](../../agents/shared/RECOVERY.md)
 
+[Interactive workflow](../../agents/shared/WORKFLOW.md) · Current T3 checkpoints
+- `QR-COVER` · Agent 1 / T4 · REVIEW · T4 designed AC-001, AC-003 and AC-068. Menu endpoint and executable cases remain open. Next: Review the case design. Map remaining QR coverage before package closure. Keep B2 open.
+- `X-LEAVE-013-T012a` · Agent 2 / T2 · REVIEW · T2 verified 48/48 preset measurements at 44 × 44 CSS px. Focused Jest 6/6. Five conflicting-size mutations detected. Next: Review the regression guard. T060 screen journeys and B7 remain open.
+
 [Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
 
-Planning snapshot `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. The embedded master is the historical comparison base. Verify the remote and approved SHA separately. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+Planning snapshot `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. The embedded master is the historical comparison base. Verify the remote and approved SHA separately. The tables below show planning data only. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
 
 ## Portfolio and contract review
 
@@ -28,4 +32,4 @@ AGENT-1 276 · AGENT-2 1374 · PM 525. Resolve one ID with [contract.py](../mana
 
 ## Refresh
 
-Maintain unit and package facts only in the registry. Update the scoped receipts in [reconciliation](evidence/reconciliation.json) with sanitized hashes and dates. From repository root run `python -B -X utf8 docs/management/execution/timeline.py` and repeat with `--check`. Review the diff and run verify.py and check_docs.py. The standalone file embeds its snapshot. Keep the folder structure to open original files. No task-state synchronization or network calls.
+Maintain unit and package facts only in the registry. Update the scoped receipts in [reconciliation](evidence/reconciliation.json) with sanitized hashes and dates. From repository root run `python -B -X utf8 docs/management/execution/timeline.py` and repeat with `--check`. Review the diff and check affected links and records. The standalone file embeds its snapshot. Keep the folder structure to open original files. No task-state synchronization or network calls.

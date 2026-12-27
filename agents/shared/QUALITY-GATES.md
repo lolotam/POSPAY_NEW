@@ -1,5 +1,7 @@
 # Evidence required per candidate
 
+Apply these checks by scope under the [interactive workflow](WORKFLOW.md). Keep binding gates, explain non-applicable checks and distinguish test design from execution.
+
 Read [testing](../../docs/engineering/TESTING.md), [invariants](../../docs/engineering/BUSINESS-INVARIANTS.md), [frontend](../../docs/engineering/FRONTEND.md), [constitution](../../.specify/memory/constitution.md) and [policy](../../docs/delivery-pipeline.md). Record exact SHA, task, actor, environment, commands, time, result and private sanitized evidence references. Use PASS, FAIL, BLOCKED, NOT RUN or INCONCLUSIVE. Justify every N/A by affected boundary. A blocked mandatory check prevents closure.
 
 - Prove the old failure first. Exercise the target success and rejection path plus boundary, cancellation, replay, rollback and adjacent regression. Verify state before and after in disposable fixtures. Require two tenants, wrong branch and denied role. Verify server recomputation, exact scale and per-line rounding, reversal ceilings, tender and ledger reconciliation, physical quantity, accepted unit factor, lock order, idempotency and atomic stock rollback where touched. Use PostgreSQL 18.7 for concurrency. Check fresh and upgrade migrations, matching snapshots and journal. No production data.

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/restaurant/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/restaurant-orders/(id)/send/route.ts](../../../../src/app/ap
 
 Data · cancellation_reasons, reservations, restaurant_order_item_voids, restaurant_order_items, restaurant_orders, restaurant_tables, table_group_members, table_groups · history 0166_restaurant_kitchen_integrity, 0181_restaurant_drive_through. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Kitchen. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Kitchen. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 
