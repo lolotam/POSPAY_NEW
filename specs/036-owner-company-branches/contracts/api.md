@@ -1,6 +1,6 @@
 # API Contracts: Owner companies and branches
 
-**Spec**: [036](spec.md) | **Date**: 2026-12-27 | **Implementation baseline**: `e1abd3478` (pospay/main; same relevant code as the Stage-1/Stage-2 review evidence `b7fbcb639`). Intake evidence was read at `4d9e419c311712199808fca6b221a3ca5fecbfa8`.
+**Spec**: [036](../spec.md) | **Date**: 2026-12-27 | **Implementation baseline**: `e1abd3478` (pospay/main; same relevant code as the Stage-1/Stage-2 review evidence `b7fbcb639`). Intake evidence was read at `4d9e419c311712199808fca6b221a3ca5fecbfa8`.
 
 Conventions already in force (verified): JSON bodies; errors as `{ "error": string, "code"?: string }`; auth via `accountAuth` (account session, `session.user.accountId`) on `/api/account/*` and `/api/billing/*`, and `authWithCompany` + `requirePermission` on tenant-scoped routes; Zod validation via `validateBody`/`validateParams`; money amounts as strings at scale 3 in the platform billing currency `KWD`.
 
