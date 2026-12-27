@@ -2349,4 +2349,215 @@ describe('delivery platform owner settings routes (T014)', () => {
       await pg.query('grant select on role_permission_overrides to app_user')
     }
   })
+
+  // Spec 023 T014 regression (FR-002, AC-002, AC-007): the plan's "active
+  // eligible restaurant branches only" rule binds both projections of the
+  // owner catalogue — the GET read and the freshly read platform a successful
+  // PUT returns. A branch that leaves the eligible set vanishes from both,
+  // while its stored terms stay durable and no configuration write may target
+  // it anymore.
+  it('keeps GET and successful PUT branch visibility in agreement for a configured branch that became inactive and preserves its durable rate', async () => {
+    actAsOwnerA()
+    const platformId = catalog.platforms.aTalabat.id
+
+    await pg.query('update branches set is_active=false where tenant_id=$1 and id=$2', [
+      f.a.tenantId,
+      f.a2.branchId,
+    ])
+    try {
+      const catalogueResponse = await listPlatforms()
+      expect(catalogueResponse.status).toBe(200)
+      const catalogue = await catalogueResponse.json()
+      expect(catalogue.branches.map((branch: { id: string }) => branch.id)).toEqual([f.a1.branchId])
+      const catalogueTalabat = catalogue.platforms.find(
+        (platform: { id: string }) => platform.id === platformId,
+      )
+      expect(catalogueTalabat.branches).toEqual([
+        { branchId: f.a1.branchId, enabled: true, commissionPercent: '20.00', revision: 1 },
+      ])
+
+      const renamed = await updatePlatform(platformId, {
+        expectedRevision: 1,
+        name: 'Talabat GCC',
+      })
+      expect(renamed.status).toBe(200)
+      const renamedBody = await renamed.json()
+      expect(renamedBody).toMatchObject({ id: platformId, name: 'Talabat GCC', revision: 2 })
+      expect(renamedBody.branches.map((branch: { branchId: string }) => branch.branchId))
+        .toEqual([f.a1.branchId])
+      expect(renamedBody.branches).toEqual([
+        { branchId: f.a1.branchId, enabled: true, commissionPercent: '20.00', revision: 1 },
+      ])
+
+      const rateEdit = await updatePlatform(platformId, {
+        expectedRevision: 2,
+        branches: [{
+          branchId: f.a1.branchId,
+          expectedRevision: 1,
+          commissionPercent: '21.00',
+        }],
+      })
+      expect(rateEdit.status).toBe(200)
+      const rateEditBody = await rateEdit.json()
+      expect(rateEditBody.branches.map((branch: { branchId: string }) => branch.branchId))
+        .toEqual([f.a1.branchId])
+      expect(rateEditBody.branches).toEqual([
+        { branchId: f.a1.branchId, enabled: true, commissionPercent: '21.00', revision: 2 },
+      ])
+
+      // The deactivated branch keeps its accepted terms untouched by both
+      // successful writes (AC-007 durability).
+      expect(await branchConfig(f.a.tenantId, platformId, f.a2.branchId)).toEqual({
+        enabled: true,
+        commission_bps: 2250,
+        revision: 1,
+      })
+      const persisted = await platformState(f.a.tenantId, platformId)
+      expect(persisted.parent).toMatchObject({ name: 'Talabat GCC', active: true, revision: 3 })
+      expect(persisted.branches).toEqual(expect.arrayContaining([
+        { branch_id: f.a1.branchId, enabled: true, commission_bps: 2100, revision: 2 },
+        { branch_id: f.a2.branchId, enabled: true, commission_bps: 2250, revision: 1 },
+      ]))
+      expect(persisted.branches).toHaveLength(2)
+
+      const acceptedAudits = await auditRows(f.a.tenantId, platformId)
+      expect(acceptedAudits).toHaveLength(2)
+
+      for (const write of [
+        { branchId: f.a2.branchId, expectedRevision: 1, commissionPercent: '30.00' },
+        { branchId: f.a2.branchId, enabled: true, commissionPercent: '30.00' },
+      ]) {
+        const refused = await updatePlatform(platformId, {
+          expectedRevision: 3,
+          branches: [write],
+        })
+        expect(refused.status).toBe(400)
+        expect(await refused.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+        expect(await branchConfig(f.a.tenantId, platformId, f.a2.branchId)).toEqual({
+          enabled: true,
+          commission_bps: 2250,
+          revision: 1,
+        })
+        expect((await platformState(f.a.tenantId, platformId)).parent).toMatchObject({ revision: 3 })
+        expect(await auditRows(f.a.tenantId, platformId)).toHaveLength(acceptedAudits.length)
+      }
+    } finally {
+      await pg.query('update branches set is_active=true where tenant_id=$1 and id=$2', [
+        f.a.tenantId,
+        f.a2.branchId,
+      ])
+    }
+
+    // Reactivating the branch exposes the same durable row again, unchanged.
+    const afterReactivation = await listPlatforms()
+    expect(afterReactivation.status).toBe(200)
+    const afterBody = await afterReactivation.json()
+    const talabatAfter = afterBody.platforms.find(
+      (platform: { id: string }) => platform.id === platformId,
+    )
+    expect(talabatAfter.branches).toEqual(expect.arrayContaining([
+      { branchId: f.a1.branchId, enabled: true, commissionPercent: '21.00', revision: 2 },
+      { branchId: f.a2.branchId, enabled: true, commissionPercent: '22.50', revision: 1 },
+    ]))
+    expect(afterBody.branches.map((branch: { id: string }) => branch.id)).toEqual(
+      expect.arrayContaining([f.a1.branchId, f.a2.branchId]),
+    )
+  })
+
+  // Spec 023 T014 regression (FR-001, AC-008): eligibility is judged per
+  // branch activity, not per tenant. An ineligible activity removes every
+  // branch from both projections of a restaurant tenant, while a merely
+  // disabled assignment on an eligible branch stays listed and administrable.
+  it('hides inactive-activity and non-restaurant branches from GET and successful PUT alike while a valid disabled assignment stays visible', async () => {
+    actAsOwnerA()
+    const platformId = catalog.platforms.aTalabat.id
+
+    await pg.query('update activities set is_active=false where tenant_id=$1 and id=$2', [
+      f.a.tenantId,
+      f.a.activityId,
+    ])
+    try {
+      const inactiveActivity = await listPlatforms()
+      expect(inactiveActivity.status).toBe(200)
+      const inactiveBody = await inactiveActivity.json()
+      expect(inactiveBody.branches).toEqual([])
+      expect(inactiveBody.platforms.find(
+        (platform: { id: string }) => platform.id === platformId,
+      ).branches).toEqual([])
+      const renamed = await updatePlatform(platformId, {
+        expectedRevision: 1,
+        name: 'Talabat Paused Activity',
+      })
+      expect(renamed.status).toBe(200)
+      expect((await renamed.json()).branches).toEqual([])
+    } finally {
+      await pg.query('update activities set is_active=true where tenant_id=$1 and id=$2', [
+        f.a.tenantId,
+        f.a.activityId,
+      ])
+    }
+
+    await pg.query("update activities set business_type='retail' where tenant_id=$1 and id=$2", [
+      f.a.tenantId,
+      f.a.activityId,
+    ])
+    try {
+      const nonRestaurant = await listPlatforms()
+      expect(nonRestaurant.status).toBe(200)
+      const nonRestaurantBody = await nonRestaurant.json()
+      expect(nonRestaurantBody.branches).toEqual([])
+      expect(nonRestaurantBody.platforms.find(
+        (platform: { id: string }) => platform.id === platformId,
+      ).branches).toEqual([])
+      const renamed = await updatePlatform(platformId, {
+        expectedRevision: 2,
+        name: 'Talabat Retail Activity',
+      })
+      expect(renamed.status).toBe(200)
+      expect((await renamed.json()).branches).toEqual([])
+    } finally {
+      await pg.query("update activities set business_type='restaurant' where tenant_id=$1 and id=$2", [
+        f.a.tenantId,
+        f.a.activityId,
+      ])
+    }
+
+    // A disabled assignment on an active eligible branch is a valid owner
+    // decision, not an eligibility loss: it stays visible and editable.
+    const disabledAssignment = await updatePlatform(platformId, {
+      expectedRevision: 3,
+      branches: [{
+        branchId: f.a1.branchId,
+        expectedRevision: 1,
+        enabled: false,
+      }],
+    })
+    expect(disabledAssignment.status).toBe(200)
+    expect((await disabledAssignment.json()).branches).toEqual(expect.arrayContaining([
+      { branchId: f.a1.branchId, enabled: false, commissionPercent: '20.00', revision: 2 },
+      { branchId: f.a2.branchId, enabled: true, commissionPercent: '22.50', revision: 1 },
+    ]))
+    const catalogueResponse = await listPlatforms()
+    expect(catalogueResponse.status).toBe(200)
+    const catalogue = await catalogueResponse.json()
+    expect(catalogue.platforms.find(
+      (platform: { id: string }) => platform.id === platformId,
+    ).branches).toEqual(expect.arrayContaining([
+      { branchId: f.a1.branchId, enabled: false, commissionPercent: '20.00', revision: 2 },
+      { branchId: f.a2.branchId, enabled: true, commissionPercent: '22.50', revision: 1 },
+    ]))
+
+    const reEnabled = await updatePlatform(platformId, {
+      expectedRevision: 4,
+      branches: [{
+        branchId: f.a1.branchId,
+        expectedRevision: 2,
+        enabled: true,
+      }],
+    })
+    expect(reEnabled.status).toBe(200)
+    expect((await reEnabled.json()).branches).toEqual(expect.arrayContaining([
+      { branchId: f.a1.branchId, enabled: true, commissionPercent: '20.00', revision: 3 },
+    ]))
+  })
 })
