@@ -5,18 +5,13 @@
  * "Missing test cases to author", item 4). Authored against candidate
  * e24d510cadfa811cf2f6e79d68e3056182193c45 (pospay/main).
  *
- * Proves the seam the existing suites cover only indirectly: the env produced
- * by the public CLI worker-env builder (buildSupervisedWorkerEnv) resolves
- * through resolveSupervisedSuiteContext to an exact frozen context, and that
- * context — not a hand-built lease and not the live database's self-reported
- * identity — is what createSupervisedPgPool hands to createVerifiedPool as the
- * lease. The binding is proven three ways: a checkout passes only when the
- * live identity evidence matches the resolved lease exactly; the checkout is
- * refused when any one observable evidence field drifts; and the checkout is
- * refused when the worker env's lease is tampered with while the live identity
- * still reports the original supervisor-created values. Identity mismatches destroy the checked-out
- * client before any suite query. Expired leases prevent pool construction
- * and suite-local administration.
+ * The CLI worker environment resolves to a frozen context. The pool
+ * verifies eight database fields and two host fields against that lease.
+ * A mismatch destroys the client before the suite sends any query.
+ * Four cases change the worker lease's database name, database OID,
+ * owner role or effective role while holding the observed identity fixed.
+ * The observer echoes runId and leaseId, so these cases do not verify them.
+ * Expired leases prevent pool construction and local administration.
  *
  * Strictly synthetic: caller-supplied environments, injected fake pg pool and
  * host-identity fakes only. The runtime module is import-inert, so this suite
@@ -100,8 +95,8 @@ interface FakeIdentityRow {
 }
 
 interface FakeHostIdentity {
-  readonly processId: number
-  readonly localPortOwnerPid: number
+  processId: number
+  localPortOwnerPid: number
 }
 
 function identityRowFromLease(lease: LeaseManifest): FakeIdentityRow {
