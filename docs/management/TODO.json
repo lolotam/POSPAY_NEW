@@ -31,7 +31,8 @@
   "deliverableAndVerification": "Source hashes + per-source coverage",
   "status": "PARTIAL",
   "evidence": "All 7122 source records inspected computationally, including secondary spans. See REVIEW-042.json evidencePass for individual examples across 36 stations. 2104 source relationships, 338 criteria with section context only. No blanket implementation certification.",
-  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence."
+  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence.",
+  "candidateEvidence": "7,122 source entries, 1,848 test files, 14,384 static declarations. 29 changed suites only. See docs/execution/evidence/reconciliation.json. Semantic closure remains open."
  },
  {
   "id": "042-04",
@@ -100,7 +101,8 @@
   "deliverableAndVerification": "Test inventory and engineering guidance",
   "status": "PARTIAL",
   "evidence": "1827 complete file inputs, 14105 declarations, 66278 expect expressions. 68 declarations without resolved matchers have specific dispositions. Static review and selected deep reads do not constitute independent semantic proof for every assertion.",
-  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence."
+  "continuationScope": "Local documentation and management only. Preserve baseline product status and source evidence.",
+  "candidateEvidence": "7,122 source entries, 1,848 test files, 14,384 static declarations. 29 changed suites only. See docs/execution/evidence/reconciliation.json. Semantic closure remains open."
  },
  {
   "id": "042-10",
@@ -211,10 +213,12 @@
   ],
   "scopeAndSources": "Capture canonical scope",
   "objectiveAndActions": "Implement and challenge Capture canonical scope using the exact canonical unit and isolated fixtures.",
-  "deliverableAndVerification": "All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
-  "definitionOfDone": "Verify and retain evidence of All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
-  "status": "VERIFIED",
-  "evidence": "import_plan canonical validates all 40 conditions, issue gate equality and complete exits. Local only."
+  "deliverableAndVerification": "All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and the 15 previously reported row-level scope discrepancies, distinct from the number of board options",
+  "definitionOfDone": "Verify and retain evidence of All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and the 15 previously reported row-level scope discrepancies, distinct from the number of board options",
+  "status": "PARTIAL",
+  "evidence": "import_plan canonical validates all 40 conditions, issue gate equality and complete exits. Local only.",
+  "localReceipt": "Verified local scope only",
+  "activation": "Held for independent review, prerequisites and authorized live evidence."
  },
  {
   "id": "INF-02",
@@ -306,8 +310,10 @@
   "objectiveAndActions": "Implement and challenge Atomic claim using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Two competing workers produce exactly one lease and one rejection",
   "definitionOfDone": "Verify and retain evidence of Two competing workers produce exactly one lease and one rejection",
-  "status": "VERIFIED",
-  "evidence": "trial_checks cycle, two separate local connections race for one unit and only one wins. Single host."
+  "status": "PARTIAL",
+  "evidence": "trial_checks cycle, two separate local connections race for one unit and only one wins. Single host.",
+  "localReceipt": "Verified local scope only",
+  "activation": "Held for independent review, prerequisites and authorized live evidence."
  },
  {
   "id": "INF-09",

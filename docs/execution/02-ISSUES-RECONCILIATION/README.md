@@ -287,7 +287,7 @@ AC-092/093 timestamp assertion failed twice. Also missing integrated device and 
 CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
 
 - [ ] Failed twice on candidate
-- [ ] Compare ticket vs portion vs batch timestamp sources in the scoped read, reproduce AC-092/093 and independently retest before device acceptance.
+- [ ] Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion.
 - [ ] A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
 - [ ] Revision, baseline reproduction or static proof, decision, independent review and exact-head retest. No automatic closure.
 
@@ -506,13 +506,13 @@ Original claim · **Historical routing conflict.** Constitution:102–116,126–
 
 Upstream references · No selected patch linked. See registry for historical references.
 
-### AI-002 · VERIFIED_RESOLVED
+### AI-002 · FIX_PRESENT_UNVERIFIED
 
 P1 · LOW · PM-AI-002 · PM + owner · [OPS](../05-PARTIALLY-IMPLEMENTED/OPS/README.md)
 
 The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.
 
-VERIFIED_RESOLVED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.
+FIX_PRESENT_UNVERIFIED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.
 
 - [ ] Static document verification
 - [ ] Keep one binding table. Recheck after instruction edits.

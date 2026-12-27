@@ -17,7 +17,7 @@
    ],
    "implementation": "Sign-in, password reset and uniform recovery response",
    "acceptance": "Compare delivery and latency across known and unknown accounts on two instances",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B5"
@@ -533,6 +533,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "ACC": {
@@ -549,8 +553,8 @@
    ],
    "implementation": "Account context, memberships, company transfer",
    "acceptance": "Verify account switch, invite expiry and company access after transfer",
-   "developerDays": 0.0,
-   "testerDays": 1.0,
+   "developerDays": 0,
+   "testerDays": 1.5,
    "blockers": [
     "B5"
    ],
@@ -1085,6 +1089,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "ORG": {
@@ -1102,7 +1110,7 @@
    ],
    "implementation": "Business setup and company preferences",
    "acceptance": "Create each business type and verify settings isolation after reload",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -1569,6 +1577,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "BR": {
@@ -1585,7 +1597,7 @@
    ],
    "implementation": "Branch selection and scoped operations",
    "acceptance": "Switch active branches and refuse stale cross-branch mutations",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B5"
@@ -1885,6 +1897,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "ACL": {
@@ -1904,7 +1920,7 @@
    ],
    "implementation": "Screen grants and fresh permission checks",
    "acceptance": "Revoke a grant mid-session and check affected reads, writes and cache",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B5"
@@ -2201,6 +2217,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "ADMIN": {
@@ -2217,7 +2237,7 @@
    ],
    "implementation": "System controls and tenant administration",
    "acceptance": "Check impersonation boundary, audit and tenant lifecycle on isolated fixtures",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -2702,6 +2722,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "BILL": {
@@ -2720,7 +2744,7 @@
    ],
    "implementation": "Plan entitlements, wallet and billing flows",
    "acceptance": "Verify renewal, quota, duplicate callback and ledger under provider sandbox",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B6"
@@ -3152,6 +3176,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "SEC": {
@@ -3172,7 +3200,7 @@
    "implementation": "Shared reference checks and first workshop integration",
    "acceptance": "Finish later writer batches, validate full stock-take set before writes and prove tenant rollback",
    "developerDays": 9.0,
-   "testerDays": 5.0,
+   "testerDays": 5.5,
    "blockers": [
     "B5"
    ],
@@ -3854,6 +3882,10 @@
    "remainingEstimate": {
     "dev": 9.0,
     "qa": 5.5
+   },
+   "priorEstimate": {
+    "dev": 9.0,
+    "qa": 5.0
    }
   },
   "POS": {
@@ -3877,7 +3909,7 @@
    ],
    "implementation": "Register shifts, cart interactions and drawer",
    "acceptance": "Run two shifts with rejected edits, daily totals, phone scroll and Arabic entry",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B8"
@@ -4206,6 +4238,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "SALE": {
@@ -4224,7 +4260,7 @@
    ],
    "implementation": "Ordinary invoice and keyed replay",
    "acceptance": "Prove one posted invoice on keyed retries and document unkeyed compatibility",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B6"
@@ -4508,6 +4544,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "RET": {
@@ -4528,7 +4568,7 @@
    ],
    "implementation": "Ordinary refund and later collection",
    "acceptance": "Verify partial returns, cumulative tender cap and final residual under concurrency",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B6"
@@ -4777,6 +4817,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "PAY": {
@@ -4798,7 +4842,7 @@
    ],
    "implementation": "Terminal attempts, split tenders and KNET mapping",
    "acceptance": "Reconcile uncertain terminal success, failed settlement and bank-only posting",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.5,
    "blockers": [
     "B6"
@@ -5294,6 +5338,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.5
    }
   },
   "PROV": {
@@ -5526,6 +5574,10 @@
    "remainingEstimate": {
     "dev": 1.0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 1.0,
+    "qa": 2.0
    }
   },
   "CUS": {
@@ -5541,7 +5593,7 @@
    ],
    "implementation": "Customer directory and scoped editing",
    "acceptance": "Verify duplicates, linked invoice retention and branch access",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -5761,6 +5813,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.0
    }
   },
@@ -6172,6 +6228,10 @@
    "remainingEstimate": {
     "dev": 6.0,
     "qa": 3.0
+   },
+   "priorEstimate": {
+    "dev": 6.0,
+    "qa": 3.0
    }
   },
   "LOY": {
@@ -6191,7 +6251,7 @@
    ],
    "implementation": "Redemption, gift balance and ordinary reversals",
    "acceptance": "Reconcile cancellation and retries to exact original balances",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B6"
@@ -6462,6 +6522,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.5
    }
   },
@@ -6848,6 +6912,10 @@
     0
    ],
    "remainingEstimate": {
+    "dev": 2.0,
+    "qa": 1.0
+   },
+   "priorEstimate": {
     "dev": 2.0,
     "qa": 1.0
    }
@@ -7296,6 +7364,10 @@
    "remainingEstimate": {
     "dev": 6.0,
     "qa": 3.0
+   },
+   "priorEstimate": {
+    "dev": 6.0,
+    "qa": 3.0
    }
   },
   "CHECK": {
@@ -7318,7 +7390,7 @@
    ],
    "implementation": "Online ordinary unit sale, line snapshots, pricing and COGS in 2R",
    "acceptance": "Re-run exact candidate SQL order, weighed totals and physical serial cases excluding returns and races",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B4"
@@ -7594,6 +7666,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.0
    }
   },
@@ -7871,6 +7947,10 @@
    "remainingEstimate": {
     "dev": 2.0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 2.0,
+    "qa": 1.5
    }
   },
   "REV": {
@@ -7893,8 +7973,8 @@
    ],
    "implementation": "Sale snapshots and ordinary returns exist",
    "acceptance": "Finish source-line UOM return, void, allowance race, loyalty and commission fractions including serial restoration",
-   "developerDays": 6.0,
-   "testerDays": 4.0,
+   "developerDays": 5.0,
+   "testerDays": 4.5,
    "blockers": [
     "B4"
    ],
@@ -8274,6 +8354,10 @@
    "remainingEstimate": {
     "dev": 5.0,
     "qa": 4.5
+   },
+   "priorEstimate": {
+    "dev": 6.0,
+    "qa": 4.0
    }
   },
   "UOFF": {
@@ -8614,6 +8698,10 @@
    "remainingEstimate": {
     "dev": 5.0,
     "qa": 3.0
+   },
+   "priorEstimate": {
+    "dev": 5.0,
+    "qa": 3.0
    }
   },
   "STOCK": {
@@ -8633,7 +8721,7 @@
    ],
    "implementation": "Existing movements, counts, serials and transfers",
    "acceptance": "Reconcile physical balances before and after transfer and count cancellation",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B4"
@@ -8958,6 +9046,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "WH": {
@@ -8973,7 +9065,7 @@
    ],
    "implementation": "Warehouse assignment and availability",
    "acceptance": "Verify ownership and branch transfer boundaries under load",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B4"
@@ -9196,6 +9288,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.0
    }
   },
@@ -9667,6 +9763,10 @@
     0
    ],
    "remainingEstimate": {
+    "dev": 10.0,
+    "qa": 5.0
+   },
+   "priorEstimate": {
     "dev": 10.0,
     "qa": 5.0
    }
@@ -10290,6 +10390,10 @@
    "remainingEstimate": {
     "dev": 5.0,
     "qa": 2.5
+   },
+   "priorEstimate": {
+    "dev": 5.0,
+    "qa": 2.5
    }
   },
   "WASTE": {
@@ -10873,6 +10977,10 @@
     0
    ],
    "remainingEstimate": {
+    "dev": 3.0,
+    "qa": 2.0
+   },
+   "priorEstimate": {
     "dev": 3.0,
     "qa": 2.0
    }
@@ -11577,6 +11685,10 @@
    "remainingEstimate": {
     "dev": 7.0,
     "qa": 4.0
+   },
+   "priorEstimate": {
+    "dev": 7.0,
+    "qa": 4.0
    }
   },
   "PROD": {
@@ -12031,6 +12143,10 @@
     0
    ],
    "remainingEstimate": {
+    "dev": 7.0,
+    "qa": 3.0
+   },
+   "priorEstimate": {
     "dev": 7.0,
     "qa": 3.0
    }
@@ -12490,6 +12606,10 @@
    "remainingEstimate": {
     "dev": 6.0,
     "qa": 3.0
+   },
+   "priorEstimate": {
+    "dev": 6.0,
+    "qa": 3.0
    }
   },
   "BUY": {
@@ -12883,6 +13003,10 @@
    "remainingEstimate": {
     "dev": 3.0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 3.0,
+    "qa": 2.0
    }
   },
   "SUP": {
@@ -12899,7 +13023,7 @@
    ],
    "implementation": "Supplier records, requisitions and quote flow",
    "acceptance": "Exercise approvals, payment terms and conversion after scoped-reference changes",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -13187,6 +13311,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "GL": {
@@ -13204,7 +13332,7 @@
    ],
    "implementation": "Accounts, journals and automatic posting",
    "acceptance": "Prove balanced entries, posting failure rollback and period close by currency",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.5,
    "blockers": [
     "B6"
@@ -13968,6 +14096,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.5
    }
   },
   "REPORT": {
@@ -14593,6 +14725,10 @@
    "remainingEstimate": {
     "dev": 3.0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 3.0,
+    "qa": 2.0
    }
   },
   "MONEY": {
@@ -14610,7 +14746,7 @@
    ],
    "implementation": "Exact amount helpers, rounding and currency formats",
    "acceptance": "Check three-decimal round trips, residuals, currency and negative cases across all writers",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B6"
@@ -14971,6 +15107,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "REST": {
@@ -14992,7 +15132,7 @@
    ],
    "implementation": "Saved bills, table moves and kitchen submission",
    "acceptance": "Exercise occupied table, withdrawal, late edit, retry and drawer reconciliation",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B8"
@@ -15655,6 +15795,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "SPLIT": {
@@ -15674,7 +15818,7 @@
    ],
    "implementation": "Item and equal bill parts",
    "acceptance": "Reconcile last part, void and collection races on real PostgreSQL",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B8"
@@ -16120,6 +16264,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "FEE": {
@@ -16137,7 +16285,7 @@
    ],
    "implementation": "Service policy and charged lines",
    "acceptance": "Verify removal, part entitlement, refunds and accounting without duplication",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B8"
@@ -16650,6 +16798,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "KDS": {
@@ -16669,7 +16821,7 @@
    ],
    "implementation": "Single kitchen board and ticket claims",
    "acceptance": "Test repeat printing and interrupted dialog on hardware in both locales",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B8"
@@ -17084,6 +17236,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "STATION": {
@@ -17104,8 +17260,8 @@
    ],
    "implementation": "Routing, progress and station receipts behind enable refusal",
    "acceptance": "Finish original station claims, device reservations, print UI, race and settlement proof before authorized activation",
-   "developerDays": 5.0,
-   "testerDays": 3.0,
+   "developerDays": 4.0,
+   "testerDays": 4.0,
    "blockers": [
     "B10"
    ],
@@ -17778,6 +17934,10 @@
    "remainingEstimate": {
     "dev": 4.0,
     "qa": 4.0
+   },
+   "priorEstimate": {
+    "dev": 5.0,
+    "qa": 3.0
    }
   },
   "PRINT": {
@@ -17799,7 +17959,7 @@
    ],
    "implementation": "Existing receipt and label outputs",
    "acceptance": "Verify copy marking, paper sizes, Arabic and reconnect on supported hardware",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B8"
@@ -18119,6 +18279,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "DISPLAY": {
@@ -18137,7 +18301,7 @@
    ],
    "implementation": "Device pairing and public pickup projection",
    "acceptance": "Verify redaction, revocation, reconnect and latency on unattended display",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B8"
@@ -18794,6 +18958,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "OFF": {
@@ -18814,7 +18982,7 @@
    ],
    "implementation": "Device queue, reconciliation and recovery",
    "acceptance": "Interrupt after payment, reconnect twice, verify one sale and safe review",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.5,
    "blockers": [
     "B8"
@@ -19627,6 +19795,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.5
    }
   },
   "HAND": {
@@ -19646,7 +19818,7 @@
    ],
    "implementation": "Offline station handoff and review UI only, slice 4C",
    "acceptance": "Repeat bilingual handoff on current device and reconnect. Exclude print activation",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B10"
@@ -19881,6 +20053,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "DEL": {
@@ -19901,7 +20077,7 @@
    ],
    "implementation": "Area quotes, hours, fees and order history",
    "acceptance": "Repeat both time zones, real independent order races, fee reporting and cashier walk",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B8"
@@ -20447,6 +20623,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "PLAT": {
@@ -20466,7 +20646,7 @@
    ],
    "implementation": "0192 schema, external identity, typed validation, isolation and refusal helpers. Manual channel workflow is incomplete.",
    "acceptance": "Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector.",
-   "developerDays": 18.0,
+   "developerDays": 16.0,
    "testerDays": 6.0,
    "blockers": [
     "B1"
@@ -21084,6 +21264,10 @@
    ],
    "remainingEstimate": {
     "dev": 16.0,
+    "qa": 6.0
+   },
+   "priorEstimate": {
+    "dev": 18.0,
     "qa": 6.0
    }
   },
@@ -21741,6 +21925,10 @@
    "remainingEstimate": {
     "dev": 21.0,
     "qa": 7.0
+   },
+   "priorEstimate": {
+    "dev": 21.0,
+    "qa": 7.0
    }
   },
   "SALON": {
@@ -21758,7 +21946,7 @@
    ],
    "implementation": "Statement and staff approval surfaces",
    "acceptance": "Re-run long-history statements, manager usability and payroll reconciliation",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B7"
@@ -22121,6 +22309,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "BOOK": {
@@ -22139,7 +22331,7 @@
    ],
    "implementation": "Staff booking and overlap controls",
    "acceptance": "Race two requests for one slot and verify local date and timeout handling",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B7"
@@ -22487,6 +22679,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "COMM": {
@@ -22507,7 +22703,7 @@
    ],
    "implementation": "Existing service commission posting and reversal",
    "acceptance": "Prove independent staff rates, cancellation and payout net before UOM extension",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B7"
@@ -23035,6 +23231,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "DEP": {
@@ -23055,7 +23255,7 @@
    ],
    "implementation": "Waitlist promotion, deposits and no-show rules",
    "acceptance": "Prove expiry, late callback, dispute and cash refund with provider evidence",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.5,
    "blockers": [
     "B7"
@@ -23507,6 +23707,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.5
    }
   },
   "HR": {
@@ -23527,7 +23731,7 @@
    ],
    "implementation": "Staff records and document lifecycle",
    "acceptance": "Verify private document access, quota, version expiry and cleanup",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B7"
@@ -24061,6 +24265,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "ATT": {
@@ -24080,7 +24288,7 @@
    ],
    "implementation": "QR attendance, shift locality and corrections",
    "acceptance": "Capture armed mobile end-to-end timing, location denial and cross-midnight attendance",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [
     "B7"
@@ -24898,6 +25106,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "LEAVE": {
@@ -24915,7 +25127,7 @@
    ],
    "implementation": "Leave and overtime decisions",
    "acceptance": "Exercise retroactive cancellation, roster and payroll locks",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B7"
@@ -25412,6 +25624,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "PAYROLL": {
@@ -25432,7 +25648,7 @@
    ],
    "implementation": "Draft, finalize, slip and reversal services",
    "acceptance": "Reconcile approved inputs, interleavings, duplicate payout and GL",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.5,
    "blockers": [
     "B7"
@@ -25882,6 +26098,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.5
    }
   },
   "SALQA": {
@@ -25903,7 +26123,7 @@
    ],
    "implementation": "Integrated salon evidence collection",
    "acceptance": "Recover withheld receipts, re-run final workflows and document device acceptance for all open cases",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 3.0,
    "blockers": [
     "B7"
@@ -26822,6 +27042,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 3.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 3.0
    }
   },
   "RESTQA": {
@@ -27297,6 +27521,10 @@
     0
    ],
    "remainingEstimate": {
+    "dev": 2.0,
+    "qa": 4.0
+   },
+   "priorEstimate": {
     "dev": 2.0,
     "qa": 4.0
    }
@@ -27821,6 +28049,10 @@
    "remainingEstimate": {
     "dev": 3.0,
     "qa": 5.0
+   },
+   "priorEstimate": {
+    "dev": 3.0,
+    "qa": 5.0
    }
   },
   "AUTO": {
@@ -27842,7 +28074,7 @@
    ],
    "implementation": "Workshop jobs, inspections and insurance estimates",
    "acceptance": "Recheck estimate conversion, vehicle links and job invoice separation",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [],
    "futureRoles": [
@@ -28414,6 +28646,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "DEAL": {
@@ -28434,7 +28670,7 @@
    ],
    "implementation": "Dealership allocation, trade-in and vehicle sale",
    "acceptance": "Verify vehicle lifecycle, approval, financing and settlement isolation",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 2.0,
    "blockers": [],
    "futureRoles": [
@@ -28893,6 +29129,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 2.0
    }
   },
   "MSG": {
@@ -28911,7 +29151,7 @@
    ],
    "implementation": "Messages, templates and socket delivery",
    "acceptance": "Verify recipient isolation, retry and opt-out behavior on synthetic channels",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -29408,6 +29648,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.0
    }
   },
   "FILE": {
@@ -29426,7 +29670,7 @@
    ],
    "implementation": "Scoped files and private storage",
    "acceptance": "Check migration of legacy URLs, signed download expiry and cleanup",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B5"
@@ -29884,6 +30128,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.5
    }
   },
@@ -30428,6 +30676,10 @@
    "remainingEstimate": {
     "dev": 3.0,
     "qa": 3.0
+   },
+   "priorEstimate": {
+    "dev": 3.0,
+    "qa": 3.0
    }
   },
   "WORK": {
@@ -30445,7 +30697,7 @@
    ],
    "implementation": "Timers and deposit retries",
    "acceptance": "Prove restart, backlog drainage, deduplication and failed delivery alerting",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B9"
@@ -30650,6 +30902,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.5
    }
   },
@@ -30910,6 +31166,10 @@
    "remainingEstimate": {
     "dev": 2.0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 2.0,
+    "qa": 2.0
    }
   },
   "PERF": {
@@ -31144,6 +31404,10 @@
    "remainingEstimate": {
     "dev": 1.0,
     "qa": 2.0
+   },
+   "priorEstimate": {
+    "dev": 1.0,
+    "qa": 2.0
    }
   },
   "DATA": {
@@ -31160,7 +31424,7 @@
    ],
    "implementation": "Bulk file ingestion, jobs and extracts",
    "acceptance": "Reconcile invalid rows, interruption, tenant mapping and CSV results",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -31396,6 +31660,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.0
    }
   },
@@ -31660,6 +31928,10 @@
    "remainingEstimate": {
     "dev": 1.0,
     "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 1.0,
+    "qa": 1.0
    }
   },
   "WEB": {
@@ -31677,7 +31949,7 @@
    ],
    "implementation": "Public pages, contact and pricing",
    "acceptance": "Verify localization, form delivery and metadata",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 0.5,
    "blockers": [],
    "futureRoles": [
@@ -32184,6 +32456,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 0.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 0.5
    }
   },
   "LAY": {
@@ -32199,7 +32475,7 @@
    ],
    "implementation": "Layaway and deferred fulfilment",
    "acceptance": "Exercise partial payment, cancellation, deposit forfeiture and allocation restoration",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.5,
    "blockers": [
     "B4"
@@ -32476,6 +32752,10 @@
    "remainingEstimate": {
     "dev": 0,
     "qa": 1.5
+   },
+   "priorEstimate": {
+    "dev": 0.0,
+    "qa": 1.5
    }
   },
   "AUDIT": {
@@ -32493,7 +32773,7 @@
    ],
    "implementation": "Event history and document interactions",
    "acceptance": "Confirm actor attribution and scoped history after deletion and reassignment",
-   "developerDays": 0.0,
+   "developerDays": 0,
    "testerDays": 1.0,
    "blockers": [
     "B5"
@@ -32800,6 +33080,10 @@
    ],
    "remainingEstimate": {
     "dev": 0,
+    "qa": 1.0
+   },
+   "priorEstimate": {
+    "dev": 0.0,
     "qa": 1.0
    }
   }
@@ -444355,7 +444639,7 @@
    "package": "RESTQA",
    "module": "restaurant",
    "evidenceAndImpact": "CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.",
-   "correctionAndAcceptance": "Compare ticket vs portion vs batch timestamp sources in the scoped read, reproduce AC-092/093 and independently retest before device acceptance. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.",
+   "correctionAndAcceptance": "Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.",
    "effortDays": "4–10",
    "role": "Developer 1 + Tester 3",
    "releaseDependencies": [
@@ -444378,7 +444662,7 @@
     "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts:472",
     "src/app/api/kitchen-orders/[id]/route.ts:62"
    ],
-   "next": "Compare ticket vs portion vs batch timestamp sources in the scoped read, reproduce AC-092/093 and independently retest before device acceptance.",
+   "next": "Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion.",
    "decision": null,
    "regression": "A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.",
    "prs": [
@@ -444820,7 +445104,7 @@
    "kind": "C",
    "package": "OPS",
    "module": "operations",
-   "evidenceAndImpact": "VERIFIED_RESOLVED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.",
+   "evidenceAndImpact": "FIX_PRESENT_UNVERIFIED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.",
    "correctionAndAcceptance": "Keep one binding table. Recheck after instruction edits. Verify: Confirm adapter import and absence of duplicate tier tables.",
    "effortDays": "0.25–0.5",
    "role": "PM + owner",
@@ -444831,7 +445115,7 @@
    "releaseBlock": false,
    "originalEvidenceAndImpact": "**Repeated policy tables.** AGENTS:14–20 and CLAUDE:15–21 repeat the binding table. Divergence risk grows with each update.",
    "originalCorrectionAndAcceptance": "Keep compact role-specific entries with one canonical policy link. Check cross-links and scope.",
-   "status": "VERIFIED_RESOLVED",
+   "status": "FIX_PRESENT_UNVERIFIED",
    "current": "The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.",
    "sources": [
     "CLAUDE.md:3",
@@ -476789,12 +477073,12 @@
   "issues": 27,
   "releaseGates": 10,
   "testInventory": 1848,
-  "documentation": 550,
+  "documentation": 643,
   "pages": 352,
   "handlers": 727,
   "tables": 293,
   "journalEntries": 193,
-  "trackedFiles": 5854,
+  "trackedFiles": 6006,
   "unmappedTests": 50,
   "executionUnits": 2175,
   "additionalRequirements": 9,
@@ -768657,7 +768941,7 @@
      "0115_users_auth_columns",
      "0138_tenant_login_and_app_user_grants"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Compare a known and unknown email on two instances. Match public responses, inspect timing distributions and prove that only eligible accounts receive mail. Reuse a spent recovery token.",
     "scopeReviewLeads": [
@@ -768774,8 +769058,8 @@
      "0155_accounts_language_default_ar",
      "0156_accounts_phone_optional"
     ],
-    "devDays": 0.0,
-    "testDays": 1.0,
+    "devDays": 0,
+    "testDays": 1.5,
     "plannedProbe": "Accept an invitation while switching company, then reuse its expired link. Check the selected membership and ensure neither company inherits the other's grants.",
     "scopeReviewLeads": []
    },
@@ -768889,7 +769173,7 @@
      "0113_admin_user_on_company",
      "0145_salon_business_type"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Set different default currencies and business types on two tenants. Reload each through a new session and compare persisted values and module visibility.",
     "scopeReviewLeads": [
@@ -768986,7 +769270,7 @@
      "0159_attachment_branch_scope",
      "0142_activities_branches"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Open two tabs on different branches, revoke one assignment and retry the older write. Require a refusal with no foreign inventory or customer change.",
     "scopeReviewLeads": []
@@ -769052,7 +769336,7 @@
      "0109_role_permissions",
      "0115_users_auth_columns"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Revoke access between list and submit. Compare direct API, export, cached navigation and retry. A hidden button alone is insufficient.",
     "scopeReviewLeads": []
@@ -769149,7 +769433,7 @@
      "0127_admin_session_token_hash",
      "0129_admin_rate_limit_bucket_key"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Enter and exit impersonation. Compare principal, effective tenant and immutable actor record on each side, including a rejected cross-tenant action.",
     "scopeReviewLeads": [
@@ -769277,7 +769561,7 @@
      "0137_d6_yearly_plan",
      "0153_salon_commission_plans"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Replay one accepted renewal and one rejected callback. Reconcile plan dates, quota and billing wallet independently of shop currency.",
     "scopeReviewLeads": [
@@ -769565,7 +769849,7 @@
      "0079_stock_takes_and_batches"
     ],
     "devDays": 9.0,
-    "testDays": 5.0,
+    "testDays": 5.5,
     "plannedProbe": "Submit a stock count with one foreign reference at the end. Require whole-request rejection, generic validation where specified and unchanged balances for both tenants.",
     "scopeReviewLeads": [
      "src/__tests__/middleware-domain-redirect.test.ts",
@@ -769686,7 +769970,7 @@
     "migrations": [
      "0024_pos_profiles_enhanced"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Run concurrent drawers with different opening cash, one rejected adjustment and a split sale. Reconcile expected cash to movements once per drawer and compare actual close.",
     "scopeReviewLeads": [
@@ -769786,7 +770070,7 @@
      "0185_restaurant_service_charge",
      "0140_sale_idempotency_and_document_counters"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Lose the response after posting, then retry with the same key and again with changed lines. Require one invoice, matching tenders and no duplicate ledger or stock effects.",
     "scopeReviewLeads": [
@@ -769876,7 +770160,7 @@
     "migrations": [
      "0032_stock_reservation_refunds_timezone"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Refund a partial line, retry it, then return the remainder. Prove total refund by original tender, restored quantity and final residual.",
     "scopeReviewLeads": []
@@ -770052,7 +770336,7 @@
      "0146_tenant_online_payments",
      "0151_split_payment_knet"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.5,
     "plannedProbe": "Simulate unknown terminal completion followed by late success and duplicate advice. Compare provider reference, invoice paid amount, drawer and reversal.",
     "scopeReviewLeads": [
@@ -770183,7 +770467,7 @@
      "customers"
     ],
     "migrations": [],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Update a linked customer from a second branch with stale authority. Check scoped refusal, duplicate handling and unchanged issued documents.",
     "scopeReviewLeads": [
@@ -770459,7 +770743,7 @@
     "migrations": [
      "0100_gift_card_integration"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Spend the same balance concurrently from two sessions, then void the accepted sale. Reconcile ledger, earned points, redemption and gift balance once.",
     "scopeReviewLeads": [
@@ -770812,7 +771096,7 @@
      "0183_units_of_measure",
      "0184_uom_legacy_lines_unguarded"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Submit a weighed item with repeated pack lines. Compare accepted conversion, discount residual, movement, drawer and printed units against the captured factor.",
     "scopeReviewLeads": []
@@ -771058,8 +771342,8 @@
      "0183_units_of_measure",
      "0184_uom_legacy_lines_unguarded"
     ],
-    "devDays": 6.0,
-    "testDays": 4.0,
+    "devDays": 5.0,
+    "testDays": 4.5,
     "plannedProbe": "Partially return the same measured sale from two clients after an item edit. Reconcile the original factor, serial ownership, allowance, loyalty and GL reversal.",
     "scopeReviewLeads": []
    },
@@ -771240,7 +771524,7 @@
     "migrations": [
      "0079_stock_takes_and_batches"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Race a transfer against a stale count. Reconcile both locations, physical movement history and rejected count without a partial write.",
     "scopeReviewLeads": [
@@ -771306,7 +771590,7 @@
      "warehouses"
     ],
     "migrations": [],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Move stock between allowed warehouses then substitute another company's destination. Validate both legs, ownership and unchanged balances after refusal.",
     "scopeReviewLeads": [
@@ -773225,7 +773509,7 @@
      "0080_purchase_requisitions",
      "0081_supplier_quotations"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Change vendor authority between draft and conversion. Check terms retention on approved documents and atomic rejection of a foreign vendor.",
     "scopeReviewLeads": [
@@ -773354,7 +773638,7 @@
      "0046_accounting_phase4_6",
      "0093_accounting_rls_coverage"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.5,
     "plannedProbe": "Attempt a sale during period close and inject posting failure. Require either a balanced journal for the right tenant and currency or full rollback. Include gift-only overpayment.",
     "scopeReviewLeads": [
@@ -773621,7 +773905,7 @@
      "0130_gcc_currency_timezone_defaults",
      "0131_money_scale_3"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Round-trip fractional KWD amounts including a negative adjustment. Reconcile line sum and final residual without rounding stored quantity or provider unit cost to money precision.",
     "scopeReviewLeads": [
@@ -773855,7 +774139,7 @@
      "0166_restaurant_kitchen_integrity",
      "0181_restaurant_drive_through"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Have two operators claim the same table, withdraw a sent portion and retry settlement. Check one live bill, correct kitchen state and drawer movements.",
     "scopeReviewLeads": [
@@ -774037,7 +774321,7 @@
      "0175_restaurant_bill_split",
      "0179_restaurant_delivery_split"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Collect the final share and attempt a simultaneous void. Reconcile tip, tender and bill state on independent database connections before retrying.",
     "scopeReviewLeads": []
@@ -774295,7 +774579,7 @@
     "migrations": [
      "0185_restaurant_service_charge"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Exercise charge removal then a linked partial return with missing historic posting. Require the refund from stored evidence and one durable exception marker.",
     "scopeReviewLeads": []
@@ -774423,7 +774707,7 @@
      "0168_branch_kitchen_output",
      "0191_kitchen_stations"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Interrupt a print dialog after submission and reconnect. No automatic replay of uncertain output. Confirm explicit COPY on paper in both languages.",
     "scopeReviewLeads": []
@@ -774781,8 +775065,8 @@
     "migrations": [
      "0191_kitchen_stations"
     ],
-    "devDays": 5.0,
-    "testDays": 3.0,
+    "devDays": 4.0,
+    "testDays": 4.0,
     "plannedProbe": "Exercise direct PUT and the settings UI with the activation guard on. Check default-off behavior and legacy flow. Require signed 022 T040 and T075–T084 before any authorized release.",
     "scopeReviewLeads": []
    },
@@ -774869,7 +775153,7 @@
      "0059_create_letter_heads",
      "0060_create_print_templates"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Race two devices for one original and cancel after handoff. Inspect Arabic rendering, paper sizes and deliberate copies. A request stamp is not delivery evidence.",
     "scopeReviewLeads": [
@@ -775200,7 +775484,7 @@
     "migrations": [
      "0190_restaurant_customer_display"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Revoke a paired display during an order and reconnect it. Observe stale data removal, no customer details and latency from committed change to visible pickup state.",
     "scopeReviewLeads": []
@@ -775471,7 +775755,7 @@
      "0172_offline_pos_credit",
      "0173_offline_pos_credit_decisions"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.5,
     "plannedProbe": "Disconnect immediately after payment. Replay twice with changed grants and verify one accepted effect or a visible recoverable conflict with the original cashier identity.",
     "scopeReviewLeads": []
@@ -775551,7 +775835,7 @@
      "0171_offline_pos_devices",
      "0191_kitchen_stations"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Interrupt offline reconciliation during operator transfer. Reopen in both languages and compare pending items, acknowledged conflicts and final drawer ownership.",
     "scopeReviewLeads": []
@@ -775804,7 +776088,7 @@
      "0042_restaurant_delivery",
      "0179_restaurant_delivery_split"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Compare quotes across two time zones at a band boundary. Race approval against a fee edit, preserving manual destination rules and server-calculated fees.",
     "scopeReviewLeads": []
@@ -776109,7 +776393,7 @@
     "migrations": [
      "0192_restaurant_delivery_platforms"
     ],
-    "devDays": 18.0,
+    "devDays": 16.0,
     "testDays": 6.0,
     "plannedProbe": "Enter the same external reference from two clients manually. Verify one entitlement, no cash fallback, commercial redaction and explicit refund refusal. No live adapter.",
     "scopeReviewLeads": []
@@ -776541,7 +776825,7 @@
     "migrations": [
      "0160_salon_commission_statements"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Compare long-range staff statements with booking and payout records, then re-open as a restricted employee. Record latency and visibility separately.",
     "scopeReviewLeads": []
@@ -776642,7 +776926,7 @@
     "migrations": [
      "0178_service_appointments"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Race staff availability for one local-time slot. Check exactly one reservation, valid waitlist promotion and consistent calendar after cancellation.",
     "scopeReviewLeads": [
@@ -776789,7 +777073,7 @@
      "0052_commission_payout_salary_slip_fk",
      "0153_salon_commission_plans"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Change performer rates after posting. Partially reverse and pay out twice. Reconcile original allocations, cumulative caps and the employee statement.",
     "scopeReviewLeads": []
@@ -776942,7 +777226,7 @@
     "migrations": [
      "0182_service_deposits"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.5,
     "plannedProbe": "Expire a booking deposit while a late callback arrives. Replay and dispute the outcome. Reconcile deposit balance, cash refund and cancellation rights.",
     "scopeReviewLeads": [
@@ -777100,7 +777384,7 @@
     "migrations": [
      "0165_salon_staff_documents"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Replace a private staff document at quota, revoke the viewer and expire the old link. Check document version, usage and cross-tenant denial.",
     "scopeReviewLeads": [
@@ -777387,7 +777671,7 @@
      "0170_salon_qr_attendance",
      "0174_salon_attendance_controls"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Submit a rolling QR twice across its expiry with location denied. Check assistance and correction privacy, real device timing and no duplicate attendance.",
     "scopeReviewLeads": []
@@ -777550,7 +777834,7 @@
     "migrations": [
      "0176_salon_leave_overtime"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Approve leave concurrently with overtime, then cancel retroactively. Compare roster minutes, approvals and payroll inclusion across period boundaries.",
     "scopeReviewLeads": []
@@ -777666,7 +777950,7 @@
      "0186_salon_payroll",
      "0051_hr_payroll_module"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.5,
     "plannedProbe": "Freeze approved inputs, retry transfer and reverse one settlement path. Reconcile journal, employee net and exclusion of unapproved changes.",
     "scopeReviewLeads": [
@@ -777966,7 +778250,7 @@
      "0176_salon_leave_overtime",
      "0186_salon_payroll"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 3.0,
     "plannedProbe": "Walk from booking through deposit and shift close into a staff statement and payroll. Match persisted identifiers and attach bilingual evidence on the same revision.",
     "scopeReviewLeads": []
@@ -778374,7 +778658,7 @@
      "0163_seed_vehicle_makes_models",
      "0178_service_appointments"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Convert an estimate to a job, reserve a part and retry invoicing. Verify linked vehicle ownership, part usage and balanced posting with a nonempty journal.",
     "scopeReviewLeads": [
@@ -778477,7 +778761,7 @@
      "0133_vehicle_imports_cif_value_local",
      "0163_seed_vehicle_makes_models"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 2.0,
     "plannedProbe": "Attempt two allocations of one vehicle and reverse an accepted down payment. Compare approved funding, customer exposure and final vehicle status.",
     "scopeReviewLeads": [
@@ -778585,7 +778869,7 @@
      "0067_staff_chat_system",
      "0087_ai_chat_messages"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Queue a notification, opt out before retry and change the working tenant. Confirm recipient and language selection and no duplicate external send.",
     "scopeReviewLeads": [
@@ -778698,7 +778982,7 @@
      "0097_align_storage_byte_estimates",
      "0098_fix_storage_table_scope"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Revoke parent access after a signed download is issued. Test expiry and legacy URL handling under the private rollout policy without exposing content.",
     "scopeReviewLeads": [
@@ -778957,7 +779241,7 @@
      "service_deposit_work"
     ],
     "migrations": [],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Interrupt a scheduled deposit job after persistence but before acknowledgement. Resume from the checkpoint and verify deduplication and backlog recovery.",
     "scopeReviewLeads": [
@@ -779150,7 +779434,7 @@
      "items"
     ],
     "migrations": [],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Import a mixed-tenant batch containing one invalid row. Interrupt and resume, reconciling source identities, explicit rejections, applied totals and duplicates.",
     "scopeReviewLeads": []
@@ -779295,7 +779579,7 @@
      "0069_grandfather_pricing",
      "0071_custom_pricing_tiers"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 0.5,
     "plannedProbe": "Check localized price and form submission on small and large displays, including retry, metadata and receipt at an authorized test sink.",
     "scopeReviewLeads": [
@@ -779377,7 +779661,7 @@
     "migrations": [
      "0036_sales_orders"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.5,
     "plannedProbe": "Take a partial payment, cancel and retry. Reconcile reserved units, deposit disposition and customer balance without releasing stock twice.",
     "scopeReviewLeads": [
@@ -779453,7 +779737,7 @@
      "0114_document_comments",
      "0126_admin_audit_logs_super_admin"
     ],
-    "devDays": 0.0,
+    "devDays": 0,
     "testDays": 1.0,
     "plannedProbe": "Act under delegated authority then revoke it. Compare original actor, effective company, chronology and visibility to another branch.",
     "scopeReviewLeads": [
@@ -932933,7 +933217,7 @@
     ],
     "requirementsRef": "packages/RESTQA/requirements",
     "acceptanceRef": "/issues/TEST-003/correctionAndAcceptance",
-    "acceptance": "Compare ticket vs portion vs batch timestamp sources in the scoped read, reproduce AC-092/093 and independently retest before device acceptance. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.",
+    "acceptance": "Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.",
     "context": "docs/modules/restaurant/README.md",
     "definitionOfDone": "docs/management/DELIVERY.md#completion",
     "dependencies": [],
@@ -934518,7 +934802,7 @@
     "specificationIds": [],
     "requirementsRef": "docs/management/AUTOMATION.md",
     "acceptanceRef": "execution/units/INF-01/acceptance",
-    "acceptance": "All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
+    "acceptance": "All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and the 15 previously reported row-level scope discrepancies, distinct from the number of board options",
     "context": "docs/modules/operations/README.md",
     "definitionOfDone": "docs/management/DELIVERY.md#completion",
     "dependencies": [],
@@ -940907,6 +941191,7 @@
     "530": "036-S1 · draft eligibility and quotes"
    }
   },
+  "inventoryScope": "Counts for the integrated review tree, including generated Markdown. Previous discovery counts remain historical.",
   "packageSummary": {
    "02": 44,
    "03": 16,

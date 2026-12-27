@@ -202,6 +202,9 @@ class LeaseProtocol(Protocol):
     """Thread-safe lease store. Implementations must be safe to call from
     the runner's renewal thread and main thread concurrently."""
 
+    def count_active(self) -> int:
+        ...
+
     def claim(self, key: str, ttl_seconds: float) -> "LeaseToken":
         """Acquire the lease or raise AdmissionError if actively held."""
         ...
@@ -640,7 +643,7 @@ class EvidenceRecorder:
     def emit(self, event: str, attempt: int | None = None, **data) -> None:
         record = {"ts": utc_now_iso(), "run_id": self._run_id, "event": event,
                   "attempt": attempt, **data}
-        self._callbacks.on_event(record)
+        self._callbacks.on_event(self._sanitize_value(record))
         with self._lock:
             if self._written_events >= 2000:
                 self._dropped_events += 1
@@ -1131,7 +1134,7 @@ class AgentProcessRunner:
         waited = 0.0
         while recorder.pause_file.exists():
             if waited >= spec.budget.max_pause_seconds:
-                raise AdmissionError(
+                raise PauseExpired(
                     f"pause file persisted beyond max_pause_seconds={spec.budget.max_pause_seconds}")
             time.sleep(0.25)
             waited += 0.25
@@ -1199,6 +1202,9 @@ class AttemptOutcome:
 
 class _UnsupportedReservationStore:
     """Placeholder when no store is injected: claims fail closed."""
+
+    def count_active(self) -> int:
+        raise AdmissionError("no reservation store configured; admission denied by default")
 
     def claim(self, key: str, ttl_seconds: float) -> LeaseToken:
         raise AdmissionError("no reservation store configured; admission denied by default")

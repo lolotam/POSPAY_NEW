@@ -148,7 +148,7 @@ Release dependencies — B7
 ### PM-TEST-003
 HIGH · RESTQA · runtime assurance required · Developer 1 + Tester 3
 CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
-Compare ticket vs portion vs batch timestamp sources in the scoped read, reproduce AC-092/093 and independently retest before device acceptance. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
+Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
 Release dependencies — B8, B10
 
 ### PM-OPS-001
@@ -219,7 +219,7 @@ Release dependencies — None recorded
 
 ### PM-AI-002
 LOW · OPS · source fact or deliberate limit · PM + owner
-VERIFIED_RESOLVED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.
+FIX_PRESENT_UNVERIFIED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.
 Keep one binding table. Recheck after instruction edits. Verify: Confirm adapter import and absence of duplicate tier tables.
 Release dependencies — None recorded
 

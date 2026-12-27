@@ -405,6 +405,7 @@ SEED_HOLDS = (
 SEED_MIGRATIONS = (
     ("0188", "APPLIED", "Preserved applied history."),
     ("0189", "APPLIED", "Preserved applied history."),
+    ("0190", "APPLIED", "Customer display history."),
     ("0191", "APPLIED", "Kitchen station history."),
     ("0192", "APPLIED", "Committed migration history, no production application inferred."),
 )
@@ -916,6 +917,45 @@ class Control:
                     "drift": bool(previous and previous != digest)}
         return self._run("operator", "load_catalog", None, None, fn)
 
+    def adopt_resolution(self, unit_id, *, token, previous, expected, evidence):
+        """Apply one already reviewed catalog resolution while stopped.
+
+        Read only the trusted operator checkout. The old digest must be
+        reproducible by reverting exactly one status and its blocker list.
+        This operation never admits a unit or clears independent seed holds.
+        """
+        def fn(cur):
+            g = self._auth(cur, token, "operator")
+            require(g["op_role"] == "PM" and self._meta(cur, "paused") == "1",
+                    "paused PM resolution only")
+            require(not cur.execute("SELECT 1 FROM leases WHERE released_at IS NULL"
+                                    " OR quarantined=1").fetchone() and
+                    not cur.execute("SELECT 1 FROM units WHERE retained=1").fetchone(),
+                    "reconcile writers first")
+            u = self._unit(cur, unit_id)
+            require(u["status"] == "BLOCKED" and
+                    cur.execute("SELECT 1 FROM holds WHERE id=? AND kind='catalog'",
+                                ("catalog:"+unit_id,)).fetchone(), "no catalog hold")
+            reg = read(REG)
+            resv, board = read(RESERVATIONS_PATH), read(BOARD_PATH)
+            rec = reg["execution"]["units"][unit_id]
+            require(rec["status"] == "BACKLOG" and not rec["blockers"] and
+                    catalog_digest(reg, resv, board) == expected, "reviewed replacement required")
+            entry = checksum(_entry(rec))
+            rec.update(status="BLOCKED", blockers=previous)
+            require(checksum(_entry(rec)) == u["entry_digest"] and
+                    catalog_digest(reg, resv, board) == self._meta(cur, "catalog_digest"),
+                    "replacement changed unrelated scope")
+            cur.execute("DELETE FROM holds WHERE kind='catalog' AND id=?", ("catalog:"+unit_id,))
+            cur.execute("UPDATE units SET entry_digest=?,version=version+1 WHERE id=?", (entry,unit_id))
+            cur.execute("INSERT INTO catalog(digest,approved_by,approved_at,drift) VALUES(?,?,?,1)",
+                        (expected,g["operator_id"],self._now()))
+            cur.execute("UPDATE meta SET value=? WHERE key='catalog_digest'", (expected,))
+            self._audit(cur,g["operator_id"],"resolve_catalog",unit_id,u["version"]+1,
+                        "STATE",evidence_text(evidence),None,{"digest":expected})
+            return {"unit":unit_id, "status":"BLOCKED", "requires":"admit"}
+        return self._run("pm","resolve_catalog",unit_id,None,fn)
+
     def admit(self, unit_id, *, token, evidence, correlation=None):
         def fn(cur):
             g = self._auth(cur, token, "operator")
@@ -1123,7 +1163,7 @@ class Control:
             g, lease, now = self._lease(cur, unit_id, bearer, epoch)
             u = self._unit(cur, unit_id)
             require("BLOCKED" in NEXT[u["status"]], "illegal transition")
-            cur.execute("UPDATE leases SET released_at=? WHERE unit_id=?",
+            cur.execute("UPDATE leases SET released_at=?, quarantined=1 WHERE unit_id=?",
                         (now, unit_id))
             cur.execute("UPDATE units SET status='BLOCKED', version=version+1"
                         " WHERE id=?", (unit_id,))
@@ -1168,7 +1208,9 @@ class Control:
             u = self._unit(cur, unit_id)
             lease = cur.execute("SELECT * FROM leases WHERE unit_id=?",
                                 (unit_id,)).fetchone()
-            require(lease is not None and lease["quarantined"] == 1,
+            require(lease is not None and lease["released_at"] is not None
+                    and u["status"] == "BLOCKED"
+                    and (lease["quarantined"] == 1 or u["retained"]),
                     "no quarantined lease to reconcile")
             last = cur.execute("SELECT seq, sha, created_at FROM checkpoints"
                                " WHERE unit_id=? ORDER BY seq DESC LIMIT 1",
@@ -1355,7 +1397,8 @@ class Control:
         return self._run("pm", "close", unit_id, correlation, fn)
 
     # ---- migration lease -------------------------------------------------
-    def issue_migration(self, number, unit_id, *, token, correlation=None):
+    def issue_migration(self, number, unit_id, *, token, correlation=None,
+                        approved_root=None, approved_head=None):
         require(isinstance(number, str) and NUMBER_RE.fullmatch(number),
                 "migration number must be four digits")
 
@@ -1364,9 +1407,27 @@ class Control:
             require(g["op_role"] == "PM", "PM only: PM assigns journal numbers")
             now = self._now()
             end = int(self._meta(cur, "journal_end", "0"))
-            journal = read(HOME.parents[2] / "drizzle/meta/_journal.json")["entries"]
+            # A PM must supply the exact clean integration tree. A script
+            # checkout alone is not evidence of the approved journal.
+            import subprocess
+            require(approved_root and approved_head, "approved migration checkout required")
+            root = Path(approved_root).resolve(strict=True)
+            def probe(*args):
+                return subprocess.check_output(["git", "--no-optional-locks", "-C",
+                                                str(root), *args], timeout=20, text=True).strip()
+            require(probe("rev-parse", "HEAD") == approved_head and
+                    probe("branch", "--show-current") == "master" and
+                    not probe("status", "--porcelain", "-uall"), "unclean or unapproved migration tree")
+            registry = read(root / REG.relative_to(ROOT))
+            require(catalog_digest(registry, read(root / RESERVATIONS_PATH.relative_to(ROOT)),
+                                   read(root / BOARD_PATH.relative_to(ROOT))) ==
+                    self._meta(cur, "catalog_digest"), "unapproved migration catalog")
+            journal = read(root / "drizzle/meta/_journal.json")["entries"]
             require([e["idx"] for e in journal] == list(range(end+1)) and
-                    journal[-1]["tag"] == "0192_restaurant_delivery_platforms",
+                    journal == read(ROOT / "drizzle/meta/_journal.json")["entries"] and
+                    journal[-1]["tag"].startswith(f"{end:04d}_") and
+                    not list((root / "drizzle").glob(number + "_*.sql")) and
+                    not (root / "drizzle/meta" / (number + "_snapshot.json")).exists(),
                     "journal drift: freeze allocations and reconcile")
             require(int(number) == end + 1, "only the next unallocated number is eligible")
             require(int(number) > end,
@@ -1389,7 +1450,7 @@ class Control:
             boundaries = set(self._jlist(u, "boundaries"))
             paths = set(self._unit_paths(cur, unit_id))
             owns_ddl = ("DDL and journal" in boundaries
-                        or any(touches(p, h) for p in paths for h in DDL_HINTS))
+                        or any(touches(p, normalized(h)) for p in paths for h in DDL_HINTS))
             require(owns_ddl, "unit does not own the DDL and journal family")
             cur.execute("INSERT INTO migrations(number,status,note,issued_to,"
                         "issued_by,issued_at,lease_expires_at) VALUES(?,?,?,?,?,?,?)",
@@ -1589,7 +1650,7 @@ class Control:
                 outbox = [dict(r) for r in cur.execute(
                     "SELECT id, status, marker, attempts FROM outbox WHERE"
                     " status IN ('SENT','CLAIMED','UNCERTAIN')")]
-            ok, broken = _walk_chain(cur)
+                ok, broken = _walk_chain(cur)
             return {"grants_to_revoke": grants, "leases_to_quarantine": leases,
                     "in_progress_units": units, "projection_diff": outbox,
                     "audit_chain": {"ok": ok, "broken_at": broken},
@@ -1803,7 +1864,14 @@ def main(argv=None):
     p = cmd("recover"); p.add_argument("unit"); p.add_argument("--evidence", required=True)
     p = cmd("reconcile"); p.add_argument("unit"); p.add_argument("--evidence", required=True); p.add_argument("--keep-writer", action="store_true")
     p = cmd("close"); p.add_argument("--receipt", required=True); p.add_argument("--confirm-gates", action="store_true"); p.add_argument("unit"); p.add_argument("--evidence", required=True)
+    p = cmd("adopt-resolution")
+    p.add_argument("--unit",required=True)
+    p.add_argument("--previous",required=True,help="previous blockers as JSON array")
+    p.add_argument("--expected",required=True,help="reviewed replacement catalog digest")
+    p.add_argument("--evidence",required=True)
     p = cmd("issue-migration"); p.add_argument("--number", required=True); p.add_argument("--unit", required=True)
+    p.add_argument("--approved-root", required=True)
+    p.add_argument("--approved-head", required=True)
     p = cmd("enqueue"); p.add_argument("--kind", required=True); p.add_argument("--unit"); p.add_argument("--payload", required=True, help="JSON object")
     cmd("outbox-claim")
     p = cmd("outbox-complete"); p.add_argument("oid"); p.add_argument("--fence", required=True); p.add_argument("--result", help="JSON")
@@ -1881,8 +1949,12 @@ def main(argv=None):
         elif args.cmd == "close":
             out = c.close_unit(args.unit, token=_bearer(args), gates=args.confirm_gates, receipt=args.receipt,
                                evidence=args.evidence)
+        elif args.cmd == "adopt-resolution":
+            out = c.adopt_resolution(args.unit,token=_bearer(args),previous=json.loads(args.previous),
+                                     expected=args.expected,evidence=args.evidence)
         elif args.cmd == "issue-migration":
-            out = c.issue_migration(args.number, args.unit, token=_bearer(args))
+            out = c.issue_migration(args.number, args.unit, token=_bearer(args),
+                                    approved_root=args.approved_root,approved_head=args.approved_head)
         elif args.cmd == "enqueue":
             out = c.enqueue(_bearer(args), args.kind, args.unit,
                             json.loads(args.payload))

@@ -9,7 +9,9 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
-from control import Control, require, catalog_digest
+from control import Control, Refused, require, catalog_digest
+from dataclasses import replace
+from runner import RunStatus
 from runner import (AgentProcessRunner, RunSpec, WorktreeSpec,
                     RoleRegistry, RoleSpec, LeaseToken, AdmissionError)
 from prepare import build, read
@@ -123,6 +125,8 @@ def dispatch(*, db, bearer, unit, root, branch, sha, catalog, paths, pin, argv,
         claim = ctl.claim(bearer, unit, paths=[*paths,lock], ttl=int(budget.lease_ttl_seconds),
                           capacity=budget.max_global_concurrent_runs)
         epoch = claim["epoch"]
+        result = None
+        lost = False
         try:
             ctl.checkpoint(bearer, unit, epoch, {"approved": approval.approval_ref,
                            "context_sha256": hashlib.sha256(packet).hexdigest()}, tokens=cost_ceiling)
@@ -134,6 +138,18 @@ def dispatch(*, db, bearer, unit, root, branch, sha, catalog, paths, pin, argv,
             result = machine.run(spec)
             ctl.checkpoint(bearer, unit, epoch, {"result": result.status.value, "run": result.run_id},
                            sha=sha)
-            return result
+        except Refused:
+            if result is None:
+                raise
+            lost = True
         finally:
-            ctl.release(bearer, unit, epoch, evidence="single process ended, inspect checkpoint before reuse")
+            try:
+                ctl.release(bearer, unit, epoch, evidence="process ended, PM reconciliation required")
+            except Refused:
+                # Stale authority cannot clean up a newer owner's lease.
+                # Keep the primary exception or the completed run receipt.
+                lost = True
+        if lost:
+            return replace(result, status=RunStatus.LEASE_LOST,
+                           reason="PM recovery required after " + result.status.value)
+        return result

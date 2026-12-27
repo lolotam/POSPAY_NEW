@@ -260,7 +260,9 @@ def delivery_report(worktree: Path, expectation: DeliveryExpectation) -> Deliver
                 problems.append(f"branch {expectation.branch} at {branch_facts['points_at']}, expected {expected_sha}")
         except (ValueError, GitProbeError) as failure:
             problems.append(f"branch: {failure}")
-    if expectation.evidence_dir is not None and expectation.required_checks:
+    if expectation.required_checks and expectation.evidence_dir is None:
+        problems.append("ci: required checks need an evidence directory")
+    elif expectation.required_checks:
         ci_report = verify_ci_evidence(expectation.evidence_dir, expected_sha,
                                        expectation.required_checks,
                                        expectation.max_age_seconds)

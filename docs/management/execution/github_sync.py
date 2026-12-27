@@ -92,22 +92,42 @@ REPO=re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$")
 ID=re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 PROJECT_QUERY="""query ProjectLookup($owner:String!,$name:String!,$number:Int!){
  repository(owner:$owner,name:$name){id
-  projectV2(number:$number){id title closed viewerCanUpdate
-   fields(first:100){nodes{
-    ... on ProjectV2Field{id name __typename}
-    ... on ProjectV2SingleSelectField{id name options{id name} __typename}}}}}}"""
-ITEM_BY_CONTENT="""query ItemByContent($owner:String!,$name:String!,$number:Int!,$content:ID!){
- repository(owner:$owner,name:$name){projectV2(number:$number){item(contentId:$content){id}}}}"""
-ITEM_STATE="""query ItemState($owner:String!,$name:String!,$number:Int!,$item:ID!){
- repository(owner:$owner,name:$name){projectV2(number:$number){item(id:$item){id
-  fieldValues(first:50){nodes{
-   ... on ProjectV2ItemFieldText{field{name} text}
-   ... on ProjectV2ItemFieldSingleSelectValue{field{name} name}}}}}}}"""
+  projectV2(number:$number){id title closed public number viewerCanUpdate
+   fields(first:100){pageInfo{hasNextPage} nodes{__typename
+    ... on ProjectV2Field{id name dataType}
+    ... on ProjectV2SingleSelectField{id name options{id name}}}}}}}"""
+ITEM_BY_CONTENT="""query ItemByContent($content:ID!,$after:String){
+ node(id:$content){... on Issue{id projectItems(first:100,includeArchived:true,after:$after){
+  pageInfo{hasNextPage endCursor} nodes{id project{id}}}}}}"""
+ITEM_STATE="""query ItemState($item:ID!){
+ node(id:$item){... on ProjectV2Item{id project{id} content{... on Issue{id}}
+  fieldValues(first:100){pageInfo{hasNextPage} nodes{
+   ... on ProjectV2ItemFieldTextValue{field{... on ProjectV2FieldCommon{name}} text}
+   ... on ProjectV2ItemFieldSingleSelectValue{field{... on ProjectV2FieldCommon{name}} name}}}}}}"""
 ADD_ITEM="""mutation AddItem($project:ID!,$content:ID!){
  addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}"""
-SET_FIELD="""mutation SetField($project:ID!,$item:ID!,$field:ID!,$text:String,$option:ID){
- setProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,
-  value:{text:$text,singleSelectOptionId:$option}}){projectV2Item{id}}}"""
+SET_FIELD="""mutation SetField($project:ID!,$item:ID!,$field:ID!,$value:ProjectV2FieldValue!){
+ updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,
+  value:$value}){projectV2Item{id}}}"""
+
+def find_item(transport,content,project):
+    after=None
+    matches=[]
+    for _ in range(50):
+        data=transport.graphql(ITEM_BY_CONTENT,dict(content=content,after=after),safe=True)
+        issue=data.get("node")
+        require(issue and issue.get("id")==content,"issue lookup incomplete")
+        page=issue["projectItems"]
+        for item in page["nodes"]:
+            require(item and item.get("project"),"incomplete project lookup")
+            if item["project"]["id"]==project:matches.append(item)
+        if not page["pageInfo"]["hasNextPage"]:
+            require(len(matches)<=1,"multiple project memberships")
+            return matches[0] if matches else None
+        cursor=page["pageInfo"]["endCursor"]
+        require(cursor and cursor!=after,"invalid membership cursor")
+        after=cursor
+    raise Refused("membership scan incomplete")
 
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
@@ -261,21 +281,23 @@ class FakeTransport:
         op=re.search(r"(?:query|mutation)\s+(\w+)",query).group(1)
         fields=self._project_fields()
         if op=="ProjectLookup":
-            nodes=[dict(id=f["id"],name=n,__typename="ProjectV2SingleSelectField"if f["type"]=="SINGLE_SELECT"else "ProjectV2Field",
+            nodes=[dict(id=f["id"],name=n,dataType=f["type"],__typename="ProjectV2SingleSelectField"if f["type"]=="SINGLE_SELECT"else "ProjectV2Field",
                         **({"options":[dict(id=oid,name=oname)for oname,oid in sorted(f["options"].items())]}
                            if f["type"]=="SINGLE_SELECT"else{}))
                    for n,f in sorted(fields.items())]
             return dict(repository=dict(id="R_1",projectV2=dict(id="PVT_1",title=self.project["title"],
-                closed=self.project["closed"],viewerCanUpdate=True,fields=dict(nodes=nodes))))
+                public=self.project["public"],number=1,closed=self.project["closed"],viewerCanUpdate=True,fields=dict(nodes=nodes,pageInfo=dict(hasNextPage=False)))))
         if op=="ItemByContent":
             item=next((i for i in self.items if i["content_id"]==v["content"]),None)
-            return dict(repository=dict(projectV2=dict(item=None if item is None else dict(id=item["id"]))))
+            return dict(node=dict(id=v["content"],projectItems=dict(pageInfo=dict(hasNextPage=False),
+                nodes=[] if item is None else [dict(id=item["id"],project=dict(id="PVT_1"))])))
         if op=="ItemState":
             item=next((i for i in self.items if i["id"]==v["item"]),None)
             nodes=[dict(field=dict(name=k),text=x)if not isinstance(x,dict)
                    else dict(field=dict(name=k),name=x["option"])
                    for k,x in (sorted(item["values"].items())if item else[])]
-            return dict(repository=dict(projectV2=dict(item=dict(id=v["item"],fieldValues=dict(nodes=nodes)))))
+            return dict(node=dict(id=v["item"],project=dict(id="PVT_1"),content=dict(id=item["content_id"]),
+                fieldValues=dict(nodes=[{},*nodes],pageInfo=dict(hasNextPage=False))))
         if op=="AddItem":
             def effect():
                 require(not any(i["content_id"]==v["content"]for i in self.items),"ProjectV2ItemAlreadyTargeted")
@@ -287,9 +309,11 @@ class FakeTransport:
             def effect():
                 item=next(i for i in self.items if i["id"]==v["item"])
                 fname=next(n for n,f in fields.items()if f["id"]==v["field"])
-                item["values"][fname]=v["text"]if v.get("text")is not None else dict(option=v["option"])
+                value=v["value"]
+                item["values"][fname]=value["text"] if "text" in value else dict(
+                    option=next(n for n,j in fields[fname]["options"].items() if j==value["singleSelectOptionId"]))
             self._guard("graphql",effect)
-            return dict(setProjectV2ItemFieldValue=dict(projectV2Item=dict(id=v["item"])))
+            return dict(updateProjectV2ItemFieldValue=dict(projectV2Item=dict(id=v["item"])))
         raise DeliveryFailed("fake transport has no operation "+op)
     def edit_issue(self,number,body,title=None):
         """Simulate a concurrent remote edit (test hook, not in Transport)."""
@@ -363,25 +387,19 @@ def arm_live(operator,transport):
     require(repo.get("full_name")==operator.repo,"confirmed repository mismatch")
     require((repo.get("permissions")or{}).get("push")is True,"push permission required")
     owner=operator.repo.split("/")[0]
-    proj=None
-    for path in (f"/users/{owner}/projectsV2/{operator.project_number}",
-                 f"/orgs/{owner}/projectsV2/{operator.project_number}"):
-        try:_,_,proj=transport.rest("GET",path,safe=True);break
-        except DeliveryFailed:continue
-    require(bool(proj),"project lookup failed")
-    require(proj.get("public")is False,"project is not private")
-    require(proj.get("closed")is False,"project is closed")
-    require(int(proj.get("number")or 0)==operator.project_number,"project number mismatch")
     owner,name=operator.repo.split("/")
     data=transport.graphql(PROJECT_QUERY,dict(owner=owner,name=name,number=operator.project_number),safe=True)
     node=data["repository"]["projectV2"]
+    require(node and node["public"] is False and node["closed"] is False and
+            node["number"]==operator.project_number,"private open project required")
+    require(not node["fields"]["pageInfo"]["hasNextPage"],"project field listing incomplete")
     require(node["viewerCanUpdate"]is True,"project update permission denied")
     fields={}
     for f in node["fields"]["nodes"]:
         if f["__typename"]=="ProjectV2SingleSelectField":
             fields[f["name"]]=dict(id=f["id"],type="SINGLE_SELECT",
                 options={o["name"]:o["id"]for o in f["options"]})
-        elif f["__typename"]=="ProjectV2Field":
+        elif f["__typename"]=="ProjectV2Field" and f["dataType"]=="TEXT":
             fields[f["name"]]=dict(id=f["id"],type="TEXT")
     drift,missing=_compare_contract(field_contract(read(HOME/"board.json")),fields)
     require(not drift,"project field drift: "+"; ".join(drift))
@@ -624,9 +642,7 @@ class Outbox:
             prior=self._evidence(event,"create_issue"if event["action"]=="PROPOSE"else"bind_issue")
             mapped=self.lookup(execution_id)
             require(mapped and mapped["node_id"]==prior["node"],"issue not bound")
-            data=transport.graphql(ITEM_BY_CONTENT,dict(owner=owner,name=name,
-                number=target["project_number"],content=prior["node"]),safe=True)
-            existing=data["repository"]["projectV2"]["item"]
+            existing=find_item(transport,prior["node"],target["project_id"])
             if existing:return dict(item=existing["id"],reused=True)
             data=transport.graphql(ADD_ITEM,dict(project=target["project_id"],content=prior["node"]))
             return dict(item=data["addProjectV2ItemById"]["item"]["id"])
@@ -634,10 +650,13 @@ class Outbox:
             prior=self._evidence(event,"add_item")
             mapped=self.lookup(execution_id)
             self._verify_remote_issue(transport,repo,event,mapped["number"])
-            data=transport.graphql(ITEM_STATE,dict(owner=owner,name=name,
-                number=target["project_number"],item=prior["item"]),safe=True)
-            current={n["field"]["name"]:(n.get("text")if "text"in n else n.get("name"))
-                     for n in data["repository"]["projectV2"]["item"]["fieldValues"]["nodes"]}
+            item=transport.graphql(ITEM_STATE,dict(item=prior["item"]),safe=True)["node"]
+            require(item and item["id"]==prior["item"] and
+                    item["project"]["id"]==target["project_id"] and
+                    item["content"]["id"]==mapped["node_id"],"item identity mismatch")
+            require(not item["fieldValues"]["pageInfo"]["hasNextPage"],"incomplete field read")
+            current={n["field"]["name"]:(n.get("text") if "text" in n else n.get("name"))
+                     for n in item["fieldValues"]["nodes"] if n and n.get("field")}
             applied=[]
             for field,value in plan["fields"].items():
                 if value is None or current.get(field)==value:continue
@@ -645,11 +664,13 @@ class Outbox:
                 if spec["type"]=="SINGLE_SELECT":
                     require(value in spec["options"],"option outside contract: "+field)
                     variables=dict(project=target["project_id"],item=prior["item"],
-                        field=spec["id"],text=None,option=spec["options"][value])
+                        field=spec["id"],value=dict(singleSelectOptionId=spec["options"][value]))
                 else:
                     variables=dict(project=target["project_id"],item=prior["item"],
-                        field=spec["id"],text=str(value),option=None)
-                transport.graphql(SET_FIELD,variables)
+                        field=spec["id"],value=dict(text=str(value)))
+                response=transport.graphql(SET_FIELD,variables)
+                require(response["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"]==prior["item"],
+                        "unexpected item in field receipt")
                 applied.append(dict(field=field,value=value))
             return dict(fields=applied,item=prior["item"])
         raise Refused("unknown step "+step["kind"])
@@ -694,13 +715,16 @@ class Outbox:
         require(all(s["state"]in ("DONE","PENDING")for s in row["steps"]),
                 "reconcile uncertain steps first")
         require(row["attempts"]<self.CAP,"attempt cap reached; escalate to the operator")
+        require(self.registered_target()=={k:arm.target[k] for k in
+                ("repo","repo_id","project_id","project_number")},"resume target mismatch")
+        arm.use(row["execution_id"])
         token=secrets.token_hex(16)
         with self._tx():
-            self.db.execute("UPDATE outbox SET state='CLAIMED',claim_token=?,attempts=attempts+1,"
+            claimed=self.db.execute("UPDATE outbox SET state='CLAIMED',claim_token=?,attempts=attempts+1,"
                 "updated_at=? WHERE event_id=? AND state='QUARANTINED'",(token,now(),row["event_id"]))
+            require(claimed.rowcount==1,"concurrent resume denied")
         self.note("resume",row["execution_id"],dict(event_id=row["event_id"]))
         row["state"]="CLAIMED";row["claim_token"]=token
-        arm.use(row["execution_id"])
         return self._walk(row,transport,arm)
     # ---- INF-05: reconciliation -------------------------------------------------
     def reconcile(self,event,transport):
@@ -730,9 +754,7 @@ class Outbox:
                     step["state"]="FAILED";report.append(dict(step=step["kind"],outcome="drift"))
             elif step["kind"]=="add_item":
                 mapped=self.lookup(row["execution_id"]);require(mapped,"issue not bound")
-                data=transport.graphql(ITEM_BY_CONTENT,dict(owner=owner,name=name,
-                    number=target["project_number"],content=mapped["node_id"]),safe=True)
-                existing=data["repository"]["projectV2"]["item"]
+                existing=find_item(transport,mapped["node_id"],target["project_id"])
                 if existing:
                     step["state"]="DONE";step["evidence"]=dict(item=existing["id"],reconciled=True)
                     step.pop("error",None);report.append(dict(step="add_item",outcome="reconciled"))
@@ -932,6 +954,8 @@ def run_smoke():
         denied(lambda:out.requeue_failed(ev2["event_id"],"uncertain steps must reconcile first"))
         rep=out.reconcile(ev2["event_id"],fake)
         assert any(x.get("outcome")=="reconciled"for x in rep),rep
+        foreign=Arm(dict(arm2.target,project_id="other"),arm2.operator)
+        denied(lambda:out.resume(ev2["event_id"],fake,foreign))
         res=out.resume(ev2["event_id"],fake,arm2)
         assert res["state"]=="DELIVERED"
         assert len([i for i in fake.issues if marker_of("PM-B2")in i["body"]])==1

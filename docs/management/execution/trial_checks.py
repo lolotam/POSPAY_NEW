@@ -37,6 +37,34 @@ def scenario(case):
     user=make('worker','T2')
     other=make('worker2','T2')
     qa=make('tester','T3')
+    if case == 'catalog':
+        from unittest.mock import patch
+        import control
+        # Only a disposable registry copy can transition here.
+        old=control.read(control.REG)
+        key="X-ATT-011-T002"
+        unit=old["execution"]["units"][key]
+        assert unit["status"]=="BACKLOG"
+        unit.update(status="BLOCKED",blockers=["fixture hold"])
+        temp=root/"reviewed.json"
+        temp.write_bytes(control.encode(old))
+        c.load_catalog(token=pmkey,registry_path=temp)
+        deny(lambda:c.admit(key,token=pmkey,evidence="ordinary PM note insufficient"))
+        unit.update(status="BACKLOG",blockers=[])
+        temp.write_bytes(control.encode(old))
+        args=dict(previous=["fixture hold"],expected=control.catalog_digest(old,
+            control.read(control.RESERVATIONS_PATH),control.read(control.BOARD_PATH)),
+            evidence="fixture-only reviewed disposition")
+        with patch.object(control,'REG',temp):
+            deny(lambda:c.adopt_resolution(key,token=user,**args))
+            deny(lambda:c.adopt_resolution(key,token=pmkey,**dict(args,previous=["wrong"])))
+            assert c.adopt_resolution(key,token=pmkey,**args)["requires"]=="admit"
+            deny(lambda:c.adopt_resolution(key,token=pmkey,**args))
+            assert c.admit(key,token=pmkey,evidence="second step")["status"]=="READY"
+        c.close()
+        d.cleanup()
+        print("reviewed catalog hold resolution and separate admission OK")
+        return
     assert c.load_catalog(token=pmkey)["units"] == 2175
     c.set_budget(5000,token=pmkey)
     c.pause(False,token=pmkey,reason='isolated temporary control validation')
@@ -201,6 +229,9 @@ def scenario(case):
         if timeout:
             host.focused=original
         assert result.status.value==('TIMEOUT' if timeout else 'SUCCEEDED') and c.snapshot()['active_leases']==0
+        deny(lambda:c.admit(key,token=pmkey,evidence="unreconciled release"))
+        assert c.reconcile(key,token=pmkey,evidence="inspected checkout and evidence")["writer_fence"]=="released"
+        assert c.admit(key,token=pmkey,evidence="independent fixture")["status"]=="READY"
         assert c.verify_audit()['ok']
     c.close()
     d.cleanup()
@@ -209,7 +240,7 @@ def scenario(case):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions required")
-    for name in ["fence","cycle","restoretest","mcpsmoke"]:
+    for name in ["catalog","fence","cycle","restoretest","mcpsmoke"]:
         scenario(name)
     if "--runner-check" in sys.argv:
         scenario("dispatchtest")

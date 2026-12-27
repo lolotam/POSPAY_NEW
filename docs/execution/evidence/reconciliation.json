@@ -1,6 +1,6 @@
 {
  "product": "9e8c0d11beda7e934698e81ca4ceac25f2a5efc3",
- "refresh": "2026-12-27T10:51:07+03:00",
+ "refresh": "2026-12-27T11:12:44+03:00",
  "matrix": [
   [
    "وحدة",
@@ -417,7 +417,9 @@
   "types": "PASS tsc --noEmit incremental, exit 0.",
   "lint": "PASS eslint . exit 0, 153 warnings, 0 errors.",
   "build": "PASS npm run build exit 0 including postbuild. Middleware deprecation remains.",
-  "management": "Local verify, documentation scan, browser and fake-transport smoke checks only. No GitHub issue or project write. No real AI agent or remote execution proof."
+  "management": "Local verify, documentation scan, browser and fake-transport smoke checks only. No GitHub issue or project write. No real AI agent or remote execution proof.",
+  "Clock": "Additional product-identical check on 746d0c26. Isolated station suite 6/6 with TZ=UTC. AC-092/093 fails again under TZ=Asia/Kuwait. Raw batch time 10,800,000 ms behind projected time, identical portion. Compare schema.ts:3709 and :3792. No waiver.",
+  "Integration": "Local claim, expiry, catalog replacement fixture, resume target denial and failed CI evidence checks. Five GraphQL operations statically validated against the GitHub schema. No board, issue or credential changes."
  },
  "limits": "042-03 and 042-09 remain partial. 7,122 obligation spans are indexed. Declaration and matcher analysis cannot establish meaningful coverage or full behavior. Read missing source joins, changed guards, helper-only assertions and mocks before credit. Preserve original source and historical evidence. Resolve decisions explicitly.",
  "receipts": {
@@ -430,7 +432,11 @@
   "pg-salon": "4ff9fa87f0732b908f8b6b17532bf30277104f442186b2ef3aa5dcbe57aac4af",
   "pg-kitchen": "cdd9333a585be64a0417fc0fd2af22cff3b6dde8f3fedfabd326866e17ce13f7",
   "pg-checkout": "764b5e336fece1e38209239ec8cc87a1d537e0b4d7c49e417db22b3976514d0a",
-  "pg-replay": "40e84f78a3773047c1310600c04b4bf18f585dc17c5591d36b14e4d569946cca"
+  "pg-replay": "40e84f78a3773047c1310600c04b4bf18f585dc17c5591d36b14e4d569946cca",
+  "clock-events.jsonl": "c8e4bd07bef6edc6d603de38eb69e3680f263ff0f91fa578ae19bdf21b1fc845",
+  "station-utc.log": "b942a27e1f87d7c79cec9ae2c475d5c63722864ee2bd562eda3bb4be28c6c4f1",
+  "station-kuwait.log": "4e5b0e7e0c2eb6186788e2fe7b3e34975e95b1ba3da597d490aa2d789689a2ef",
+  "schema-check.json": "ceae7fa401b2a50abd49b18df1d458d0f1569c7340afcae8f724696554068d3c"
  },
  "reviewNotes": {
   "0192": "Validation refusals, accepted-at clone, cross-branch composite keys, forced RLS and tenant deletion were exercised. Nothing in these suites proves end-to-end manual order or fee settlement.",

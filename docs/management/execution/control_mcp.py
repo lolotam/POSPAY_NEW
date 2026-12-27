@@ -83,12 +83,6 @@ class Server:
         return [{"name": n, "description": d, "inputSchema": s}
                 for n, d, level, s in CATALOG if level == "read" or grant["scope"] == "write"]
 
-    def _scoped_queue(self, cur_role, offset):
-        snap = self.control.snapshot()
-        return {"role": cur_role, "offset": offset,
-                "units": {k: v for k, v in snap["units"].items()},
-                "note": "use task_context for scoped rows"}
-
     def call(self, name, args):
         c = self.control
         if not isinstance(args, dict):

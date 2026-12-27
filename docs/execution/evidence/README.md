@@ -13,6 +13,8 @@
 - lint · PASS eslint . exit 0, 153 warnings, 0 errors.
 - build · PASS npm run build exit 0 including postbuild. Middleware deprecation remains.
 - management · Local verify, documentation scan, browser and fake-transport smoke checks only. No GitHub issue or project write. No real AI agent or remote execution proof.
+- Clock · Additional product-identical check on 746d0c26. Isolated station suite 6/6 with TZ=UTC. AC-092/093 fails again under TZ=Asia/Kuwait. Raw batch time 10,800,000 ms behind projected time, identical portion. Compare schema.ts:3709 and :3792. No waiver.
+- Integration · Local claim, expiry, catalog replacement fixture, resume target denial and failed CI evidence checks. Five GraphQL operations statically validated against the GitHub schema. No board, issue or credential changes.
 
 ## Record one result per scenario
 
