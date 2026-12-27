@@ -218,10 +218,19 @@ export async function readDeliveryPlatformCatalogue(
   }
 }
 
-/** One platform of the catalogue, freshly read after its write. */
+/**
+ * One platform of the catalogue, freshly read after its write.
+ *
+ * Mirrors `readDeliveryPlatformCatalogue` (disposition F): the returned branch
+ * rows are restricted to the caller's scope and to active branches of an
+ * active restaurant activity of the tenant. A disabled assignment
+ * (`enabled = false`) stays visible; a branch that left the eligible set is
+ * hidden here while its stored terms remain untouched.
+ */
 async function readDeliveryPlatformPayload(
   db: TenantDb,
   tenantId: string,
+  scope: BranchScope,
   platformId: string,
 ): Promise<DeliveryPlatformCataloguePlatform> {
   const [platform] = await db
@@ -233,11 +242,30 @@ async function readDeliveryPlatformPayload(
     ))
     .limit(1)
   const rows = await db
-    .select()
+    .select({
+      branchId: restaurantDeliveryPlatformBranches.branchId,
+      enabled: restaurantDeliveryPlatformBranches.enabled,
+      commissionBps: restaurantDeliveryPlatformBranches.commissionBps,
+      revision: restaurantDeliveryPlatformBranches.revision,
+    })
     .from(restaurantDeliveryPlatformBranches)
+    .innerJoin(branches, and(
+      eq(branches.tenantId, restaurantDeliveryPlatformBranches.tenantId),
+      eq(branches.id, restaurantDeliveryPlatformBranches.branchId),
+    ))
+    .innerJoin(activities, and(
+      eq(activities.tenantId, branches.tenantId),
+      eq(activities.id, branches.activityId),
+    ))
     .where(and(
       eq(restaurantDeliveryPlatformBranches.tenantId, tenantId),
       eq(restaurantDeliveryPlatformBranches.platformId, platformId),
+      eq(branches.tenantId, tenantId),
+      eq(branches.isActive, true),
+      eq(activities.tenantId, tenantId),
+      eq(activities.isActive, true),
+      eq(activities.businessType, 'restaurant'),
+      branchFilter(scope, branches.id),
     ))
     .orderBy(restaurantDeliveryPlatformBranches.branchId)
   return {
@@ -334,7 +362,7 @@ export async function createDeliveryPlatform(
     },
   })
 
-  return readDeliveryPlatformPayload(db, args.tenantId, platform.id)
+  return readDeliveryPlatformPayload(db, args.tenantId, args.scope, platform.id)
 }
 
 /**
@@ -518,5 +546,5 @@ export async function updateDeliveryPlatform(
     },
   })
 
-  return readDeliveryPlatformPayload(db, args.tenantId, args.platformId)
+  return readDeliveryPlatformPayload(db, args.tenantId, args.scope, args.platformId)
 }
