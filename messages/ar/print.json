@@ -15,6 +15,9 @@
     "change": "الباقي"
   },
   "offlineKitchen": {
+    "selectStation": "اختر المحطة",
+    "stationOriginal": "أصلية",
+    "stationFailed": "تعذر طباعة تذكرة المحطة. اعرض التذكرة وتحقق من التسليم.",
     "print": "طباعة التذكرة",
     "title": "تذكرة المطبخ",
     "copy": "نسخة",
