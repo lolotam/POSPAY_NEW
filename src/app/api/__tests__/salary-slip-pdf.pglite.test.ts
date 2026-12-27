@@ -8,6 +8,7 @@ import type { Company } from '@/lib/attendance/test-support/fixtures'
 import { authWithCompany } from '@/lib/auth'
 import { seedSupportEmployees } from '@/lib/payroll/test-support/fixtures'
 import type { PayslipComponentProjection } from '@/lib/payroll/payslip'
+import { toMinor, type MoneyInput } from '@/lib/money'
 import * as pdfMod from '@/lib/payroll/pdf'
 import { GET as listMySlips } from '../my/salary-slips/route'
 import { GET as getMySlip } from '../my/salary-slips/[id]/route'
@@ -1420,6 +1421,10 @@ describe('Slice 5: My salary slips projection & PDF downloads (032 T036–T037 /
     expect(res.status).toBe(201)
     const slipId = String(parsed.record.id)
     expect(slipId.length).toBeGreaterThan(0)
+    // POST /api/salary-slips computed the rows and totals with the production
+    // calculator. The direct draft -> submitted update below is a test-only
+    // display transition for the read/PDF routes: it does not process payroll,
+    // post GL, allocate commissions, or create advance_recovery_records.
     const updated = await q<{ id: string; slip_no: string }>(
       c,
       `update salary_slips
@@ -1597,7 +1602,13 @@ describe('Slice 5: My salary slips projection & PDF downloads (032 T036–T037 /
     expect(hrComparable).toEqual(myComparable)
     expect(pdfComparable).toEqual(myComparable)
     expect('advanceRemainingBalance' in hr).toBe(false)
-    expect(my.advanceRemainingBalance).toBe(pdf.advanceRemainingBalance)
+    // The display-only transition never runs payroll processing, so no
+    // advance_recovery_records row exists for the seeded structured advance
+    // (and the structure-less slip has no advance); both projections report
+    // null here. The non-null recovered balance is asserted separately by the
+    // seeded submitted-slip test above.
+    expect(my.advanceRemainingBalance).toBeNull()
+    expect(pdf.advanceRemainingBalance).toBeNull()
 
     if (structured) {
       const shownEarnings = myComponents.filter((component) =>
@@ -1617,7 +1628,7 @@ describe('Slice 5: My salary slips projection & PDF downloads (032 T036–T037 /
       expect(shownEarnings.map((component) => component.abbreviation).sort()).toEqual(['ALLOW', 'BASIC'])
       expect(shownDeductions.map((component) => component.abbreviation)).toEqual(['GOSI_EMP'])
       expect(employerContributions.map((component) => component.abbreviation)).toEqual(['GOSI_ER'])
-      expect(myComparable).toMatchObject({
+      expect(myComparable).toEqual({
         baseSalary: '300.000',
         grossPay: '315.000',
         totalDeductions: '16.000',
@@ -1630,22 +1641,82 @@ describe('Slice 5: My salary slips projection & PDF downloads (032 T036–T037 /
           unpaidReduction: '10.000',
           overtimePay: '0.000',
         },
+        components: [
+          {
+            componentName: 'Basic Salary',
+            componentType: 'earning',
+            abbreviation: 'BASIC',
+            amount: '300.000',
+            isStatutory: false,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: false,
+            sortOrder: 1,
+          },
+          {
+            componentName: 'Housing Allowance',
+            componentType: 'earning',
+            abbreviation: 'ALLOW',
+            amount: '25.000',
+            isStatutory: false,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: false,
+            sortOrder: 2,
+          },
+          {
+            componentName: 'Informational Bonus',
+            componentType: 'earning',
+            abbreviation: 'INFO_EARN',
+            amount: '50.000',
+            isStatutory: false,
+            doNotIncludeInTotal: true,
+            isPayableByEmployer: false,
+            sortOrder: 3,
+          },
+          {
+            componentName: 'Social Security Employee',
+            componentType: 'deduction',
+            abbreviation: 'GOSI_EMP',
+            amount: '6.000',
+            isStatutory: true,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: false,
+            sortOrder: 4,
+          },
+          {
+            componentName: 'Social Security Employer',
+            componentType: 'deduction',
+            abbreviation: 'GOSI_ER',
+            amount: '3.000',
+            isStatutory: true,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: true,
+            sortOrder: 5,
+          },
+        ],
       })
 
-      const toFils = (value: unknown): number => Math.round(Number(value) * 1000)
-      const sumFils = (rows: JsonRecord[]): number =>
-        rows.reduce((sum, row) => sum + toFils(row.amount), 0)
+      const asMoneyInput = (value: unknown): MoneyInput => {
+        if (typeof value !== 'string' && typeof value !== 'number') {
+          throw new TypeError(`Expected a concrete money value, received ${typeof value}`)
+        }
+        return value
+      }
+      const toKwdMinor = (value: unknown): bigint => toMinor(asMoneyInput(value), 'KWD')
+      const sumKwdMinor = (rows: JsonRecord[]): bigint =>
+        rows.reduce((sum, row) => sum + toKwdMinor(row.amount), BigInt(0))
       const adjustments = asRecord(my.adjustments)
       const grossFromShown =
-        sumFils(shownEarnings) +
-        toFils(my.commissionAmount) -
-        toFils(adjustments.absenceReduction) -
-        toFils(adjustments.unpaidReduction) +
-        toFils(adjustments.overtimePay)
-      expect(grossFromShown).toBe(toFils(my.grossPay))
-      expect(sumFils(shownDeductions) + toFils(my.advanceDeduction)).toBe(toFils(my.totalDeductions))
-      expect(toFils(my.grossPay) - toFils(my.totalDeductions)).toBe(toFils(my.netPay))
-      expect(sumFils(employerContributions)).toBe(toFils(my.totalEmployerContributions))
+        sumKwdMinor(shownEarnings) +
+        toKwdMinor(my.commissionAmount) -
+        toKwdMinor(adjustments.absenceReduction) -
+        toKwdMinor(adjustments.unpaidReduction) +
+        toKwdMinor(adjustments.overtimePay)
+      expect(grossFromShown).toBe(toKwdMinor(my.grossPay))
+      expect(sumKwdMinor(shownDeductions) + toKwdMinor(my.advanceDeduction)).toBe(
+        toKwdMinor(my.totalDeductions),
+      )
+      expect(toKwdMinor(my.grossPay) - toKwdMinor(my.totalDeductions)).toBe(toKwdMinor(my.netPay))
+      expect(sumKwdMinor(employerContributions)).toBe(toKwdMinor(my.totalEmployerContributions))
     } else {
       // Structure-less exception: the profile synthesizes BASIC only for the
       // calculator; no component row is invented on the slip and row arithmetic

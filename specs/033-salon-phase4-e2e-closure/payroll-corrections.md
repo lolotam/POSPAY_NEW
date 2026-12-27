@@ -44,7 +44,7 @@ const employerContributions = slip.components.filter((c) => c.isPayableByEmploye
 ```
 
 - The earnings filter has **no** `doNotIncludeInTotal` and **no** `isPayableByEmployer` exclusion: informational earning rows appear while the footer shows `slip.grossPay` (which excludes them), and an employer-payable *earning* row appears in both the earnings table and the employer-contributions table. The deductions filter lacks `!c.doNotIncludeInTotal`.
-- Employee view and PDF already use the correct semantics since `67ae67422`: both filters additionally require `!isPayableByEmployer && !doNotIncludeInTotal`; employer contributions = `isPayableByEmployer` regardless of type (`selectPayslipTableComponents`, `src/lib/payroll/pdf.ts:329`, used at `:912`).
+- Employee view and PDF already use the correct semantics since `67ae67422`: both filters additionally require `!isPayableByEmployer && !doNotIncludeInTotal`; employer contributions = `isPayableByEmployer` regardless of type (at baseline `8ae43a3eb`, `selectPayslipTableComponents` in `src/lib/payroll/pdf.ts:329`, used at `:912`).
 - Display gates (unchanged by this spec): HR page keeps `Number(slip.commissionAmount) > 0` (`:540`) and `Number(slip.advanceDeduction) > 0` (`:594`); the employee page uses `> 0` for commission and `!== 0` for advance/adjustment rows (`src/app/c/[slug]/my/salary-slips/[id]/page.tsx:109-112,241,306`).
 
 ### 3.2 F4 — HR detail drops the adjustments block
@@ -57,7 +57,7 @@ const employerContributions = slip.components.filter((c) => c.isPayableByEmploye
 
 - `reverseGLEntries` (`src/lib/accounting/gl.ts:775`) delegates to `createGLEntries` (`:493`), which throws a **plain** `new Error('Cannot post to closed fiscal year "…". Reopen the fiscal year first.')` on a closed year (`gl.ts:589`); the exact writer `createExactGLEntries` (`:1149`) throws the plain `'The fiscal year … is closed'` under its `FOR SHARE` check (`gl.ts:1215`). Neither is typed, unlike the existing typed precedents `GLAccountInvalidError` (`gl.ts:201-202`, `code='GL_ACCOUNT_INVALID'`) and `GLFiscalYearNotFoundError` (`gl.ts:224-225`, `code='GL_FISCAL_YEAR_NOT_FOUND'`).
 - Because the route catches and logs (`:88-94`), execution continues to the `UPDATE … status='cancelled'`, which **commits**: the ledger keeps the disbursement voucher (`voucherType: 'employee_advance'`, posted by the disburse route at `:97`) while the advance reports cancelled. No automatic recovery path exists.
-- Production caller inventory for the exact writer (verified at `8ae43a3eb`): production callers of `createExactGLEntries` include `src/lib/accounting/commission-statement.ts:344`, `src/lib/appointments/deposits/credit.ts:71`, `src/lib/appointments/deposits/posting.ts:173,187` and `src/lib/accounting/salon-payroll.ts:966`. The payroll caller pre-classifies failures by regex `/\bclosed\b|\boutside the fiscal year\b/i` on the message (`:978`) into `ACCOUNTING_PERIOD_CLOSED` (409, `:979`; convention also in `staff.json:1502` en/ar). **Message-text preservation is therefore load-bearing**: introducing a typed class while keeping both messages verbatim keeps this regex mapping and every other caller behaviorally unchanged.
+- Production caller inventory for the exact writer (verified at `8ae43a3eb`): production callers of `createExactGLEntries` include `src/lib/accounting/commission-statement.ts:344`, `src/lib/appointments/deposits/credit.ts:71`, `src/lib/appointments/deposits/posting.ts:173,187` and `src/lib/accounting/salon-payroll.ts` (posting at `:601`, reversal at `:966`). The reversal caller pre-classifies failures by regex `/\bclosed\b|\boutside the fiscal year\b/i` on the message (`:978`) into `ACCOUNTING_PERIOD_CLOSED` (409, `:979`; convention also in `staff.json:1502` en/ar). **Message-text preservation is therefore load-bearing**: introducing a typed class while keeping both messages verbatim keeps this regex mapping and every other caller behaviorally unchanged.
 
 ### 3.4 `reverseGLEntries` caller audit (every caller; re-checked at `8ae43a3eb`)
 
@@ -94,7 +94,7 @@ The v1 identity (`Σ shown earnings + commission − absence − unpaid + overti
 
 - Add to `src/lib/payroll/payslip-selection.ts`: `readSlipAdjustments(evidence: unknown): { absenceReduction: string; unpaidReduction: string; overtimePay: string }` replicating `frozenDecimal` exactly (plain record; string `/^-?\d+(?:\.\d+)?$/`; else `'0.000'`). `payslip.ts` imports it and uses it in `buildMySalarySlipDetail` so the frozen projection and the HR page can never drift apart.
 - **Visibility rule (v1 gate corrected)**: no `isSalonSlip` gate. The HR page derives `const adjustments = readSlipAdjustments(slip.evidence)` and shows a row only when `Number(x) !== 0`, the block only when any of the three is non-zero — identical to the employee page. For legacy slips (`evidence == null`) and all-zero evidence the block disappears automatically; a salon slip with valid evidence renders even if some other salon marker is absent. This is exactly how `my/salary-slips/[id]/page.tsx:109-112` and `pdf.ts:730-736` behave.
-- Rendering: same read-only `dl` block layout as the employee page; values through `displayMoney` + `<bdi dir="ltr">`. i18n: **reuse existing keys** `mySalarySlipDetail.absenceReduction` / `.unpaidReduction` / `.overtimePay` (present in `messages/en/staff.json:1420-1422` with ar mirrors) — zero new strings (Q-3). COMM/ADV display gates on HR stay `> 0` as today (§3.1).
+- Rendering: same read-only `dl` block layout as the employee page; values through `displayMoney` + `<bdi dir="ltr">`. i18n: **reuse existing keys** `mySalarySlipDetail.absenceReduction` / `.unpaidReduction` / `.overtimePay` (present in `messages/en/staff.json:989-991` with ar mirrors) — zero new strings (Q-3). COMM/ADV display gates on HR stay `> 0` as today (§3.1).
 - No data leakage: the three keys are already in every authorized viewer's response (§3.2); the helper reads nothing else and never widens redaction or access (Q-6: no server projection or access change).
 
 ### 4.3 C3 — fail-closed, typed, atomic advance cancellation (F5)
@@ -105,7 +105,7 @@ The v1 identity (`Σ shown earnings + commission − absence − unpaid + overti
 2. Throw it from **both** writers with the **current message text preserved verbatim** (load-bearing for the `salon-payroll.ts:978` regex and every other caller):
    - `createGLEntries` (`:589`): `` new GLFiscalYearClosedError(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`) ``
    - `createExactGLEntries` (`:1215`): `new GLFiscalYearClosedError('The fiscal year ' + period.name + ' is closed')`
-3. **`glRefusal()` is not extended** (Q-1): it is contractually 400-only (`gl-refusal.ts:10`); changing it would alter sales/payments/instalment routes outside scope. Because the new class `extends Error` and preserves message text, all other `createGLEntries` callers (`auto-post.ts`, journal/payment-entries, opening balances, period closing, `disburse/route.ts`) and the `createExactGLEntries` callers listed in §3 (`salon-payroll.ts:966`, regex-guarded at `:978`) keep their exact behavior.
+3. **`glRefusal()` is not extended** (Q-1): it is contractually 400-only (`gl-refusal.ts:10`); changing it would alter sales/payments/instalment routes outside scope. Because the new class `extends Error` and preserves message text, other `createGLEntries` callers (including `auto-post.ts`, opening balances, period closing, advance disbursement, salary-slip submission at `salary-slips/[id]/submit/route.ts:122`, payroll processing at `payroll-runs/[id]/process/route.ts:171`, journal submission at `journal-entries/[id]/submit/route.ts:87`, `payment-entry.ts:228` and `gl.ts:824`) and the `createExactGLEntries` callers listed in §3 (including payroll posting at `:601` and reversal at `:966`, regex-guarded at `:978`) keep their exact behavior.
 
 **Route layer** (`src/app/api/employee-advances/[id]/cancel/route.ts`, route-local mapping):
 
@@ -154,7 +154,7 @@ outside the §3.5 exceptions, which are contractual limits, not bugs to fix here
 
 | Phase | Content | Independent test author owns | Status |
 |---|---|---|---|
-| **A** | C1 + C2: `payslip-selection.ts` (generic selector + `readSlipAdjustments`), pdf.ts re-import, `payslip.ts` helper adoption, my/HR page adoption, HR adjustments block (Q-3 key reuse) | §6.1–6.2 cases + light unit tests for the new module | Spec adjudicated; implementation pending Heavy gates |
+| **A** | C1 + C2: `payslip-selection.ts` (generic selector + `readSlipAdjustments`), pdf.ts re-import, `payslip.ts` helper adoption, my/HR page adoption, HR adjustments block (Q-3 key reuse) | §6.1–6.2 cases + light unit tests for the new module | Implemented in the phase A candidate. Heavy checks and staged verification remain required. |
 | **B** | C3: `GLFiscalYearClosedError`, swallow removal, route-local 409/400/500 mapping, route/UI tests | §6.3 cases | Same |
 
 - Implementation starts only after the debate disposition (§9) is accepted as final by the PM (done 2026-12-27) and the Heavy gates run: independent test author (distinct model family, separate session), cross-family plan debate record (Stage-2 complete — primary DeepSeek, challenger Gemini), dual independent cross-family `--read-only` review, project checks and real PostgreSQL `18.7` QA gates on the PR. This authoring task ran no checks (no code changed).
@@ -244,8 +244,8 @@ outside the §3.5 exceptions, which are contractual limits, not bugs to fix here
 | Disburse posts GL only with both default accounts (`disburse/route.ts:70-71`, voucher at `:97`); no `autoPost*` gate | ✅ |
 | Concurrency suite owns advance-cancel races (`process.pg.test.ts:48,871-983,1230`); lock-order suite covers both writers (`lock-tenant-usage-for-gl.pg.test.ts`) | ✅ |
 | `FISCAL_YEAR_CLOSED` bare code absent repo-wide; `GL_ACCOUNT_INVALID` / `GL_FISCAL_YEAR_NOT_FOUND` established (`errors.json:189-190`, `catalogue.ts:256,259`, `message-keys.ts:161-162`); `ACCOUNTING_PERIOD_CLOSED` 409 convention (`salon-payroll.ts:37,563,950,979`, `staff.json:1502`) | ✅ |
-| Payroll caller of `createExactGLEntries` is `salon-payroll.ts:966`, regex-guarded at `:978` → message preservation is load-bearing | ✅ |
-| `selectPayslipTableComponents` still only in `pdf.ts` (`:329`, `:912`); `'server-only'` on `pdf.ts:1` and `payslip.ts:1` | ✅ |
+| Payroll uses `createExactGLEntries` at `salon-payroll.ts:601` and `:966`. Reversal is regex-guarded at `:978` → message preservation is load-bearing | ✅ |
+| At baseline `8ae43a3eb`, `selectPayslipTableComponents` was in `pdf.ts` (`:329`, `:912`). Phase A moves it to `payslip-selection.ts:32` with a PDF re-export and call at `pdf.ts:334,895`; `'server-only'` on `pdf.ts:1` and `payslip.ts:1` | ✅ |
 | Employee page gating (`my page:109-112,241,306`); HR API has no `advanceRemainingBalance` | ✅ |
 | Issues #526 / #527 | PM-supplied links, recorded verbatim (network access not used in this task) |
 
