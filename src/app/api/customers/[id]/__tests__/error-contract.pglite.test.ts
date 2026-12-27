@@ -50,8 +50,18 @@ jest.mock('@/lib/db', () => ({
       },
     }
   ),
-  withTenant: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-    cb(getTestDb())
+  withTenant: jest.fn(
+    async (
+      session: { user: { tenantId: string } },
+      cb: (tx: unknown) => Promise<unknown>
+    ) =>
+      getTestDb().transaction(async (tx) => {
+        const { sql } = jest.requireActual('drizzle-orm') as typeof import('drizzle-orm')
+        await tx.execute(sql`select set_config('app.tenant_id', ${session.user.tenantId}, true)`)
+        await tx.execute(sql`select set_config('app.branch_ids', '*', true)`)
+        await tx.execute(sql`set local role app_user`)
+        return cb(tx)
+      })
   ),
   withTenantTransaction: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) =>
     getTestDb().transaction(cb as Parameters<ReturnType<typeof drizzle>['transaction']>[0])
@@ -77,6 +87,7 @@ import { DELETE as deleteCustomer } from '@/app/api/customers/[id]/route'
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
 const TENANT_ID = '11111111-1111-4111-8111-11111111111a'
+const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
 const MANAGER_ID = '55555555-5555-4555-8555-55555555555a'
 const MISSING_CUSTOMER_ID = '99999999-9999-4999-8999-999999999999'
 
@@ -94,7 +105,7 @@ function buildManagerSession() {
       aiEnabled: false,
       isSuperAdmin: false,
       isOwner: false,
-      accountId: '33333333-3333-4333-8333-333333333333',
+      accountId: ACCOUNT_ID,
       mode: 'company' as const,
     },
   }
@@ -152,6 +163,26 @@ describe('the pilot pair of station 2.6: the contract of the customers route', (
         await pglite.exec(piece)
       }
     }
+
+    await pglite.query(
+      `insert into tenants(id,name,slug,email) values($1,'Tenant A','tenant-a','tenant-a@example.com')`,
+      [TENANT_ID]
+    )
+    await pglite.query(
+      `insert into accounts(id,email,password_hash,full_name)
+       values($1,'manager@example.com','fixture','Manager User')`,
+      [ACCOUNT_ID]
+    )
+    await pglite.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,account_id)
+       values($1,$2,'Manager User','manager@example.com','fixture','manager','company',$3)`,
+      [TENANT_ID, MANAGER_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `insert into account_tenants(account_id,tenant_id,role,is_active)
+       values($1,$2,'manager',true)`,
+      [ACCOUNT_ID, TENANT_ID]
+    )
 
     testDb = drizzle(fakeClient as never, { schema })
   }, 240_000)

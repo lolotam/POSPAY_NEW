@@ -84,6 +84,9 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/commission-rates/route.ts',
   'src/app/api/commissions/calculate/route.ts',
   'src/app/api/customers/[id]/credit/route.ts',
+  // 031 T015–T018 are API-only until the customer policy controls ship in T020.
+  'src/app/api/customers/[id]/credit-policy/history/route.ts',
+  'src/app/api/customers/[id]/credit-policy/route.ts',
   'src/app/api/customers/[id]/route.ts',
   'src/app/api/customers/route.ts',
   'src/app/api/dealer-allocations/[id]/route.ts',
