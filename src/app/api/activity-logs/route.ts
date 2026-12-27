@@ -9,7 +9,7 @@ import { validateSearchParams } from '@/lib/validation'
 import { activityLogsListSchema } from '@/lib/validation/schemas/users'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
-import { freshDeliveryPlatformAuthority } from '@/lib/pos/delivery-platform-access'
+import { freshDeliveryPlatformAuthority, redactPlatformClearingAuditMetadata } from '@/lib/pos/delivery-platform-access'
 
 // X4: GET activity logs with pagination and filters
 export async function GET(request: NextRequest) {
@@ -102,25 +102,43 @@ export async function GET(request: NextRequest) {
         }
       })
 
-      // 023 T023 (server-side projection, plan §5.9): the metadata of a
-      // delivery platform row carries the commercial terms the owner saved —
-      // the accepted `commissionBps` of every branch. Only a caller with the
-      // fresh commercial reporting authority (owner or manager with
-      // `viewReports`, per Q1) reads them; every other `viewActivityLogs`
-      // holder — a `system_manager` included — receives the row with the
-      // metadata withheld. The authority is read only when the page actually
-      // has such a row, and the projection happens here, before the answer is
-      // serialized, exactly like the rest of the station's boundaries.
+      // 023 T023 (server-side projection, plan §5.9): two commercial
+      // boundaries on this page. A delivery platform row carries the
+      // commercial terms the owner saved — the accepted `commissionBps` of
+      // every branch — readable only with the fresh commercial reporting
+      // authority (owner or manager with `viewReports`, per Q1). An
+      // `accounting_settings` audit row carries the platform clearing
+      // mapping in its before/after metadata — readable only by the fresh
+      // genuine owner (`configure`). Every other `viewActivityLogs` holder —
+      // a `system_manager` included — receives those rows with the metadata
+      // withheld or the clearing entries stripped. Each authority is read
+      // only when the page actually has such a row, and the projection
+      // happens here, before the answer is serialized, exactly like the rest
+      // of the station's boundaries.
       const hasPlatformRows = logs.some((log) => log.entityType === 'delivery_platform')
-      const projected = hasPlatformRows
-        ? await (async () => {
-          const commercial = await freshDeliveryPlatformAuthority(db, session, 'viewCommercialReports')
-          if (commercial.kind === 'granted') return logs
-          return logs.map((log) => (
-            log.entityType === 'delivery_platform' ? { ...log, metadata: null } : log
-          ))
-        })()
-        : logs
+      const hasSettingsAuditRows = logs.some((log) => log.entityType === 'accounting_settings')
+      let projected = logs
+      if (hasPlatformRows || hasSettingsAuditRows) {
+        let platformCommercialGranted = true
+        if (hasPlatformRows) {
+          const decision = await freshDeliveryPlatformAuthority(db, session, 'viewCommercialReports')
+          platformCommercialGranted = decision.kind === 'granted'
+        }
+        let settingsOwnerGranted = true
+        if (hasSettingsAuditRows) {
+          const decision = await freshDeliveryPlatformAuthority(db, session, 'configure')
+          settingsOwnerGranted = decision.kind === 'granted'
+        }
+        projected = logs.map((log) => {
+          if (log.entityType === 'delivery_platform' && !platformCommercialGranted) {
+            return { ...log, metadata: null }
+          }
+          if (log.entityType === 'accounting_settings' && !settingsOwnerGranted) {
+            return { ...log, metadata: redactPlatformClearingAuditMetadata(log.metadata) }
+          }
+          return log
+        })
+      }
 
       return NextResponse.json({
         logs: projected,

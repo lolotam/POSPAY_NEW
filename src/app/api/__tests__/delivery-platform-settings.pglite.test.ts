@@ -526,17 +526,24 @@ describe('delivery platform owner settings routes (T014)', () => {
     await pg.query('update users set custom_role_id=null where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
     await refreshPermissions(f.a.tenantId)
     await pg.query('update users set is_active=false where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
+    // The DB row is inactive while the stale session still carries the owner
+    // grant; withTenant resolves the empty scope, so the company-screen gate
+    // answers the accounting PUT before the fresh authority is read.
     actAs(f.a.tenantId, f.a.slug, owner, { role: 'owner', businessType: 'restaurant' })
     for (const call of [
       () => listPlatforms(),
       () => createPlatform({ name: 'Revoked owner platform', branches: [] }),
       () => updatePlatform(catalog.platforms.aTalabat.id, { expectedRevision: 1, name: 'Revoked owner' }),
-      () => putAccountingSettings({ platformClearingAccountId: f.a.accounts.receivable }),
     ]) {
       const resolved = await call()
       expect(resolved.status).toBe(403)
       expect(await resolved.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
     }
+    const revokedAccounting = await putAccountingSettings({
+      platformClearingAccountId: f.a.accounts.receivable,
+    })
+    expect(revokedAccounting.status).toBe(403)
+    expect(await revokedAccounting.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     expect(await platformCountByName(f.a.tenantId, 'revoked owner platform')).toBe(0)
   })
 
@@ -1229,7 +1236,7 @@ describe('delivery platform owner settings routes (T014)', () => {
         branchIds: expect.arrayContaining([f.a1.branchId, f.a2.branchId]),
       },
     })
-    expect(createdAudit[0].created_at).toBeInstanceOf(Date)
+    expect(Number.isFinite(Date.prototype.getTime.call(createdAudit[0].created_at))).toBe(true)
     expect(createdAudit[0].description ?? '').not.toMatch(/%|\b20(?:\.00)?\b|\b22(?:\.50)?\b/)
 
     const updated = await updatePlatform(created.id, {
@@ -1339,6 +1346,12 @@ describe('delivery platform owner settings routes (T014)', () => {
       },
     })
 
+    actAs(f.a.tenantId, f.a.slug, f.a.roles.manager)
+    const managerLogsResponse = await getActivityLogs('?entityType=delivery_platform&limit=50')
+    expect(managerLogsResponse.status).toBe(200)
+    expect(managerLogsResponse.headers.get('cache-control')).toBe('private, no-store')
+    expect(JSON.stringify(await managerLogsResponse.json())).toMatch(/commissionBps/)
+
     actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })
     const redacted = await getActivityLogs('?entityType=delivery_platform&limit=50')
     expect(redacted.status).toBe(200)
@@ -1408,6 +1421,12 @@ describe('delivery platform owner settings routes (T014)', () => {
       }
     }
 
+    actAs(f.a.tenantId, f.a.slug, f.a.roles.manager)
+    const managerRead = await getDocumentActivity('delivery_platform', created.id)
+    expect(managerRead.status).toBe(200)
+    expect(managerRead.headers.get('cache-control')).toBe('private, no-store')
+    expect(JSON.stringify(await managerRead.json())).toMatch(/commissionBps/)
+
     actAsOwnerA()
     const ownerRead = await getDocumentActivity('delivery_platform', created.id)
     expect(ownerRead.status).toBe(200)
@@ -1451,6 +1470,236 @@ describe('delivery platform owner settings routes (T014)', () => {
       /commissionBps|commissionPercent|commission|bps|"before"|"after"/i,
     )
     expect(await auditRows(f.a.tenantId, created.id)).toHaveLength(2)
+  })
+
+  it('protects accounting clearing audit metadata in activity-logs and document-activity', async () => {
+    actAsOwnerA()
+    const clearingBefore = await clearingAccountId(f.a.tenantId)
+    expect((await putAccountingSettings({ platformClearingAccountId: null })).status).toBe(200)
+    expect((await putAccountingSettings({
+      platformClearingAccountId: f.a.accounts.receivable,
+    })).status).toBe(200)
+    const markerBefore = `keep-before-${crypto.randomUUID()}`
+    const markerAfter = `keep-after-${crypto.randomUUID()}`
+    await pg.query(
+      `insert into activity_logs (tenant_id, user_id, action, entity_type, entity_id, metadata)
+       values ($1, $2, 'update', 'accounting_settings', $3, $4::jsonb)`,
+      [
+        f.a.tenantId,
+        f.a.roles.owner.id,
+        f.a.accountingSettingsId,
+        JSON.stringify({
+          before: { platformClearingAccountId: null, auditMarker: markerBefore },
+          after: { platformClearingAccountId: f.a.accounts.receivable, auditMarker: markerAfter },
+        }),
+      ],
+    )
+    try {
+      const stored = (await auditRows(f.a.tenantId, f.a.accountingSettingsId))
+        .filter((row) => row.entity_type === 'accounting_settings')
+      expect(stored).toHaveLength(3)
+      const markerRow = stored.find((row) => JSON.stringify(row.metadata).includes(markerBefore))
+      expect(markerRow?.metadata).toMatchObject({
+        before: { platformClearingAccountId: null, auditMarker: markerBefore },
+        after: { platformClearingAccountId: f.a.accounts.receivable, auditMarker: markerAfter },
+      })
+      const storedMetadata = JSON.stringify(stored.map((row) => row.metadata))
+      expect(storedMetadata).toContain('"platformClearingAccountId":null')
+      expect(storedMetadata).toContain(f.a.accounts.platformClearing)
+      expect(storedMetadata).toContain(f.a.accounts.receivable)
+
+      await pg.query(
+        `insert into role_permission_overrides (tenant_id, role, permission_key, is_granted)
+         values ($1, 'manager'::user_role, 'viewReports', true)`,
+        [f.a.tenantId],
+      )
+      await refreshPermissions(f.a.tenantId)
+
+      const bothReaders = async () => {
+        const activity = await getActivityLogs('?entityType=accounting_settings&limit=50')
+        const document = await getDocumentActivity('accounting_settings', f.a.accountingSettingsId)
+        return { activity, document }
+      }
+
+      actAsOwnerA()
+      const ownerReads = await bothReaders()
+      expect(ownerReads.activity.status).toBe(200)
+      expect(ownerReads.activity.headers.get('cache-control')).toBe('private, no-store')
+      expect(ownerReads.document.status).toBe(200)
+      expect(ownerReads.document.headers.get('cache-control')).toBe('private, no-store')
+      const ownerActivityBody = await ownerReads.activity.json() as {
+        logs: Array<{ metadata?: Record<string, unknown> | null }>
+      }
+      const ownerDocumentLogs = await ownerReads.document.json() as Array<{
+        metadata?: Record<string, unknown> | null
+      }>
+      expect(ownerActivityBody.logs).toHaveLength(3)
+      expect(ownerDocumentLogs).toHaveLength(3)
+      for (const logs of [ownerActivityBody.logs, ownerDocumentLogs]) {
+        const serialized = JSON.stringify(logs)
+        expect(serialized).toContain('platformClearingAccountId')
+        expect(serialized).toContain(f.a.accounts.receivable)
+        expect(serialized).toContain(f.a.accounts.platformClearing)
+        expect(serialized).toContain(markerBefore)
+        expect(serialized).toContain(markerAfter)
+      }
+
+      const deniedActors: Array<[string, () => void]> = [
+        ['manager-reporting', () => actAs(f.a.tenantId, f.a.slug, f.a.roles.manager)],
+        ['system_manager', () => actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })],
+        ['cashier', () => actAs(f.a.tenantId, f.a.slug, f.a.roles.cashier)],
+      ]
+      for (const [label, become] of deniedActors) {
+        become()
+        const reads = await bothReaders()
+        if (label === 'cashier') {
+          expect(reads.activity.status).toBe(403)
+          expect(JSON.stringify(await reads.activity.json())).not.toContain('platformClearingAccountId')
+        } else {
+          expect(reads.activity.status).toBe(200)
+          expect(reads.activity.headers.get('cache-control')).toBe('private, no-store')
+          const body = await reads.activity.json() as { logs: Array<Record<string, unknown>> }
+          expect(body.logs).toHaveLength(3)
+          const serialized = JSON.stringify(body.logs)
+          expect(serialized).not.toContain('platformClearingAccountId')
+          expect(serialized).not.toContain(f.a.accounts.receivable)
+          expect(serialized).not.toContain(f.a.accounts.platformClearing)
+          expect(serialized).toContain(markerBefore)
+          expect(serialized).toContain(markerAfter)
+        }
+        expect(reads.document.status).toBe(200)
+        expect(reads.document.headers.get('cache-control')).toBe('private, no-store')
+        const documentSerialized = JSON.stringify(await reads.document.json())
+        expect(documentSerialized).not.toContain('platformClearingAccountId')
+        expect(documentSerialized).not.toContain(f.a.accounts.receivable)
+        expect(documentSerialized).not.toContain(f.a.accounts.platformClearing)
+        expect(documentSerialized).toContain(markerBefore)
+        expect(documentSerialized).toContain(markerAfter)
+      }
+
+      actAs(f.b.tenantId, f.b.slug, f.b.roles.owner)
+      const foreignReads = await bothReaders()
+      expect(foreignReads.activity.status).toBe(200)
+      expect(foreignReads.activity.headers.get('cache-control')).toBe('private, no-store')
+      const foreignActivityBody = await foreignReads.activity.json()
+      expect(foreignActivityBody).toMatchObject({ logs: [] })
+      expect(foreignReads.document.status).toBe(200)
+      expect(foreignReads.document.headers.get('cache-control')).toBe('private, no-store')
+      const foreignDocumentBody = await foreignReads.document.json()
+      expect(foreignDocumentBody).toEqual([])
+      expect(JSON.stringify(foreignActivityBody)).not.toContain(markerBefore)
+      expect(JSON.stringify(foreignDocumentBody)).not.toContain(markerAfter)
+
+      actAsOwnerA()
+      await pg.query('revoke select on role_permission_overrides from app_user')
+      try {
+        const unreadableReads = await bothReaders()
+        for (const response of [unreadableReads.activity, unreadableReads.document]) {
+          expect([200, 503]).toContain(response.status)
+          const text = JSON.stringify(await response.json())
+          expect(text).not.toContain('platformClearingAccountId')
+          expect(text).not.toContain(f.a.accounts.receivable)
+          expect(text).not.toContain(f.a.accounts.platformClearing)
+          if (response.status === 200) {
+            expect(response.headers.get('cache-control')).toBe('private, no-store')
+          }
+        }
+      } finally {
+        await pg.query('grant select on role_permission_overrides to app_user')
+      }
+    } finally {
+      // Restore the fixture's initial mapping for subsequent tests.
+      actAsOwnerA()
+      await putAccountingSettings({ platformClearingAccountId: clearingBefore })
+    }
+    expect(await clearingAccountId(f.a.tenantId)).toBe(clearingBefore)
+    expect((await auditRows(f.a.tenantId, f.a.accountingSettingsId))
+      .filter((row) => row.entity_type === 'accounting_settings')).toHaveLength(4)
+  })
+
+  it('authorizes a raw platform clearing field before accounting schema validation and locks', async () => {
+    const mapping = await clearingAccountId(f.a.tenantId)
+    const audits = async () =>
+      (await auditRows(f.a.tenantId)).filter((row) => row.entity_type === 'accounting_settings').length
+    const initialAudits = await audits()
+
+    for (const bad of ['not-a-uuid', null, '']) {
+      actAs(f.a.tenantId, f.a.slug, f.a.roles.manager)
+      const manager = await putAccountingSettings({ platformClearingAccountId: bad })
+      expect(manager.status).toBe(403)
+      expect(await manager.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+      expect(await clearingAccountId(f.a.tenantId)).toBe(mapping)
+      expect(await audits()).toBe(initialAudits)
+
+      actAs(f.a.tenantId, f.a.slug, { id: accountsManagerId, role: 'accounts_manager' })
+      const accountsManager = await putAccountingSettings({ platformClearingAccountId: bad })
+      expect(accountsManager.status).toBe(403)
+      expect(await accountsManager.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+    }
+
+    actAs(f.a.tenantId, f.a.slug, f.a.roles.manager)
+    const beforeValidation = await putAccountingSettings({
+      platformClearingAccountId: 'not-a-uuid',
+      autoPostSales: 'not-a-boolean',
+    })
+    expect(beforeValidation.status).toBe(403)
+    expect(await beforeValidation.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+
+    actAs(f.a.tenantId, f.a.slug, f.a.roles.scopedManager)
+    const scoped = await putAccountingSettings({ platformClearingAccountId: 'not-a-uuid' })
+    expect(scoped.status).toBe(403)
+    expect(await scoped.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+
+    await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])
+    try {
+      actAsOwnerA()
+      const ineligible = await putAccountingSettings({ platformClearingAccountId: 'not-a-uuid' })
+      expect(ineligible.status).toBe(400)
+      expect(await ineligible.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    } finally {
+      await pg.query("update tenants set business_type='restaurant' where id=$1", [f.a.tenantId])
+    }
+
+    actAsOwnerA()
+    await pg.query('revoke select on role_permission_overrides from app_user')
+    try {
+      const unreadable = await putAccountingSettings({ platformClearingAccountId: '' })
+      expect(unreadable.status).toBe(503)
+      expect(await unreadable.json()).toMatchObject({
+        error: 'Permissions are temporarily unavailable',
+      })
+    } finally {
+      await pg.query('grant select on role_permission_overrides to app_user')
+    }
+
+    for (const malformed of ['not-a-uuid']) {
+      const invalid = await putAccountingSettings({ platformClearingAccountId: malformed })
+      expect(invalid.status).toBe(400)
+      expect(JSON.stringify(await invalid.json())).not.toMatch(
+        /PLATFORM_SETTINGS_FORBIDDEN|PLATFORM_INELIGIBLE|Permissions are temporarily unavailable/,
+      )
+    }
+    expect(await clearingAccountId(f.a.tenantId)).toBe(mapping)
+    expect(await audits()).toBe(initialAudits)
+  })
+
+  it('treats an owner empty clearing value as a legacy no-op and explicit null as a clear', async () => {
+    const audits = async () =>
+      (await auditRows(f.a.tenantId)).filter((row) => row.entity_type === 'accounting_settings').length
+    const initialAudits = await audits()
+    const mapping = await clearingAccountId(f.a.tenantId)
+    expect(mapping).not.toBeNull()
+
+    actAsOwnerA()
+    const empty = await putAccountingSettings({ platformClearingAccountId: '' })
+    expect(empty.status).toBe(200)
+    expect(await clearingAccountId(f.a.tenantId)).toBe(mapping)
+    expect(await audits()).toBe(initialAudits)
+
+    const cleared = await putAccountingSettings({ platformClearingAccountId: null })
+    expect(cleared.status).toBe(200)
+    expect(await clearingAccountId(f.a.tenantId)).toBeNull()
+    expect(await audits()).toBe(initialAudits + 1)
   })
 
   it('sets and explicitly clears the platform clearing account with owner redaction and audit', async () => {
@@ -1599,12 +1848,13 @@ describe('delivery platform owner settings routes (T014)', () => {
     await pg.query('update users set custom_role_id=null where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
     await refreshPermissions(f.a.tenantId)
     await pg.query('update users set is_active=false where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
+    // Inactive DB owner: stale session grant remains, but loaded scope is empty.
     actAs(f.a.tenantId, f.a.slug, owner, { role: 'owner', businessType: 'restaurant' })
     const revokedClearing = await putAccountingSettings({
       platformClearingAccountId: f.a.accounts.receivable,
     })
     expect(revokedClearing.status).toBe(403)
-    expect(await revokedClearing.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+    expect(await revokedClearing.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     await pg.query('update users set is_active=true where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
 
     await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])

@@ -86,11 +86,30 @@ export async function PUT(request: NextRequest) {
     const tenantId = session.user.tenantId
 
     return await withTenant(session, async (db) => {
-      // Station 1.9b: a screen with no branch dimension is a company screen:
-      // a scoped person is refused before any read (B7, OD-3).
+      // withTenant loads the actor’s branch scope on this session.
       requireCompanyScreen(scopeOf(session))
+      // Use the same fresh decision for the raw field guard and response.
+      // An unrelated accounting update can proceed with the mapping redacted.
+      const clearingDecision = await freshPlatformClearingDecision(db, session)
       const parsed = await validateBody(request, updateAccountingSettingsSchema, {
         preserveNullFields: ['deliveryRevenueAccountId', 'defaultCostCenterId', 'platformClearingAccountId'],
+        checkRaw: (body) => {
+          if (clearingDecision.kind === 'granted' || typeof body !== 'object' || body === null
+            || Array.isArray(body) || !Object.prototype.hasOwnProperty.call(body, 'platformClearingAccountId')) {
+            return null
+          }
+          if (clearingDecision.code === 'PERMISSION_UNREADABLE') return permissionsUnavailable()
+          if (clearingDecision.code === 'PLATFORM_INELIGIBLE') {
+            return NextResponse.json(
+              { error: 'Delivery platforms are available to restaurant companies only', code: 'PLATFORM_INELIGIBLE' },
+              { status: 400 },
+            )
+          }
+          return NextResponse.json(
+            { error: 'Only the owner manages the platform clearing account', code: 'PLATFORM_SETTINGS_FORBIDDEN' },
+            { status: 403 },
+          )
+        },
       })
       if (!parsed.success) return parsed.response
       const {
@@ -170,48 +189,12 @@ export async function PUT(request: NextRequest) {
         && (defaultCostCenterId || null) !== existing.defaultCostCenterId
       )
 
-      // 023 T023: the platform clearing mapping is owner-only (fresh genuine
-      // owner of a restaurant company) and the write carries its own
-      // `activity_logs` audit. The decision is taken BEFORE any lock: an
-      // unreadable authority fails closed with 503, a non-restaurant company
-      // answers `PLATFORM_INELIGIBLE` and every other refusal — a manager, an
-      // `accounts_manager`, an owner-based custom role or a revoked owner —
-      // answers `PLATFORM_SETTINGS_FORBIDDEN`, all before a cost center, a
-      // tax template, `tenant_usage` or an account is locked. A `PUT` without
-      // the field keeps the ordinary accounting behavior for every role and
-      // only redacts the commercial field from its answer.
-      const clearingDecision = await freshPlatformClearingDecision(db, session)
-      // The decision runs for the redaction of the answer; a `PUT` that does
-      // not name the field keeps its ordinary accounting behavior even when
-      // the authority is unreadable — the field is simply redacted. A `PUT`
-      // that DOES name the field fails closed with 503: the write itself
-      // cannot be authorized.
-      const fieldPresent = platformClearingAccountId !== undefined
-      if (fieldPresent && clearingDecision.kind === 'refused' && clearingDecision.code === 'PERMISSION_UNREADABLE') {
-        return permissionsUnavailable()
-      }
+      // An empty select value becomes undefined. Only explicit null clears
+      // the mapping. Resubmitting the stored value causes no write or audit.
       let clearingChanged = false
       let clearingBefore: string | null = null
-      if (fieldPresent) {
-        if (clearingDecision.kind === 'refused') {
-          if (clearingDecision.code === 'PLATFORM_INELIGIBLE') {
-            return NextResponse.json(
-              { error: 'Delivery platforms are available to restaurant companies only', code: 'PLATFORM_INELIGIBLE' },
-              { status: 400 },
-            )
-          }
-          return NextResponse.json(
-            { error: 'Only the owner manages the platform clearing account', code: 'PLATFORM_SETTINGS_FORBIDDEN' },
-            { status: 403 },
-          )
-        }
+      if (clearingDecision.kind === 'granted' && platformClearingAccountId !== undefined) {
         clearingBefore = existing?.platformClearingAccountId ?? null
-        // No-op semantics, documented: an explicitly resubmitted value that
-        // equals the stored mapping is accepted as-is without re-validating
-        // the stored account, so a mapping that became ineligible after it
-        // was saved is not silently rewritten by an unrelated settings save.
-        // A first-time creation with `null` changes nothing: no audit row is
-        // written for a mapping that starts without a value.
         clearingChanged = (platformClearingAccountId || null) !== clearingBefore
       }
 

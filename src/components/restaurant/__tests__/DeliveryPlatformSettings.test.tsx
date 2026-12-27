@@ -30,6 +30,7 @@ jest.mock('@/hooks/useEffectivePermissions', () => ({
 const mockRealtime: {
   refresh: null | ((context?: { source: string; fresh?: boolean; since?: number }) => unknown)
 } = { refresh: null }
+const mockUnsavedChangesWarning = jest.fn()
 
 jest.mock('@/hooks', () => {
   const { useEffect } = jest.requireActual<typeof import('react')>('react')
@@ -45,7 +46,7 @@ jest.mock('@/hooks', () => {
       }, [refresh, loadOnMount])
       return { refresh }
     },
-    useUnsavedChangesWarning: jest.fn(),
+    useUnsavedChangesWarning: (...args: unknown[]) => mockUnsavedChangesWarning(...args),
   }
 })
 
@@ -373,6 +374,28 @@ function putBodies(fetchMock: jest.Mock): Record<string, unknown>[] {
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>)
 }
 
+function platformCardFor(name: string): HTMLElement {
+  const nameInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+    .find((element) => (element as HTMLInputElement).value === name)
+  if (!nameInput) throw new Error(`Platform name input not found: ${name}`)
+  let node = nameInput.parentElement
+  while (node && !(
+    within(node).queryByRole('button', { name: `Save ${name}` }) &&
+    within(node).queryByRole('combobox', { name: 'Choose a branch' })
+  )) {
+    node = node.parentElement
+  }
+  if (!node) throw new Error(`Platform card not found: ${name}`)
+  return node
+}
+
+function expectLocked(control: HTMLElement): void {
+  const locked = (control as HTMLButtonElement).disabled ||
+    control.getAttribute('aria-disabled') === 'true' ||
+    control.hasAttribute('data-disabled')
+  expect(locked).toBe(true)
+}
+
 describe('DeliveryPlatformSettings owner UI (T017)', () => {
   it('withholds every read and clears displayed commercial values when configure authority is lost', async () => {
     mockAccess = NO_ACCESS
@@ -455,13 +478,21 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
   })
 
   it('drops a late catalogue response that resolves after configure was revoked', async () => {
-    const first = deferred<Response>()
+    const firstJson = deferred<Record<string, unknown>>()
     const second = deferred<Response>()
     let calls = 0
     const fetchMock = mockCatalogueFetch((url, init) => {
       if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
         calls += 1
-        return calls === 1 ? first.promise : second.promise
+        if (calls === 1) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: () => firstJson.promise,
+          } as Response
+        }
+        return second.promise
       }
       throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
     })
@@ -473,7 +504,7 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     mockAccess = NO_ACCESS
     view.rerender(<DeliveryPlatformSettings />)
     await act(async () => {
-      first.resolve(jsonResponse(CATALOGUE))
+      firstJson.resolve(CATALOGUE)
       await Promise.resolve()
     })
     expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
@@ -505,6 +536,68 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
       name: 'Talabat Main Branch commission percent',
     })
     await waitFor(() => expect(current).toHaveValue('31.50'))
+  })
+
+  it('drops an older generation after its JSON resolves behind a newer reload', async () => {
+    mockAccess = FULL_ACCESS
+    const olderJson = deferred<Record<string, unknown>>()
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        if (gets === 1) return jsonResponse(CATALOGUE)
+        if (gets === 2) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: () => olderJson.promise,
+          } as Response
+        }
+        return jsonResponse({
+          ...CATALOGUE,
+          platforms: [
+            {
+              ...TALABAT,
+              revision: 2,
+              branches: [
+                { ...TALABAT.branches[0], revision: 2, commissionPercent: '44.00' },
+                TALABAT.branches[1],
+              ],
+            },
+            DELIVEROO,
+          ],
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const input = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(input).toHaveValue('20.00')
+
+    await act(async () => {
+      void mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(gets).toBe(2)
+
+    await act(async () => {
+      void mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    const updated = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    await waitFor(() => expect(updated).toHaveValue('44.00'))
+
+    await act(async () => {
+      olderJson.resolve(CATALOGUE)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(updated).toHaveValue('44.00'))
   })
 
   it('refreshes the catalogue when a realtime settings event arrives', async () => {
@@ -775,6 +868,51 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     await waitFor(() => expect(added).toHaveValue('12.50'))
   })
 
+  it('allows a branch shared with another platform and excludes only its own configured rows', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const BRANCH_C = { id: 'branch-c', name: 'Hawally Branch' }
+    const sharedCatalogue = {
+      branches: [BRANCH_A, BRANCH_B, BRANCH_C],
+      platforms: [
+        { ...TALABAT, branches: [TALABAT.branches[0]] },
+        {
+          ...DELIVEROO,
+          branches: [{ ...DELIVEROO.branches[1], branchId: BRANCH_B.id, enabled: false }],
+        },
+      ],
+    }
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(sharedCatalogue)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+
+    const deliverooCard = platformCardFor('Deliveroo')
+    await user.click(within(deliverooCard).getByRole('combobox', { name: 'Choose a branch' }))
+    const deliverooListbox = await screen.findByRole('listbox')
+    const deliverooOptions = within(deliverooListbox).getAllByRole('option')
+      .map((option) => option.textContent?.trim())
+    expect(deliverooOptions).toEqual(expect.arrayContaining([BRANCH_A.name, BRANCH_C.name]))
+    expect(deliverooOptions).not.toContain(BRANCH_B.name)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+
+    const talabatCard = platformCardFor('Talabat')
+    await user.click(within(talabatCard).getByRole('combobox', { name: 'Choose a branch' }))
+    const talabatListbox = await screen.findByRole('listbox')
+    const talabatOptions = within(talabatListbox).getAllByRole('option')
+      .map((option) => option.textContent?.trim())
+    expect(talabatOptions).toEqual(expect.arrayContaining([BRANCH_B.name, BRANCH_C.name]))
+    expect(talabatOptions).not.toContain(BRANCH_A.name)
+  })
+
   it('deactivates a platform through the active switch and saves active false', async () => {
     const user = userEvent.setup()
     mockAccess = FULL_ACCESS
@@ -970,6 +1108,139 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     expect(putBodies(fetchMock)).toHaveLength(1)
   })
 
+  it('hides stale data and pending edits after a failed reload and retries cleanly', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const initialCatalogue = {
+      branches: [BRANCH_A, BRANCH_B],
+      platforms: [{ ...DELIVEROO, branches: [DELIVEROO.branches[0]] }],
+    }
+    const refreshedCatalogue = {
+      branches: [BRANCH_A, BRANCH_B],
+      platforms: [{
+        ...DELIVEROO,
+        revision: 2,
+        branches: [{ ...DELIVEROO.branches[0], commissionPercent: '33.00', revision: 2 }],
+      }],
+    }
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        if (gets === 1) return jsonResponse(initialCatalogue)
+        if (gets === 2) return jsonResponse({ error: 'unavailable' }, 500)
+        return jsonResponse(refreshedCatalogue)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-deliveroo' && init?.method === 'PUT') {
+        return jsonResponse({
+          ...refreshedCatalogue.platforms[0],
+          revision: 3,
+          branches: [{
+            ...refreshedCatalogue.platforms[0].branches[0],
+            commissionPercent: '34.00',
+            revision: 3,
+          }],
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const input = await screen.findByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })
+    fireEvent.input(input, { target: { value: '99.00' } })
+    await user.click(screen.getByRole('combobox', { name: 'Choose a branch' }))
+    await user.click(await screen.findByRole('option', { name: BRANCH_B.name }))
+    fireEvent.input(screen.getByRole('textbox', { name: 'commission percent' }), {
+      target: { value: '12.50' },
+    })
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed|unavailable/i)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('99.00')).toBeNull()
+    expect(screen.queryByDisplayValue('12.50')).toBeNull()
+    expect(screen.queryByDisplayValue('Deliveroo')).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      false,
+      expect.any(String),
+    ))
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    const refreshedInput = await screen.findByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })
+    expect(refreshedInput).toHaveValue('33.00')
+    expect(screen.getByRole('combobox', { name: 'Choose a branch' })).toHaveTextContent(
+      'Choose a branch',
+    )
+    expect(screen.getByRole('textbox', { name: 'commission percent' })).toHaveValue('')
+
+    fireEvent.input(refreshedInput, { target: { value: '34.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Deliveroo' }))
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    expect(putBodies(fetchMock)[0]).toEqual({
+      expectedRevision: 2,
+      branches: [{
+        branchId: BRANCH_A.id,
+        expectedRevision: 2,
+        enabled: true,
+        commissionPercent: '34.00',
+      }],
+    })
+  })
+
+  it('locks the branch chooser, pending rate and add branch callback on conflict', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const catalogue = {
+      branches: [BRANCH_A, BRANCH_B],
+      platforms: [{ ...DELIVEROO, branches: [DELIVEROO.branches[0]] }],
+    }
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(catalogue)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-deliveroo' && init?.method === 'PUT') {
+        return jsonResponse({ error: 'Stale revision', code: 'CONFLICT' }, 409)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const rate = await screen.findByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })
+    fireEvent.input(rate, { target: { value: '16.00' } })
+    await user.click(screen.getByRole('combobox', { name: 'Choose a branch' }))
+    await user.click(await screen.findByRole('option', { name: BRANCH_B.name }))
+    const pendingRate = screen.getByRole('textbox', { name: 'commission percent' })
+    fireEvent.input(pendingRate, { target: { value: '12.50' } })
+    await user.click(screen.getByRole('button', { name: 'Save Deliveroo' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument())
+    const chooser = screen.getByRole('combobox', { name: 'Choose a branch' })
+    const lockedRate = screen.getByRole('textbox', { name: 'commission percent' })
+    const addButton = screen.getByRole('button', { name: 'Add branch' })
+    expectLocked(chooser)
+    expectLocked(lockedRate)
+    expectLocked(addButton)
+
+    fireEvent.change(lockedRate, { target: { value: '99.99' } })
+    expect(lockedRate).toHaveValue('12.50')
+    fireEvent.click(addButton)
+    expect(screen.queryByRole('textbox', {
+      name: 'Deliveroo Salmiya Branch commission percent',
+    })).toBeNull()
+    await user.click(chooser)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(putBodies(fetchMock)).toHaveLength(1)
+  })
+
   it('shows loading and failed reads without stale commercial values', async () => {
     const user = userEvent.setup()
     mockAccess = FULL_ACCESS
@@ -1041,7 +1312,7 @@ describe('accounting settings platform clearing UI (T017/T023)', () => {
     const trigger = await screen.findByRole('combobox', {
       name: /platform clearing account/i,
     })
-    expect(trigger).toHaveTextContent(/Platform Clearing/i)
+    expect(trigger).toHaveTextContent('1150 - Platform Clearing')
 
     const optionDisabled = (option: HTMLElement) =>
       option.hasAttribute('disabled') ||
@@ -1051,9 +1322,9 @@ describe('accounting settings platform clearing UI (T017/T023)', () => {
     await user.click(trigger)
     const listbox = await screen.findByRole('listbox')
     for (const name of [
-      /Platform Clearing/i,
-      /Platform Receivable/i,
-      /Platform Temporary/i,
+      '1150 - Platform Clearing',
+      '1100 - Platform Receivable',
+      '1190 - Platform Temporary',
     ]) {
       const option = within(listbox).queryByRole('option', { name })
       expect(option).not.toBeNull()
@@ -1065,12 +1336,15 @@ describe('accounting settings platform clearing UI (T017/T023)', () => {
       /Inventory Stock/i,
       /Fixed Assets/i,
       /Sales Revenue/i,
-      /Group Assets/i,
       /Inactive Clearing/i,
     ]) {
       const option = within(listbox).queryByRole('option', { name })
-      expect(option === null || optionDisabled(option)).toBe(true)
+      expect(option).not.toBeNull()
+      expect(optionDisabled(option!)).toBe(true)
     }
+    // The settings page filters group accounts before building the list.
+    expect(within(listbox).queryByRole('option', { name: /Group Assets/i })).toBeNull()
+    expect(listbox).not.toHaveTextContent('Group Assets')
 
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
@@ -1083,8 +1357,8 @@ describe('accounting settings platform clearing UI (T017/T023)', () => {
 
     await user.click(trigger)
     const selectListbox = await screen.findByRole('listbox')
-    await user.click(within(selectListbox).getByRole('option', { name: /Platform Receivable/i }))
-    await waitFor(() => expect(trigger).toHaveTextContent(/Platform Receivable/i))
+    await user.click(within(selectListbox).getByRole('option', { name: '1100 - Platform Receivable' }))
+    await waitFor(() => expect(trigger).toHaveTextContent('1100 - Platform Receivable'))
     await user.click(save)
     await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(2))
     expect(putBodies(fetchMock)[1]).toMatchObject({

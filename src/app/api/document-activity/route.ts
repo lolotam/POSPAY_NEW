@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { scopeOf } from '@/lib/branches/scope'
 import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { freshDeliveryPlatformAuthority } from '@/lib/pos/delivery-platform-access'
+import { freshDeliveryPlatformAuthority, redactPlatformClearingAuditMetadata } from '@/lib/pos/delivery-platform-access'
 
 const getActivitySchema = z.object({
   entityType: z.string().min(1).max(50), // e.g., 'purchase_order', 'work_order'
@@ -53,11 +53,24 @@ export async function GET(request: NextRequest) {
         .limit(50)
 
       // The query restricts every row to this entity type. Platform metadata
-      // includes the commission terms recorded before and after each change.
+      // includes the commission terms recorded before and after each change;
+      // an accounting_settings audit carries the platform clearing mapping in
+      // its before/after metadata — the field itself, even a null value,
+      // discloses the mapping. Each is withheld per its own fresh authority:
+      // commercial reporting for platform rows, genuine-owner configuration
+      // for the settings audit.
       if (entityType === 'delivery_platform' && logs.length > 0) {
         const commercial = await freshDeliveryPlatformAuthority(db, session, 'viewCommercialReports')
         if (commercial.kind !== 'granted') {
           return { data: logs.map((log) => ({ ...log, metadata: null })) }
+        }
+      }
+      if (entityType === 'accounting_settings' && logs.length > 0) {
+        const clearing = await freshDeliveryPlatformAuthority(db, session, 'configure')
+        if (clearing.kind !== 'granted') {
+          return {
+            data: logs.map((log) => ({ ...log, metadata: redactPlatformClearingAuditMetadata(log.metadata) })),
+          }
         }
       }
       return { data: logs }

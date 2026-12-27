@@ -202,6 +202,10 @@ function trustedPlatformAccess(value: unknown): Record<string, boolean> | null {
  */
 export function useDeliveryPlatformAccess() {
   const { data: session } = useSession()
+  // Fail-closed during refreshes: a pending settings event revokes every
+  // platform capability hint until a fresh success answers, exactly like the
+  // kitchen station surface (R1 item 6). Other consumers keep their own
+  // non-fail-closed instances.
   const {
     permissions,
     allowedOrderTypes,
@@ -209,7 +213,7 @@ export function useDeliveryPlatformAccess() {
     loading,
     stale,
     failed,
-  } = useEffectivePermissions()
+  } = useEffectivePermissions(true)
 
   const user = session?.user
   const userId = typeof user?.id === 'string' ? user.id : ''

@@ -196,6 +196,7 @@ Extensions of existing suites caused by `T019` (effective route/hooks) and `T023
 
 **Modified files**
 - `src/app/api/role-permissions/effective/route.ts` (T019)
+- `src/__tests__/fixtures/tenant-isolation-allowlist.json` (T019) removes the obsolete no-database exception for the effective permissions route. The module read now runs inside `withTenant`.
 - `src/hooks/useEffectivePermissions.ts` (T019)
 - `src/hooks/usePermission.ts` (T019)
 - `src/app/c/[slug]/settings/page.tsx` (T022)
@@ -204,6 +205,7 @@ Extensions of existing suites caused by `T019` (effective route/hooks) and `T023
 - `messages/ar/settings.json`, `messages/en/settings.json` (T022; `messages/{ar,en}/restaurant.json` where shared strings apply, plan §13.6)
 - `src/app/api/activity-logs/route.ts` (T023 — the minimum-scope confidentiality extension ratified for R1: server-side projection of `delivery_platform` metadata, withheld from every reader without the fresh commercial reporting authority; plan §5.9 / §12.3. The authority is read only when the page actually contains a `delivery_platform` row, and the answer is `Cache-Control: private, no-store`)
 - `src/app/api/document-activity/route.ts` (T023 — the SAME projection for the document-history reader. R1 correction: the earlier note that this reader showed only descriptions was wrong — it selects `metadata` verbatim, and `documentInScope` answers true for a company caller even when the document's branches cannot be read (`document-scope.ts:244`), so a `delivery_platform` row leaked its rates. Fixed identically: metadata withheld per fresh `viewCommercialReports`, read lazily only when the page has a platform row, `Cache-Control: private, no-store`, with every auth/scope/tenant check preserved and the answer failing closed)
+- R2: Both activity readers use `redactPlatformClearingAuditMetadata` in `src/lib/pos/delivery-platform-access.ts` to remove the clearing account from before/after values unless the reader has fresh owner configuration authority. Other keys and stored audit rows remain intact.
 - `src/lib/validation/schemas/accounting.ts` (T023 — add `platformClearingAccountId: optionalUuid`; adjudication 1)
 - `src/lib/validation/schemas/delivery-platforms.ts` (T021 — bounded: branch-row `expectedRevision` accepted for new-branch inserts only; `parsePlatformCommissionPercent` semantics untouched; adjudication A)
 - `src/lib/branches/scope-coverage.ts` (four handler dispositions `F`/`B`/`B`/`B` — §5 item 7; adjudication 3)
@@ -235,6 +237,7 @@ Q1–Q8 are all answered (Option 1 each, dated 2026-12-19, `spec.md` Clarificati
 | T002 | Done — consumer inventory in `plan.md` §18.2 (write target: `plan.md`, per `tasks.md`). |
 | T003 | Done — read-only against the locked dependencies in the QA checkout `T3-CODE-a80e6746-f594e00e418721a7` (nothing installed, touched or run there): `next@16.4.6/dist/docs/01-app/01-getting-started/15-route-handlers.md` and `@ui-sdk/react@0.1.0-beta.23/docs/llms.txt` + `components/number-input.md`, versions verified from `package.json` (`@ui-sdk/core` also `0.1.0-beta.23`). Remaining component pages are named implementation-time reads in `plan.md` §18.3. |
 | Gates | None executed. Gates run when the lead schedules an installed tree; no install was mandated for this task. Outstanding for the slice-2 PR: the four stage-6 commands, dual independent cross-family `--read-only` review, and PG 18.7 QA where applicable. |
+| R2 regression fix (2026-12-27) | The accounting settings PUT reads fresh authority once inside `withTenant`. The `checkRaw` callback rejects unauthorized clearing fields before schema validation and row locks (403, ineligible 400, unreadable 503). An omitted field keeps ordinary writes available with the mapping hidden on refusal. For owners only explicit null clears the account. A blank or unchanged value leaves it intact without a new audit row. |
 | `0192` live | Per PM. |
 | Merge-time G8 check | If the slice-2 PR would trigger the active `autoDeploy` production deployment, obtain explicit owner approval (G8) before merge. |
 

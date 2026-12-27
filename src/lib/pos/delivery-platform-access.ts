@@ -2,7 +2,6 @@ import { and, eq, inArray } from 'drizzle-orm'
 import {
   arePermissionOverridesUnavailable,
   getEffectivePermissions,
-  ROLE_PERMISSIONS,
   sessionEffectiveRole,
   type Permission,
   type UserRole,
@@ -120,6 +119,28 @@ const PLATFORM_MODULE_KEYS = [
     ] as Permission[]).map((permission) => PERMISSION_MODULE[permission] ?? ''),
   ),
 ].filter((key) => key.length > 0)
+
+/**
+ * Strips the `platformClearingAccountId` entries from the before/after audit
+ * metadata of an `accounting_settings` row (023 T023, plan §5.9): the field
+ * itself — even a `null` value — discloses the mapping, so a reader without
+ * the fresh genuine-owner authority receives the stored audit without it,
+ * and every unrelated accounting key is preserved untouched.
+ */
+export function redactPlatformClearingAuditMetadata(metadata: unknown): unknown {
+  if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) return metadata
+  const record = metadata as Record<string, unknown>
+  const withoutClearing = (part: unknown): unknown => {
+    if (typeof part !== 'object' || part === null || Array.isArray(part)) return part
+    const { platformClearingAccountId: _omitted, ...rest } = part as Record<string, unknown>
+    return rest
+  }
+  return {
+    ...record,
+    ...(Object.prototype.hasOwnProperty.call(record, 'before') && { before: withoutClearing(record.before) }),
+    ...(Object.prototype.hasOwnProperty.call(record, 'after') && { after: withoutClearing(record.after) }),
+  }
+}
 
 /**
  * Whether an explicit `module_access` row closes each platform module for the

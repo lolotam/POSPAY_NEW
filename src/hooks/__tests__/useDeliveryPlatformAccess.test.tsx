@@ -345,6 +345,42 @@ describe('useDeliveryPlatformAccess fail-closed behavior (T016)', () => {
     await waitFor(() => expect(result.current).toEqual(FULL_ACCESS))
   })
 
+  it('revokes all delivery-platform hints while a settings refresh is pending without changing other consumers', async () => {
+    const pending = deferred<Response>()
+    let calls = 0
+    let hold = false
+    const fetchMock = jest.fn(async () => {
+      calls += 1
+      return hold ? pending.promise : jsonResponse(responseBody(FULL_ACCESS))
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    const { result } = renderHook(() => ({
+      platform: useDeliveryPlatformAccess(),
+      genericManageSettings: usePermission('manageSettings'),
+    }))
+    await waitFor(() => expect(result.current.platform).toEqual(FULL_ACCESS))
+    expect(result.current.genericManageSettings).toBe(true)
+
+    hold = true
+    const callsBeforeRefresh = calls
+    act(() => settingsChanged())
+    await waitFor(() => expect(calls).toBeGreaterThan(callsBeforeRefresh), { timeout: 3000 })
+    await waitFor(() => expect(result.current.platform).toEqual(DENIED), { timeout: 3000 })
+    expect(result.current.genericManageSettings).toBe(true)
+
+    const refreshed = {
+      ...FULL_ACCESS,
+      viewCommercialReports: false,
+    }
+    await act(async () => {
+      pending.resolve(jsonResponse(responseBody(refreshed)))
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(result.current.platform).toEqual(refreshed))
+    expect(result.current.genericManageSettings).toBe(true)
+  })
+
   it('intersects settlement with server settle and cancellation with entry and management authority', async () => {
     async function readPlatform(body: Record<string, unknown>) {
       __resetSharedReadsForTests()

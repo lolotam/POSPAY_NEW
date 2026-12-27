@@ -143,6 +143,14 @@ export function DeliveryPlatformSettings() {
     loadGenRef.current = generation
     setLoading(true)
     setReadFailed(false)
+    // A forced reload drops the whole commercial surface first: stale rows,
+    // baselines and pending edits never survive a failed refresh, and the
+    // retry starts from an empty, honest surface (T017/R1).
+    setPlatforms([])
+    setBranches([])
+    savedRef.current = new Map()
+    setPendingAdds({})
+    setConflictedIds(new Set())
     try {
       const response = await fetch('/api/restaurant/delivery-platforms', { cache: 'no-store' })
       // The capability or the generation moved while the read was on its
@@ -152,7 +160,11 @@ export function DeliveryPlatformSettings() {
         setReadFailed(true)
         return
       }
-      applyCatalogue(await response.json() as Catalogue)
+      const data = await response.json() as Catalogue
+      // The same guards run again after the body has been read: a stale
+      // generation or a lost capability never applies a catalogue.
+      if (!configureRef.current || generation !== loadGenRef.current) return
+      applyCatalogue(data)
     } catch {
       if (configureRef.current && generation === loadGenRef.current) setReadFailed(true)
     } finally {
@@ -207,6 +219,8 @@ export function DeliveryPlatformSettings() {
   }
 
   function editPendingAdd(platformId: string, patch: Partial<PendingBranchAdd>): void {
+    // A lost revision race locks the whole add flow of the platform too.
+    if (conflictedIds.has(platformId)) return
     setPendingAdds((previous) => ({
       ...previous,
       [platformId]: { branchId: '', commissionPercent: '', ...previous[platformId], ...patch },
@@ -214,6 +228,7 @@ export function DeliveryPlatformSettings() {
   }
 
   function addPendingRow(platformId: string): void {
+    if (conflictedIds.has(platformId)) return
     const pending = pendingAdds[platformId]
     if (!pending?.branchId || !pending.commissionPercent) return
     const branchName = branches.find((branch) => branch.id === pending.branchId)?.name ?? pending.branchId
@@ -364,7 +379,6 @@ export function DeliveryPlatformSettings() {
   }
 
   const conflicted = (platform: PlatformState): boolean => conflictedIds.has(platform.id)
-  const linkedBranchIds = new Set(platforms.flatMap((platform) => platform.branches.map((row) => row.branchId)))
 
   return (
     <div className="space-y-4" data-testid="delivery-platform-settings">
@@ -417,8 +431,10 @@ export function DeliveryPlatformSettings() {
       )}
       {platforms.map((platform) => {
         const locked = conflicted(platform)
-        const unlinked = branches.filter((branch) => !linkedBranchIds.has(branch.id)
-          && !platform.branches.some((row) => row.branchId === branch.id))
+        // AC-002: a branch is excluded only from the platforms it is already
+        // configured on — including this platform's own disabled rows — so
+        // branch A can carry Talabat AND Deliveroo at the same time.
+        const unlinked = branches.filter((branch) => !platform.branches.some((row) => row.branchId === branch.id))
         const pending = pendingAdds[platform.id] ?? null
         return (
           <div key={platform.id} className="rounded border border-pp-border p-4 space-y-3">
@@ -489,7 +505,8 @@ export function DeliveryPlatformSettings() {
                     fills the pending add row; adding it resets the chooser. */}
                 <Select
                   items={unlinked.map((branch) => ({ value: branch.id, label: branch.name }))}
-                  value={pending?.branchId ?? ''}
+                  value={pending?.branchId ?? null}
+                  disabled={locked}
                   onValueChange={(next) => {
                     if (typeof next === 'string') editPendingAdd(platform.id, { branchId: next })
                   }}
@@ -518,13 +535,14 @@ export function DeliveryPlatformSettings() {
                   aria-label={t('deliveryPlatforms.commissionPercentField')}
                   placeholder={t('deliveryPlatforms.commissionPercentField')}
                   value={pending?.commissionPercent ?? ''}
+                  disabled={locked}
                   onChange={(event) => editPendingAdd(platform.id, { commissionPercent: event.target.value })}
                   className="w-28 min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
                 />
                 <Button
                   type="button"
                   onClick={() => addPendingRow(platform.id)}
-                  disabled={!pending?.branchId || !pending?.commissionPercent}
+                  disabled={locked || !pending?.branchId || !pending?.commissionPercent}
                   className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium rounded border border-pp-border disabled:opacity-50"
                 >
                   {t('deliveryPlatforms.addBranch')}

@@ -484,13 +484,27 @@ describe('delivery platform effective permissions API (T015b)', () => {
     const managerCustom = await createCustomRole(f.a.tenantId, 'manager', f.a.roles.customCashier.id, {
       viewReports: false,
     })
-    await expectEffectiveAccess(
+    const managerCustomDenied = await expectEffectiveAccess(
+      await effectiveAs(f.a, f.a.roles.customCashier, { role: 'cashier', customRoleId: managerCustom }),
+      {
+        ...MANAGER,
+        takeOrders: false,
+        settle: false,
+        cancelSubmitted: false,
+        viewCommercialReports: false,
+      },
+    )
+    expect((managerCustomDenied.permissions as Record<string, boolean>).takeRestaurantOrders).toBe(false)
+
+    await setOverride(f.a.tenantId, 'manager', 'takeRestaurantOrders', true)
+    const managerCustomAllowed = await expectEffectiveAccess(
       await effectiveAs(f.a, f.a.roles.customCashier, { role: 'cashier', customRoleId: managerCustom }),
       {
         ...MANAGER,
         viewCommercialReports: false,
       },
     )
+    expect((managerCustomAllowed.permissions as Record<string, boolean>).takeRestaurantOrders).toBe(true)
 
     const ownerCustom = await createCustomRole(f.a.tenantId, 'owner', f.a.roles.owner.id)
     await expectEffectiveAccess(
