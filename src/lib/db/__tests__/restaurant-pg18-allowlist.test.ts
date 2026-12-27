@@ -4,7 +4,7 @@
  * (specs/034-restaurant-phase5-e2e-closure/supervision-verification.md §5
  * "Missing test cases to author", item 2). The runtime sources are identical
  * at candidates 3cc85e5c2c75878b06ceebdfe850fa8204f8ed47 and
- * 4dbda5b840aa7f8fd1eb4e5bb7bfc6aeb3e7ef08 (this file's commit).
+ * 4dbda5b840aa7f8fd1eb4e5bb7bfc6aeb3e7ef08 (initial test commit).
  *
  * Pins ALLOWED_PG18_SUITES against an independently transcribed canonical list
  * (never derived from the runtime constant), exercises isAllowedPg18Suite
@@ -172,6 +172,14 @@ const REJECTED_ENV_CASES: readonly RejectedEnvCase[] = [
   {
     label: 'a lease expiry without the strict ISO-8601 instant form',
     env: makeSupervisedEnv({ [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: '2026-12-23 12:05:00.000Z' }),
+    expectedCode: 'SUPERVISED_LEASE_INVALID',
+  },
+  {
+    label: 'a malformed lease manifest before the expired lease check',
+    env: makeSupervisedEnv({
+      [SUPERVISED_ENV_KEYS.LEASE_MANIFEST]: '{not-json',
+      [SUPERVISED_ENV_KEYS.LEASE_EXPIRES_AT]: PAST_EXPIRY_ISO,
+    }),
     expectedCode: 'SUPERVISED_LEASE_INVALID',
   },
   {
