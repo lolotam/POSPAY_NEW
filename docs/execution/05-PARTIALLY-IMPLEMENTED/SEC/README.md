@@ -4,7 +4,7 @@
 
 [Module](../../../modules/isolation/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Finish later writer batches, validate full stock-take set before writes and prove tenant rollback
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts ('passed', {'passed': 4})
+Candidate receipts · src/components/layout/__tests__/Navbar.alert-bell.test.tsx ('passed', {'passed': 3}) · src/components/layout/__tests__/Navbar.staff-tab.test.tsx ('passed', {'passed': 4})
 
 ## Independent testing
 

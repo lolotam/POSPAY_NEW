@@ -2,7 +2,7 @@
 
 [Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
 
-Planning snapshot `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+Planning snapshot `6613847dab4890613798e88b46a9987d183c8380`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
 
 ## Phases
 

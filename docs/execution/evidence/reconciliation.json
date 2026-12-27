@@ -1,6 +1,6 @@
 {
- "product": "9e8c0d11beda7e934698e81ca4ceac25f2a5efc3",
- "refresh": "2026-12-27T11:12:44+03:00",
+ "product": "6613847dab4890613798e88b46a9987d183c8380",
+ "refresh": "2026-12-27T12:56:40+03:00",
  "matrix": [
   [
    "وحدة",
@@ -207,107 +207,202 @@
   ]
  ],
  "suites": {
-  "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts": [
+  "src/components/account/__tests__/AccountShell.test.tsx": [
+   "passed",
+   {
+    "passed": 14
+   }
+  ],
+  "src/app/account/settings/__tests__/AccountDesign.test.tsx": [
+   "passed",
+   {
+    "passed": 22
+   }
+  ],
+  "src/app/account/settings/__tests__/settings-locale.test.tsx": [
+   "passed",
+   {
+    "passed": 11
+   }
+  ],
+  "src/app/account/settings/__tests__/ProfileLayout.test.tsx": [
    "passed",
    {
     "passed": 6
    }
   ],
-  "src/components/restaurant/__tests__/KitchenStationPrintActions.test.tsx": [
+  "src/app/(auth)/register/__tests__/RegisterPresentation.test.tsx": [
    "passed",
    {
-    "passed": 189
+    "passed": 7
    }
   ],
-  "src/lib/uom/__tests__/commissions.pglite.test.ts": [
-   "passed",
-   {
-    "passed": 30
-   }
-  ],
-  "src/hooks/__tests__/useKitchenStationAutoPrint.test.tsx": [
-   "passed",
-   {
-    "passed": 102
-   }
-  ],
-  "src/lib/uom/__tests__/void.pglite.test.ts": [
-   "passed",
-   {
-    "passed": 10
-   }
-  ],
-  "src/lib/pos/__tests__/offline-station-print.test.ts": [
-   "passed",
-   {
-    "passed": 54
-   }
-  ],
-  "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts": [
-   "passed",
-   {
-    "passed": 26
-   }
-  ],
-  "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts": [
-   "failed",
-   {
-    "passed": 5,
-    "failed": 1
-   }
-  ],
-  "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts": [
+  "src/__tests__/session-provider-config.test.tsx": [
    "passed",
    {
     "passed": 3
    }
   ],
-  "src/app/api/__tests__/company-only-403.pglite.test.ts": [
+  "src/components/pospay/__tests__/help-version.test.tsx": [
    "passed",
    {
-    "passed": 500
+    "passed": 2
+   }
+  ],
+  "src/app/account/__tests__/design-contrast.test.ts": [
+   "passed",
+   {
+    "passed": 18
    }
   ],
   "src/app/account/__tests__/overview-dashboard.test.tsx": [
    "passed",
    {
-    "passed": 25
+    "passed": 31
    }
   ],
-  "src/lib/print/__tests__/kitchen-station-documents.test.ts": [
+  "src/app/account/sites/__tests__/page.test.tsx": [
    "passed",
    {
-    "passed": 10
+    "passed": 14
    }
   ],
-  "src/lib/branches/__tests__/scope-rls.pglite.test.ts": [
+  "src/app/account/settings/_components/__tests__/PreferencesTab.test.tsx": [
    "passed",
    {
-    "passed": 26
+    "passed": 9
    }
   ],
-  "src/app/api/__tests__/kitchen-stations-offline-print.pglite.test.ts": [
+  "src/app/account/companies/new/__tests__/page.test.tsx": [
    "passed",
    {
     "passed": 6
    }
   ],
-  "src/components/restaurant/__tests__/KitchenPrintActions.test.tsx": [
-   "passed",
-   {
-    "passed": 17
-   }
-  ],
-  "src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts": [
+  "src/app/account/companies/new/__tests__/page.i18n.test.tsx": [
    "passed",
    {
     "passed": 4
    }
   ],
-  "src/lib/print/__tests__/kitchen-ticket.test.ts": [
+  "src/components/layout/__tests__/Navbar.staff-tab.test.tsx": [
    "passed",
    {
-    "passed": 14
+    "passed": 4
+   }
+  ],
+  "src/app/account/payments/__tests__/page.test.tsx": [
+   "passed",
+   {
+    "passed": 3
+   }
+  ],
+  "src/app/account/activity/__tests__/page.test.tsx": [
+   "passed",
+   {
+    "passed": 9
+   }
+  ],
+  "src/app/account/profile/__tests__/page.test.tsx": [
+   "passed",
+   {
+    "passed": 4
+   }
+  ],
+  "src/app/account/settings/_components/__tests__/SessionsTab.test.tsx": [
+   "passed",
+   {
+    "passed": 5
+   }
+  ],
+  "src/app/(auth)/login/__tests__/LoginClient.test.tsx": [
+   "passed",
+   {
+    "passed": 5
+   }
+  ],
+  "src/app/account/companies/new/__tests__/useGeoCountryPreselect.test.tsx": [
+   "passed",
+   {
+    "passed": 9
+   }
+  ],
+  "src/app/(auth)/register/_components/__tests__/StepPersonalInfo.classification.test.tsx": [
+   "passed",
+   {
+    "passed": 8
+   }
+  ],
+  "src/app/(auth)/register/_components/__tests__/StepEmailVerification.test.tsx": [
+   "passed",
+   {
+    "passed": 6
+   }
+  ],
+  "src/components/account/__tests__/staff-document-notification.test.tsx": [
+   "passed",
+   {
+    "passed": 3
+   }
+  ],
+  "src/components/layout/__tests__/Navbar.alert-bell.test.tsx": [
+   "passed",
+   {
+    "passed": 3
+   }
+  ],
+  "src/components/account/__tests__/relative-time.test.tsx": [
+   "passed",
+   {
+    "passed": 6
+   }
+  ],
+  "src/app/(auth)/register/_components/__tests__/StepPassword.test.tsx": [
+   "passed",
+   {
+    "passed": 5
+   }
+  ],
+  "src/app/(auth)/register/_components/__tests__/StepCountryLegal.test.tsx": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/components/account/__tests__/dropdown-relative-time.test.tsx": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/(auth)/register/_components/__tests__/StepCountry.test.tsx": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/(auth)/register/_components/__tests__/StepPersonalInfo.test.tsx": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/(auth)/register/__tests__/RegisterClient.test.tsx": [
+   "passed",
+   {
+    "passed": 1
+   }
+  ],
+  "src/app/account/__tests__/support-page.test.tsx": [
+   "passed",
+   {
+    "passed": 4
+   }
+  ],
+  "src/app/account/__tests__/conversation-page.test.tsx": [
+   "passed",
+   {
+    "passed": 2
    }
   ],
   "src/app/account/__tests__/usage-page.test.tsx": [
@@ -316,13 +411,13 @@
     "passed": 4
    }
   ],
-  "src/lib/db/__tests__/customer-display-migration.pglite.test.ts": [
+  "src/app/account/__tests__/notifications-page.test.tsx": [
    "passed",
    {
-    "passed": 5
+    "passed": 3
    }
   ],
-  "src/lib/db/__tests__/order-to-kitchen-migration.pglite.test.ts": [
+  "src/app/account/__tests__/messages-page.test.tsx": [
    "passed",
    {
     "passed": 2
@@ -332,54 +427,6 @@
    "passed",
    {
     "passed": 3
-   }
-  ],
-  "src/__tests__/no-hardcoded-plan-price.test.ts": [
-   "passed",
-   {
-    "passed": 2
-   }
-  ],
-  "src/app/account/__tests__/notifications-page.test.tsx": [
-   "passed",
-   {
-    "passed": 3
-   }
-  ],
-  "src/app/account/__tests__/conversation-page.test.tsx": [
-   "passed",
-   {
-    "passed": 2
-   }
-  ],
-  "src/app/account/__tests__/support-page.test.tsx": [
-   "passed",
-   {
-    "passed": 4
-   }
-  ],
-  "src/app/account/__tests__/messages-page.test.tsx": [
-   "passed",
-   {
-    "passed": 2
-   }
-  ],
-  "src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts": [
-   "passed",
-   {
-    "passed": 2
-   }
-  ],
-  "src/lib/uom/__tests__/checkout-concurrency.pg.test.ts": [
-   "passed",
-   {
-    "passed": 8
-   }
-  ],
-  "src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts": [
-   "passed",
-   {
-    "passed": 9
    }
   ]
  },
@@ -411,39 +458,239 @@
   "INF-25": "CAT-DELIVER held. No admission or product change."
  },
  "checks": {
-  "Migration": "PASS static journal through 0192. No SQL executed against a live target.",
-  "Jest": "FAIL 25/26 suites, 1054/1055 tests passed. kitchen-stations-print.pglite.test.ts:472 AC-092/093 +356 ms. Isolated recheck 5/6 passed, same failure +223 ms. Trace ticket, scoped portion and batch timestamps. PM-TEST-003. No defect cause assigned.",
-  "PG": "PASS local disposable PG 18.7. Changed races 19/19 (checkout 8, salon 2, kitchen 9). Migration replay succeeded. Final deadlock counter 0. Container removal confirmed. This is not supervised acceptance. Separate 018 T051 not run.",
-  "types": "PASS tsc --noEmit incremental, exit 0.",
-  "lint": "PASS eslint . exit 0, 153 warnings, 0 errors.",
-  "build": "PASS npm run build exit 0 including postbuild. Middleware deprecation remains.",
-  "management": "Local verify, documentation scan, browser and fake-transport smoke checks only. No GitHub issue or project write. No real AI agent or remote execution proof.",
-  "Clock": "Additional product-identical check on 746d0c26. Isolated station suite 6/6 with TZ=UTC. AC-092/093 fails again under TZ=Asia/Kuwait. Raw batch time 10,800,000 ms behind projected time, identical portion. Compare schema.ts:3709 and :3792. No waiver.",
-  "Integration": "Local claim, expiry, catalog replacement fixture, resume target denial and failed CI evidence checks. Five GraphQL operations statically validated against the GitHub schema. No board, issue or credential changes."
+  "Jest": "PASS 9 changed account suites (114/114) and 28 distinct adjacent suites (130/130), 244/244 on 6613847d. Only this subset. No full regression or acceptance.",
+  "Hold": "Earlier 9e8c0d11 candidate had 1 failure in 1055 Jest checks, AC-092/093. Kuwait failure remains open. Historical PostgreSQL 18.7 19/19 does not certify this product revision. No schema change.",
+  "Authorization": "Local round 4 only. No publication, issue creation, activation or production.",
+  "migrations": "PASS · migrations on 6613847d exit 0",
+  "types": "PASS · types on 6613847d exit 0",
+  "lint": "PASS · lint on 6613847d exit 0 · 153 warnings, 0 errors",
+  "build": "PASS · build on 6613847d exit 0"
  },
  "limits": "042-03 and 042-09 remain partial. 7,122 obligation spans are indexed. Declaration and matcher analysis cannot establish meaningful coverage or full behavior. Read missing source joins, changed guards, helper-only assertions and mocks before credit. Preserve original source and historical evidence. Resolve decisions explicitly.",
  "receipts": {
-  "migrations": "32f8e439987935a3491a61e72588b046f25e6f7676ba1085f850258c88d1a82d",
-  "targeted": "631b513af63545ef4323fa85eedb4fe142c9de6fa451d4a64a9eaa200d034e59",
-  "station-recheck": "b0367584d4ab61fe0633469e81bf661abf59e8dcc63776c5a89ae5398914c7e9",
-  "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "lint": "84467c8229a3c3b59eca7ea9d2a7fdd4eb3fffcf8ff68a9435d34fa286e15aba",
-  "build": "040dc7804bc25fb1b78867a7543e304e87fdc44a6d2c3fc964080cad0ef6e28a",
-  "pg-salon": "4ff9fa87f0732b908f8b6b17532bf30277104f442186b2ef3aa5dcbe57aac4af",
-  "pg-kitchen": "cdd9333a585be64a0417fc0fd2af22cff3b6dde8f3fedfabd326866e17ce13f7",
-  "pg-checkout": "764b5e336fece1e38209239ec8cc87a1d537e0b4d7c49e417db22b3976514d0a",
-  "pg-replay": "40e84f78a3773047c1310600c04b4bf18f585dc17c5591d36b14e4d569946cca",
-  "clock-events.jsonl": "c8e4bd07bef6edc6d603de38eb69e3680f263ff0f91fa578ae19bdf21b1fc845",
-  "station-utc.log": "b942a27e1f87d7c79cec9ae2c475d5c63722864ee2bd562eda3bb4be28c6c4f1",
-  "station-kuwait.log": "4e5b0e7e0c2eb6186788e2fe7b3e34975e95b1ba3da597d490aa2d789689a2ef",
-  "schema-check.json": "ceae7fa401b2a50abd49b18df1d458d0f1569c7340afcae8f724696554068d3c"
+  "adjacent-jest.json": "04eb3e6c4d4e91600980374b5958098e487031002a29a18f873a1203f53c1696",
+  "adjacent.json": "533bfd702291579fce5c7862fc3c238b5d0535172a7d701327fcfe7ecc15dac6",
+  "build.json": "331c887f74c9add1b5ff863c70c5e4047a11772ec6808d4e3f319fd28857b0dc",
+  "jest.json": "087293d770259a4793a729c63bb7b29e439b23b4bd959dce27b3b34ca8e6833b",
+  "lint.json": "3eae015248078e5bacecb2a6e0489a9389143b44852c3c2d1b7c6c872294032e",
+  "migrations.json": "30005758b1e74f16f8cc5a77d9210dc8785b580f1d420b193ee53137d9838a7e",
+  "targeted.json": "350ca232191f87d204649490630763755b2cbc6e1905f4f80b0181819951e556",
+  "types.json": "9b4d7b9b2ce9f6739e0944b20c16fa1277bbd3a455031239d3e3098e81e1f92f"
  },
  "reviewNotes": {
   "0192": "Validation refusals, accepted-at clone, cross-branch composite keys, forced RLS and tenant deletion were exercised. Nothing in these suites proves end-to-end manual order or fee settlement.",
   "018": "2S/2T tests cover fraction commission, reversal and void restoration. Checkout races observe waiters and winners on real PG. Do not count these as T051 receipt race proof or offline commercial replay.",
   "022": "Original print race on real PG passed. Scoped read failed after two withdrawals. Sibling non-disclosure and per-station digests after the failing assertion were not reached. No real printer or activation proof.",
-  "account": "UI tests cover navigation, unread state, conversation close, denied subscription controls and provider error. Mocked UI is not proof of real provider or tenant enforcement.",
+  "account": "Registration presentation in English and Arabic, account-scoped design selection, storage fallback and session provider checks. Verify real devices, session boundaries and production data separately.",
   "033": "The two PG races cover competing usage and commission writers. They cannot replace six missing closure receipts.",
-  "034": "Keep GUARD_034. Require the governed end-to-end route and authorized devices. Local test environment is not the supervised acceptance environment."
+  "034": "Keep GUARD_034. Require the governed end-to-end route and authorized devices. Local test environment is not the supervised acceptance environment.",
+  "scope": "Earlier receipt set is historical only, including the old overview-dashboard test. Never add to the current test count. No application assertions changed locally."
+ },
+ "previousVerification": {
+  "product": "9e8c0d11beda7e934698e81ca4ceac25f2a5efc3",
+  "checks": {
+   "Migration": "PASS static journal through 0192. No SQL executed against a live target.",
+   "Jest": "FAIL 25/26 suites, 1054/1055 tests passed. kitchen-stations-print.pglite.test.ts:472 AC-092/093 +356 ms. Isolated recheck 5/6 passed, same failure +223 ms. Trace ticket, scoped portion and batch timestamps. PM-TEST-003. No defect cause assigned.",
+   "PG": "PASS local disposable PG 18.7. Changed races 19/19 (checkout 8, salon 2, kitchen 9). Migration replay succeeded. Final deadlock counter 0. Container removal confirmed. This is not supervised acceptance. Separate 018 T051 not run.",
+   "types": "PASS tsc --noEmit incremental, exit 0.",
+   "lint": "PASS eslint . exit 0, 153 warnings, 0 errors.",
+   "build": "PASS npm run build exit 0 including postbuild. Middleware deprecation remains.",
+   "management": "Local verify, documentation scan, browser and fake-transport smoke checks only. No GitHub issue or project write. No real AI agent or remote execution proof.",
+   "Clock": "Additional product-identical check on 746d0c26. Isolated station suite 6/6 with TZ=UTC. AC-092/093 fails again under TZ=Asia/Kuwait. Raw batch time 10,800,000 ms behind projected time, identical portion. Compare schema.ts:3709 and :3792. No waiver.",
+   "Integration": "Local claim, expiry, catalog replacement fixture, resume target denial and failed CI evidence checks. Five GraphQL operations statically validated against the GitHub schema. No board, issue or credential changes."
+  },
+  "suites": {
+   "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 6
+    }
+   ],
+   "src/components/restaurant/__tests__/KitchenStationPrintActions.test.tsx": [
+    "passed",
+    {
+     "passed": 189
+    }
+   ],
+   "src/lib/uom/__tests__/commissions.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 30
+    }
+   ],
+   "src/hooks/__tests__/useKitchenStationAutoPrint.test.tsx": [
+    "passed",
+    {
+     "passed": 102
+    }
+   ],
+   "src/lib/uom/__tests__/void.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 10
+    }
+   ],
+   "src/lib/pos/__tests__/offline-station-print.test.ts": [
+    "passed",
+    {
+     "passed": 54
+    }
+   ],
+   "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts": [
+    "passed",
+    {
+     "passed": 26
+    }
+   ],
+   "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts": [
+    "failed",
+    {
+     "passed": 5,
+     "failed": 1
+    }
+   ],
+   "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 3
+    }
+   ],
+   "src/app/api/__tests__/company-only-403.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 500
+    }
+   ],
+   "src/app/account/__tests__/overview-dashboard.test.tsx": [
+    "passed",
+    {
+     "passed": 25
+    }
+   ],
+   "src/lib/print/__tests__/kitchen-station-documents.test.ts": [
+    "passed",
+    {
+     "passed": 10
+    }
+   ],
+   "src/lib/branches/__tests__/scope-rls.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 26
+    }
+   ],
+   "src/app/api/__tests__/kitchen-stations-offline-print.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 6
+    }
+   ],
+   "src/components/restaurant/__tests__/KitchenPrintActions.test.tsx": [
+    "passed",
+    {
+     "passed": 17
+    }
+   ],
+   "src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 4
+    }
+   ],
+   "src/lib/print/__tests__/kitchen-ticket.test.ts": [
+    "passed",
+    {
+     "passed": 14
+    }
+   ],
+   "src/app/account/__tests__/usage-page.test.tsx": [
+    "passed",
+    {
+     "passed": 4
+    }
+   ],
+   "src/lib/db/__tests__/customer-display-migration.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 5
+    }
+   ],
+   "src/lib/db/__tests__/order-to-kitchen-migration.pglite.test.ts": [
+    "passed",
+    {
+     "passed": 2
+    }
+   ],
+   "src/app/account/__tests__/subscription-page.test.tsx": [
+    "passed",
+    {
+     "passed": 3
+    }
+   ],
+   "src/__tests__/no-hardcoded-plan-price.test.ts": [
+    "passed",
+    {
+     "passed": 2
+    }
+   ],
+   "src/app/account/__tests__/notifications-page.test.tsx": [
+    "passed",
+    {
+     "passed": 3
+    }
+   ],
+   "src/app/account/__tests__/conversation-page.test.tsx": [
+    "passed",
+    {
+     "passed": 2
+    }
+   ],
+   "src/app/account/__tests__/support-page.test.tsx": [
+    "passed",
+    {
+     "passed": 4
+    }
+   ],
+   "src/app/account/__tests__/messages-page.test.tsx": [
+    "passed",
+    {
+     "passed": 2
+    }
+   ],
+   "src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts": [
+    "passed",
+    {
+     "passed": 2
+    }
+   ],
+   "src/lib/uom/__tests__/checkout-concurrency.pg.test.ts": [
+    "passed",
+    {
+     "passed": 8
+    }
+   ],
+   "src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts": [
+    "passed",
+    {
+     "passed": 9
+    }
+   ]
+  },
+  "receipts": {
+   "migrations": "32f8e439987935a3491a61e72588b046f25e6f7676ba1085f850258c88d1a82d",
+   "targeted": "631b513af63545ef4323fa85eedb4fe142c9de6fa451d4a64a9eaa200d034e59",
+   "station-recheck": "b0367584d4ab61fe0633469e81bf661abf59e8dcc63776c5a89ae5398914c7e9",
+   "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "lint": "84467c8229a3c3b59eca7ea9d2a7fdd4eb3fffcf8ff68a9435d34fa286e15aba",
+   "build": "040dc7804bc25fb1b78867a7543e304e87fdc44a6d2c3fc964080cad0ef6e28a",
+   "pg-salon": "4ff9fa87f0732b908f8b6b17532bf30277104f442186b2ef3aa5dcbe57aac4af",
+   "pg-kitchen": "cdd9333a585be64a0417fc0fd2af22cff3b6dde8f3fedfabd326866e17ce13f7",
+   "pg-checkout": "764b5e336fece1e38209239ec8cc87a1d537e0b4d7c49e417db22b3976514d0a",
+   "pg-replay": "40e84f78a3773047c1310600c04b4bf18f585dc17c5591d36b14e4d569946cca",
+   "clock-events.jsonl": "c8e4bd07bef6edc6d603de38eb69e3680f263ff0f91fa578ae19bdf21b1fc845",
+   "station-utc.log": "b942a27e1f87d7c79cec9ae2c475d5c63722864ee2bd562eda3bb4be28c6c4f1",
+   "station-kuwait.log": "4e5b0e7e0c2eb6186788e2fe7b3e34975e95b1ba3da597d490aa2d789689a2ef",
+   "schema-check.json": "ceae7fa401b2a50abd49b18df1d458d0f1569c7340afcae8f724696554068d3c"
+  }
  }
 }

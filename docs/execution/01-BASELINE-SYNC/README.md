@@ -33,7 +33,7 @@ Independent reviews, CI, approved integration, seed verification and rollback re
 
 [Commit and blob ledger](manifest.json) · [Controls](../../management/AUTOMATION.md) · [Pilot](../../management/DELIVERY.md)
 
-Upstream `5db1a9a1249acd8cb27c92fe6eab1c54d26b124b` → local product `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3`. No merge or role refresh. Excluded records are evidence only. Never copy a whole tree over management. For the next sync use actual accepted target and compare each path. Restore local recovery into a separate checkout only. Revert reviewed deltas in reverse order after approval. Never reverse an applied migration by rewriting history.
+Upstream `936f001e1d936b365436dbf08a6c80e4c358c5d5` → local product `6613847dab4890613798e88b46a9987d183c8380`. No merge or role refresh. Excluded records are evidence only. Never copy a whole tree over management. For the next sync use actual accepted target and compare each path. Restore local recovery into a separate checkout only. Revert reviewed deltas in reverse order after approval. Never reverse an applied migration by rewriting history.
 
 - [ ] INF-01 · Registry and exact candidate context validated locally. No authorized live board.
 - [ ] INF-02 · Stable import IDs and graph verified locally. Remote duplicate search pending.

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/branches/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · branches, user_scopes, user_warehouses · history 0159_attachment_branch
 
 Coordination · Identity. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/lib/branches/__tests__/scope-rls.pglite.test.ts ('passed', {'passed': 26})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

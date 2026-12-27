@@ -4,7 +4,7 @@
 
 [Module](../../../modules/kitchen/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Finish original station claims, device reservations, print UI, race and settlement proof before authorized activation
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/app/api/__tests__/kitchen-stations-offline-print.pglite.test.ts ('passed', {'passed': 6}) · src/app/api/__tests__/kitchen-stations-print.pglite.test.ts ('failed', {'passed': 5, 'failed': 1}) · src/components/restaurant/__tests__/KitchenStationPrintActions.test.tsx ('passed', {'passed': 189}) · src/hooks/__tests__/useKitchenStationAutoPrint.test.tsx ('passed', {'passed': 102}) · src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts ('passed', {'passed': 9}) · src/lib/pos/__tests__/offline-station-print.test.ts ('passed', {'passed': 54}) · src/lib/print/__tests__/kitchen-station-documents.test.ts ('passed', {'passed': 10})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

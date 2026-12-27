@@ -4,7 +4,7 @@
 
 [Module](../../../modules/delivery/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 04 → Complete existing work · D2, T4 · milestone B · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 04 → Complete existing work · D2, T4 · milestone B · acceptance pending. No admission.
 
 ## Boundary
 
@@ -53,7 +53,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector.
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts ('passed', {'passed': 3}) · src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts ('passed', {'passed': 6}) · src/lib/validation/schemas/__tests__/delivery-platforms.test.ts ('passed', {'passed': 26})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

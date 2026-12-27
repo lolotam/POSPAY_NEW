@@ -4,7 +4,7 @@
 
 [Module](../../../modules/production/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 04 → New development · D2, T4 · milestone B · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 04 → New development · D2, T4 · milestone B · acceptance pending. No admission.
 
 ## Boundary
 

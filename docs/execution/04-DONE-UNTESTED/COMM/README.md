@@ -4,7 +4,7 @@
 
 [Module](../../../modules/commissions/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · commission_payouts, commission_plan_versions, commission_plans, commissi
 
 Coordination · Finance. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts ('passed', {'passed': 2}) · src/lib/uom/__tests__/commissions.pglite.test.ts ('passed', {'passed': 30})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

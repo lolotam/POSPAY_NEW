@@ -4,7 +4,7 @@
 
 [Module](../../../modules/offline/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 01 → Regression · T1 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 01 → Regression · T1 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · kitchen_station_assignments, kitchen_station_portions, kitchen_stations,
 
 Coordination · Offline commit. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/app/api/__tests__/kitchen-stations-offline-print.pglite.test.ts ('passed', {'passed': 6}) · src/lib/pos/__tests__/offline-station-print.test.ts ('passed', {'passed': 54})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

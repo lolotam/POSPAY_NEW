@@ -286,7 +286,7 @@ AC-092/093 timestamp assertion failed twice. Also missing integrated device and 
 
 CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
 
-- [ ] Failed twice on candidate
+- [ ] Failed on 9e8c0d11 and on follow-up Kuwait check. Not rerun in the account-only selection. HOLD.
 - [ ] Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion.
 - [ ] A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
 - [ ] Revision, baseline reproduction or static proof, decision, independent review and exact-head retest. No automatic closure.

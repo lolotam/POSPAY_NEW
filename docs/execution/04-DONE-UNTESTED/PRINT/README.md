@@ -4,7 +4,7 @@
 
 [Module](../../../modules/printing/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · kitchen_order_items, kitchen_orders, label_templates, letter_heads, prin
 
 Coordination · POS shell, Kitchen, Presentation. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/app/api/__tests__/kitchen-stations-print.pglite.test.ts ('failed', {'passed': 5, 'failed': 1}) · src/components/restaurant/__tests__/KitchenStationPrintActions.test.tsx ('passed', {'passed': 189}) · src/hooks/__tests__/useKitchenStationAutoPrint.test.tsx ('passed', {'passed': 102}) · src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts ('passed', {'passed': 9}) · src/lib/print/__tests__/kitchen-station-documents.test.ts ('passed', {'passed': 10})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

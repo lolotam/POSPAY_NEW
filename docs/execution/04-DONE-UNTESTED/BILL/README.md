@@ -4,7 +4,7 @@
 
 [Module](../../../modules/billing/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · billing_invoices, coupon_codes, credit_transactions, plan_price_history,
 
 Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/__tests__/no-hardcoded-plan-price.test.ts ('passed', {'passed': 2}) · src/app/account/__tests__/subscription-page.test.tsx ('passed', {'passed': 3}) · src/app/account/__tests__/usage-page.test.tsx ('passed', {'passed': 4})
+Candidate receipts · src/app/account/__tests__/subscription-page.test.tsx ('passed', {'passed': 3}) · src/app/account/__tests__/usage-page.test.tsx ('passed', {'passed': 4})
 
 ## Independent testing
 

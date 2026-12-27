@@ -1,8 +1,8 @@
 # Reservations and transaction boundaries
 
-## Current candidate · 9e8c0d11
+## Current candidate · 6613847d
 
-The [path manifest](../execution/01-BASELINE-SYNC/manifest.json) supersedes the earlier draft and slot observations below for this candidate. PR #503 (018-2S), PR #506 (018-2T), PR #502 (022-5A), PR #517 (022-5B), PR #504 (023-1) and PR #505 (account executive) have selected product changes here. Journal 0192 is committed, never reusable. No inference about live databases. Check prospective slots afresh. Carry G3, GUARD_034, overlap fences and prior review limits forward. Obtain PM acknowledgement before any new writer.
+The [path manifest](../execution/01-BASELINE-SYNC/manifest.json) supersedes the earlier draft and slot observations below for this candidate. PR #503 (018-2S), PR #506 (018-2T), PR #502 (022-5A), PR #517 (022-5B), PR #504 (023-1), PR #505 (account executive) and PR #524 (account settings) have selected product changes here. Journal 0192 is committed, never reusable. No inference about live databases. Check prospective slots afresh. Carry G3, GUARD_034, overlap fences and prior review limits forward. Obtain PM acknowledgement before any new writer.
 
 Historical record follows. Do not follow its slot instructions.
 

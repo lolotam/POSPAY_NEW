@@ -1,6 +1,6 @@
 {
  "format": "P04.2",
- "sourceRevision": "9e8c0d11beda7e934698e81ca4ceac25f2a5efc3",
+ "sourceRevision": "6613847dab4890613798e88b46a9987d183c8380",
  "activation": false,
  "packages": {
   "ID": {
@@ -104,7 +104,9 @@
     "src/lib/db/__tests__/tenant-login.pglite.test.ts",
     "src/app/c/[slug]/login/__tests__/revoked-session.test.tsx",
     "src/app/api/__tests__/admin-login-rate-limit.pglite.test.ts",
-    "src/app/api/__tests__/admin-login-device-cookie.pglite.test.ts"
+    "src/app/api/__tests__/admin-login-device-cookie.pglite.test.ts",
+    "src/__tests__/session-provider-config.test.tsx",
+    "src/app/(auth)/register/__tests__/RegisterPresentation.test.tsx"
    ],
    "candidateOnly": [],
    "checks": [
@@ -153,7 +155,8 @@
     "src/__tests__/middleware-domain-redirect.test.ts",
     "src/__tests__/session-expiry-guard.test.tsx",
     "src/lib/navigation/__tests__/reset-token-paths.test.ts"
-   ]
+   ],
+   "sourceDelta": "Login and registration share a presentation frame. Check both locales, OTP, validation errors, session renewal and isolation across sign-in and sign-out. No backend authentication change in this delta."
   },
   "ACC": {
    "roles": [
@@ -210,7 +213,12 @@
     "src/app/account/__tests__/overview-dashboard.test.tsx",
     "src/app/account/__tests__/subscription-page.test.tsx",
     "src/app/account/__tests__/support-page.test.tsx",
-    "src/app/account/__tests__/usage-page.test.tsx"
+    "src/app/account/__tests__/usage-page.test.tsx",
+    "src/__tests__/session-provider-config.test.tsx",
+    "src/app/account/__tests__/design-contrast.test.ts",
+    "src/app/account/settings/__tests__/AccountDesign.test.tsx",
+    "src/app/account/settings/__tests__/ProfileLayout.test.tsx",
+    "src/components/pospay/__tests__/help-version.test.tsx"
    ],
    "candidateOnly": [],
    "checks": [
@@ -265,7 +273,8 @@
    "devDays": 0,
    "testDays": 1.5,
    "plannedProbe": "Accept an invitation while switching company, then reuse its expired link. Check the selected membership and ensure neither company inherits the other's grants.",
-   "scopeReviewLeads": []
+   "scopeReviewLeads": [],
+   "sourceDelta": "Executive dashboard plus five account designs, scoped local preference, overview summary, settings, account navigation and typography from PR #524 (account settings). Check switching users, blocked storage, narrow screens, bilingual navigation and authorized session behavior. No live acceptance."
   },
   "ORG": {
    "roles": [
@@ -10355,7 +10364,10 @@
     "src/lib/db/__tests__/pglite-timestamp-parity.pglite.test.ts",
     "src/lib/time/__tests__/zoned-day-bounds.test.ts",
     "src/lib/utils/__tests__/date-format.test.ts",
-    "src/lib/validation/__tests__/validate-body-content-type.test.ts"
+    "src/lib/validation/__tests__/validate-body-content-type.test.ts",
+    "src/app/(auth)/register/__tests__/RegisterPresentation.test.tsx",
+    "src/app/account/settings/__tests__/settings-locale.test.tsx",
+    "src/components/pospay/__tests__/help-version.test.tsx"
    ],
    "candidateOnly": [],
    "checks": [
@@ -10396,7 +10408,8 @@
     "src/components/workspace/blocks/__tests__/ChartBlock.test.tsx",
     "src/lib/errors/__tests__/adapter-lay-cash-params.test.tsx",
     "src/lib/utils/__tests__/label.test.ts"
-   ]
+   ],
+   "sourceDelta": "Arabic and English account messages and registration presentation changed. Recheck switching locale, focus, truncation, direction and account preferences."
   },
   "WORK": {
    "roles": [

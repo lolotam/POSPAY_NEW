@@ -4,7 +4,7 @@
 
 [Module](../../../modules/units/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Finish source-line UOM return, void, allowance race, loyalty and commission fractions including serial restoration
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts ('passed', {'passed': 2}) · src/lib/uom/__tests__/checkout-concurrency.pg.test.ts ('passed', {'passed': 8}) · src/lib/uom/__tests__/commissions.pglite.test.ts ('passed', {'passed': 30}) · src/lib/uom/__tests__/void.pglite.test.ts ('passed', {'passed': 10})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 
