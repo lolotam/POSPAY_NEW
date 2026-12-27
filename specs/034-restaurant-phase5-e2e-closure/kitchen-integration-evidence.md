@@ -1,0 +1,74 @@
+# Kitchen integration evidence — 034 US5 T089 reconciliation record
+
+**Evidence cutoff** 2026-12-27 at `8ae43a3eb89d1e2c2e2d3926320cde6b3991db21` (PR #517, 022-5B). The subsequent inventory documentation in PR #525 (035 T001/T003/T007) did not change these paths. This source inspection supplements [audit-baseline.md](audit-baseline.md). It provides no new runtime, grants, migration replay or activation evidence.
+
+This record covers 034 US5 T089. GUARD_034, OD-2 and the Ops gates remain in force.
+
+**Evidence sources and labels.** Every path, line number and SHA below is verified against the pinned tree by this slice unless marked otherwise. Two references are external and were **not** verifiable from this tree (no network in this slice); they are reported separately as PM-verified: [issue #518](https://github.com/lolotam/POSPAY_NEW/issues/518) (station-aware props) and [issue #521](https://github.com/lolotam/POSPAY_NEW/issues/521) (remount assertions) are **open backlog follow-up issues**, not sibling delivery slots, and are outside T089 scope here.
+
+## 1. Migration reconciliation — provisional 0188 vs landed 0191 and 0192
+
+[plan.md](plan.md) section "Station 5 numbering" still plans kitchen stations at 0188, delivery platforms at 0189 and QR ordering at 0190. The landed chain at the cutoff differs because later stations occupied the planned numbers before 022/023 merged, exactly the shift the same section anticipates ("If 032 or another station lands, shift pending numbers and update all tests and references").
+
+| Obligation in plan.md | Landed at cutoff | Evidence |
+|---|---|---|
+| `0188_kitchen_stations.sql` + `0188_snapshot.json` | **Superseded.** Index 188 is `0188_customer_credit_tags_block`. Kitchen stations landed as **`0191_kitchen_stations`** in PR #475 (`641adecef`, "station 5.5 kitchen stations slice 1 (022, official 0191)") | `drizzle/meta/_journal.json` idx 188–192 verified; `drizzle/0191_kitchen_stations.sql` and `drizzle/meta/0191_snapshot.json` exist |
+| `0189_restaurant_delivery_platforms.sql` | Index 189 is `0189_lock_tenant_usage_for_gl`. Delivery platforms landed as **`0192_restaurant_delivery_platforms`** in PR #504 (`b7fbcb639`, 023 Slice 1) | journal idx 189 and 192 verified; `drizzle/0192_restaurant_delivery_platforms.sql` and `drizzle/meta/0192_snapshot.json` exist |
+| `0190_qr_menu_table_ordering.sql` (024) | **Not landed.** Index 190 is `0190_restaurant_customer_display`; 024 has landed docs alignment only (PR #522, `e1abd3478`) | journal idx 190 verified |
+
+Consequence for T089: the task text "reconcile provisional `drizzle/0188_kitchen_stations.sql` with `drizzle/meta/0188_snapshot.json`" is **superseded by the landed numbering**. The equivalent obligation now binds `drizzle/0191_kitchen_stations.sql` to `drizzle/meta/0191_snapshot.json`, and `0192` likewise. plan.md's table and the T089 sentence still carry the pre-shift numbers; correcting that spec text is a separate documentation change and was **not** edited in this slice (single-file scope). It is listed in section 5.
+
+Content of `0191_kitchen_stations.sql` verified by inspection: `branches.kitchen_stations_enabled boolean NOT NULL DEFAULT false` and `kitchen_station_revision` with a non-negative CHECK; `kitchen_orders.routing_version` plus a rewritten `ko_offline_state` constraint; new tables `kitchen_stations`, `kitchen_station_assignments`, `kitchen_station_portions`; trigger `ks_enable` refusing enable without a default station (`KITCHEN_DEFAULT_STATION_REQUIRED`); and `GRANT SELECT, INSERT, UPDATE ON TABLE public.kitchen_stations TO app_user`. This is static file evidence only — it is not a replay or grants execution receipt.
+
+## 2. Lock-order reconciliation — LOCK_ORDER, POS page and 022 routing
+
+- `docs/pospay/LOCK_ORDER.md:34–89` documents slot `3a` (kitchen routing advisory keys) as implemented by Station 022, with per-route verified paths and the child order `kitchen_orders` → `kitchen_station_portions` → `kitchen_order_items` before legacy locks. `LOCK_ORDER.md:616` records slots `2c` and `3b` as **Phase 5 planned/conditional subpositions** for Stations 023 and 024, to be added to Verified paths only after they land on `main` and pass PG18 contention.
+- `lockKitchenRouting` call sites verified at the cutoff: `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts:71`, `src/app/api/restaurant-orders/[id]/route.ts:915` (feeding `settleKitchen` with `kitchenRouting` at `:1362–1368`), `src/app/api/restaurant-orders/[id]/send/route.ts:51`, and `src/lib/pos/delivery/confirm-draft.ts:85`. The T089 clause "include `confirm-draft.ts` and the send route in 022 routing" is therefore **implemented in code**: direct delivery takes `2b` → `3a` → `4` in both paths.
+- Freeze semantics verified in `src/lib/pos/restaurant-kitchen.ts`: `projectOrders(…, freeze = true, …)` refuses routed headers (`routingVersion !== 0`) unless `allowRouted` is set (`:117`) and marks kitchen children locked under freeze (`:214`); `kitchenProjection` forwards the same flags (`:219`).
+- `src/app/c/[slug]/pos/page.tsx` verified to consume `kitchen-station-progress`, `KitchenPrintBaseline`, `CashierAutoPrint` (`useKitchenAutoPrint`) and `CashierBatches` (`KitchenPrintActions`), and to fetch `/api/restaurant-orders/[id]`; it acquires no lock directly. All `3a` acquisition is server-side in the routes above. The T089 reconciliation of the POS page is a runtime verification obligation (register sends terminating in `3a`-locked routes); no such receipt exists yet (section 5).
+- `3a` before `3b` before `4` (T014 order when QR applies) remains **conditional and untestable** until 024 lands, per `LOCK_ORDER.md:616` and the shared acquisition order in [plan.md:111](plan.md).
+
+## 3. Merged work mapped to T089 / T088 obligations
+
+| PR and SHA | Content | T089 relevance |
+|---|---|---|
+| #423 `6741bdd8d` | 034 T007/T008 groundwork: `src/lib/db/test-support/restaurant-pg18-supervised-runtime.ts` (exact ten-suite allowlist, inert at import) and `scripts/qa/restaurant-pg18-cli.ts` | Supervised runtime and CLI adapter **exist as code**; for the 022 T034/T089 supervised run specifically, no signed T007 verification receipt, T008 Ops sign-off or dated OD-2 record was found **in this tree** (034 tasks T004/T007/T008 remain open). Receipts held outside this tree were not inspected |
+| #475 `641adecef` | 022 slice 1, official migration 0191: guarded `src/lib/pos/kitchen-stations.ts`, routing lock, portion tables, GUARD_034 baseline | Migration, grants and default-off guard landed; replay/grants receipts pending |
+| #500 `9390b1370` | 022 slice 4c offline station receipts UI & i18n | Feeds T087 offline evidence chain |
+| #502 `9c3bd838f` | 022 slice 5a independent station printing | Feeds T088 print-claims chain |
+| #504 `b7fbcb639` | 023 Slice 1, migration 0192 | Delivery platforms foundation; slot `2c` context for T089 ordering |
+| #522 `e1abd3478` | 024 docs: QR ordering aligned with billing and kitchen locks | Documentation only; no 024 implementation, so `3b` stays conditional |
+| #517 `8ae43a3e` | 022 slice 5b printing hooks, UI actions & i18n: `useKitchenTicket.ts` (+403), `useKitchenAutoPrint.ts` (+186), `KitchenPrintActions.tsx`, `KitchenAutoPrintToggle.tsx`, `KitchenPrintBaseline.tsx`, `OfflineTicket.tsx`, new suites `KitchenStationPrintActions.test.tsx` (1439 lines) and `useKitchenStationAutoPrint.test.tsx` (1527 lines), `messages/{ar,en}/print.json` and `restaurant.json` | Automated print/UI coverage only; the SC-011 physical print observations (100 across four modes) are **not** delivered by it |
+
+## 4. GUARD_034 and activation posture — intact, unactivated
+
+- Default-off enforced at the schema level: `kitchen_stations_enabled` defaults to `false` (0191) and trigger `ks_enable` refuses enabling a branch without a default station.
+- Service-level guards verified in `src/lib/pos/kitchen-stations.ts`: deactivation with outstanding work is refused with structured `409 KITCHEN_STATION_BUSY` (`refuseBusy`, `:210–231`); writes bump `kitchen_station_revision` and snapshot afterwards. FR-020 ([spec.md:220](spec.md)) keeps activation gated on board isolation and payment lifecycles; the T090 temporary release block remains in force until signed 022 T040 evidence exists.
+- Test anchors present at the cutoff: `src/app/api/__tests__/kitchen-stations-lifecycle.pglite.test.ts:316` ("keeps GUARD_034 intact on a disabled branch with zero revision bump and zero audit rows"), `src/components/restaurant/__tests__/KitchenStationLifecycle.test.tsx:417,460`, `src/lib/pos/__tests__/kitchen-stations-config-concurrency.pg.test.ts:31` and `kitchen-stations-settlement-concurrency.pg.test.ts:32`.
+- OD-2 ([spec.md:71](spec.md)) stands as written: bounded disposable local Docker PG18 runs (including 022 T034) are **deferred and proof stays open** until Ops verifies supervision and the owner authorizes with a date. This document neither grants nor implies that authorization. This review did not enable any stations.
+
+## 5. Missing evidence — T089 is not closed and no closure is asserted
+
+Every absence below is scoped to **this tree at the cutoff and to 034 US5 T089 / 022 T034 specifically**. This record does not claim that races are uncovered in general, that the suites cannot pass, or that no other source holds receipts — only what this tree contains for T089.
+
+1. **Existing partial race and recovery coverage (in this tree).** The T034-dedicated suite `src/lib/pos/__tests__/kitchen-stations-submission-concurrency.pg.test.ts` does not exist at the cutoff (named only in the supervised runtime allowlist, `restaurant-pg18-supervised-runtime.ts:53`; 022 [tasks.md:96](../022-kitchen-stations/tasks.md)). Competing send-versus-configuration races are, however, **already covered** in `src/lib/pos/__tests__/kitchen-stations-config-concurrency.pg.test.ts`: reassignment vs send (`:579`), idle-station deactivation vs send (`:628`) and routing disable vs send (`:783`), each exercised in **both** `config_first` and `send_first` orders under contended routing locks (PM-identified line numbers; content verified by this slice at the pinned tree). Send-recovery semantics AC-023 (`409 KITCHEN_ROUTING_FAILED`, full rollback; 022 [spec.md:133](../022-kitchen-stations/spec.md)) and AC-024 (same-key retry recovers the original batch, at most one creation notification; 022 [spec.md:134](../022-kitchen-stations/spec.md)) are covered by `src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts:360,502,594,643`, and the T030–T032 suites (`kitchen-routing.test.ts`, `kitchen-stations-submission.pglite.test.ts`, `kitchen-stations-send-guards.pglite.test.ts`) all exist. This is test-code presence; no execution receipt for any of them was found in this tree.
+2. **Missing dedicated T034 pieces.** The AC-103 case (022 [spec.md:283](../022-kitchen-stations/spec.md)): a manager changes routing **during** a send while **another device repeats the send** — the three-way overlap send + configuration + device repeat, where one complete configuration must govern the accepted batch, each quantity appears once, and reuse of the same idempotency key with different input returns `422 Idempotency-Key reused with a different request` — has no dedicated test at the cutoff; neither does the same-key/different-input `422` under that concurrent overlap. Both belong in the absent T034 file.
+3. **No cumulative replay or grants receipt found in this tree.** No dated run recorded here proves the chain through 0191/0192 replays cleanly from a fresh database, nor that 0191's grants (and trigger behaviour) hold on a disposable instance. Replay tooling exists (`src/lib/db/test-support/replay-migrations.ts`, #396); receipts held outside this tree were not inspected.
+4. **Supervised PG18 execution gates for T089 unmet in this tree.** For the kitchen T034/T089 supervised run specifically, no T007 signed verification receipt, T008 Ops sign-off or dated owner OD-2 record was found in this tree ([plan.md:62](plan.md); 034 tasks T004, T007, T008, T015 remain open). This says nothing about receipts that may exist outside this tree.
+5. **Freeze/rollback runtime receipts for the T089 clause pending in this tree.** "One committed send, atomic rollback and recovery of the original result on duplicate confirmation" under `2b` → `3a` → `4` (T085 and T089 obligations) has code and the PGlite AC-023/024 recovery coverage above, but no executed receipt of that clause under real concurrent delivery was found in this tree.
+6. **SC-011 print parity unproven in this tree.** ([spec.md:290](spec.md)) requires 20 lifecycle, 60 financial-parity, 20 return/void, 30 offline-batch and 100 print observations across four modes with zero discrepancies, duplicate originals or resends to confirmed recipients. No physical print evidence receipt for the 022 station print path was found in this tree; #517 adds automated suites only. T090/T091 release gates unexecuted.
+7. **Spec-text drift.** [plan.md](plan.md) numbering table and the T089 sentence still reference provisional 0188/0189/0190. Aligning them to the landed 0191/0192 chain is a required, separate documentation change.
+8. **`3b` subposition unverifiable.** No 024 implementation at the cutoff; the `3a` → `3b` → `4` ordering cannot be exercised until it lands, per `LOCK_ORDER.md:616`.
+9. **POS page reconciliation receipt absent in this tree.** No recorded verification ties register-level sends (`src/app/c/[slug]/pos/page.tsx`) to the `3a`-locked server routes at runtime.
+
+## 6. Remaining prerequisites before T089 may close
+
+Ordered, with no work performed in this slice:
+
+- Author and merge the dedicated 022 T034 suite with the AC-103 three-way case (send + configuration + device repeat) and the concurrent same-key/different-input `422` case; then in strict order: record T007 verification receipts → obtain T008 Ops sign-off → obtain dated OD-2 → execute the supervised run with a lease manifest → record executed suite names and candidate SHAs per the 034 receipt convention.
+- Reconcile `0191` SQL against `0191_snapshot.json` (and `0192` likewise), run cumulative replay plus grants verification on isolated disposable tooling, and file dated receipts. Never run migration tools against a live database.
+- Update plan.md's numbering table and the T089 task text to the landed 0191/0192 chain in a dedicated spec-alignment change.
+- After 024 lands, extend `LOCK_ORDER.md` Verified paths with `3b` and exercise `3a` → `3b` → `4`.
+- Produce the SC-011 physical print receipts and complete the T090/T091 heavy release procedure with all freezes intact.
+
+Until all of the above exist, 034 US5 T089 remains open, kitchen stations remain default-off, and the activation path stays protected as required by [tasks.md](tasks.md) Phase 1 ("Protect the unmerged 022 activation path first").
