@@ -623,7 +623,8 @@
     "src/app/api/users/invites/route.ts",
     "src/app/api/invites/[token]/route.ts",
     "src/app/api/invites/[token]/accept/route.ts",
-    "src/app/api/users/invites/[id]/resend/route.ts"
+    "src/app/api/users/invites/[id]/resend/route.ts",
+    "src/app/api/account/companies/eligibility/route.ts"
    ],
    "pages": [
     "src/app/account/page.tsx",
@@ -1217,7 +1218,8 @@
     "src/app/api/workspace/[key]/route.ts",
     "src/app/api/workspace/chart-data/route.ts",
     "src/app/api/workspace/number-card/route.ts",
-    "src/app/api/workspace/quick-list/route.ts"
+    "src/app/api/workspace/quick-list/route.ts",
+    "src/app/api/account/companies/eligibility/route.ts"
    ],
    "pages": [
     "src/app/c/[slug]/setup/page.tsx",
@@ -2863,7 +2865,8 @@
     "src/app/api/cron/enforce-subscriptions/route.ts",
     "src/app/api/sys-control/subscriptions/[id]/route.ts",
     "src/app/api/account/subscriptions/[tenantId]/route.ts",
-    "src/app/api/account/wallet/route.ts"
+    "src/app/api/account/wallet/route.ts",
+    "src/app/api/account/companies/eligibility/route.ts"
    ],
    "pages": [
     "src/app/account/billing/page.tsx",
@@ -475311,6 +475314,37 @@
    ],
    "persistence": [],
    "writes": []
+  },
+  "src/app/api/account/companies/eligibility/route.ts": {
+   "url": "/api/account/companies/eligibility",
+   "methods": [
+    "GET"
+   ],
+   "packages": [
+    "ACC",
+    "ORG",
+    "BILL"
+   ],
+   "guards": [
+    "accountAuth"
+   ],
+   "libraries": [
+    "auth/account-auth",
+    "billing/company-eligibility",
+    "billing/plan",
+    "billing/usable-credit",
+    "db",
+    "db/schema"
+   ],
+   "persistence": [
+    "accountTenants",
+    "accounts",
+    "subscriptionPlans",
+    "subscriptions",
+    "tenants"
+   ],
+   "writes": [],
+   "boundary": "036 S1 signed-in owner read. Private no-store, generic error. Never infer authority for writes or history."
   }
  },
  "categories": {
@@ -477235,7 +477269,7 @@
   "testInventory": 1857,
   "documentation": 657,
   "pages": 352,
-  "handlers": 727,
+  "handlers": 728,
   "tables": 293,
   "journalEntries": 193,
   "trackedFiles": 6041,
@@ -595862,7 +595896,14 @@
     "src/lib/navigation/account-nav.ts",
     "src/lib/notifications/account-locale.ts",
     "src/lib/validation/schemas/account.ts",
-    "src/lib/validation/tenant-references.ts"
+    "src/lib/validation/tenant-references.ts",
+    "src/app/account/AccountDesignProvider.tsx",
+    "src/app/account/_components/OverviewSummary.tsx",
+    "src/app/account/account-designs.css",
+    "src/app/account/account-fonts.ts",
+    "src/app/api/account/companies/eligibility/route.ts",
+    "src/components/account/AccountTopNav.tsx",
+    "src/lib/billing/company-eligibility.ts"
    ],
    "tests": [
     "src/__tests__/deadlock/shift-close-account-lock.pg.test.ts",
@@ -596798,7 +596839,9 @@
     "src/lib/commissions/engine/plan-validation.ts",
     "src/lib/commissions/engine/plan-version.ts",
     "src/lib/commissions/engine/plan-wire.ts",
-    "src/lib/db/schema.ts"
+    "src/lib/db/schema.ts",
+    "src/app/api/account/companies/eligibility/route.ts",
+    "src/lib/billing/company-eligibility.ts"
    ],
    "tests": [
     "src/__tests__/d6-customer-billing-copy.test.ts",
@@ -597672,7 +597715,9 @@
     "src/lib/setup/test-import.ts",
     "src/lib/setup/test-setup-implementation.ts",
     "src/lib/setup/test-standalone.ts",
-    "src/lib/setup/transaction-safety.ts"
+    "src/lib/setup/transaction-safety.ts",
+    "src/app/api/account/companies/eligibility/route.ts",
+    "src/lib/billing/company-eligibility.ts"
    ],
    "tests": [
     "e2e/tests/global-setup.ts",
@@ -598807,7 +598852,10 @@
     "src/lib/validation/schemas/restaurant.ts",
     "src/lib/validation/schemas/sales.ts",
     "src/lib/validation/tenant-references.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/lib/db/test-support/delivery-platform-fixture.ts",
+    "src/lib/pos/delivery-platform.ts",
+    "src/lib/validation/schemas/delivery-platforms.ts"
    ],
    "tests": [
     "src/app/api/__tests__/restaurant-delivery-acceptance.pglite.test.ts",
@@ -599357,7 +599405,8 @@
     "src/lib/restaurant/customer-display/authority.ts",
     "src/lib/restaurant/customer-display/authorization.ts",
     "src/lib/validation/schemas/auth.ts",
-    "src/lib/validation/tenant-references.ts"
+    "src/lib/validation/tenant-references.ts",
+    "src/app/(auth)/components/AuthVisualFrame.tsx"
    ],
    "tests": [
     "e2e/tests/critical/api-auth.spec.ts",
@@ -602922,7 +602971,8 @@
     "src/lib/payroll/test-support/fixtures.ts",
     "src/lib/payroll/transaction.ts",
     "src/lib/validation/schemas/commissions.ts",
-    "src/lib/validation/schemas/hr.ts"
+    "src/lib/validation/schemas/hr.ts",
+    "src/lib/payroll/payslip-selection.ts"
    ],
    "tests": [
     "src/app/api/__tests__/payroll-pending-items.pglite.test.ts",
@@ -605760,7 +605810,8 @@
     "src/lib/validation/schemas/hr.ts",
     "src/lib/validation/schemas/leave.ts",
     "src/lib/validation/schemas/salon-statements.ts",
-    "src/lib/validation/schemas/users.ts"
+    "src/lib/validation/schemas/users.ts",
+    "src/lib/payroll/payslip-selection.ts"
    ],
    "tests": [
     "e2e/tests/attendance/salon-qr-attendance.spec.ts",
@@ -689856,6 +689907,311 @@
    "symbols": [],
    "jobSignals": [],
    "risk": "local contract drift"
+  },
+  "src/app/(auth)/components/AuthVisualFrame.tsx": {
+   "role": "Client presentation",
+   "packages": [
+    "ID"
+   ],
+   "modules": [
+    "identity"
+   ],
+   "association": {
+    "ID": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "AuthVisualFrame"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/app/account/AccountDesignProvider.tsx": {
+   "role": "Client presentation",
+   "packages": [
+    "ACC"
+   ],
+   "modules": [
+    "accounts"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "ACCOUNT_DESIGN_IDS",
+    "AccountDesignId",
+    "isAccountDesignId",
+    "useAccountDesign",
+    "AccountDesignProvider"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/app/account/_components/OverviewSummary.tsx": {
+   "role": "Client presentation",
+   "packages": [
+    "ACC"
+   ],
+   "modules": [
+    "accounts"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "TeamTile",
+    "ActivityPanel"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/app/account/account-designs.css": {
+   "role": "Client presentation",
+   "packages": [
+    "ACC"
+   ],
+   "modules": [
+    "accounts"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/app/account/account-fonts.ts": {
+   "role": "Client presentation",
+   "packages": [
+    "ACC"
+   ],
+   "modules": [
+    "accounts"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "accountCairo",
+    "accountJakarta",
+    "accountTajawal",
+    "accountOutfit",
+    "accountAlexandria"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/app/api/account/companies/eligibility/route.ts": {
+   "role": "GET /api/account/companies/eligibility",
+   "packages": [
+    "ACC",
+    "ORG",
+    "BILL"
+   ],
+   "modules": [
+    "accounts",
+    "billing",
+    "companies"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ],
+    "ORG": [
+     "selected source"
+    ],
+    "BILL": [
+     "selected source"
+    ]
+   },
+   "shared": true,
+   "boundaries": [],
+   "symbols": [
+    "GET"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/components/account/AccountTopNav.tsx": {
+   "role": "Client presentation",
+   "packages": [
+    "ACC"
+   ],
+   "modules": [
+    "accounts"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "AccountTopNavItem",
+    "AccountTopNav"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/lib/billing/company-eligibility.ts": {
+   "role": "Library",
+   "packages": [
+    "ACC",
+    "ORG",
+    "BILL"
+   ],
+   "modules": [
+    "accounts",
+    "billing",
+    "companies"
+   ],
+   "association": {
+    "ACC": [
+     "selected source"
+    ],
+    "ORG": [
+     "selected source"
+    ],
+    "BILL": [
+     "selected source"
+    ]
+   },
+   "shared": true,
+   "boundaries": [],
+   "symbols": [
+    "EligibilityReason",
+    "NextCompanyFlow",
+    "EligibilityAccountFact",
+    "EligibilitySubscriptionFact",
+    "EligibilityMembershipFact"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/lib/db/test-support/delivery-platform-fixture.ts": {
+   "role": "Fixture only",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "fixture only"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "DELIVERY_PLATFORM_FIXTURE_REF",
+    "DELIVERY_PLATFORM_FIXTURE_MONEY",
+    "PlatformFixtureRole",
+    "PlatformFixtureBranch",
+    "PlatformFixtureAccounts"
+   ],
+   "jobSignals": [],
+   "risk": "fixture only"
+  },
+  "src/lib/payroll/payslip-selection.ts": {
+   "role": "Library",
+   "packages": [
+    "PAYROLL",
+    "SALQA"
+   ],
+   "modules": [
+    "payroll",
+    "salon"
+   ],
+   "association": {
+    "PAYROLL": [
+     "selected source"
+    ],
+    "SALQA": [
+     "selected source"
+    ]
+   },
+   "shared": true,
+   "boundaries": [],
+   "symbols": [
+    "PayslipTableComponent",
+    "PayslipTableSelection",
+    "selectPayslipTableComponents",
+    "SlipAdjustments",
+    "readSlipAdjustments"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/lib/pos/delivery-platform.ts": {
+   "role": "Library",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "PlatformRefusalBody",
+    "platformRefusalBody",
+    "platformRefusalResponse",
+    "refusePlatform",
+    "abortPlatformValidation"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
+  },
+  "src/lib/validation/schemas/delivery-platforms.ts": {
+   "role": "Library",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "selected source"
+    ]
+   },
+   "shared": false,
+   "boundaries": [],
+   "symbols": [
+    "DELIVERY_PLATFORM_ORIGINS",
+    "DeliveryPlatformOrigin",
+    "DELIVERY_PLATFORM_DISPOSITIONS",
+    "DeliveryPlatformDispositionKind",
+    "PLATFORM_NAME_MAX_LENGTH"
+   ],
+   "jobSignals": [],
+   "risk": "confirm consumers before edits"
   }
  },
  "readinessReview": {
@@ -941751,6 +942107,24 @@
    "revision": "dc084d0fb6c43dc4bd27fc7ae124961bc0078ec8",
    "main": "936f001e1d936b365436dbf08a6c80e4c358c5d5",
    "selectedAt": "2026-12-27T12:46:55+03:00"
+  },
+  "sourceIndexReconciliation": {
+   "added": [
+    "src/app/(auth)/components/AuthVisualFrame.tsx",
+    "src/app/account/AccountDesignProvider.tsx",
+    "src/app/account/_components/OverviewSummary.tsx",
+    "src/app/account/account-designs.css",
+    "src/app/account/account-fonts.ts",
+    "src/app/api/account/companies/eligibility/route.ts",
+    "src/components/account/AccountTopNav.tsx",
+    "src/lib/billing/company-eligibility.ts",
+    "src/lib/db/test-support/delivery-platform-fixture.ts",
+    "src/lib/payroll/payslip-selection.ts",
+    "src/lib/pos/delivery-platform.ts",
+    "src/lib/validation/schemas/delivery-platforms.ts"
+   ],
+   "route": "src/app/api/account/companies/eligibility/route.ts",
+   "purpose": "Fill missing reverse joins only. No grant or acceptance implied."
   }
  },
  "additionalStations": {

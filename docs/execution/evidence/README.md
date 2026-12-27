@@ -12,8 +12,8 @@
 - isolation · PASS started on f3d87757 Test Suites: 1 passed, 1 total, Tests: 21 passed, 21 total
 - guard · FAIL started on f3d87757 Test Suites: 1 failed, 41 passed, 42 total, Tests: 1 failed, 473 passed, 474 total
 - types · PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.
-- lint · No completed receipt
-- build · No completed receipt
+- lint · PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.
+- build · PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.
 - full · No accepted final complete run. The earlier regression started before AC-023 correction.
 - scoped8 · 181/181 across eight candidate suites, Kuwait. Both UTC fixture comparisons are independent scope.
 - recovery · 022 T033 original Kuwait 3/4, UTC 4/4. Corrected 4/4 both. No RLS change.
@@ -21,6 +21,10 @@
 - control · Role-scoped status and capacity, isolated SQLite leases, stale writer denial, recovery, stdio MCP, exact-head CI fixtures. No live clients.
 - integration · No current PR, CI or activation. No measured team throughput.
 - PG18.7 · On f3d87757 {'salon': 0, 'kitchen': 0, 'replay': 0, 'checkout': 0, 'upgrade191': 0, 'upgrade192': 0} (exit codes); clean journal 193, upgrade 193
+- bundle · Earlier build 6613847d to 6ab399e1. HR slip 2366596 to 2368258 bytes. Employee slip 1854390 to 1854839. Raw referenced client JS, not transfer size. Shared selection and adjustment display. No runtime approval implied.
+- lintDetail · 0 errors, 153 warnings. No auto-fix.
+- roleTrial · A1 and A2 explicit entry confirmed. Agent 1 simulated provider interruption before claim. No live handoff, cost or quota measurement.
+- isolated · a5eb6553 clean isolated worktree passed verify, contract, check_docs, timeline and runner checks. Reverify after changes.
 - guards-fixed · PASS on 6ab399e1 Test Suites: 42 passed, 42 total, Tests: 474 passed, 474 total
 - registry · Official source station 036 held separately. All original identifiers preserved. No semantic or release promotion.
 

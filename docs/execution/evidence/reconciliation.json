@@ -290,8 +290,8 @@
   "isolation": "PASS started on f3d87757 Test Suites: 1 passed, 1 total, Tests:       21 passed, 21 total",
   "guard": "FAIL started on f3d87757 Test Suites: 1 failed, 41 passed, 42 total, Tests:       1 failed, 473 passed, 474 total",
   "types": "PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.",
-  "lint": "No completed receipt",
-  "build": "No completed receipt",
+  "lint": "PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.",
+  "build": "PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.",
   "full": "No accepted final complete run. The earlier regression started before AC-023 correction.",
   "scoped8": "181/181 across eight candidate suites, Kuwait. Both UTC fixture comparisons are independent scope.",
   "recovery": "022 T033 original Kuwait 3/4, UTC 4/4. Corrected 4/4 both. No RLS change.",
@@ -299,6 +299,10 @@
   "control": "Role-scoped status and capacity, isolated SQLite leases, stale writer denial, recovery, stdio MCP, exact-head CI fixtures. No live clients.",
   "integration": "No current PR, CI or activation. No measured team throughput.",
   "PG18.7": "On f3d87757 {'salon': 0, 'kitchen': 0, 'replay': 0, 'checkout': 0, 'upgrade191': 0, 'upgrade192': 0} (exit codes); clean journal 193, upgrade 193",
+  "bundle": "Earlier build 6613847d to 6ab399e1. HR slip 2366596 to 2368258 bytes. Employee slip 1854390 to 1854839. Raw referenced client JS, not transfer size. Shared selection and adjustment display. No runtime approval implied.",
+  "lintDetail": "0 errors, 153 warnings. No auto-fix.",
+  "roleTrial": "A1 and A2 explicit entry confirmed. Agent 1 simulated provider interruption before claim. No live handoff, cost or quota measurement.",
+  "isolated": "a5eb6553 clean isolated worktree passed verify, contract, check_docs, timeline and runner checks. Reverify after changes.",
   "guards-fixed": "PASS on 6ab399e1 Test Suites: 42 passed, 42 total, Tests:       474 passed, 474 total",
   "registry": "Official source station 036 held separately. All original identifiers preserved. No semantic or release promotion."
  },
@@ -310,6 +314,8 @@
   "isolation.json": "2282ba079983aefc30ccf23a32d7845027ae04179f57ab438c9e0dd6bec50bcb",
   "guard.json": "bbba967d09cf00841d864a89819e3c54b3964624441bd317e5f343545b643b45",
   "types.json": "0758aa2678cf0c37bf230b7496038653d815deb7ec3c607d6568f0cdca02e9f2",
+  "lint.json": "3aa0d7b3e46bbcba8535696a8d732550b354ead8536891d2225b03f7106cb59e",
+  "build.json": "d081776515fe47ea00ab5d959e6707aad83db4c33e8b5654bc1fee0fdeee6f64",
   "runner": "78ae8511919891351170d1a5640fbcfd30b13fc1dee9dc57183ab06f81ff8dba",
   "trial.log": "c043dcdf4feb49bdf11b1602f77385b0c10adf8c3e1331d1b5838b0567db4ccd",
   "fixed-Kuwait.log": "03a1b92a2caf7c49777cf736208aa9a72430263689d228f29f8405bfbc830a21",
@@ -1162,7 +1168,7 @@
   "holdGaps": 3194,
   "danglingLinks": 0,
   "unownedSuites": 51,
-  "sourceHash": "07bdd162778aaf9fdd0b5bb38e8aed412c87d4f115d382a9d74426ad35f62e0d",
+  "sourceHash": "04da9c62deca8bd7795623c54fe8ec24a673e1d8f5de4c9b8d27d08f78ee4f91",
   "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
   "gapCodesRegistered": [
    "acceptance-source-missing",
@@ -1200,6 +1206,6 @@
    "unit-blocker",
    "untraced-paths"
   ],
-  "assessment": "2157 require evidence, 18 pending independent validation. No task promoted."
+  "assessment": "No task promoted. Check the dashboard for missing or ambiguous evidence and pending independent sign-off."
  }
 }
