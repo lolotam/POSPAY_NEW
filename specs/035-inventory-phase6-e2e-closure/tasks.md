@@ -22,7 +22,7 @@ Zero-migration & Phase 6 streams verified (implementation evidence baseline: `po
   - `JOB #38` (`018 T051` on `6d9d6c60d`, `189` migrations): `receipt-concurrency.pg.test.ts` `1/1 PASS`, `0` deadlocks, `24`/`144`/`240` pcs, `6.000`/`36.000`/`60.000 KWD`, `TEARDOWN_OK=True` (`Promise.all`, no deterministic barrier or `pg_blocking_pids`).
   - `JOB #41` (PR #435 `6b5242330`, merged as `17d4ad85e`, `190` migrations `0000..0189`): `6/6` suites `46/46 PASS` (`sales-order-invoice-gl.pglite.test.ts` `14/14`, `lock-tenant-usage-for-gl.pg.test.ts` `5/5`, `lock-stock-gl-order.pg.test.ts` `1/1`, `salon-4-6-gl-cancel-deadlock.pg.test.ts` `2/2`, `branch-writers-ratchet.test.ts` `19/19`, `tenant-id-only-predicates-ratchet.test.ts` `5/5`), `0` unexpected deadlocks (`1` expected negative-control `40P01`), `TEARDOWN_OK=True`.
 
-Future queue (not in `pospay/main @ 17d4ad85e88d4db719d7efa42810223af29a4036`): migration-dependent `lay-cash` remainder (e.g. `layaway-consumption.ts` and new schema columns) requires a future SQL migration slot after the pending `0190` work (`PR #447`, not yet merged on `main`).
+Queue verified at `e1abd3478`. The customer display migration 0190 is merged. The journal now ends at 0192. The migration-dependent `lay-cash` remainder still requires a separate allocation. [Integration evidence](integration-evidence.md).
 
 Open / frozen at reconciliation (2026-12-26; 38/238 closed, 200 open):
 
@@ -58,13 +58,13 @@ The eight ranges cover **545** upstream source IDs (originally all unchecked at 
 
 **Purpose**: Establish status and release conditions. Logging a blocked decision completes only its intake. Affected implementation must wait for actual release.
 
-- [ ] T001 Verify branch, baseline, predecessor snapshot and current queue against `specs/035-inventory-phase6-e2e-closure/research.md` and `drizzle/meta/_journal.json`.
+- [x] T001 Verify branch, baseline, predecessor snapshot and current queue against `specs/035-inventory-phase6-e2e-closure/research.md` and `drizzle/meta/_journal.json`. [Verified at e1abd3478](integration-evidence.md).
 - [x] T002 Record the 018 T067 freeze at `Rejected("approval request failed")` against `specs/018-units-of-measure/tasks.md`. No retry, bypass, alternate session, parser activation or structured hold rollout. — Verified: `018 T067` & `018 T069` freeze recorded in `specs/018-units-of-measure/tasks.md` and `specs/035-inventory-phase6-e2e-closure/tasks.md` (intake only; both remain `[ ]` frozen at Owner Gate `G3`).
 - [ ] T003 Record 018 T051 isolation approval status and PM70 accounting/payments ownership in the release evidence for `specs/035-inventory-phase6-e2e-closure/contracts/verification-review-and-qa-gates.md`. — Partial: `018 T051` passed QA `JOB #38` (`1/1 PASS`, `0` deadlocks) and `PM70` closed in PR #435 (`17d4ad85e`) + QA `JOB #41`; `T051` `pg_blocking_pids` / deterministic barrier observation caveat remains open.
 - [x] T004 Record Walid’s 2026-12-26 owner decisions for 031: D1 Option 1, D2 Option 2 (NON-DEFAULT), and D3 Option 1. D2 supersedes the PM’s pre-PR #413 interim Option 1; immutable `0188` is unchanged and its online review objects stay inert. `T009`, `T059`, `T175`, and `T195` remain `[ ]` pending the required analysis refresh and downstream prerequisites.
 - [x] T005 Record Walid’s 2026-12-26 owner decisions closing 029 C1/U1 owner input: Q7 Shortage Option 2 (NON-DEFAULT), Q8 Partial Refund Option 1, and Salon Interruption Option 3 (NON-DEFAULT). `T009`, `T059`, `T175`, and `T195` remain `[ ]` pending the required analysis refresh and downstream prerequisites.
 - [x] T006 Record Walid’s 2026-12-26 owner decisions for 030 C12/C14: Option 1 for each. `T009`, `T059`, `T175`, and `T195` remain `[ ]` pending the required analysis refresh and downstream prerequisites.
-- [ ] T007 Confirm actual 019 service_charge and lineKind dependency evidence against `specs/019-service-charge/spec.md` and align offline behavior with `specs/006-offline-pos/spec.md`. Reject references treating 0184 as 019.
+- [x] T007 Confirm actual 019 service_charge and lineKind dependency evidence against `specs/019-service-charge/spec.md` and align offline behavior with `specs/006-offline-pos/spec.md`. Reject references treating 0184 as 019. [Verified at e1abd3478](integration-evidence.md).
 - [ ] T008 Reserve single-writer assignments and PM sequencing under `specs/035-inventory-phase6-e2e-closure/contracts/merge-and-migration-sequence.md`. Retire the provisional customer number in the future candidate and preserve conditional 019 then 032 priority.
 - [ ] T009 Have the lead reconcile owner cards, review routing and affected /speckit-analyze results under `docs/pospay/PIPELINE.md`. Record which scopes can proceed.
 
