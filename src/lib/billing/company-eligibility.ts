@@ -128,6 +128,19 @@ function isVerifiedPlan(plan: EligibilityPlanFact | null): plan is EligibilityPl
 }
 
 /**
+ * The subscription statuses this read trusts: exactly the five values
+ * `subscriptionStatusEnum` defines in `src/lib/db/schema.ts`. Anything else is
+ * evidence the row is not what this derivation assumes, and fails it closed.
+ */
+const TRUSTED_SUBSCRIPTION_STATUSES: readonly string[] = [
+  'trial',
+  'active',
+  'past_due',
+  'cancelled',
+  'locked',
+]
+
+/**
  * The subscription evidence of an owned company must be complete and well-formed:
  * a missing row is unresolved (never a free company), a non-boolean paid flag or a
  * malformed snapshot literal is unresolved too. A paid company with no recorded
@@ -146,6 +159,61 @@ function hasTrustworthySubscription(subscription: EligibilitySubscriptionFact | 
     return false
   }
   return true
+}
+
+/**
+ * A whole membership record must be trustworthy before it is counted (S1 R1):
+ * a real creation date — the deterministic order and the upgrade target are read
+ * from it — and a subscription status exactly one of the five the schema defines,
+ * on top of the well-formed subscription evidence above.
+ */
+function hasTrustworthyRecord(membership: EligibilityMembershipFact): boolean {
+  if (!(membership.tenantCreatedAt instanceof Date)) return false
+  if (!Number.isFinite(membership.tenantCreatedAt.getTime())) return false
+  if (!TRUSTED_SUBSCRIPTION_STATUSES.includes(membership.subscription?.status ?? '')) return false
+  return hasTrustworthySubscription(membership.subscription)
+}
+
+/**
+ * Whether two active owner links to the same company carry the same facts: the
+ * company identity (name, slug, status, creation date) and its money state
+ * (subscription status, paid flag, snapshot literal). Only identical links may
+ * collapse into one; anything that disagrees is a conflict.
+ */
+function isSameMembershipRecord(a: EligibilityMembershipFact, b: EligibilityMembershipFact): boolean {
+  if (a.name !== b.name) return false
+  if (a.slug !== b.slug) return false
+  if (a.tenantStatus !== b.tenantStatus) return false
+  if (a.tenantCreatedAt.getTime() !== b.tenantCreatedAt.getTime()) return false
+  if ((a.subscription === null) !== (b.subscription === null)) return false
+  if (a.subscription && b.subscription) {
+    if (a.subscription.status !== b.subscription.status) return false
+    if (a.subscription.isPaid !== b.subscription.isPaid) return false
+    if (a.subscription.subscribedPriceYearly !== b.subscription.subscribedPriceYearly) return false
+  }
+  return true
+}
+
+/**
+ * Collapse repeated active owner links to the same tenant id — but only identical
+ * ones. Two links that disagree on the company or its money state are a conflict
+ * no read may silently resolve: the caller fails the answer closed (S1 R1).
+ */
+function deduplicateIdenticalLinks(
+  sorted: EligibilityMembershipFact[],
+): EligibilityMembershipFact[] | null {
+  const kept: EligibilityMembershipFact[] = []
+  const seen = new Map<string, EligibilityMembershipFact>()
+  for (const membership of sorted) {
+    const previous = seen.get(membership.tenantId)
+    if (previous === undefined) {
+      seen.set(membership.tenantId, membership)
+      kept.push(membership)
+      continue
+    }
+    if (!isSameMembershipRecord(previous, membership)) return null
+  }
+  return kept
 }
 
 /**
@@ -185,16 +253,22 @@ export function deriveCompanyEligibility(facts: CompanyEligibilityFacts): Compan
   const plan = isVerifiedPlan(facts.plan) ? facts.plan : null
   if (!plan) return unresolved()
 
-  // Ownership: active owned memberships only, in the deterministic order (D-04, P0-6).
-  const owned = facts.memberships
-    .filter((membership) => membership.isOwner && membership.isActive)
-    .sort(byCreationThenTenantId)
-
-  // One owned company without trustworthy subscription evidence fails the whole
-  // answer closed: no list, no quote, no target (P0-6).
-  for (const membership of owned) {
-    if (!hasTrustworthySubscription(membership.subscription)) return unresolved()
+  // Ownership: active owned memberships only (D-04, P0-6). Every record is
+  // validated before it is counted — a real creation date, a subscription status
+  // from the exact five the schema defines and well-formed subscription evidence;
+  // one untrustworthy record fails the whole answer closed (S1 R1, P0-6).
+  const activeOwned = facts.memberships.filter(
+    (membership) => membership.isOwner && membership.isActive,
+  )
+  for (const membership of activeOwned) {
+    if (!hasTrustworthyRecord(membership)) return unresolved()
   }
+
+  // Repeated active owner links to the same company collapse only when they are
+  // identical; two links that disagree are a conflict, also fail-closed (S1 R1).
+  // The sort runs on the fresh filtered array, in the deterministic order.
+  const owned = deduplicateIdenticalLinks(activeOwned.sort(byCreationThenTenantId))
+  if (!owned) return unresolved()
 
   const currentQuote = { amount: plan.priceYearly, currency: plan.currency }
   const nextCompanyCost = {

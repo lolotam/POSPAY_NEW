@@ -43,8 +43,11 @@ async function readPlanFact(): Promise<EligibilityPlanFact | null> {
 /** The active owned memberships of the account, LEFT JOINed to their subscriptions. */
 async function readOwnedMembershipFacts(accountId: string): Promise<EligibilityMembershipFact[]> {
   // Ownership is the membership flag, never the role and never an invitation
-  // (D-04). Every join compares the tenant on both sides, and the subscription is
-  // a LEFT JOIN: an owned company without a subscription row arrives as a null
+  // (D-04). Both join predicates carry the tenant on both sides — the inner join
+  // binds every returned row to its own tenant and the LEFT JOIN binds each
+  // subscription to that tenant — so the WHERE stays account-scoped (account +
+  // owner + active) with no loss of SQL tenant safety. The subscription is a
+  // LEFT JOIN: an owned company without a subscription row arrives as a null
   // fact and fails the answer closed in the derivation (P0-6).
   const rows = await db
     .select({
@@ -67,7 +70,6 @@ async function readOwnedMembershipFacts(accountId: string): Promise<EligibilityM
         eq(accountTenants.accountId, accountId),
         eq(accountTenants.isOwner, true),
         eq(accountTenants.isActive, true),
-        eq(tenants.id, accountTenants.tenantId),
       ),
     )
     .orderBy(asc(tenants.createdAt), asc(tenants.id))
@@ -109,14 +111,23 @@ export async function GET() {
       })
     }
 
-    // The session account must still exist. Nothing else is read before this check.
+    // The session account must still exist, and the disabled state is re-checked
+    // here: account-auth validates the session against its own reads, and a DB
+    // error or a deactivation that lands after that validation must not let a
+    // disabled account through (PM-verified, S1 R1). Deleted → 404; disabled → 401.
     const account = await db.query.accounts.findFirst({
       where: eq(accounts.id, accountId),
-      columns: { id: true, isSuperAdmin: true, trialUsedAt: true },
+      columns: { id: true, isActive: true, isSuperAdmin: true, trialUsedAt: true },
     })
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, {
         status: 404,
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
+    }
+    if (!account.isActive) {
+      return NextResponse.json({ error: 'Unauthorized' }, {
+        status: 401,
         headers: { 'Cache-Control': 'private, no-store' },
       })
     }

@@ -23,6 +23,15 @@ const DEFAULT_PLAN = {
   version: 1,
 }
 
+const UNRESOLVED_RESULT = {
+  canCreateCompany: false,
+  reason: 'subscription_unresolved',
+  existingCompanies: [],
+  nextCompanyCost: null,
+  nextCompanyFlow: null,
+  upgradeTargetTenantId: null,
+}
+
 function accountFact(
   overrides: Partial<EligibilityAccountFact> = {},
 ): EligibilityAccountFact {
@@ -417,6 +426,105 @@ describe('deriveCompanyEligibility', () => {
         }),
       ),
     ).toEqual(unresolved)
+  })
+
+  it.each([
+    {
+      scenario: 'non-KWD currency',
+      plan: { priceYearly: '50.000', currency: 'USD', version: 1 },
+    },
+    {
+      scenario: 'zero price',
+      plan: { priceYearly: '0.000', currency: 'KWD', version: 1 },
+    },
+    {
+      scenario: 'malformed price',
+      plan: { priceYearly: 'fifty', currency: 'KWD', version: 1 },
+    },
+    {
+      scenario: 'more than three decimals',
+      plan: { priceYearly: '50.0000', currency: 'KWD', version: 1 },
+    },
+    {
+      scenario: 'negative price',
+      plan: { priceYearly: '-50.000', currency: 'KWD', version: 1 },
+    },
+  ])('fails closed for an invalid plan price: $scenario', ({ plan }) => {
+    const result = deriveCompanyEligibility(facts({ plan }))
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it.each([
+    { scenario: 'zero', version: 0 },
+    { scenario: 'negative', version: -1 },
+    { scenario: 'fractional', version: 1.5 },
+    { scenario: 'not a number', version: Number.NaN },
+  ])('fails closed for an invalid plan version: $scenario', ({ version }) => {
+    const result = deriveCompanyEligibility(
+      facts({ plan: { ...DEFAULT_PLAN, version } }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it.each([
+    { scenario: 'more than three decimals', snapshot: '40.0000' },
+    { scenario: 'negative amount', snapshot: '-40.000' },
+    { scenario: 'non-numeric text', snapshot: 'forty' },
+    { scenario: 'empty text', snapshot: '' },
+  ])('fails closed for a malformed paid snapshot: $scenario', ({ snapshot }) => {
+    const result = deriveCompanyEligibility(
+      facts({
+        memberships: [
+          paidCompany({
+            subscription: {
+              status: 'active',
+              isPaid: true,
+              subscribedPriceYearly: snapshot,
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it.each([
+    { scenario: 'unknown status', status: 'refunded' },
+    { scenario: 'empty status', status: '' },
+    { scenario: 'padded status', status: ' active ' },
+  ])('fails closed for a malformed subscription status: $scenario', ({ status }) => {
+    const result = deriveCompanyEligibility(
+      facts({
+        memberships: [
+          membershipFact({
+            subscription: {
+              status,
+              isPaid: false,
+              subscribedPriceYearly: null,
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it('fails closed when an owned company has an invalid creation date', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        memberships: [
+          membershipFact({
+            tenantCreatedAt: new Date('not-a-date'),
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
   })
 
   it('keeps literal historical amounts separate from current KWD prices and plan version', () => {

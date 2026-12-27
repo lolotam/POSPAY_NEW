@@ -36,6 +36,7 @@ type MembershipRole = 'owner' | 'manager' | 'cashier'
 
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
+let nextReadFailure: { match: RegExp; error: Error } | null = null
 
 function getTestDb() {
   if (!testDb) {
@@ -49,6 +50,11 @@ async function runPgliteQuery(queryOrText: string | PgQueryConfig, values?: unkn
     throw new Error('PGlite instance is not initialized yet')
   }
   const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+  if (nextReadFailure && nextReadFailure.match.test(text)) {
+    const failure = nextReadFailure
+    nextReadFailure = null
+    throw failure.error
+  }
   const params =
     values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
   const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
@@ -96,6 +102,10 @@ jest.mock('@/lib/auth/account-auth', () => ({
   accountAuth: jest.fn(),
 }))
 
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
 import { GET } from '@/app/api/account/companies/eligibility/route'
 import { accountAuth } from '@/lib/auth/account-auth'
 
@@ -109,6 +119,7 @@ const COUNTED_TABLES = [
   'account_tenants',
   'subscriptions',
   'tenants',
+  'tenant_usage',
   'account_subscription_credits',
   'credit_transactions',
   'pending_companies',
@@ -134,7 +145,7 @@ async function snapshotMutableState() {
   }
 
   const accounts = await pglite.query(
-    'SELECT id, trial_used_at, is_super_admin, wallet_balance, last_active_at, updated_at FROM accounts ORDER BY id',
+    'SELECT id, is_active, trial_used_at, is_super_admin, wallet_balance, last_active_at, updated_at FROM accounts ORDER BY id',
   )
   const credits = await pglite.query(
     'SELECT id, type, remaining_days, original_end, paid_price_yearly, used_at, used_tenant_id FROM account_subscription_credits ORDER BY id',
@@ -162,6 +173,7 @@ async function snapshotMutableState() {
 async function readEligibility() {
   const before = await snapshotMutableState()
   const response = await GET()
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
   const body = await response.json()
   const after = await snapshotMutableState()
   expect(after).toEqual(before)
@@ -173,6 +185,7 @@ async function seedAccount(input: {
   email: string
   trialUsedAt?: Date | null
   isSuperAdmin?: boolean
+  isActive?: boolean
 }) {
   await testDb.insert(schema.accounts).values({
     id: input.id,
@@ -182,6 +195,7 @@ async function seedAccount(input: {
     phone: null,
     trialUsedAt: input.trialUsedAt ?? null,
     isSuperAdmin: input.isSuperAdmin ?? false,
+    isActive: input.isActive ?? true,
   })
 }
 
@@ -370,6 +384,7 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
       DELETE FROM account_subscription_credits;
       DELETE FROM account_tenants;
       DELETE FROM subscriptions;
+      DELETE FROM tenant_usage;
       DELETE FROM tenants;
       DELETE FROM accounts;
       DELETE FROM plan_price_history;
@@ -387,8 +402,25 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
     })
   })
 
+  afterEach(() => {
+    nextReadFailure = null
+  })
+
   it('returns 401 Unauthorized and touches nothing without an account session', async () => {
     signInAs(null)
+
+    const { response, body } = await readEligibility()
+
+    expect(response.status).toBe(401)
+    expect(body).toEqual({ error: 'Unauthorized' })
+  })
+
+  it('returns 401 Unauthorized for an inactive account holding a stale session', async () => {
+    await seedAccount({
+      id: ACCOUNT_ID,
+      email: 'inactive@example.com',
+      isActive: false,
+    })
 
     const { response, body } = await readEligibility()
 
@@ -403,6 +435,39 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
 
     expect(response.status).toBe(404)
     expect(body).toEqual({ error: 'Account not found' })
+  })
+
+  it('returns a generic 500 with private no-store headers on an unexpected read failure and restores the reader', async () => {
+    await seedAccount({ id: ACCOUNT_ID, email: 'owner-email@example.com' })
+    nextReadFailure = {
+      match: /from\s+"?account_tenants"?\b/i,
+      error: new Error(
+        'sensitive-token owner-email@example.com SQLSTATE 42P01 tenant-secret-name',
+      ),
+    }
+
+    try {
+      const failed = await readEligibility()
+
+      expect(failed.response.status).toBe(500)
+      expect(failed.body).toEqual({
+        error: 'Failed to load eligibility. Please try again.',
+      })
+      expect(JSON.stringify(failed.body)).not.toContain('sensitive-token')
+      expect(JSON.stringify(failed.body)).not.toContain('owner-email@example.com')
+      expect(JSON.stringify(failed.body)).not.toContain('SQLSTATE 42P01')
+      expect(JSON.stringify(failed.body)).not.toContain('tenant-secret-name')
+    } finally {
+      nextReadFailure = null
+    }
+
+    const recovered = await readEligibility()
+    expect(recovered.response.status).toBe(200)
+    expect(recovered.body).toMatchObject({
+      canCreateCompany: true,
+      reason: 'none',
+      existingCompanies: [],
+    })
   })
 
   it('blocks a trial owner from creating another company and provides the current upgrade quote', async () => {
@@ -592,6 +657,120 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
       nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
       nextCompanyFlow: 'trial',
       upgradeTargetTenantId: null,
+    })
+  })
+
+  it.each([
+    {
+      scenario: 'usable deletion credit',
+      withCredit: true,
+      expectedFlow: 'credit',
+    },
+    {
+      scenario: 'paid flow without a credit',
+      withCredit: false,
+      expectedFlow: 'paid',
+    },
+  ])(
+    'ignores an unpaid trial host when an invited-only account uses its own $scenario',
+    async ({ withCredit, expectedFlow }) => {
+      await seedAccount({
+        id: ACCOUNT_ID,
+        email: 'invitee@example.com',
+        trialUsedAt: TRIAL_USED_AT,
+      })
+      if (withCredit) {
+        await seedCredit({
+          accountId: ACCOUNT_ID,
+          type: 'paid',
+          originalEnd: new Date(Date.now() + 30 * DAY_MS),
+          paidPriceYearly: '40.000',
+        })
+      }
+
+      await seedAccount({
+        id: OTHER_ACCOUNT_ID,
+        email: 'host@example.com',
+        trialUsedAt: TRIAL_USED_AT,
+      })
+      await seedOwnedCompany({
+        ownerAccountId: OTHER_ACCOUNT_ID,
+        tenantId: TENANT_B,
+        name: 'Unpaid Host Company',
+        slug: 'unpaid-host-company',
+      })
+      await seedMembership({
+        accountId: ACCOUNT_ID,
+        tenantId: TENANT_B,
+        isOwner: false,
+        isActive: true,
+        role: 'owner',
+        invitedBy: OTHER_ACCOUNT_ID,
+      })
+
+      const { response, body } = await readEligibility()
+
+      expect(response.status).toBe(200)
+      expect(body).toEqual({
+        canCreateCompany: true,
+        reason: 'none',
+        existingCompanies: [],
+        nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+        nextCompanyFlow: expectedFlow,
+        upgradeTargetTenantId: null,
+      })
+
+      if (withCredit) {
+        const credits = await testDb.select().from(schema.accountSubscriptionCredits)
+        expect(credits).toHaveLength(1)
+        expect(credits[0].usedAt).toBeNull()
+        expect(credits[0].usedTenantId).toBeNull()
+      }
+    },
+  )
+
+  it('collapses duplicate active owner memberships for the same tenant into one company', async () => {
+    await seedAccount({
+      id: ACCOUNT_ID,
+      email: 'owner@example.com',
+      trialUsedAt: TRIAL_USED_AT,
+    })
+    await seedOwnedCompany({
+      ownerAccountId: ACCOUNT_ID,
+      tenantId: TENANT_A,
+      name: 'Duplicate Owner Company',
+      slug: 'duplicate-owner-company',
+    })
+    await seedMembership({
+      accountId: ACCOUNT_ID,
+      tenantId: TENANT_A,
+      isOwner: true,
+      isActive: true,
+      role: 'owner',
+    })
+
+    const { response, body } = await readEligibility()
+
+    expect(response.status).toBe(200)
+    expect(body).toEqual({
+      canCreateCompany: false,
+      reason: 'upgrade_required',
+      existingCompanies: [
+        {
+          tenantId: TENANT_A,
+          name: 'Duplicate Owner Company',
+          slug: 'duplicate-owner-company',
+          subscriptionStatus: 'trial',
+          isPaid: false,
+          locked: false,
+          historicalPaidAmount: null,
+          historicalCurrency: null,
+          upgradeQuote: { amount: '50.000', currency: 'KWD' },
+        },
+      ],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: TENANT_A,
     })
   })
 
@@ -891,6 +1070,26 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
   it('fails closed with subscription_unresolved when the standard plan row is missing', async () => {
     await seedAccount({ id: ACCOUNT_ID, email: 'owner@example.com' })
     await testDb.delete(schema.subscriptionPlans)
+
+    const { response, body } = await readEligibility()
+
+    expect(response.status).toBe(200)
+    expect(body).toEqual({
+      canCreateCompany: false,
+      reason: 'subscription_unresolved',
+      existingCompanies: [],
+      nextCompanyCost: null,
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: null,
+    })
+  })
+
+  it('fails closed with subscription_unresolved when the standard plan uses a non-KWD currency', async () => {
+    await seedAccount({ id: ACCOUNT_ID, email: 'owner@example.com' })
+    await testDb
+      .update(schema.subscriptionPlans)
+      .set({ currency: 'USD' })
+      .where(eq(schema.subscriptionPlans.code, 'standard'))
 
     const { response, body } = await readEligibility()
 
