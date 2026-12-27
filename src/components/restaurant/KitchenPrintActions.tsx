@@ -145,7 +145,7 @@ function RoutedPrintActions({screen,branchId,mode,batch,cashierPaper,onlyVoid,on
   }
 
   async function printOne(button:HTMLElement,key:string,action:(current:number)=>Promise<void>,label?:string) {
-    if (pendingKeys.current.has(key) || (label!==undefined && pendingKeys.current.has(allKey))) return
+    if (pendingKeys.current.has(key) || pendingKeys.current.has(allKey)) return
     const current=epoch.current
     start(key,button)
     let error=false
@@ -178,7 +178,7 @@ function RoutedPrintActions({screen,branchId,mode,batch,cashierPaper,onlyVoid,on
       }
       if (current!==epoch.current) return
       if (succeeded>0 && failedCount>0) setPartialInfo({succeeded,total:targetPortions.length})
-      else if (failedCount>0) setFailed(true)
+      else if (failedCount>0 && !onProgress) setFailed(true)
     } finally {
       finish(allKey,button,current,failedCount>0)
     }
@@ -204,7 +204,7 @@ function RoutedPrintActions({screen,branchId,mode,batch,cashierPaper,onlyVoid,on
       const voidLabel=stationLabel(locale,row.stationName??matchedPortion?.stationName,row.stationNameAr??matchedPortion?.stationNameAr)
       const key='void:'+row.id
       return <Button type="button" key={row.id} data-withdrawal-id={row.id} data-withdrawal-station={voidStationId??undefined}
-        className={stationStyle} disabled={busyKeys.has(key)}
+        className={stationStyle} disabled={busyKeys.has(key) || busyKeys.has(allKey)}
         onClick={event=>void printOne(event.currentTarget,key,current=>printTicket(current,voidStationId??undefined,row.stationPortionId??matchedPortion?.id,row.id))}>
         {t('print')} · {t('void')}{voidLabel ? <> · <bdi>{voidLabel}</bdi></> : null} · {reference}
       </Button>
@@ -277,8 +277,8 @@ export function CashierBatches({id,cashierPaper,compact=false}:{id:string,cashie
 type HistoryProps = {branchId:string,records:{id:string,orderNo:string,batchNo?:number|null}[],stationId?:string,allStations?:boolean}
 
 export function KitchenHistory(props:HistoryProps) {
-  const {branchId,stationId}=props
-  return <HistoryLookup key={stationId?JSON.stringify([branchId,stationId]):undefined} {...props}/>
+  const {branchId,stationId,allStations}=props
+  return <HistoryLookup key={JSON.stringify([branchId,stationId??null,!!allStations])} {...props}/>
 }
 
 function HistoryLookup({branchId,records,stationId,allStations}:HistoryProps) {

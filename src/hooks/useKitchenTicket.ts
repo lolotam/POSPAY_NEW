@@ -69,11 +69,13 @@ function detailUrl(batchId: string, branchId: string, scopedStationId?: string) 
   return scopedStationId ? path + '?branchId=' + encodeURIComponent(branchId) + '&stationId=' + encodeURIComponent(scopedStationId) : path
 }
 
-function matchesScope(response: Response, scope?: string, scopedStationId?: string, scopeStationId?: string) {
+function matchesScope(response: Response, scope?: string, scopedStationId?: string, scopeStationId?: string, observedScope?: string) {
   if (!scope) return true
-  const responseScope = response.headers.get('X-Kitchen-Scope')
-  return !scopedStationId || scopeStationId?.toLowerCase() === scopedStationId.toLowerCase()
-    ? responseScope === scope : !!responseScope
+  const responseScope = response.headers.get('X-Kitchen-Scope')?.trim()
+  if (!responseScope) return false
+  if (!scopedStationId) return !scopeStationId ? responseScope === scope : (!observedScope || responseScope === observedScope)
+  if (scopeStationId?.toLowerCase() === scopedStationId.toLowerCase()) return responseScope === scope
+  return !observedScope || responseScope === observedScope
 }
 
 function stationLabel(locale: string, en?: string | null, ar?: string | null) {
@@ -100,11 +102,17 @@ export function useKitchenTicket() {
       tenantTimeZone: company?.timezone, referenceTime: new Date() }
     const branch = branchId.toLowerCase()
     let settings: Promise<string | undefined> | undefined
+    const observedScopes = new Map<string, string>()
+    let observedListScope: string | undefined
 
     async function detail(batchId: string, scopedStationId?: string) {
       const response = await fetch(detailUrl(batchId, branchId, scopedStationId), { cache: 'no-store' })
       if (automatic && scopedStationId && response.status === 404) return null
-      if (!response.ok || !matchesScope(response, scope, scopedStationId, scopeStationId)) throw Error('Unavailable batch')
+      const scopeKey = scopedStationId ? scopedStationId.toLowerCase() : ''
+      const expected = observedScopes.get(scopeKey)
+      if (!response.ok || !matchesScope(response, scope, scopedStationId, scopeStationId, expected)) throw Error('Unavailable batch')
+      const responseScope = response.headers.get('X-Kitchen-Scope')?.trim()
+      if (scope && responseScope && !expected) observedScopes.set(scopeKey, responseScope)
       const source: TicketDetail = await response.json()
       if (source.id !== batchId) throw Error('Wrong batch')
       return source
@@ -213,23 +221,27 @@ export function useKitchenTicket() {
     async function listRows(query: string) {
       const response = await fetch(ordersUrl + '?' + query + '&branchId=' + encodeURIComponent(branchId), { cache: 'no-store' })
       if (!response.ok) throw Error('Unavailable print history')
+      const readScope = response.headers.get('X-Kitchen-Scope')?.trim()
+      if (!readScope) throw Error('Unavailable print history')
       const rows: TicketListRow[] = await response.json()
       if (!Array.isArray(rows)) throw Error('Unavailable print history')
-      return rows
+      return { rows, readScope }
     }
 
     async function readLivePortionIds() {
       const [active, delivery] = await Promise.all([
         listRows('activeOnly=true&sortOrder=asc'), listRows('offlineDeliveryRequired=true'),
       ])
+      if (active.readScope !== delivery.readScope || (observedListScope && active.readScope !== observedListScope)) throw Error('Unavailable print history')
+      observedListScope = active.readScope
       const ids = new Set<string>()
-      for (const row of active) {
+      for (const row of active.rows) {
         if (row.branchId?.toLowerCase() !== branch || !Array.isArray(row.portions)) continue
         for (const p of row.portions) {
           if (!p.leftScreenAt && (p.handoffState == null || p.dispatchedAt != null)) ids.add(p.id)
         }
       }
-      for (const row of delivery) {
+      for (const row of delivery.rows) {
         if (row.branchId?.toLowerCase() !== branch || !Array.isArray(row.portions)) continue
         for (const p of row.portions) if (p.deliveryRequired === true) ids.add(p.id)
       }

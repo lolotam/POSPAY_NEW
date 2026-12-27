@@ -8,8 +8,8 @@ export const PrintBoundary=createContext<number|undefined>(undefined)
 // Manual COPY evidence belongs to this screen instance, even with automation off.
 export function KitchenPrintBaseline({children,register=false,mayRead=true,branchId,stationId}:{children:ReactNode,register?:boolean,mayRead?:boolean,branchId?:string,stationId?:string}) {
   const company=useCompanyOptional()
-  const identity=JSON.stringify([company?.tenantId,company?.userId,company?.role,branchId??null,stationId??null])
   const eligible=!!company?.tenantId && (!register || company.businessType==='restaurant') && mayRead
+  const identity=JSON.stringify([company?.tenantId,company?.userId,company?.role,branchId??null,stationId??null,eligible])
   return <ScreenBoundary key={identity} eligible={eligible} branchId={branchId} stationId={stationId}>{children}</ScreenBoundary>
 }
 

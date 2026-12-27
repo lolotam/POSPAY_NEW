@@ -138,6 +138,8 @@ type Routes = {
   detail?: Record<string, Partial<TicketDetail>>
   read?: (stationId: string | null, count: number) => Answer | undefined
   claim?: (stationId: string | undefined, count: number) => Answer | undefined
+  /** Keeps a read open: the promise it returns for a URL is awaited before the kitchen answers that read. */
+  hold?: (url: string) => Promise<void> | undefined
 }
 /** A response as the components read it. The jsdom environment of Jest has no `Response`. */
 function reply(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -181,6 +183,8 @@ function kitchen(routes: Routes = {}) {
       return answer
     }
     reads.push(url)
+    // A test that keeps a read open decides here when the kitchen answers it.
+    if (routes.hold) await routes.hold(url)
     if (url === settingsUrl) return reply({ receipt: { paperSize: 'thermal_80mm' } })
     const [path, search = ''] = url.split('?')
     if (path === ordersUrl) return reply(routes.list ? routes.list(listings++) : [])
@@ -240,6 +244,8 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, 'locks')
   opened?.mockRestore()
   opened = undefined
+  // No test reads the subscriptions of the one before it, whatever order Jest runs them in.
+  jest.mocked(useRealtimeData).mockClear()
   localStorage.clear()
   jest.mocked(printPrepared).mockReset()
 })
@@ -520,6 +526,45 @@ describe.each(LOCALES)('KitchenPrintActions for a batch routed to Grill and Drin
     expect(reserved()).toEqual([])
   })
 
+  /** What a screen that follows the progress of a print action is told, and the button it is told about. */
+  const follower = () => jest.fn((_state: 'started' | 'failed' | 'done', _button: HTMLElement) => undefined)
+  const told = (progress: ReturnType<typeof follower>) => progress.mock.calls.map(([state]) => state)
+  const followed = (batch: Batch, progress: ReturnType<typeof follower>) => (
+    <KitchenPrintActions screen="cashier" mode="cashier" branchId={branchId} batch={batch} cashierPaper="80mm" onProgress={progress} />
+  )
+
+  it('tells the screen that follows the progress, and says nothing on the action, when the action for every station is refused throughout', async () => {
+    const progress = follower()
+    const server = kitchen({ claim: () => 500 })
+    const { container } = show(followed(routed(), progress), locale)
+    const button = allButton()
+    await press(button)
+    // The follower hears that the action began and that it failed, about the one button that was pressed each time.
+    // The sentence about the failure is the follower's to say once (the popover of the register says it): the action
+    // does not echo it.
+    expect(told(progress)).toEqual(['started', 'failed'])
+    expect(progress.mock.calls.map(([, about]) => about)).toEqual([button, button])
+    expect(jest.mocked(printPrepared)).not.toHaveBeenCalled()
+    expect(server.claims.map(claim => claim.stationId)).toEqual([drinks.id, grill.id])
+    expect(alerts()).toEqual([])
+    expectNothingInternal(container)
+    expect(reserved()).toEqual([])
+  })
+
+  it('tells the screen that follows the progress, and keeps the count on the action, when one station of the action for every station is refused', async () => {
+    const progress = follower()
+    const server = kitchen({ claim: (stationId, count) => (stationId === drinks.id && count === 0 ? 500 : undefined) })
+    show(followed(routed(), progress), locale)
+    await press(allButton())
+    expect(told(progress)).toEqual(['started', 'failed'])
+    expect(server.claims.map(claim => claim.stationId)).toEqual([drinks.id, grill.id])
+    // Grill reached the printer as its original; how many stations printed and how many did not stays on the screen.
+    expect(printed()).toEqual([grillTitle])
+    expectPaper(0, grillTitle, grill, GRILL_WORK, DRINKS_WORK, false)
+    expect(alerts()).toEqual([sentence(t.partialFailed, { succeeded: '1', total: '2' })])
+    expect(reserved()).toEqual([grill.portion])
+  })
+
   it('forgets the failure once a station prints', async () => {
     let refuseGrill = true
     const server = kitchen({ read: stationId => (refuseGrill && stationId === grill.id ? 403 : undefined) })
@@ -564,6 +609,76 @@ describe.each(LOCALES)('KitchenPrintActions for a batch routed to Grill and Drin
     expect(html).not.toMatch(UUID)
     expect(alerts()).toEqual([])
     expect(reserved()).toEqual([])
+  })
+
+  /** A kitchen that keeps its first read of the Drinks station open until the test lets it go. */
+  function kitchenHoldingDrinks() {
+    const gate = hold()
+    let kept = false
+    const server = kitchen({ hold: url => {
+      if (kept || url !== scopedRead(drinks.id)) return undefined
+      kept = true
+      return gate.opened
+    } })
+    return { ...server, release: gate.release }
+  }
+
+  it('keeps every VOID button closed while the action for every station is on its way, and lets a VOID print once the action is done', async () => {
+    const server = kitchenHoldingDrinks()
+    show(cashier(routed({ withdrawals: [juiceVoid, steakVoid] })), locale)
+    await press(allButton())
+    expect(server.reads).toEqual([scopedRead(drinks.id)])
+    // The action is out with its first station read, and no VOID joins it: a press on a VOID button reaches neither
+    // the server nor the printer.
+    expect(voidButton(juiceVoid.id)).toBeDisabled()
+    expect(voidButton(steakVoid.id)).toBeDisabled()
+    await press(voidButton(juiceVoid.id))
+    await press(voidButton(steakVoid.id))
+    expect(server.reads).toEqual([scopedRead(drinks.id)])
+    expect(server.claims).toEqual([])
+    expect(jest.mocked(printPrepared)).not.toHaveBeenCalled()
+    await act(async () => { server.release() })
+    // The action ends as if nothing had been pressed meanwhile: a document and a claim for each station.
+    expect(server.reads).toEqual([scopedRead(drinks.id), scopedRead(grill.id)])
+    expect(server.claims.map(claim => claim.stationId)).toEqual([drinks.id, grill.id])
+    expect(printed()).toEqual([drinksTitle, grillTitle])
+    expect(alerts()).toEqual([])
+    expect(reserved()).toEqual([drinks.portion, grill.portion])
+    // A VOID button is open again, and its ticket prints as it always did: without a claim.
+    expect(voidButton(juiceVoid.id)).toBeEnabled()
+    await press(voidButton(juiceVoid.id))
+    expect(printed()).toEqual([drinksTitle, grillTitle, t.void + ' · ' + name(drinks)])
+    expect(server.reads).toEqual([scopedRead(drinks.id), scopedRead(grill.id), scopedRead(drinks.id)])
+    expect(server.claims.map(claim => claim.stationId)).toEqual([drinks.id, grill.id])
+    expect(alerts()).toEqual([])
+    expect(reserved()).toEqual([drinks.portion, grill.portion])
+  })
+
+  it('keeps the action for every station closed while a VOID is on its way, and lets the action run once the VOID is done', async () => {
+    const server = kitchenHoldingDrinks()
+    show(cashier(routed({ withdrawals: [juiceVoid, steakVoid] })), locale)
+    await press(voidButton(juiceVoid.id))
+    expect(server.reads).toEqual([scopedRead(drinks.id)])
+    // The VOID is out with its station read, and the action for every station waits: a press on it reaches neither
+    // the server nor the printer.
+    expect(allButton()).toBeDisabled()
+    await press(allButton())
+    expect(server.reads).toEqual([scopedRead(drinks.id)])
+    expect(server.claims).toEqual([])
+    expect(jest.mocked(printPrepared)).not.toHaveBeenCalled()
+    await act(async () => { server.release() })
+    // The VOID ends as if nothing had been pressed meanwhile: one ticket, and no claim.
+    expect(printed()).toEqual([t.void + ' · ' + name(drinks)])
+    expect(server.claims).toEqual([])
+    expect(alerts()).toEqual([])
+    // The action for every station is open again, and runs as it always did: a document and a claim for each station.
+    expect(allButton()).toBeEnabled()
+    await press(allButton())
+    expect(printed()).toEqual([t.void + ' · ' + name(drinks), drinksTitle, grillTitle])
+    expect(server.reads).toEqual([scopedRead(drinks.id), scopedRead(drinks.id), scopedRead(grill.id)])
+    expect(server.claims.map(claim => claim.stationId)).toEqual([drinks.id, grill.id])
+    expect(alerts()).toEqual([])
+    expect(reserved()).toEqual([drinks.portion, grill.portion])
   })
 
   it('offers the kitchen PC with a station selected that station alone, and the withdrawal of that station alone', () => {
@@ -747,6 +862,43 @@ describe.each(LOCALES)('KitchenHistory on the kitchen PC in %s', locale => {
     expect(offered()).toEqual([drinks.id])
     expect(voids()).toEqual([juiceVoid.id])
   })
+
+  it('starts over when the branch changes while every station is selected: the batch of the former branch leaves the screen', async () => {
+    const other = 'a1b2c3d4-0000-4000-8000-000000000009'
+    const server = kitchen({ mode: 'kitchen_pc' })
+    const page = show(history(undefined, true), locale)
+    await press(lookupButton())
+    expect(offered()).toEqual([drinks.id, grill.id])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: orderNo } })
+    expect(screen.getByRole('textbox')).toHaveValue(orderNo)
+    // The kitchen PC moves to another branch with every station still selected: the batch that was looked up is the
+    // former branch's, and nothing of it may pass for a batch of this one.
+    page.rerender(<Screen><KitchenHistory branchId={other} records={[{ id: batchId, orderNo, batchNo: 1 }]} allStations /></Screen>)
+    expect(offered()).toEqual([])
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    // The lookup reads in the new branch, and the server's answer for the former branch is refused there.
+    await press(lookupButton())
+    expect(server.reads).toEqual([detailUrl, detailUrl])
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.failed)
+    expect(offered()).toEqual([])
+  })
+
+  it.each([[true, false], [false, true]])('starts over when the choice of every station goes from %s to %s: the batch of the former choice leaves the screen',
+    async (before, after) => {
+      const server = kitchen({ mode: 'kitchen_pc' })
+      const page = show(history(undefined, before), locale)
+      await press(lookupButton())
+      expect(offered()).toEqual([drinks.id, grill.id])
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: orderNo } })
+      // The kitchen PC changes what the history prints for: the lookup of the former choice is not kept.
+      page.rerender(<Screen>{history(undefined, after)}</Screen>)
+      expect(offered()).toEqual([])
+      expect(screen.getByRole('textbox')).toHaveValue('')
+      await press(lookupButton())
+      expect(server.reads).toEqual([detailUrl, detailUrl])
+      expect(offered()).toEqual([drinks.id, grill.id])
+      expect(element<HTMLButtonElement>(`[data-print-all-stations="${batchId}"]`)).toBeInTheDocument()
+    })
 
   it('ignores the answer of a lookup that arrives after the station changed', async () => {
     const gate = hold()

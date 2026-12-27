@@ -80,7 +80,8 @@ type TicketDetail = {
 }
 type Print = (id: string, boundary: number, scope: string, current: () => boolean, target?: PrintCandidateContext) => Promise<void>
 type Failure = (error?: unknown) => void
-type ObjectAnswer = { status?: number; body?: unknown; headers?: Record<string, string> }
+/** `withoutScope`: the answer carries no `X-Kitchen-Scope` header at all, where `''` carries an empty one. */
+type ObjectAnswer = { status?: number; body?: unknown; headers?: Record<string, string>; withoutScope?: boolean }
 type Answer = number | ObjectAnswer
 type Server = {
   list?: (query: URLSearchParams) => Answer
@@ -119,7 +120,9 @@ function reply(body: unknown, status = 200, headers: Record<string, string> = {}
 }
 function respond(answer: Answer): Response {
   if (typeof answer === 'number') return reply({ error: 'refused' }, answer)
-  return reply('body' in answer ? answer.body : {}, answer.status ?? 200, answer.headers)
+  const response = reply('body' in answer ? answer.body : {}, answer.status ?? 200, answer.headers)
+  if (answer.withoutScope) response.headers.delete('X-Kitchen-Scope')
+  return response
 }
 /** Answers `fetch` for one test; `afterEach` gives the environment its `fetch` back. */
 function serve(route: (url: string, init?: RequestInit) => Promise<Response>) {
@@ -182,6 +185,8 @@ afterEach(() => {
   if (priorLocks) Object.defineProperty(navigator, 'locks', priorLocks)
   else Reflect.deleteProperty(navigator, 'locks')
   jest.restoreAllMocks()
+  // No test reads the subscriptions of the one before it, whatever order Jest runs them in.
+  jest.mocked(useRealtimeData).mockClear()
   localStorage.clear()
   jest.mocked(printPrepared).mockReset()
 })
@@ -1170,6 +1175,129 @@ describe('useKitchenTicket prints and claims each station portion on its own', (
     expect(readStationDevice(tenantId, branchId)).toEqual(full)
     view.unmount()
   })
+
+  // ---- a read may answer under a scope of its own: what counts is that it keeps that scope ----
+  const UNFILTERED = 'scope-unfiltered'
+  const scopeOf = (scope: string): Record<string, string> => ({ 'X-Kitchen-Scope': scope })
+  const grillUnder = (scope: string): ObjectAnswer => ({ ...grillRead(), headers: scopeOf(scope) })
+  const drinksUnder = (scope: string): ObjectAnswer => ({ body: detail(mixed, [portion(drinks)]), headers: scopeOf(scope) })
+  /** The two lists a full history reads, both under the scope of the branch. */
+  const branchLists = (query: URLSearchParams): Answer => ({ body: query.get('offlineDeliveryRequired') ? [] : activeRows, headers: scopeOf('scope-branch') })
+  /**
+   * A kitchen for an observer that prints for every station. The list of the observer and the whole batch answer under
+   * the scope of every station, a station read under the scope of that station, and the two lists of a full history
+   * under the scope of the branch: each is a scope of its own, and each stays the same on every read. `station` replaces
+   * what the read of a station answers, by station and by read.
+   */
+  function everyStationKitchen(station: Record<string, (read: number) => Answer> = {}, lists: (query: URLSearchParams) => Answer = branchLists) {
+    return kitchen({
+      list: query => (query.has('branchId') ? lists(query) : { body: [], headers: scopeOf(UNFILTERED) }),
+      detail: (id, stationId, read) => {
+        if (id !== mixed) return 404
+        if (stationId === null) return { body: detail(mixed, [portion(grill), portion(drinks)]), headers: scopeOf(UNFILTERED) }
+        if (station[stationId]) return station[stationId](read)
+        return stationId === grill.id ? grillUnder('scope-grill') : drinksUnder('scope-drinks')
+      },
+    })
+  }
+  /** The candidate of an observer that prints for every station, before a portion is chosen: the whole batch is read once. */
+  const everyStation: Parameters<Ticket>[0] = { tenantId, branchId, screen: 'pos', id: mixed, current: () => true, baseline: BOUNDARY,
+    scope: UNFILTERED, automatic: true, cashierPaper: '80mm' }
+  /** The same candidate once the Grill portion is chosen: the observer has no station of its own, so there is no first read. */
+  const unscopedGrill: Parameters<Ticket>[0] = { ...everyStation, stationId: grill.id, portionId: grill.portion }
+
+  it('prints the original of a station under scopes that differ by what was read and stay the same on every read of it', async () => {
+    lockHub()
+    fullHistory([drinks.portion, departed])
+    const fetcher = everyStationKitchen()
+    const { view } = mount()
+    await flush()
+    await view.result.current(everyStation)
+    // The whole batch was read once. Drinks is reserved on this device, so its station is not read again; Grill is read twice.
+    expect(readsOf(fetcher)).toEqual([snapshotUrl, ordersUrl + '/' + mixed, scopedRead(mixed, grill.id), scopedRead(mixed, grill.id),
+      activeList, deliveryList])
+    expect(posts(fetcher)).toEqual([
+      { url: ordersUrl + '/' + mixed + '/print', body: { branchId, screen: 'cashier', stationId: grill.id, automatic: true, expectedUpdatedAt: '2026-12-14T10:00:02.000Z' } },
+    ])
+    expectStationPaper(0, 'Kitchen ticket · Grill', 'Grill', 'Mixed Grill', 'Mint Lemonade', false, true)
+    // The lists of the branch vouch for the sibling that is still on the screen and against the portion that left it:
+    // the first keeps its place, the second makes room for Grill.
+    expect(readStationDevice(tenantId, branchId).printedPortionIds).toEqual([drinks.portion, ...fillers.slice(0, 1022), grill.portion])
+    view.unmount()
+  })
+
+  it('prints the original of each station under the scope of its own station, read twice under it, when the history has to make room for both', async () => {
+    lockHub()
+    fullHistory([departed])
+    const fetcher = everyStationKitchen()
+    const { view } = mount()
+    await flush()
+    await view.result.current(everyStation)
+    // Each station is read twice under its own scope, and each makes room with the lists of the branch, which keep theirs.
+    expect(readsOf(fetcher)).toEqual([snapshotUrl, ordersUrl + '/' + mixed,
+      scopedRead(mixed, drinks.id), scopedRead(mixed, drinks.id), activeList, deliveryList,
+      scopedRead(mixed, grill.id), scopedRead(mixed, grill.id), activeList, deliveryList])
+    expect(posts(fetcher).map(post => post.body.stationId)).toEqual([drinks.id, grill.id])
+    expectStationPaper(0, 'Kitchen ticket · Drinks', 'Drinks', 'Mint Lemonade', 'Mixed Grill', false, true)
+    expectStationPaper(1, 'Kitchen ticket · Grill', 'Grill', 'Mixed Grill', 'Mint Lemonade', false, true)
+    // The portion that left the screen made room for Drinks; the lists vouch for nothing of the first unknown one,
+    // which made room for Grill.
+    expect(readStationDevice(tenantId, branchId).printedPortionIds).toEqual([...fillers.slice(1, 1023), drinks.portion, grill.portion])
+    view.unmount()
+  })
+
+  // [how the second read of the station answers, although the first answered under `scope-grill-a`]
+  const drifted: Array<[string, ObjectAnswer]> = [
+    ['under another scope', grillUnder('scope-grill-b')],
+    ['under an empty scope', { ...grillRead(), headers: { 'X-Kitchen-Scope': '' } }],
+    ['without a scope', { ...grillRead(), withoutScope: true }],
+  ]
+  it.each(drifted)('refuses the automatic print of a station whose read comes back %s the second time: nothing is pruned, reserved, claimed or printed',
+    async (_case, second) => {
+      lockHub()
+      const full = fullHistory([drinks.portion, departed])
+      const fetcher = everyStationKitchen({ [grill.id]: (read: number) => (read === 0 ? grillUnder('scope-grill-a') : second) })
+      const { view } = mount()
+      await flush()
+      await expect(view.result.current(unscopedGrill)).rejects.toEqual(new Error('Unavailable batch'))
+      // The first read vouched for the scope it answered under. The second read of the same station did not agree with
+      // it: that is the work of another scope, refused before the history is even read.
+      expect(readsOf(fetcher)).toEqual([snapshotUrl, scopedRead(mixed, grill.id), scopedRead(mixed, grill.id)])
+      expect(posts(fetcher)).toEqual([])
+      expect(jest.mocked(printPrepared)).not.toHaveBeenCalled()
+      expect(readStationDevice(tenantId, branchId)).toEqual(full)
+      view.unmount()
+    })
+
+  // [what makes the two lists of a full history strangers to each other, the active list, the offline delivery list]
+  const untrusted: Array<[string, Answer, Answer]> = [
+    ['the active list answers under another scope than the offline delivery list', { body: activeRows, headers: scopeOf('scope-branch-a') },
+      { body: [], headers: scopeOf('scope-branch-b') }],
+    ['the active list answers under an empty scope', { body: activeRows, headers: { 'X-Kitchen-Scope': '' } }, { body: [] }],
+    ['the active list answers without a scope', { body: activeRows, withoutScope: true }, { body: [] }],
+    ['the offline delivery list answers under an empty scope', { body: activeRows }, { body: [], headers: { 'X-Kitchen-Scope': '' } }],
+    ['the offline delivery list answers without a scope', { body: activeRows }, { body: [], withoutScope: true }],
+  ]
+  it.each(untrusted)('fails closed when a full history needs pruning and %s', async (_case, active, delivery) => {
+    lockHub()
+    const full = fullHistory([drinks.portion, departed])
+    const fetcher = prunable(active, delivery)
+    const { view } = mount(grill.id)
+    await flush()
+    // Automatic: both lists were read, and together they vouch for no single scope, so they prove no departure:
+    // no reservation, no claim and no paper.
+    await expect(view.result.current(grillCandidate)).rejects.toBeInstanceOf(DeviceStorageError)
+    expect(readsOf(fetcher)).toEqual([scopedListUrl, scopedRead(mixed, grill.id), scopedRead(mixed, grill.id), activeList, deliveryList])
+    expect(posts(fetcher)).toEqual([])
+    expect(jest.mocked(printPrepared)).not.toHaveBeenCalled()
+    expect(readStationDevice(tenantId, branchId)).toEqual(full)
+    // By hand: the ticket still reaches the printer, conservatively a COPY, and the history stays as it was.
+    await view.result.current(grillByHand)
+    expectStationPaper(0, 'Kitchen ticket · Grill', 'Grill', 'Mixed Grill', 'Mint Lemonade', true, undefined)
+    expect(posts(fetcher)).toEqual([{ url: ordersUrl + '/' + mixed + '/print', body: { branchId, screen: 'cashier', stationId: grill.id } }])
+    expect(readStationDevice(tenantId, branchId)).toEqual(full)
+    view.unmount()
+  })
 })
 
 describe('KitchenPrintBaseline follows the station selection', () => {
@@ -1284,16 +1412,17 @@ describe('KitchenPrintBaseline follows the station selection', () => {
     view.unmount()
   })
 
-  const blocked: Array<[string, ReactNode, boolean]> = [
-    ['outside a company', tree({ branchId, stationId: grill.id }), false],
-    ['that may not read the list', <KitchenPrintBaseline branchId={branchId} stationId={grill.id} mayRead={false}><Boundary /></KitchenPrintBaseline>, true],
-    ['of a register whose company is not a restaurant', <CompanyContextProvider value={{ ...company, businessType: 'retail' }}>
+  // Each screen is made inside its test: an element written in an array literal needs a `key` for the linter.
+  const blocked: Array<[string, () => ReactNode, boolean]> = [
+    ['outside a company', () => tree({ branchId, stationId: grill.id }), false],
+    ['that may not read the list', () => <KitchenPrintBaseline branchId={branchId} stationId={grill.id} mayRead={false}><Boundary /></KitchenPrintBaseline>, true],
+    ['of a register whose company is not a restaurant', () => <CompanyContextProvider value={{ ...company, businessType: 'retail' }}>
       <KitchenPrintBaseline register branchId={branchId}><Boundary /></KitchenPrintBaseline>
     </CompanyContextProvider>, true],
   ]
-  it.each(blocked)('reads nothing on a screen %s', async (_case, element, inCompany) => {
+  it.each(blocked)('reads nothing on a screen %s', async (_case, makeElement, inCompany) => {
     const fetcher = serve(async () => reply([]))
-    const view = render(element, inCompany ? { wrapper: scoped } : undefined)
+    const view = render(makeElement(), inCompany ? { wrapper: scoped } : undefined)
     await settle()
     expect(shown()).toBe('pending')
     expect(fetcher).not.toHaveBeenCalled()
@@ -1352,6 +1481,38 @@ describe('KitchenPrintBaseline follows the station selection', () => {
     expect(shown()).toBe('pending')
     await settle()
     expect(readsOf(fetcher)).toHaveLength(2)
+    view.unmount()
+  })
+
+  it('publishes only the time of the read that the returned permission asked for, never that of the permission that went', async () => {
+    const first = hold()
+    const second = hold()
+    const gates = [first, second]
+    let reads = 0
+    const fetcher = serve(() => {
+      const read = reads++
+      return gates[Math.min(read, 1)].opened.then(() => reply([], 200, { 'X-Server-Time': read === 0 ? later : stamp }))
+    })
+    const screenOf = (mayRead: boolean) => <KitchenPrintBaseline branchId={branchId} stationId={grill.id} mayRead={mayRead}><Boundary /></KitchenPrintBaseline>
+    const view = render(screenOf(true), { wrapper: scoped })
+    // The permission is there, its read answered, and the screen publishes that time.
+    first.release()
+    await settle()
+    expect(shown()).toBe(String(Date.parse(later)))
+    // The permission goes: the boundary goes with it.
+    view.rerender(screenOf(false))
+    expect(shown()).toBe('pending')
+    // The permission is back while the read it asked for is still out there. The time of the permission that went is
+    // no evidence for the work of this one: the screen stays without a boundary until the new read answers.
+    view.rerender(screenOf(true))
+    expect(readsOf(fetcher)).toEqual([scopedListUrl, scopedListUrl])
+    expect(shown()).toBe('pending')
+    // Everything that was on its way has landed; only the second read is still out there.
+    await settle()
+    expect(shown()).toBe('pending')
+    second.release()
+    await settle()
+    expect(shown()).toBe(String(BOUNDARY))
     view.unmount()
   })
 
