@@ -758,6 +758,16 @@ it('AC-10b: warning is reduction-only, normalized/exact replay keeps original wa
     expect(exactReplay.body).toEqual(cut.body)
     expect(await f.effects()).toEqual(beforeReplay)
 
+    // A limit-only event cannot be replayed as its unchanged block-only shape under the same key.
+    const limitAsBlock = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: cutReason, blockStatus: 'active', displayReason: null },
+      cutKey,
+    )
+    expectRefusal(limitAsBlock, 409, 'CUSTOMER_REQUEST_CONFLICT')
+    expect(limitAsBlock.text).not.toContain(cutReason)
+    expect(await f.effects()).toEqual(beforeReplay)
+
     // Altered payload under the same key conflicts without changing state.
     const altered = await runPatch(
       f, f.policyCustomerId,
@@ -807,6 +817,30 @@ it('AC-10b: warning is reduction-only, normalized/exact replay keeps original wa
     expectNoSecret(cutReason)
     const events = await policyEvents(f, f.policyCustomerId)
     expect(events.map(event => event.version)).toEqual(['3', '2', '1'])
+
+    // Inverse: a block-only event retried as a limit matching its unchanged value is also a conflict.
+    const blockKey = crypto.randomUUID()
+    const blockReason = 'Private block reason-10b'
+    const blockOnly = await runPatch(
+      f, f.archiveCustomerId,
+      { expectedVersion: '0', reason: blockReason, blockStatus: 'full', displayReason: 'payment_review' },
+      blockKey,
+    )
+    expect(blockOnly.status).toBe(200)
+    expect(blockOnly.body).toEqual({
+      creditLimit: null, blockStatus: 'full', displayReason: 'payment_review', policyVersion: '1',
+    })
+    expect(blockOnly.text).not.toContain(blockReason)
+    const afterBlock = await f.effects()
+    const blockAsLimit = await runPatch(
+      f, f.archiveCustomerId,
+      { expectedVersion: '0', reason: blockReason, creditLimit: null },
+      blockKey,
+    )
+    expectRefusal(blockAsLimit, 409, 'CUSTOMER_REQUEST_CONFLICT')
+    expect(blockAsLimit.text).not.toContain(blockReason)
+    expect(await f.effects()).toEqual(afterBlock)
+    expectNoSecret(blockReason)
   } finally {
     await f.pg.close()
   }

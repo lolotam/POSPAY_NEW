@@ -1,0 +1,112 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { and, eq, isNull } from 'drizzle-orm'
+import { authWithCompany } from '@/lib/auth'
+import { requireAnyPermission } from '@/lib/auth/roles'
+import { withTenant } from '@/lib/db'
+import { customers, tenants } from '@/lib/db/schema'
+import { validateParams } from '@/lib/validation/helpers'
+import { idParamSchema } from '@/lib/validation/schemas/common'
+import { errorResponse } from '@/lib/errors/response'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { logError } from '@/lib/ai/error-logger'
+import { compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { companyExposure } from '@/lib/customers/credit-limit'
+import { CustomerError, customerRefusal, withNoStore } from '@/lib/customers/policy'
+
+function noStoreJson(body: Record<string, unknown>, status: number): NextResponse {
+  return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
+}
+
+/** Station 6.8 — GET /api/customers/[id]/credit-summary (031 T018, 035 T102 GET half).
+ *
+ * Contract anchors: api.md "POS projection" (the five Q5 fields) and the owner
+ * decision R6 in the plan v2 §6: access is an existing scoped customer-read
+ * authorization (`manageCustomers`) OR POS selling authorization
+ * (`createSales`) — real role permissions only, no new grant and no company
+ * screen, because a branch-scoped cashier at the register must see the
+ * company-wide figures. The projection is the safe allowlist:
+ * `status, creditLimit, totalOutstanding, availableAmount, displayReason,
+ * currency` — invoice debt D only (never holds, wallet or advances), exact
+ * scale-three strings, null for active unlimited credit and '0.000' usable
+ * under either block even with a null limit. The read fails closed on
+ * offline remainders with a consumed share or an incompatible currency
+ * (409 CREDIT_LIMIT_EXCEEDED) instead of silently summing them. Archived
+ * customers answer 404 CUSTOMER_REFERENCE_NOT_FOUND. POST preview is owned by
+ * the 031 T017/T102 slice and deliberately absent here.
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) return noStoreJson({ error: 'Unauthorized' }, 401)
+
+    const paramsParsed = validateParams(await params, idParamSchema, request)
+    if (!paramsParsed.success) return withNoStore(paramsParsed.response)
+    const { id } = paramsParsed.data
+    const tenantId = session.user.tenantId
+
+    // R6: the two existing access paths of the contract. The refusal keeps the
+    // conventional "Insufficient permissions" body and is marked private.
+    const accessError = requireAnyPermission(session, ['manageCustomers', 'createSales'])
+    if (accessError) {
+      return errorResponse(
+        request,
+        { error: 'Insufficient permissions' },
+        { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
+      )
+    }
+
+    return await withTenant(session, async (db) => {
+      const [tenant] = await db.select({ currency: tenants.currency })
+        .from(tenants).where(eq(tenants.id, tenantId))
+      const currency = tenant?.currency ?? 'KWD'
+
+      const [customer] = await db.select({
+        creditLimit: customers.creditLimit,
+        blockStatus: customers.blockStatus,
+        displayReason: customers.displayReason,
+      }).from(customers)
+        .where(and(
+          eq(customers.tenantId, tenantId),
+          eq(customers.id, id),
+          isNull(customers.archivedAt),
+        ))
+      if (!customer) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
+
+      const exposure = await companyExposure(db, { tenantId, customerId: id, currency })
+      if (exposure.offlineConsumed || exposure.incompatible) {
+        throw new CustomerError('CREDIT_LIMIT_EXCEEDED')
+      }
+      const exposureTotal = sumMoney([exposure.debt, exposure.offline, exposure.holds], currency)
+
+      let availableAmount: string | null
+      if (customer.blockStatus !== 'active') {
+        availableAmount = '0.000'
+      } else if (customer.creditLimit === null) {
+        availableAmount = null
+      } else {
+        availableAmount = compareMoney(customer.creditLimit, exposureTotal, currency) > 0
+          ? subMoney(customer.creditLimit, exposureTotal, currency)
+          : '0.000'
+      }
+
+      return NextResponse.json({
+        status: customer.blockStatus,
+        creditLimit: customer.creditLimit,
+        totalOutstanding: exposure.debt,
+        availableAmount,
+        displayReason: customer.displayReason ?? null,
+        currency,
+      }, { headers: { 'Cache-Control': 'private, no-store' } })
+    })
+  } catch (error) {
+    const refusal = customerRefusal(request, error)
+    if (refusal) return refusal
+    const scope = hierarchyErrorResponse(error)
+    if (scope) return withNoStore(scope)
+    logError('api/customers/[id]/credit-summary', error)
+    return noStoreJson({ error: 'Failed to load the customer credit summary' }, 500)
+  }
+}

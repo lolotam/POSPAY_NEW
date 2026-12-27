@@ -98,6 +98,7 @@ it.each(['device','customer','grant'])('releases only remaining credit on %s rem
         expect(res.status).toBe(409)
         expect(await res.json()).toMatchObject({code,issue:{code}})
         expect(await read()).toEqual([expect.objectContaining({state:'active',open:'3.875'})])
+        expect((await pg.query('select archived_at from customers where tenant_id=$1 and id=$2',[tenant,customerId])).rows).toEqual([{archived_at:null}])
       }
       // A generic dependency must not hide the more specific archive conflict.
       await pg.query("insert into vehicles(tenant_id,customer_id,make,model) values($1,$2,'Test','Buyer')",[tenant,customerId])
@@ -109,6 +110,16 @@ it.each(['device','customer','grant'])('releases only remaining credit on %s rem
         await pg.query('update restaurant_orders set customer_id=$3,status=$4 where tenant_id=$1 and id=$2',[tenant,f.a2.order.id,customerId,status])
         if(status!=='cancelled')await blocked('CUSTOMER_OPEN_ORDER')
       }
+      // Cancelled order + existing vehicle: an active offline allocation alone must block at 409
+      // CUSTOMER_OPEN_ORDER before the generic dependency 400, leaving customer and allocation intact.
+      await blocked('CUSTOMER_OPEN_ORDER')
+      expect((await pg.query('select archived_at from customers where tenant_id=$1 and id=$2',[tenant,customerId])).rows).toEqual([{archived_at:null}])
+      expect(await read()).toEqual([{state:'active',assigned_amount:'5.000',consumed_amount:'1.125',released_amount:'0.000',open:'3.875',archived_at:null,archived_by:null}])
+      // Release only the remaining exposure through the supported device revoke path.
+      const revoked=await call(revoke,{expectedGrantVersion:1,reason:'Decommissioned'},{deviceId})
+      expect(revoked.status).toBe(200)
+      expect(await read()).toEqual([{state:'released',assigned_amount:'5.000',consumed_amount:'1.125',released_amount:'3.875',open:'0.000',archived_at:expect.anything(),archived_by:cashier}])
+      // After release the old generic vehicle dependency contract is preserved (400).
       expect((await removeCustomer(request,{params:Promise.resolve({id:customerId})})).status).toBe(400)
       await pg.query('update vehicles set customer_id=null where tenant_id=$1 and customer_id=$2',[tenant,customerId])
       for(const status of ['scheduled','confirmed','arrived','completed','cancelled','no_show']) {
@@ -124,12 +135,14 @@ it.each(['device','customer','grant'])('releases only remaining credit on %s rem
         const typed=await removeCustomer(new NextRequest(request.url,{method:'DELETE',headers:{host:'kitchen-a.test','X-PosPay-Error-Contract':'1'}}),params)
         expect(typed.status).toBe(400)
         expect(await typed.json()).toMatchObject({issue:{code:'CUSTOMER_HAS_DEPENDENCIES',params:{dependencies:[{kind:'appointment',count:1}]}}})
-        expect(await read()).toEqual([expect.objectContaining({state:'active',open:'3.875'})])
+        expect(await read()).toEqual([{state:'released',assigned_amount:'5.000',consumed_amount:'1.125',released_amount:'3.875',open:'0.000',archived_at:expect.anything(),archived_by:cashier}])
         await pg.query('delete from service_appointments where tenant_id=$1 and id=$2',[tenant,appointment])
       }
       const res=await removeCustomer(request,{params:Promise.resolve({id:customerId})})
       expect(res.status).toBe(200)
       expect(await res.json()).toMatchObject({success:true,archived:true})
+      expect((await pg.query('select name,email,phone,archived_at,archived_by from customers where tenant_id=$1 and id=$2',[tenant,customerId])).rows)
+        .toEqual([{name:'Credit buyer',email:'buyer@test.example',phone:'55551234',archived_at:expect.anything(),archived_by:cashier}])
       const create=(phone:string,email:string)=>createCustomer(new NextRequest('https://kitchen-a.test/api/customers',{
         method:'POST',headers:{host:'kitchen-a.test','content-type':'application/json'},body:JSON.stringify({name:'New buyer',phone,email})}))
       const replacement=await create('55551234','buyer@test.example')

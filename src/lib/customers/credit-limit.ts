@@ -148,13 +148,15 @@ type Buyer = { tenantId: string; customerId: string; currency: string }
 /** R3-OFFLINE-RESERVATIONS. Writers hold the customer FOR UPDATE or FOR NO KEY UPDATE
  * through commit. Read-only snapshots hold FOR SHARE while checking eligibility.
  */
-export async function creditCapacity(db: TenantDb, {
-  tenantId, customerId, currency, limit, increase, mode, release, nextHold, sourceCurrency,
-}: Buyer & {
-  limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved';
-  release?: string; nextHold?: string; sourceCurrency?: string | null;
-}) {
-  const { reserved, held, posted } = await withScopeElevated(db as unknown as ScopeElevationClient, async () => {
+/** The ONE bounded company read behind `creditCapacity` and `companyExposure`:
+ * offline remainders O, both hold families H and posted debt D, each summed
+ * independently inside a single scope elevation. */
+async function readCompanyExposureTotals(db: TenantDb, tenantId: string, customerId: string, currency: string): Promise<{
+  posted: string
+  held: string
+  reserved: { amount: string; consumed: boolean | null; incompatible: boolean }
+}> {
+  return withScopeElevated(db as unknown as ScopeElevationClient, async () => {
     const [row] = await db.select({
       amount: sql<string>`coalesce(sum(${assignments.assignedAmount} - ${assignments.consumedAmount}
         - ${assignments.releasedAmount}), 0)::text`,
@@ -178,6 +180,15 @@ export async function creditCapacity(db: TenantDb, {
       reserved: { ...row, incompatible: row.incompatible || orders.invalid || work.invalid },
     }
   })
+}
+
+export async function creditCapacity(db: TenantDb, {
+  tenantId, customerId, currency, limit, increase, mode, release, nextHold, sourceCurrency,
+}: Buyer & {
+  limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved';
+  release?: string; nextHold?: string; sourceCurrency?: string | null;
+}) {
+  const { reserved, held, posted } = await readCompanyExposureTotals(db, tenantId, customerId, currency)
   const zero = roundMoney('0', currency)
   const hold = parseHoldTransition(currency, release, nextHold, sourceCurrency)
   if (!hold) return null
@@ -200,6 +211,32 @@ export async function creditCapacity(db: TenantDb, {
       breaksCreditLimit(baseExposure, projectedIncrease, limit, currency)) return null
   const remaining = compareMoney(limit, exposure, currency) > 0 ? subMoney(limit, exposure, currency) : zero
   return { ...totals, remaining }
+}
+
+/** Station 6.8 (031 T018): the plain D + O + H totals of one customer from the
+ * same ONE bounded company read that `creditCapacity` uses — no second
+ * elevation, no per-invoice queries, no writes. `offlineConsumed` and
+ * `incompatible` carry the validity diagnostics of the offline remainders so
+ * the summary and the PATCH warning fail closed instead of silently summing
+ * rows whose consumed share moved into debt or whose currency does not match
+ * the company. `creditCapacity` keeps its exact signatures and behavior. */
+export async function companyExposure(db: TenantDb, {
+  tenantId, customerId, currency,
+}: Buyer): Promise<{
+  debt: string
+  offline: string
+  holds: string
+  offlineConsumed: boolean
+  incompatible: boolean
+}> {
+  const { posted, held, reserved } = await readCompanyExposureTotals(db, tenantId, customerId, currency)
+  return {
+    debt: posted,
+    offline: roundMoney(reserved.amount, currency),
+    holds: held,
+    offlineConsumed: reserved.consumed ?? false,
+    incompatible: reserved.incompatible,
+  }
 }
 
 /** Caller holds UPDATE or NO KEY UPDATE on the customer before the invoice counter. */

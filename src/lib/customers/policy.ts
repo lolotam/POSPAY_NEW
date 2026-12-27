@@ -4,6 +4,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { isUomError } from '@/lib/uom/errors'
 import { errorResponse } from '@/lib/errors/response'
 import { isErrorCode } from '@/lib/errors/catalogue'
+import { compareMoney, compareMoneyExact } from '@/lib/money'
 
 const decisions = {
   ON_ACCOUNT_NEEDS_CUSTOMER:400, CREDIT_REASON_REQUIRED:400, INVALID_CUSTOMER_POLICY:400,
@@ -107,4 +108,143 @@ export async function requireCustomerAuthority(db:TenantDb, actor:Omit<FreshPerm
 export function policyView(p:{creditLimit:string|null;blockStatus:string;displayReason:string|null;policyVersion:string}) {
   const {creditLimit,blockStatus,displayReason,policyVersion} = p
   return {creditLimit,blockStatus,displayReason,policyVersion}
+}
+
+// Station 6.8 (031 T018 / 035 T083–T085): the pure policy-transition core.
+// The four-field snapshot domain is fixed by `customer_policy_valid` in the
+// immutable migration 0188: a decimal-string limit (or jsonb null for
+// unlimited), the two block codes, the two approved display codes and a
+// decimal-string version that steps by one per committed change.
+
+export type PolicyBlockStatus = 'active' | 'full' | 'credit_only'
+export type PolicyDisplayReason = 'contact_management' | 'payment_review' | null
+
+export type PolicySnapshot = {
+  creditLimit: string | null
+  blockStatus: PolicyBlockStatus
+  displayReason: PolicyDisplayReason
+  policyVersion: string
+}
+
+export type PolicyPatchInput = {
+  expectedVersion: string
+  reason: string
+  creditLimit?: string | null
+  blockStatus?: PolicyBlockStatus
+  displayReason?: Exclude<PolicyDisplayReason, null> | null
+}
+
+/** The stored limit text: at most 11 integer digits at scale three, exactly
+ * the domain `customer_policy_valid` accepts for the event snapshots. */
+export const POLICY_LIMIT_PATTERN = /^[0-9]{1,11}\.[0-9]{3}$/
+
+/** Builds the `before` snapshot from the locked customer row. The numeric
+ * column already arrives as the exact scale-three text of the company. */
+export function policySnapshotFrom(row: {
+  creditLimit: string | null
+  blockStatus: PolicyBlockStatus
+  displayReason: string | null
+  policyVersion: string
+}): PolicySnapshot {
+  return {
+    creditLimit: row.creditLimit,
+    blockStatus: row.blockStatus,
+    displayReason: row.displayReason ?? null,
+    policyVersion: String(row.policyVersion),
+  }
+}
+
+export function nextPolicyVersion(current: string): string {
+  return (BigInt(current) + 1n).toString()
+}
+
+/** The resulting snapshot of one validated patch. The schema already enforces
+ * the limit-XOR-block combination, so exactly one branch applies. */
+export function nextPolicySnapshot(before: PolicySnapshot, input: PolicyPatchInput): PolicySnapshot {
+  const policyVersion = nextPolicyVersion(before.policyVersion)
+  if (input.creditLimit !== undefined) {
+    return {
+      creditLimit: input.creditLimit,
+      blockStatus: before.blockStatus,
+      displayReason: before.displayReason,
+      policyVersion,
+    }
+  }
+  return {
+    creditLimit: before.creditLimit,
+    blockStatus: input.blockStatus as PolicyBlockStatus,
+    displayReason: (input.displayReason ?? null) as PolicyDisplayReason,
+    policyVersion,
+  }
+}
+
+/** True when the validated patch would not change any policy field. This is
+ * checked before the stale-version comparison on every fresh key (AC-10a,
+ * AC-14a): a no-op is 400 INVALID_CUSTOMER_POLICY even against an old version. */
+export function policyChangeIsNoOp(before: PolicySnapshot, input: PolicyPatchInput): boolean {
+  if (input.creditLimit !== undefined) {
+    if (input.creditLimit === null) return before.creditLimit === null
+    return before.creditLimit !== null && compareMoneyExact(input.creditLimit, before.creditLimit) === 0
+  }
+  return input.blockStatus === before.blockStatus &&
+    (input.displayReason ?? null) === before.displayReason
+}
+
+/** The durable replay binding of data-model.md `PolicyEvent.requestKey`: the
+ * stored event replays only when the target customer, the trimmed reason, the
+ * expected version pinned by its `before` snapshot and the requested resulting
+ * fields all match. Any mismatch is 409 CUSTOMER_REQUEST_CONFLICT, including a
+ * reused key aimed at another customer. */
+export function policyRequestMatchesEvent(
+  event: { customerId: string; reason: string; before: unknown; after: unknown },
+  input: PolicyPatchInput & { customerId: string },
+): boolean {
+  if (event.customerId !== input.customerId || event.reason !== input.reason) return false
+  const before = event.before as Partial<PolicySnapshot> | null
+  const after = event.after as Partial<PolicySnapshot> | null
+  if (!before || !after || typeof before.policyVersion !== 'string') return false
+  if (before.policyVersion !== input.expectedVersion) return false
+  // A retry must request the same change, even if the other policy fields
+  // already had the requested values. The writer rejects no-op events.
+  const changedLimit = before.creditLimit !== after.creditLimit
+  if (changedLimit !== (input.creditLimit !== undefined)) return false
+  if (input.creditLimit !== undefined) {
+    return 'creditLimit' in after && (after.creditLimit ?? null) === (input.creditLimit ?? null)
+  }
+  return 'blockStatus' in after && after.blockStatus === input.blockStatus &&
+    (after.displayReason ?? null) === (input.displayReason ?? null)
+}
+
+/** Reduction-only warning (api.md "Customer maintenance and quote"): only a
+ * successful limit REDUCTION below the current exposure warns once. A raise
+ * below exposure never warns and a clear to unlimited never warns. The
+ * application enforces this narrower predicate; the database allows the
+ * warning on any committed event, so replay stays exact without recomputing. */
+export function policyReductionWarns(
+  before: PolicySnapshot,
+  after: PolicySnapshot,
+  exposure: string,
+  currency: string,
+): boolean {
+  if (after.creditLimit === null) return false
+  const reduced = before.creditLimit === null ||
+    compareMoney(after.creditLimit, before.creditLimit, currency) < 0
+  if (!reduced) return false
+  return compareMoney(exposure, after.creditLimit, currency) > 0
+}
+
+/** The immutable stored 200 body of one event: the resulting policy plus the
+ * original warning or its absence. Replay returns this verbatim. */
+export function policyEventResponse(after: PolicySnapshot, warning: boolean):
+  PolicySnapshot & { warning?: string } {
+  if (!warning) return after
+  return { ...after, warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT' }
+}
+
+/** Marks a response as private, no-store. Every surface of this station
+ * carries company money aggregates or private reasons, so even the validation
+ * and scope refusals set the header explicitly. */
+export function withNoStore(response: NextResponse): NextResponse {
+  response.headers.set('Cache-Control', 'private, no-store')
+  return response
 }

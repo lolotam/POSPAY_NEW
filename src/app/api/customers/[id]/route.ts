@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { customers, vehicles, workOrders, sales, layaways, appointments, posProfiles, restaurantOrders, posOfflineDevices, posOfflineCreditAllocations } from '@/lib/db/schema'
-import { eq, and, ne, inArray, sql, asc, isNull } from 'drizzle-orm'
+import { customers, vehicles, workOrders, sales, layaways, appointments, posProfiles, restaurantOrders, posOfflineDevices, posOfflineCreditAllocations, salesOrders, customerTagLinks } from '@/lib/db/schema'
+import { eq, and, ne, inArray, sql, asc, isNull, or } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -224,7 +224,34 @@ export async function DELETE(
       // of the other branches, so it must not delete the customer at all.
       requireCompanyScreen(scopeOf(session!))
 
-      // Check for dependencies before deletion (RLS scopes all queries)
+      // Lock the affected enrollments before the customer. Recheck the set
+      // under the customer lock so a concurrent assignment cannot invert it.
+      // Every dependency count and every Station 6.8 guard runs AFTER the
+      // customer FOR UPDATE: an absent or archived row answers 404 before
+      // anything else is read or removed.
+      const allocations = posOfflineCreditAllocations
+      const owned = and(eq(allocations.tenantId, tenantId), eq(allocations.customerId, id))
+      const active = and(owned, eq(allocations.state, 'active'))
+      const devices = await db.select({ id: posOfflineDevices.id }).from(posOfflineDevices)
+        .where(and(eq(posOfflineDevices.tenantId, tenantId), inArray(posOfflineDevices.id,
+          db.select({ id: allocations.deviceId }).from(allocations).where(active))))
+        .orderBy(asc(posOfflineDevices.id)).for('no key update')
+      const customer = and(eq(customers.tenantId, tenantId), eq(customers.id, id), isNull(customers.archivedAt))
+      let liveAllocation: { id: string } | undefined
+      const [current] = await db.select({ id: customers.id, blockStatus: customers.blockStatus })
+        .from(customers).where(customer).for('update')
+      if (!current) {
+        // An absent or archived row is answered before any dependency read and
+        // before any link removal: a retry after an archive keeps the existing
+        // 404 CUSTOMER_NOT_FOUND and never touches the retained evidence.
+        return errorResponse(
+          request,
+          { error: 'Customer not found' },
+          { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' } }
+        )
+      }
+      // Station 1.9b dependency counts, now under the customer FOR UPDATE so
+      // the refusal evidence and the archive decision read one stable row.
       const dependencies: string[] = []
       // The kinds and the counts of the dependent records, so the display side
       // can render them without reading the English sentences of the body.
@@ -292,30 +319,64 @@ export async function DELETE(
         dependencies.push(`${customerSales.count} sale record(s)`)
         dependencyKinds.push({ kind: 'sale', count: customerSales.count })
       }
-
-      // Lock the affected enrollments before the customer. Recheck the set
-      // under the customer lock so a concurrent assignment cannot invert it.
-      const allocations = posOfflineCreditAllocations
-      const owned = and(eq(allocations.tenantId, tenantId), eq(allocations.customerId, id))
-      const active = and(owned, eq(allocations.state, 'active'))
-      const devices = await db.select({ id: posOfflineDevices.id }).from(posOfflineDevices)
-        .where(and(eq(posOfflineDevices.tenantId, tenantId), inArray(posOfflineDevices.id,
-          db.select({ id: allocations.deviceId }).from(allocations).where(active))))
-        .orderBy(asc(posOfflineDevices.id)).for('no key update')
-      const customer = and(eq(customers.tenantId, tenantId), eq(customers.id, id), isNull(customers.archivedAt))
-      const [current] = await db.select({ id: customers.id }).from(customers).where(customer).for('update')
-      if (current) {
-        const [bookings] = await db.select({ count: sql<number>`count(*)::int` }).from(serviceAppointments)
-          .where(and(eq(serviceAppointments.tenantId, tenantId), eq(serviceAppointments.customerId, id)))
-        if (bookings.count) {
-          dependencies.push(`${bookings.count} service appointment(s)`)
-          const appointment = dependencyKinds.find(dependency => dependency.kind === 'appointment')
-          if (appointment) appointment.count += bookings.count
-          else dependencyKinds.push({ kind: 'appointment', count: bookings.count })
-        }
+      if (current.blockStatus && current.blockStatus !== 'active') {
+        // Station 6.8 (031 T018): a blocked customer refuses the deletion at
+        // any debt level, ahead of every commitment and dependency check.
+        return errorResponse(request,
+          { code: 'CUSTOMER_POLICY_ACTIVE', error: 'Lift the customer credit block before deleting this customer.' },
+          { status: 409, issue: { code: 'CUSTOMER_POLICY_ACTIVE' },
+            headers: { 'Cache-Control': 'private, no-store' } })
       }
+      const [openOrder] = await db.select({ id: salesOrders.id }).from(salesOrders)
+        .where(and(eq(salesOrders.tenantId, tenantId), eq(salesOrders.customerId, id),
+          or(inArray(salesOrders.status, ['confirmed', 'partially_fulfilled']),
+            sql`${salesOrders.creditHeld} > 0`)))
+        .limit(1)
+      const [openWork] = await db.select({ id: workOrders.id }).from(workOrders)
+        .where(and(eq(workOrders.tenantId, tenantId), eq(workOrders.customerId, id),
+          or(inArray(workOrders.status, ['confirmed', 'in_progress']),
+            sql`${workOrders.creditHeld} > 0`,
+            and(eq(workOrders.status, 'completed'), isNull(workOrders.saleId)))))
+        .limit(1)
+      if (openOrder || openWork) {
+        return errorResponse(request,
+          { code: 'CUSTOMER_OPEN_ORDER', error: 'Complete or cancel the open commitments before deleting this customer.' },
+          { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' },
+            headers: { 'Cache-Control': 'private, no-store' } })
+      }
+      const [liveAllocationRow] = await db.select({ id: posOfflineCreditAllocations.id })
+        .from(posOfflineCreditAllocations)
+        .where(and(eq(posOfflineCreditAllocations.tenantId, tenantId),
+          eq(posOfflineCreditAllocations.customerId, id),
+          eq(posOfflineCreditAllocations.state, 'active')))
+        .limit(1)
+      liveAllocation = liveAllocationRow
+      const [bookings] = await db.select({ count: sql<number>`count(*)::int` }).from(serviceAppointments)
+        .where(and(eq(serviceAppointments.tenantId, tenantId), eq(serviceAppointments.customerId, id)))
+      if (bookings.count) {
+        dependencies.push(`${bookings.count} service appointment(s)`)
+        const appointment = dependencyKinds.find(dependency => dependency.kind === 'appointment')
+        if (appointment) appointment.count += bookings.count
+        else dependencyKinds.push({ kind: 'appointment', count: bookings.count })
+      }
+      // Retained evidence extends the archival eligibility beyond the offline
+      // allocations: policy events and tag links also forbid a physical delete
+      // (critique finding 19 — the event foreign keys have no cascade), and the
+      // tag links are removed atomically on archive and before any delete.
+      const [retained] = await db.select({
+        events: sql<number>`(select count(*)::int from customer_policy_events
+          where tenant_id = ${tenantId} and customer_id = ${id})`,
+        links: sql<number>`(select count(*)::int from customer_tag_links
+          where tenant_id = ${tenantId} and customer_id = ${id})`,
+      }).from(customers)
+        .where(and(eq(customers.tenantId, tenantId), eq(customers.id, id)))
+        .limit(1)
       const [history] = await db.select({ id: allocations.id }).from(allocations).where(owned).limit(1)
-      if (current && history) {
+      const hasRetained = Boolean(history) ||
+        (retained?.events ?? 0) > 0 || (retained?.links ?? 0) > 0
+      const unlinkTags = () => db.delete(customerTagLinks)
+        .where(and(eq(customerTagLinks.tenantId, tenantId), eq(customerTagLinks.customerId, id)))
+      if (hasRetained) {
         // Company scope covers every branch. Read dependencies without taking
         // order locks after the customer (order writers take the opposite path).
         const [profile] = await db.select({ id: posProfiles.id }).from(posProfiles)
@@ -335,6 +396,17 @@ export async function DELETE(
         }
       }
 
+      // Station 6.8 (031 T018, plan §3 file 10 precedence): the live offline
+      // allocation exposure refuses BEFORE the generic dependency refusal, so
+      // an allocation-only customer answers 409 CUSTOMER_OPEN_ORDER while the
+      // specific POS-default / restaurant conflicts above keep winning over it.
+      if (liveAllocation) {
+        return errorResponse(request,
+          { code: 'CUSTOMER_OPEN_ORDER', error: 'Reconcile or release the offline credit allocation before deleting this customer.' },
+          { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' },
+            headers: { 'Cache-Control': 'private, no-store' } })
+      }
+
       // If there are dependencies, prevent deletion
       if (dependencies.length > 0) {
         return errorResponse(
@@ -350,16 +422,20 @@ export async function DELETE(
         )
       }
 
-      if (current && history) {
+      if (hasRetained) {
         const locked = new Set(devices.map(device => device.id))
         const live = await db.select({ id: allocations.deviceId }).from(allocations).where(active)
         if (live.some(device => !locked.has(device.id))) {
           return NextResponse.json({ error: 'CREDIT_ASSIGNMENT_CHANGED' }, { status: 409 })
         }
+        // Tag links are evidence on the customer, not on the vocabulary: they
+        // are removed atomically here while the tag rows themselves survive.
+        await unlinkTags()
         await db.update(customers).set({ archivedAt: new Date(), archivedBy: session!.user.id }).where(customer)
         logAndBroadcast(tenantId, 'customer', 'deleted', id)
         return NextResponse.json({ success: true, archived: true })
       }
+      await unlinkTags()
       const [deleted] = await db.delete(customers).where(customer).returning()
 
       if (!deleted) {
