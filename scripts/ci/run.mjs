@@ -18,7 +18,27 @@ function plan(paths, index) {
     related[p] = list('--findRelatedTests', p);
     if (test(p) && !related[p].includes(p)) return null;
   }
-  return select(paths, all, related, index);
+  const suites = select(paths, all, related, index);
+  // Fall back before exceeding the Windows command-line limit.
+  if (suites && suites.join(' ').length > 28000) return null;
+  return suites;
+}
+
+// These are existing opt-in environments, not passes in the standard Jest profile.
+function unexpectedSkip(result) {
+  const p = normalize(result.name);
+  if (p.endsWith('.pg.test.ts')) return false;
+  return result.assertionResults.some(({ status, title, ancestorTitles }) => {
+    if (status !== 'pending' && status !== 'skipped') return false;
+    if (p === 'src/components/print/__tests__/receipt-widths.test.tsx')
+      return !ancestorTitles.includes('thermal printable bounds in Chromium (T037/T080)') ||
+        !/^fits every signed and fractional amount on thermal_(58|80)mm in (ar|en)$/.test(title);
+    if (p === 'src/app/api/__tests__/restaurant-bill-split.pglite.test.ts')
+      return title !== '100 measured requests per operation and maximum mode';
+    if (p === 'src/app/api/__tests__/restaurant-delivery-quote-performance.pglite.test.ts')
+      return !/^measures \d+ warm-ups and \d+ sequential quotes when \w+=1$/.test(title);
+    return true;
+  });
 }
 
 function run(suites, args, index, paths) {
@@ -34,7 +54,10 @@ function run(suites, args, index, paths) {
   const failed = results.testResults.filter(t => t.status === 'failed').map(t => normalize(t.name));
   const skipped = results.testResults.filter(t => t.status === 'skipped').map(t => normalize(t.name));
   // Real PG has its own environment gate. It never counts as PGlite coverage.
-  const unexpected = skipped.filter(t => !t.endsWith('.pg.test.ts') || paths.includes(t));
+  const unexpected = [...new Set([
+    ...skipped.filter(t => !t.endsWith('.pg.test.ts') || paths.includes(t)),
+    ...results.testResults.filter(unexpectedSkip).map(t => normalize(t.name)),
+  ])];
   const faults = [...missing, ...failed, ...unexpected];
   const report = {
     sha: process.env.GITHUB_SHA, expected: suites.length, discovered: actual.size,
@@ -44,6 +67,7 @@ function run(suites, args, index, paths) {
       const packages = index.testFiles[suite]?.packages || [];
       const modules = [...new Set(packages.map(id => index.workPackages[id]?.module).filter(Boolean))];
       const agents = [...new Set(packages.map(id =>
+        ['PROV', 'PERF', 'AI'].includes(id) ? 'PM' :
         ['UOFF', 'LEDGER', 'FIFO', 'PROD', 'VAR', 'PLAT', 'QR'].includes(id) ? 'Agent 1' : 'Agent 2'))];
       return { suite, modules, packages, owners: agents.length ? agents : ['PM'] };
     }),
@@ -70,4 +94,4 @@ if (import.meta.main) {
   }
 }
 
-export { plan, run };
+export { plan, run, unexpectedSkip };

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const doc = p => /^(?:(?:docs|agents|specs)\/.*|[^/]+)\.md$/.test(p);
 const test = p => /^src\/.+\.test\.tsx?$/.test(p);
 const locale = p => /^messages\/(ar|en)\/[\w-]+\.json$/.test(p);
-const sensitivePath = /auth|permission|tenant|branch|access|security|session|token|billing|payment|refund|checkout|money|currency|price|tax|invoice|credit|accounting|stock|inventory|ledger|costing|payroll|transaction|migration|idempot|offline|client-ip|error-reporter|write-scopes|held-sales|cache|worker|\/(?:pos|sales|db|uom|rbac|websocket|providers|ui|shared|api|http|validation|security|config|server|middleware|jobs|queue|session|audit|auth)\//i;
+const sensitivePath = /auth|permission|tenant|branch|access|security|session|token|billing|payment|refund|checkout|money|currency|price|tax|invoice|credit|accounting|stock|inventory|ledger|costing|payroll|transaction|migration|idempot|offline|client-ip|error-reporter|write-scopes|held-sales|cache|worker|\/(?:pos|sales|db|uom|rbac|websocket|providers|ui|shared|api|http|sys-control|validation|security|config|server|middleware|jobs|queue|session|audit|auth)\//i;
 const sensitiveCode = /auth|permission|tenant|companyId|branchId|branchScope|requireBranch|@Require|session|acl\b|security|password|cookie|secret|payment|amount|money|currency|kwd|price|refund|stock|inventory|ledger|decimal|transaction|idempot|drizzle|\b(?:db|tx|sql)\b|use server|dangerouslySetInnerHTML|(?:import|require)\s*\(\s*[^'"\s]/i;
 
 function classify(changes) {
@@ -23,6 +23,18 @@ function classify(changes) {
   return level;
 }
 
+// Empty metadata isn't proof of safety. Allow only bounded UI or pure helper surfaces.
+// Namespace ownership includes business consumers; changing copy does not edit their code.
+const ordinary = new Set('ATT LEAVE SALQA RESTQA STOREQA SALON BOOK CAT QR REST WEB DISPLAY KDS STATION LANG LAY HR AUTO DEAL CUS DEL SUP'.split(' '));
+function bounded(p, source) {
+  if (!source?.packages?.length || !Array.isArray(source.boundaries) ||
+      source.boundaries.some(b => b !== 'Presentation')) return false;
+  if (locale(p)) return source.boundaries.includes('Presentation');
+  if (sensitivePath.test(p) || !source.packages.every(id => ordinary.has(id))) return false;
+  return /^src\/(?:components|app)\//.test(p) ||
+    (p.startsWith('src/lib/utils/') && source.shared === false);
+}
+
 function select(paths, all, related, registry) {
   const discovered = new Set(all);
   const selected = new Set();
@@ -36,7 +48,7 @@ function select(paths, all, related, registry) {
     const consumers = (related[p] || []).filter(t => discovered.has(t));
     if (!consumers.some(t => !t.endsWith('.pg.test.ts'))) return null;
     const source = registry.sourceFiles[p];
-    if (!source?.packages?.length || source.boundaries?.some(b => b !== 'Presentation')) return null;
+    if (!bounded(p, source)) return null;
     consumers.forEach(t => selected.add(t));
     for (const id of source.packages) {
       const suites = registry.workPackages[id]?.testPaths;
@@ -52,7 +64,11 @@ function select(paths, all, related, registry) {
   }
   if (!selected.size) return null;
   // File-reading contracts are invisible to Jest's import graph.
+  const ui = paths.some(p => /^src\/(?:components|app)\/.*\.tsx$/.test(p) && !test(p));
+  const landing = paths.some(p => /^src\/(?:components\/landing|app\/\(landing\))\//.test(p));
   for (const t of all) {
+    if (ui && t === 'src/i18n/__tests__/hardcoded-strings.test.ts') selected.add(t);
+    if (landing && t === 'src/components/landing/__tests__/no-upstream-branding.test.ts') selected.add(t);
     if (/^src\/__tests__\/.*(?:ratchet|inventory|rls-coverage|plan-price|jurisdiction-copy|billing-copy|bundle|migrations-integrity)\.test\.tsx?$|\/broadcast-call-sites\.test\.ts$/.test(t)) selected.add(t);
     if (paths.some(locale) && /^src\/i18n\/__tests__\/(?:messages|plural-messages|registry)\.test\.ts$/.test(t)) selected.add(t);
   }
@@ -98,7 +114,7 @@ if (import.meta.main) {
   } else {
     const plan = GITHUB_EVENT_NAME === 'pull_request' ? diff(BASE, GITHUB_SHA) : { level: 'full', paths: [] };
     output('level', plan.level);
-    output('markdown', plan.paths.some(doc));
+    output('audit', plan.level === 'full' || plan.paths.some(p => doc(p) || /^(docs|\.claude|\.agents|\.specify)\//.test(p)));
   }
 }
 
