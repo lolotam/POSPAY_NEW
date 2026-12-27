@@ -159,6 +159,14 @@ export function DeliveryPlatformSettings() {
     setLoading(false)
   }, [])
 
+  // Check the request generation first so an older denial cannot clear a newer session.
+  const clearIfDenied = useCallback((response: Response) => {
+    if (response.status !== 401 && response.status !== 403) return false
+    clearCatalogue()
+    setReadFailed(true)
+    return true
+  }, [clearCatalogue])
+
   const reload = useCallback(async (context?: RealtimeRefreshContext) => {
     if (!configureRef.current) return
     const polling = context?.source === 'poll'
@@ -177,12 +185,8 @@ export function DeliveryPlatformSettings() {
     const canApply = () => current() && (!polling || (poll === pollRef.current && !startedDirty && !surfaceDirtyRef.current))
     try {
       const response = await fetch('/api/restaurant/delivery-platforms', { cache: 'no-store' })
-      if (!current()) return
-      if (response.status === 401 || response.status === 403) {
-        clearCatalogue()
-        setReadFailed(true)
-        return
-      }
+      if (!current() || (polling && poll !== pollRef.current)) return
+      if (clearIfDenied(response)) return
       if (!canApply()) return
       if (!response.ok) {
         setReadFailed(true)
@@ -200,7 +204,7 @@ export function DeliveryPlatformSettings() {
         setLoading(false)
       }
     }
-  }, [applyCatalogue, clearCatalogue])
+  }, [applyCatalogue, clearCatalogue, clearIfDenied])
 
   // Realtime refresh: a change of the company settings asks for the
   // catalogue again (the forced path above, never a guarded no-op).
@@ -303,6 +307,7 @@ export function DeliveryPlatformSettings() {
       // The capability or a newer reload moved while the create was on its
       // way: the answer is dropped whole, before or after the body is read.
       if (!configureRef.current || generation !== loadGenRef.current) return
+      if (clearIfDenied(response)) return
       if (response.ok) {
         const created = await response.json() as PlatformState
         if (!configureRef.current || generation !== loadGenRef.current) return
@@ -366,6 +371,7 @@ export function DeliveryPlatformSettings() {
       // way: the answer — success, 409, error — is dropped whole, before or
       // after the body is read.
       if (!configureRef.current || generation !== loadGenRef.current) return
+      if (clearIfDenied(response)) return
       if (response.ok) {
         const accepted = await response.json() as PlatformState
         if (!configureRef.current || generation !== loadGenRef.current) return

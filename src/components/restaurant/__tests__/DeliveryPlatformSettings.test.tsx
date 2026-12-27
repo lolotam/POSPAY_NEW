@@ -959,6 +959,316 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
   })
 
+  it('clears commercial rows and draft immediately when a current save is denied and offers retry', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    let gets = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return jsonResponse({ error: 'Forbidden' }, 403)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const input = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(input, { target: { value: '99.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed|unavailable/i)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('99.00')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save Talabat' })).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      false,
+      expect.any(String),
+    ))
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    const refreshed = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(refreshed).toHaveValue('27.00')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('clears commercial rows and create draft immediately when a current create is denied and offers retry', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    let gets = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms' && init?.method === 'POST') {
+        return jsonResponse({ error: 'Unauthorized' }, 401)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const createInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((element) => (element as HTMLInputElement).value === '')
+    expect(createInput).toBeTruthy()
+    fireEvent.input(createInput!, { target: { value: 'Careem' } })
+    await user.click(screen.getByRole('button', { name: 'Add platform' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed|unavailable/i)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save Talabat' })).toBeNull()
+    const remainingNames = screen.getAllByRole('textbox', { name: 'Platform name' })
+    expect(remainingNames).toHaveLength(1)
+    expect(remainingNames[0]).toHaveValue('')
+    expect(screen.queryByDisplayValue('Careem')).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      false,
+      expect.any(String),
+    ))
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    const refreshed = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(refreshed).toHaveValue('27.00')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('does not let a stale save denial purge data refreshed after its reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const stalePut = deferred<Response>()
+    let gets = 0
+    let puts = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        puts += 1
+        return stalePut.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const input = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(input, { target: { value: '99.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    await waitFor(() => expect(puts).toBe(1))
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    const refreshed = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(refreshed).toHaveValue('27.00')
+
+    await act(async () => {
+      stalePut.resolve(jsonResponse({ error: 'Forbidden' }, 403))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const current = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(current).toHaveValue('27.00')
+    expect(current).not.toBeDisabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+  })
+
+  it('does not let a stale create denial purge data refreshed after its reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const stalePost = deferred<Response>()
+    let gets = 0
+    let posts = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms' && init?.method === 'POST') {
+        posts += 1
+        return stalePost.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const createInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((element) => (element as HTMLInputElement).value === '')
+    expect(createInput).toBeTruthy()
+    fireEvent.input(createInput!, { target: { value: 'Careem' } })
+    await user.click(screen.getByRole('button', { name: 'Add platform' }))
+    await waitFor(() => expect(posts).toBe(1))
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    const refreshed = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(refreshed).toHaveValue('27.00')
+
+    await act(async () => {
+      stalePost.resolve(jsonResponse({ error: 'Forbidden' }, 403))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const current = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(current).toHaveValue('27.00')
+    expect(current).not.toBeDisabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save Careem' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+  })
+
+  it('purges dirty edits and conflict locks when a background poll receives 401 or 403', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    let gets = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        if (gets === 2) return jsonResponse({ error: 'Forbidden' }, 403)
+        if (gets === 4) return jsonResponse({ error: 'Unauthorized' }, 401)
+        return jsonResponse(CATALOGUE)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return jsonResponse({ error: 'Stale revision', code: 'CONFLICT' }, 409)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(initial, { target: { value: '99.00' } })
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'poll', fresh: false, since: Date.now() })
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed|unavailable/i)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('99.00')).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      false,
+      expect.any(String),
+    ))
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    const reloaded = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(reloaded).toHaveValue('20.00')
+    fireEvent.input(reloaded, { target: { value: '21.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed|conflict|another user/i)
+    await waitFor(() => expect(screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toBeDisabled())
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'poll', fresh: false, since: Date.now() })
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed|unavailable/i)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('21.00')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Reload/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save Talabat' })).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      false,
+      expect.any(String),
+    ))
+  })
+
+  it('does not let a poll that started clean overwrite a later successful save', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const pollResponse = deferred<Response>()
+    let gets = 0
+    let puts = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        if (gets === 1) return jsonResponse(CATALOGUE)
+        if (gets === 2) return pollResponse.promise
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        puts += 1
+        return jsonResponse({
+          ...TALABAT,
+          revision: 2,
+          branches: [
+            { ...TALABAT.branches[0], revision: 2, commissionPercent: '28.00' },
+            TALABAT.branches[1],
+          ],
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(initial).toHaveValue('20.00')
+
+    await act(async () => {
+      void mockRealtime.refresh?.({ source: 'poll', fresh: false, since: Date.now() })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(gets).toBe(2))
+
+    fireEvent.input(initial, { target: { value: '28.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    await waitFor(() => expect(puts).toBe(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled())
+    expect(screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toHaveValue('28.00')
+
+    await act(async () => {
+      pollResponse.resolve(jsonResponse(refreshedCatalogue()))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const current = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(current).toHaveValue('28.00')
+    expect(screen.queryByDisplayValue('27.00')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+  })
+
   it('disables a branch through the switch and saves the disabled state', async () => {
     const user = userEvent.setup()
     mockAccess = FULL_ACCESS

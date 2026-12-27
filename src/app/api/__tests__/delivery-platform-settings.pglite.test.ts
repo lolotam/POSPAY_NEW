@@ -1852,6 +1852,75 @@ describe('delivery platform owner settings routes (T014)', () => {
       .filter((row) => row.entity_type === 'accounting_settings').length).toBe(auditsBefore)
   })
 
+  it('keeps a non-restaurant early manageAccounting denial generic without platform code or body read', async () => {
+    const initialClearing = await clearingAccountId(f.a.tenantId)
+    const [settingsBefore] = (await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows
+    const auditsBefore = (await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length
+
+    await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])
+    try {
+      actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' }, { businessType: 'retail' })
+      const request = jsonRequest('/api/accounting/settings', 'PUT', {
+        platformClearingAccountId: f.a.accounts.receivable,
+      })
+      const response = await PUTAccountingSettings(request)
+      expect(response.status).toBe(403)
+      const body = await response.json() as Record<string, unknown>
+      expect(body).toMatchObject({ error: 'Insufficient permissions' })
+      expect(body).not.toHaveProperty('code')
+      expect(JSON.stringify(body)).not.toContain('PLATFORM_SETTINGS_FORBIDDEN')
+      expect(request.bodyUsed).toBe(false)
+    } finally {
+      await pg.query("update tenants set business_type='restaurant' where id=$1", [f.a.tenantId])
+    }
+
+    expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
+    expect((await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows).toEqual([{ auto_post_sales: settingsBefore.auto_post_sales }])
+    expect((await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length).toBe(auditsBefore)
+  })
+
+  it('passes through 503 for unreadable non-owner restaurant overrides before reading the body', async () => {
+    const initialClearing = await clearingAccountId(f.a.tenantId)
+    const [settingsBefore] = (await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows
+    const auditsBefore = (await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length
+
+    actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })
+    invalidatePermissionCache(f.a.tenantId)
+    try {
+      const request = jsonRequest('/api/accounting/settings', 'PUT', {
+        platformClearingAccountId: f.a.accounts.receivable,
+      })
+      const response = await PUTAccountingSettings(request)
+      expect(response.status).toBe(503)
+      const body = await response.json() as Record<string, unknown>
+      expect(body).toEqual({ error: 'Permissions are temporarily unavailable' })
+      expect(body).not.toHaveProperty('code')
+      expect(request.bodyUsed).toBe(false)
+    } finally {
+      await refreshPermissions(f.a.tenantId)
+    }
+
+    expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
+    expect((await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows).toEqual([{ auto_post_sales: settingsBefore.auto_post_sales }])
+    expect((await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length).toBe(auditsBefore)
+  })
+
   it('authorizes a raw platform clearing field before accounting schema validation and locks', async () => {
     const mapping = await clearingAccountId(f.a.tenantId)
     const audits = async () =>
