@@ -24,6 +24,7 @@ import { buildSupervisedWorkerEnv } from '../../../../scripts/qa/restaurant-pg18
 import {
   SupervisedRuntimeError,
   createSupervisedPgPool,
+  hasSupervisedEnvMarkers,
   isAllowedPg18Suite,
   resolveSupervisedSuiteContext,
   runSuiteLocalAdminHook,
@@ -213,6 +214,7 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
       const workerEnv = makeWorkerEnv(lease)
       const context = resolveSupervisedSuiteContext(workerEnv, { now: () => BASE_NOW_MS })
 
+      expect(hasSupervisedEnvMarkers(workerEnv)).toBe(true)
       expect(Object.isFrozen(context)).toBe(true)
       expect(Object.isFrozen(context.lease)).toBe(true)
       expect(context.supervised).toBe(true)
@@ -248,14 +250,20 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
 
       expect(fake.suiteQueries).toHaveLength(0)
       const client = await handle.pool.connect()
+      expect(fake.observeHostIdentity).toHaveBeenCalledTimes(1)
       expect(fake.identityQueries).toHaveLength(1)
       const result = await client.query<{ ok: number }>('SELECT 1 AS ok')
       expect(result.rows).toEqual([{ ok: 1 }])
       expect(fake.suiteQueries).toEqual([{ sql: 'SELECT 1 AS ok', values: undefined }])
 
       client.release()
+      const direct = await handle.pool.query<{ ok: number }>('SELECT 1 AS ok')
+      expect(direct.rows).toEqual([{ ok: 1 }])
+      expect(fake.identityQueries).toHaveLength(2)
+      expect(fake.observeHostIdentity).toHaveBeenCalledTimes(2)
+      expect(fake.suiteQueries).toHaveLength(2)
       await handle.end()
-      expect(fake.releaseCalls).toEqual([undefined])
+      expect(fake.releaseCalls).toEqual([undefined, undefined])
       expect(fake.rawPoolEnd).toHaveBeenCalledTimes(1)
     })
 
@@ -305,10 +313,37 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
         expect(fake.identityQueries).toHaveLength(1)
         expect(fake.suiteQueries).toHaveLength(0)
         expect(fake.releaseCalls).toEqual([true])
+        await expect(handle.pool.query('SELECT 1 AS ok')).rejects.toThrow('Verified pool is closed; refusing handoff')
+        expect(fake.connect).toHaveBeenCalledTimes(1)
+        expect(fake.suiteQueries).toHaveLength(0)
         await handle.end()
         expect(fake.rawPoolEnd).toHaveBeenCalledTimes(1)
       },
     )
+
+    it('refuses another allowed suite before constructing the service-charge pool', () => {
+      const lease = makeLease()
+      const workerEnv = buildSupervisedWorkerEnv({
+        baseEnv: {},
+        suite: 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts',
+        lease,
+        leaseExpiresAt: FUTURE_EXPIRY_ISO,
+        tz: 'UTC',
+      })
+      const fake = makeFakeRawPool(identityRowFromLease(lease), hostIdentityFromLease(lease))
+      const error = catchSupervisedRuntimeError(() =>
+        createSupervisedPgPool({
+          env: workerEnv,
+          expectedSuite: SERVICE_CHARGE_SUITE,
+          now: () => BASE_NOW_MS,
+          createPool: fake.createPool,
+          observeHostIdentity: fake.observeHostIdentity,
+        }),
+      )
+      expect(error.code).toBe('UNLISTED_SUITE_REJECTED')
+      expect(fake.createPool).not.toHaveBeenCalled()
+      expect(fake.observeHostIdentity).not.toHaveBeenCalled()
+    })
 
     it('closes admission with no pool construction and no admin hook when the lease expires during the CLI→worker handoff', async () => {
       const workerEnv = makeWorkerEnv()
@@ -330,10 +365,10 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
       const hook = jest.fn(async () => 'must-never-run')
       await expect(
         runSuiteLocalAdminHook(workerEnv, 'create_database', hook, { now: () => expiryMs }),
-      ).rejects.toMatchObject({ code: 'SUPERVISED_LEASE_EXPIRED' })
+      ).rejects.toMatchObject({ name: 'SupervisedRuntimeError', code: 'SUPERVISED_LEASE_EXPIRED' })
       await expect(
         runSuiteLocalAdminHook(workerEnv, 'drop_database', hook, { now: () => expiryMs }),
-      ).rejects.toMatchObject({ code: 'SUPERVISED_LEASE_EXPIRED' })
+      ).rejects.toMatchObject({ name: 'SupervisedRuntimeError', code: 'SUPERVISED_LEASE_EXPIRED' })
       expect(hook).not.toHaveBeenCalled()
     })
   })
