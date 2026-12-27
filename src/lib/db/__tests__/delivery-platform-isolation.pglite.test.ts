@@ -305,6 +305,16 @@ describe('migration 0192 delivery platform RLS, grants, and composite FK isolati
           [f.a.tenantId, f.a2.branchId, f.a.roles.cashier.id],
         )
       ).rows[0].id
+      const unbilledOrderA2Id = await insertPlatformOrderRow(pg, {
+        tenantId: f.a.tenantId,
+        branchId: f.a2.branchId,
+        orderNo: 'RO-ISO-A2-UNBILLED',
+        platformId: catalog.platforms.aTalabat.id,
+        platformReference: 'TB-008452',
+        platformNameSnapshot: 'Talabat',
+        commissionBps: 2250,
+        createdBy: f.a.roles.cashier.id,
+      })
       const refundA2 = await insertPlatformRefundSale(pg, {
         tenantId: f.a.tenantId,
         branchId: f.a2.branchId,
@@ -501,6 +511,8 @@ describe('migration 0192 delivery platform RLS, grants, and composite FK isolati
       expect(wasteA2Reason).toBe('Platform A2 waste')
 
       // Cross-branch source-kind isolation under branch-limited app_user (Sol R2 P1 #3).
+      // Target the unbilled A2 platform order so sale_live_order (23505) does not pre-empt
+      // the deferred sales_order_platform_source_fk (23503).
       await expect(
         pg.query(
           `insert into sales
@@ -511,9 +523,9 @@ describe('migration 0192 delivery platform RLS, grants, and composite FK isolati
            values
              ($1, $2, 'INV-ORD-A1-ON-PLAT-A2', 'completed', false, null,
               '10.000', '0.000', '0.500', '10.500', '10.500', 'cash',
-              $3, 'RO-ISO-A2', 'delivery',
+              $3, 'RO-ISO-A2-UNBILLED', 'delivery',
               null, $4)`,
-          [f.a.tenantId, f.a1.branchId, finA2.orderId, f.a.roles.cashier.id],
+          [f.a.tenantId, f.a1.branchId, unbilledOrderA2Id, f.a.roles.cashier.id],
         ),
       ).rejects.toMatchObject({ code: '23503', constraint: 'sales_order_platform_source_fk' })
 

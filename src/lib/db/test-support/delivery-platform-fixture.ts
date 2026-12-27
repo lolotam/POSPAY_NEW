@@ -351,7 +351,7 @@ export async function seedDeliveryPlatformFixture(
 
       await query(
         `insert into warehouse_stock (tenant_id, warehouse_id, item_id, current_stock, min_stock)
-         values ($1, $2, $3, '50.000', '0'), ($1, $2, $4, '50.000', '0')`,
+         values ($1, $2, $3, '40.000', '0'), ($1, $2, $4, '40.000', '0')`,
         [tenantId, warehouseId, burger.id, fries.id],
       )
 

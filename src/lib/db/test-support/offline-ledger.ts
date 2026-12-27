@@ -31,20 +31,29 @@ export async function ledger(f: { pg: PGlite; a: { tenantId: string } }, enabled
     .insert(schema.chartOfAccounts)
     .values(accounts.map((account) => ({ ...account, tenantId: TENANT_ID, currency })))
 
-  await testDb.insert(schema.accountingSettings).values({
-    id: LEDGER.settingsId,
-    tenantId: TENANT_ID,
-    defaultReceivableAccountId: receivable,
-    defaultStockAccountId:stock,
-    defaultCOGSAccountId:cogs,
-    defaultIncomeAccountId: income,
-    defaultCashAccountId: cash,
-    defaultPayableAccountId: payable,
-    defaultAdvanceReceivedAccountId: advance,
-    defaultGiftCardLiabilityAccountId: giftCard,
-    defaultCashOverShortAccountId: cashOverShort,
-    currentFiscalYearId: LEDGER.fiscalYearId,
-    autoPostSales: enabled,
-  })
+  await f.pg.query(
+    `insert into accounting_settings
+       (id, tenant_id, default_receivable_account_id, default_stock_account_id,
+        default_cogs_account_id, default_income_account_id, default_cash_account_id,
+        default_payable_account_id, default_advance_received_account_id,
+        default_gift_card_liability_account_id, default_cash_over_short_account_id,
+        current_fiscal_year_id, auto_post_sales)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      LEDGER.settingsId,
+      TENANT_ID,
+      receivable,
+      stock,
+      cogs,
+      income,
+      cash,
+      payable,
+      advance,
+      giftCard,
+      cashOverShort,
+      LEDGER.fiscalYearId,
+      enabled,
+    ],
+  )
  return LEDGER
 }
