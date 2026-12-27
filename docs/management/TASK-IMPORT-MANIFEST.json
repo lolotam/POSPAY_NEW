@@ -1,6 +1,6 @@
 {
  "format": "P04.2",
- "sourceRevision": "6613847dab4890613798e88b46a9987d183c8380",
+ "sourceRevision": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
  "activation": false,
  "packages": {
   "ID": {
@@ -218,7 +218,9 @@
     "src/app/account/__tests__/design-contrast.test.ts",
     "src/app/account/settings/__tests__/AccountDesign.test.tsx",
     "src/app/account/settings/__tests__/ProfileLayout.test.tsx",
-    "src/components/pospay/__tests__/help-version.test.tsx"
+    "src/components/pospay/__tests__/help-version.test.tsx",
+    "src/app/api/account/companies/__tests__/eligibility.pglite.test.ts",
+    "src/lib/billing/__tests__/company-eligibility.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -339,7 +341,9 @@
     "src/app/c/[slug]/__tests__/layout-business-type-routes.test.tsx",
     "src/lib/navigation/__tests__/tenant-business-type-paths.test.ts",
     "src/lib/validation/schemas/__tests__/business-type-schema.test.ts",
-    "src/app/api/__tests__/salon-commission-business-type.pglite.test.ts"
+    "src/app/api/__tests__/salon-commission-business-type.pglite.test.ts",
+    "src/app/api/account/companies/__tests__/eligibility.pglite.test.ts",
+    "src/lib/billing/__tests__/company-eligibility.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -395,7 +399,8 @@
     "src/components/modals/__tests__/AIConsentModal.test.tsx",
     "src/lib/utils/__tests__/countries-gcc.test.ts",
     "src/lib/utils/__tests__/reserved-slugs.test.ts"
-   ]
+   ],
+   "sourceDelta": "036 S1 read-only account eligibility. No write or history approval."
   },
   "BR": {
    "roles": [
@@ -725,7 +730,9 @@
     "src/lib/appointments/__tests__/service-deposit-checkout-plan.pglite.test.ts",
     "src/app/sys-control/(protected)/subscriptions/__tests__/subscriptions-client.test.tsx",
     "src/app/account/__tests__/subscription-page.test.tsx",
-    "src/app/account/__tests__/usage-page.test.tsx"
+    "src/app/account/__tests__/usage-page.test.tsx",
+    "src/app/api/account/companies/__tests__/eligibility.pglite.test.ts",
+    "src/lib/billing/__tests__/company-eligibility.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -782,7 +789,8 @@
     "src/app/api/__tests__/d6-removed-tier-routes.test.ts",
     "src/components/layout/__tests__/TrialBanner.test.tsx",
     "src/components/layout/__tests__/settingsBanners.test.tsx"
-   ]
+   ],
+   "sourceDelta": "Read-only current quotes and plan facts. No approval for charging or credit changes."
   },
   "SEC": {
    "roles": [
@@ -9112,7 +9120,9 @@
     "src/app/api/__tests__/payroll-runs-money-guard.pglite.test.ts",
     "src/lib/payroll/__tests__/compute-salary-slip-proration.test.ts",
     "src/components/commissions/__tests__/payroll-allocation.test.tsx",
-    "src/app/api/__tests__/salary-slips-warnings.pglite.test.ts"
+    "src/app/api/__tests__/salary-slips-warnings.pglite.test.ts",
+    "src/app/api/__tests__/salary-slip-pdf.pglite.test.ts",
+    "src/lib/payroll/__tests__/payslip-selection.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -9168,7 +9178,8 @@
    "plannedProbe": "Freeze approved inputs, retry transfer and reverse one settlement path. Reconcile journal, employee net and exclusion of unapproved changes.",
    "scopeReviewLeads": [
     "e2e/tests/critical/hr.spec.ts"
-   ]
+   ],
+   "sourceDelta": "033 HR, employee and PDF payslip selection reconciled. Payroll correctness and operator acceptance remain separate."
   },
   "SALQA": {
    "roles": [
@@ -9404,7 +9415,9 @@
     "src/lib/payroll/__tests__/compute-salary-slip.money.test.ts",
     "src/app/api/__tests__/payroll-runs-money-guard.pglite.test.ts",
     "src/lib/payroll/__tests__/compute-salary-slip-proration.test.ts",
-    "src/components/commissions/__tests__/payroll-allocation.test.tsx"
+    "src/components/commissions/__tests__/payroll-allocation.test.tsx",
+    "src/app/api/__tests__/salary-slip-pdf.pglite.test.ts",
+    "src/lib/payroll/__tests__/payslip-selection.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -9548,7 +9561,10 @@
    "criteria": [],
    "relatedCriteria": [],
    "suites": [
-    "src/lib/db/__tests__/restaurant-pg18-cli.test.ts"
+    "src/lib/db/__tests__/restaurant-pg18-cli.test.ts",
+    "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
+    "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
+    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -9607,7 +9623,8 @@
    "devDays": 2.0,
    "testDays": 4.0,
    "plannedProbe": "Approve a guest request and a manual platform order during an active service. Trace distinct tenders, kitchen dispatch, restricted display and close under the guard.",
-   "scopeReviewLeads": []
+   "scopeReviewLeads": [],
+   "sourceDelta": "034 T008 pins PG paths and refusal boundaries. TEST-003 corrects a fixture only."
   },
   "STOREQA": {
    "roles": [
@@ -164427,14 +164444,14 @@
    "taskType": "triage",
    "priority": "P0",
    "severity": "HIGH",
-   "objective": "AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.",
+   "objective": "UTC wall time now explicitly projected by the raw test fixture. No production timestamp change. Physical kitchen acceptance remains open.",
    "originalTaskIds": [],
    "specificationIds": [
     "034"
    ],
    "requirementsRef": "packages/RESTQA/requirements",
    "acceptanceRef": "/issues/TEST-003/correctionAndAcceptance",
-   "acceptance": "Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.",
+   "acceptance": "Keep AC-092/093 passing in UTC and Asia/Kuwait without offset adjustments. Verify identical numbers on display, physical station print and replay after disconnect with zero duplicate tickets.",
    "context": "docs/modules/restaurant/README.md",
    "definitionOfDone": "docs/management/DELIVERY.md#completion",
    "dependencies": [],

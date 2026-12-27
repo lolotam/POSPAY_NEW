@@ -4,7 +4,7 @@
 
 [Module](../../../modules/notifications/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · conversations, email_settings, messages, notification_logs, notification
 
 Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/components/account/__tests__/staff-document-notification.test.tsx ('passed', {'passed': 3}) · src/app/(auth)/register/_components/__tests__/StepEmailVerification.test.tsx ('passed', {'passed': 6})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

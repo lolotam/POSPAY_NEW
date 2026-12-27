@@ -4,7 +4,7 @@
 
 [Module](../../../modules/delivery/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 04 → Complete existing work · D2, T4 · milestone B · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → Complete existing work · D2, T4 · milestone B · acceptance pending. No admission.
 
 ## Boundary
 
@@ -43,7 +43,7 @@ Coordination · Sales commit, DDL and journal, Kitchen. Proposed paths are revie
 
 ### Implementation sequence
 
-Reuse 0192. Coordinate 023-S2 before editing. Authorize branch configuration, manual reference and channel price. Store immutable values at intake. Reject duplicate commercial rights, hide commission in kitchen, reconcile clearing, supported cancellation and refund refusal. No external adapter.
+Read the existing 0192 contract. Never reallocate its slot. Coordinate 023-S2 before editing. Authorize branch configuration, manual reference and channel price. Store immutable values at intake. Reject duplicate commercial rights, hide commission in kitchen, reconcile clearing, supported cancellation and refund refusal. No external adapter.
 
 Where the cited specification is silent, deny new offline writes and seek an explicit scope decision before extending any endpoint, privilege or schema. Contract references are proposals until authorized. No blanket permission to create endpoints.
 

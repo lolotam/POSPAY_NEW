@@ -57,6 +57,18 @@ for i in order:
  k=t['packageId']
  units[i]=dict(package=k,role=t['role'],phase=phase(t),status=t['status'],priority=t['priority'],objective=t['objective'],depends=deps,blocked=blocked[i],holds=t['blockers'],depth=depth[i],inputs=t['originalTaskIds'],criteria=t['criterionIds'],requirements=t['requirementIds'],zones=t['sharedBoundaries'],proposedPaths=t['reservedFiles'],allowedWrites=[],expected=t['acceptance'],definitionOfDone=t['definitionOfDone'],review=t['review'],readContext=t['context'],handOff=t['handoff'],steps=t['steps'],owner=t['owner'],contract=folder(k),scope=w[k]['commercialMilestone'],gates=t['releaseGates'],source='docs/management/PROJECT-STATUS.json#/execution/units/'+i)
 assert set(units)==set(x)
+from contract import build_index, resolve
+contract_index=build_index(r)
+for uid,u in units.items():
+ row=resolve(r,contract_index,uid)
+ u['primary']=row['primary']
+ u['missing']=sorted({a['code'] for a in row['gaps'] if a['kind'] in ('missing','ambiguous')})
+ u['contractState']='Needs evidence' if u['missing'] else 'Pending independent validation'
+ u['inherited']=[key for key in u['depends'] if blocked[key]]
+ u['awaiting']=[key for key in u['depends'] if x[key]['status']!='DONE']
+ u['deliveryRef']=x[uid].get('pullRequest')
+ assert u['primary']==next((agent for agent,roles in r['primaryAgents'].items() if u['role'] in roles),'PM')
+
 def unitlist(f,ids):
  return lines(['| ID | Priority · lane | State | Prerequisites | Work |','|---|---|---|---|---|']+[f"| `{i}` | {x[i]['priority']} · {x[i]['role']} | "+('HELD'if blocked[i] else 'BACKLOG')+f" | {safe(pretty(x[i]['dependencies']))} | {safe(x[i]['objective'])} |"for i in ids])
 def limits(k):
@@ -72,7 +84,7 @@ def scenarios(k,p,q):
  if set(p['blockers'])&{'B4','B6','B7','B8','B1'}:a+=['Where applicable · issue duplicate requests and a linked reversal. Match minor units, physical stock and journals exactly once. Prove rollback under contention.']
  if k=='CHECK':a+=['Historical 2R · Weighed and serial sales, exact SQL lock order, COGS and immutable price snapshot. Record teardown separately. Run returns and races separately.']
  if k=='HAND':a+=['Historical 4C · Paired device handoff offline, retry after reconnect in both languages. Require one visible result. No original print sign-off.']
- if k in ('RESTQA','STATION','HAND','PRINT'):a+=['AC-092/093 · capture ticket, batch and scoped portion timestamps, sibling isolation, withdrawal and original/reprint outcome. Reproduce the failure at line 472 before retest.']
+ if k in ('RESTQA','STATION','HAND','PRINT'):a+=['AC-092/093 · capture ticket, batch and scoped portion timestamps, sibling isolation, withdrawal and original/reprint outcome. Compare the pinned red fixture at dc084d0f with the UTC-normalized oracle. Device proof remains separate.']
  if k=='CAT':a+=['UI-001 · 1,001 entries with tied names. Require the last authorized item exactly once and preserve existing array callers.']
  return a
 work={
@@ -96,7 +108,7 @@ work={
 'FIFO':'Wait for the ledger contract and approved cost policy. Preserve layer provenance and deterministic allocation under lock. Restore original consumption on linked reversal. Compare remaining layers, stock value, sales cost and GL after a partial reversal and simultaneous final issue.',
 'PROD':'Validate recipe, conversion and approved consumption quantities. Post component issues and finished output consistently under shared stock locks. Respect 029 Q7/Q8 and interruption decisions. Replay without duplicate output. Reconcile shortage, reversal, cost and resulting inventory.',
 'VAR':'Pin variant identity and approved channel-specific price precedence. Enforce tenant permission and immutable sale selections. Verify factor edit, price invalidation, unavailable combination and return using the original snapshot. Hold any unspecified fallback for a decision.',
-'PLAT':'Reuse 0192. Coordinate 023-S2 before editing. Authorize branch configuration, manual reference and channel price. Store immutable values at intake. Reject duplicate commercial rights, hide commission in kitchen, reconcile clearing, supported cancellation and refund refusal. No external adapter.',
+'PLAT':'Read the existing 0192 contract. Never reallocate its slot. Coordinate 023-S2 before editing. Authorize branch configuration, manual reference and channel price. Store immutable values at intake. Reject duplicate commercial rights, hide commission in kitchen, reconcile clearing, supported cancellation and refund refusal. No external adapter.',
 'QR':'Publish and revoke table-bound scoped access under 024. Validate availability and price against the current branch at submit. Refuse stale, revoked, replayed and mismatched requests safely. Use the single approved order and kitchen writer. Coordinate SQL and billing locks after PLAT.'}
 
 for k,p in w.items():
@@ -143,7 +155,7 @@ for id,h in phases.items():
   a+=['## Handoff',checklist(['Milestone A scoped regression with unrelated new paths explicitly held','Milestone B new and shared paths, no double credit','Signed UAT with scope and exclusions, issue dispositions and ten gates','Release notes, operator instructions, monitoring, rollback and authorized restore receipt','PM records the integration SHA. Obtain separate deployment decision.'])]
  if id in ('01','02','08','09'):a+=['## Routing',unitlist(f,ids)]
  emit(f,'\n\n'.join(a))
-emit('START-HERE.md','\n\n'.join(['# POSPAY · Execution','[Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)',f'Planning snapshot `{stamp}`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.','## Phases',lines([f"- [{n} · {p['name']}]({p['path']}/README.md) · {p['count']} units · {p['held']} held"for n,p in phases.items()]),'## Queues',' · '.join(f'[{j}](roles/{j}.md)'for j in ROLES),'## Refresh','Maintain unit and package facts only in the registry. Update the scoped receipts in [reconciliation](evidence/reconciliation.json) with sanitized hashes and dates. From repository root run `python -B -X utf8 docs/management/execution/timeline.py` and repeat with `--check`. Review the diff and run verify.py and check_docs.py. The standalone file embeds its snapshot. Keep the folder structure to open original files. No task-state synchronization or network calls.']))
+emit('START-HERE.md','\n\n'.join(['# POSPAY · Execution','[Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)',f'Planning snapshot `{stamp}`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.','## Portfolio and contract review', ' · '.join(a+' '+str(sum(u['primary']==a for u in units.values()))for a in ['AGENT-1','AGENT-2','PM'])+'. Resolve one ID with [contract.py](../management/execution/contract.py). Inspect missing source evidence separately from lifecycle status. [Supplemental intake](../management/SOURCES.md#supplemental-intake-at-238c0866).','## Phases',lines([f"- [{n} · {p['name']}]({p['path']}/README.md) · {p['count']} units · {p['held']} held"for n,p in phases.items()]),'## Queues',' · '.join(f'[{j}](roles/{j}.md)'for j in ROLES),'## Refresh','Maintain unit and package facts only in the registry. Update the scoped receipts in [reconciliation](evidence/reconciliation.json) with sanitized hashes and dates. From repository root run `python -B -X utf8 docs/management/execution/timeline.py` and repeat with `--check`. Review the diff and run verify.py and check_docs.py. The standalone file embeds its snapshot. Keep the folder structure to open original files. No task-state synchronization or network calls.']))
 emit('evidence/README.md','\n\n'.join(['# Evidence · '+stamp,header('evidence/README.md'),'[Scoped checks and scenario designs](reconciliation.json) · [Historical evidence register](../../management/REVIEW-042.json) · [Pilot and CI](../../management/DELIVERY.md)','## Current scope',lines(['- '+safe(k)+' · '+safe(t)for k,t in meta['checks'].items()]),'## Record one result per scenario','Unit ID, requirement and case ID, producer, independent reviewer and tester, environment, candidate SHA, fixture, command, expected and actual result, sanitized evidence hash or approved private reference, date, result (pass, fail, blocked, not run, inconclusive), defect, fix SHA, regression, retest, integration SHA and signed owner disposition. Keep raw operational logs private. A scope lead, draft check, historic receipt or partial pass never closes a unit.','## Open verification',meta['limits'],'## Scheduling','Default start is an assumption. Dependencies outrank windows. Scope A and B carry only the estimates of the scheduled packages. Capacity is staff × calendar days × availability. Critical dependency chain is longest by hop count, not measured duration. G4 and G8 remain subject to the delivery policy.']))
 chain=[]
 i=max(depth,key=depth.get)
@@ -151,7 +163,10 @@ while i:
  chain.insert(0,i)
  i=max(x[i]['dependencies'],key=depth.get,default=None)
 counts=dict(modules=len(r['modules']),packages=len(w),units=len(x),edges=sum(len(t['dependencies'])for t in x.values()),requirements=len(r['requirements']),tasks=len(r['tasks']),criteria=len(r['acceptanceDefinitions']),tests=len(r['testFiles']),cases=r['totals']['testDefinitions'],issues=len(issues),gates=len(gates),assigned=sum(bool(t['owner'])for t in x.values()),ready=sum(t['status']=='READY'for t in x.values()),blocked=sum(t['status']=='BLOCKED'for t in x.values()),held=sum(blocked.values()),done=sum(t['status']=='DONE'for t in x.values()),verified=sum(t['status']=='VERIFIED'for t in x.values()))
-payload=dict(version='sync.1',sourceHash=checksum(r),source=s['source'],master=s['master'],candidate=stamp,selectedAt=s['selectedAt'],counts=counts,phases=phases,roles=roledata,stages=stages,chain=chain,packages=packs,units=units,issues=issues,gates=gates,meta=meta,policy='G4 / G8',criteria={i:[a['source'],a['lines'],a['original']]for i,a in r['acceptanceDefinitions'].items()})
+counts['portfolios']=dict(collections.Counter(u['primary'] for u in units.values()))
+counts['contracts']=dict(collections.Counter(u['contractState'] for u in units.values()))
+counts['lifecycle']=dict(collections.Counter(u['status'] for u in units.values()))
+payload=dict(version='sync.3',sourceHash=checksum(r),source=s['source'],master=s['master'],candidate=stamp,selectedAt=s['selectedAt'],counts=counts,phases=phases,roles=roledata,stages=stages,chain=chain,packages=packs,units=units,issues=issues,gates=gates,meta=meta,policy='G4 / G8',criteria={i:[a['source'],a['lines'],a['original']]for i,a in r['acceptanceDefinitions'].items()})
 assert len(units)==sum(p['count']for p in phases.values())
 assert set(i for z in packs.values()for i in z['units'])==set(units)
 assert set(i for z in roledata.values()for i in z['queue'])==set(units)
@@ -161,7 +176,18 @@ raw=json.dumps(payload,ensure_ascii=False,separators=(',',':'))
 emit('execution-index.json',raw)
 template=(HOME/'timeline.template.html').read_text(encoding='utf8')
 assert template.count('__PAYLOAD__')==1
-emit('PROJECT-TIMELINE.html',template.replace('__PAYLOAD__',raw.replace('<','\\u003c')))
+# Keep the JSON API intact. Encode repeated columns only in the self-contained HTML.
+def web_data():
+ def compact(v):return json.dumps(v,ensure_ascii=False,separators=(',',':'))
+ columns={}
+ for key in next(iter(units.values())):
+  values=[row[key] for row in units.values()]
+  table={}
+  indices=[table.setdefault(compact(value),len(table)) for value in values]
+  encoded=[[json.loads(item) for item in table],indices]
+  columns[key]=encoded if len(compact(encoded))<len(compact(values)) else [None,values]
+ return compact(dict(payload,units=[list(units),columns]))
+emit('PROJECT-TIMELINE.html',template.replace('__PAYLOAD__',web_data().replace('<','\\u003c')))
 def main():
  ap=argparse.ArgumentParser()
  ap.add_argument('--check',action='store_true')

@@ -1,7 +1,7 @@
 {
  "base": "b4dd35bfd3a7566efa26ebcd0abade1a5b9e53cf",
  "master": "e6ee3682628fdd7e1646d637f10ced99fa511d3c",
- "main": "936f001e1d936b365436dbf08a6c80e4c358c5d5",
+ "main": "238c0866865690aed68d24f20f3791f04876434a",
  "commits": [
   {
    "sha": "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118",
@@ -86,6 +86,30 @@
    "pr": 524,
    "slice": "account settings",
    "link": "https://github.com/lolotam/POSPAY_NEW/pull/524"
+  },
+  {
+   "sha": "564174f0a85fa341491657bd1b0e98fcdb891497",
+   "pr": 531,
+   "slice": "033 T069/T117 phase A",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/531"
+  },
+  {
+   "sha": "222154c24038ef5656d6a26a7bd42e210305adc7",
+   "pr": 530,
+   "slice": "036 S1",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/530"
+  },
+  {
+   "sha": "e24d510cadfa811cf2f6e79d68e3056182193c45",
+   "pr": 535,
+   "slice": "034 T008",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/535"
+  },
+  {
+   "sha": "238c0866865690aed68d24f20f3791f04876434a",
+   "pr": 542,
+   "slice": "033 T033",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/542"
   }
  ],
  "paths": [
@@ -116,11 +140,13 @@
    "change": "M",
    "classification": "PROTECTED_DOCUMENTATION",
    "selected": false,
-   "upstreamBlob": "073e43b35e00fba03815862aedcf3153cd0c08ef",
+   "upstreamBlob": "6a397640f5d62c4e8bc5d6a1f522f1d9e8e7c2e9",
    "priorBlob": "ab04aa329789b2a2698a3b69d3a37edb9935428f",
    "commits": [
-    "40151a891df297bffb855e19eb7674dbdd5b53e3"
-   ]
+    "40151a891df297bffb855e19eb7674dbdd5b53e3",
+    "238c0866865690aed68d24f20f3791f04876434a"
+   ],
+   "reason": "Keep protected 016/4.11 evidence pair. The journey depends on a previously excluded 033 task anchor. Do not overwrite the local evidence."
   },
   {
    "path": "docs/pospay/user-journeys/salon/stations/4.12-payroll-attendance-commission.md",
@@ -233,6 +259,18 @@
    ]
   },
   {
+   "path": "specs/016-salon-waitlist-deposit-noshow/quickstart.md",
+   "change": "M",
+   "priorBlob": "4a3e38934c84f7ed84bbb0cb49ffffca45ecf9eb",
+   "commits": [
+    "238c0866865690aed68d24f20f3791f04876434a"
+   ],
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "5a4201df1e7ee46fae81db751ed859db0ec6c192",
+   "reason": "Keep protected 016/4.11 evidence pair. The journey depends on a previously excluded 033 task anchor. Do not overwrite the local evidence."
+  },
+  {
    "path": "specs/023-delivery-platforms-p1/tasks.md",
    "change": "M",
    "classification": "PROTECTED_DOCUMENTATION",
@@ -297,6 +335,17 @@
    "commits": [
     "40151a891df297bffb855e19eb7674dbdd5b53e3"
    ]
+  },
+  {
+   "path": "specs/033-salon-phase4-e2e-closure/payroll-corrections.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "67a48b77fe3673ab4876279e3f3e2793b5ce5413"
   },
   {
    "path": "specs/033-salon-phase4-e2e-closure/quickstart.md",
@@ -396,6 +445,94 @@
    "commits": [
     "8dde52a64671f4eac7c9d978f84dc5b654cc9e89"
    ]
+  },
+  {
+   "path": "specs/036-owner-company-branches/acceptance.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "470532fbdb4a3164d9056fbe4e56b2e6df5702b0"
+  },
+  {
+   "path": "specs/036-owner-company-branches/analysis.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "cdfd0481c7d901e9fbf866d95b5443da84d440e5"
+  },
+  {
+   "path": "specs/036-owner-company-branches/contracts/api.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "2314dea93445ac0b7fb52d631cdb1e2e2912b99b"
+  },
+  {
+   "path": "specs/036-owner-company-branches/data-model.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "897e4bb818a04b411ff1e95a711a130f0f4b56e0"
+  },
+  {
+   "path": "specs/036-owner-company-branches/plan.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "105338d1ea6464abc4f0b53d520afe51ff27ce32"
+  },
+  {
+   "path": "specs/036-owner-company-branches/spec.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "0606257f5218a5b2a9b9e6b9cb2f3ec3986a63d9"
+  },
+  {
+   "path": "specs/036-owner-company-branches/tasks.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "47768a4f420e1a89880764f0c5117cf82d1838bf"
+  },
+  {
+   "path": "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+   "change": "M",
+   "priorBlob": "c86560a1b8fefc6d1ca171b6bba1a6f37086faf2",
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "TEST_SUPPORT",
+   "selected": true,
+   "upstreamBlob": "eb475f04d6b85b2f4a90f525e48baa8cf0f6d668"
   },
   {
    "path": "src/__tests__/no-hardcoded-plan-price.test.ts",
@@ -918,6 +1055,17 @@
    ]
   },
   {
+   "path": "src/app/api/__tests__/salary-slip-pdf.pglite.test.ts",
+   "change": "M",
+   "priorBlob": "6015edd7f5c034123f41ac23138997bd33509bef",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "8678ed6ef73aa7b7fec9693bdbf62e0a9e67f927"
+  },
+  {
    "path": "src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts",
    "change": "A",
    "classification": "PRODUCT_TEST",
@@ -927,6 +1075,28 @@
    "commits": [
     "4d9e419c311712199808fca6b221a3ca5fecbfa8"
    ]
+  },
+  {
+   "path": "src/app/api/account/companies/__tests__/eligibility.pglite.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "bfde21fb376c31210b5dab1d9014086b844a9adb"
+  },
+  {
+   "path": "src/app/api/account/companies/eligibility/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "55218354d6df1288548f6ecaf00c65f6db9e3639"
   },
   {
    "path": "src/app/api/kitchen-orders/[id]/print/route.ts",
@@ -971,6 +1141,28 @@
    "commits": [
     "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
    ]
+  },
+  {
+   "path": "src/app/c/[slug]/hr/salary-slips/[id]/page.tsx",
+   "change": "M",
+   "priorBlob": "b4afc052d6f4f2b10407f20735ed9879d0e13512",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "0a6180cf2bee147929eebdf4c58f527dcab127e1"
+  },
+  {
+   "path": "src/app/c/[slug]/my/salary-slips/[id]/page.tsx",
+   "change": "M",
+   "priorBlob": "816222bd1960be10c29f4d2bc0f6508414c87651",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "54e19c272120cd98af85ae38095bb3ad6f55960e"
   },
   {
    "path": "src/app/globals.css",
@@ -1037,6 +1229,17 @@
     "936f001e1d936b365436dbf08a6c80e4c358c5d5"
    ],
    "upstreamBlob": "07d91757d113e18d7cb37d65336afe1883a277aa"
+  },
+  {
+   "path": "src/components/payroll/__tests__/Payslip.test.tsx",
+   "change": "M",
+   "priorBlob": "7f60936696cafdca01292ed1108f6e42a2c69415",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "c3a4fca195d1176a17d35fee93679b14f5932ed4"
   },
   {
    "path": "src/components/pos/OfflineTicket.tsx",
@@ -1160,6 +1363,28 @@
    ]
   },
   {
+   "path": "src/lib/billing/__tests__/company-eligibility.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "2d6c1b87683b02db6ad46fd1af43f48369c89f37"
+  },
+  {
+   "path": "src/lib/billing/company-eligibility.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "e711b4c1987abb7eedaa05feb3a22e9af3991bf7"
+  },
+  {
    "path": "src/lib/billing/delete-tenant.ts",
    "change": "M",
    "classification": "PRODUCT_CODE",
@@ -1270,6 +1495,17 @@
    ]
   },
   {
+   "path": "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "e24d510cadfa811cf2f6e79d68e3056182193c45"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "34c4eadfff5747cfce97f53ec2878db70b04f425"
+  },
+  {
    "path": "src/lib/db/schema.ts",
    "change": "M",
    "classification": "REQUIRED_SCHEMA_OR_MIGRATION",
@@ -1323,6 +1559,50 @@
    "commits": [
     "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
    ]
+  },
+  {
+   "path": "src/lib/payroll/__tests__/payslip-selection.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "c160baffd6edc93eb49b62e0847c3dd4c3efe9f5"
+  },
+  {
+   "path": "src/lib/payroll/payslip-selection.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "985cd97ac6b9f567d4224e696c55581ce7bd4c8f"
+  },
+  {
+   "path": "src/lib/payroll/payslip.ts",
+   "change": "M",
+   "priorBlob": "53a52c985998b19d761f1bb69fd2fd6cf85a194f",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "0c2edc73cb7425dcb6d1b1c270dc1ddae1f32fa8"
+  },
+  {
+   "path": "src/lib/payroll/pdf.ts",
+   "change": "M",
+   "priorBlob": "198f23f23751092c9462fc55b9eac6656a315fbf",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "18605d350a6b2e2673537c9f27746edd72e21618"
   },
   {
    "path": "src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts",
@@ -1534,19 +1814,39 @@
    ]
   }
  ],
- "candidate": "6613847dab4890613798e88b46a9987d183c8380",
- "selectedAt": "2026-12-27T12:46:55+03:00",
+ "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+ "selectedAt": "2026-12-27T14:20:16+03:00",
  "nextSync": "Use main as the examined upstream cursor only. Compare each target blob with upstreamBlob before incremental replay. Excluded documentation was never integrated. If the candidate was not merged start from actual accepted tree, not this cursor.",
  "priorSelection": {
-  "product": "9e8c0d11beda7e934698e81ca4ceac25f2a5efc3",
-  "revision": "bc15146ae00e032ed1c1b08a609ebed9cfbf53e9",
-  "main": "5db1a9a1249acd8cb27c92fe6eab1c54d26b124b",
-  "selectedAt": "2026-12-27T10:24:29+03:00"
+  "product": "6613847dab4890613798e88b46a9987d183c8380",
+  "revision": "dc084d0fb6c43dc4bd27fc7ae124961bc0078ec8",
+  "main": "936f001e1d936b365436dbf08a6c80e4c358c5d5",
+  "selectedAt": "2026-12-27T12:46:55+03:00"
  },
  "round4": {
   "files": 39,
   "tests": 9,
   "overlap": 3,
   "authorization": "One additional local review only. No publication, activation or spending."
- }
+ },
+ "localCorrections": [
+  {
+   "path": "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
+   "upstreamBlob": "f6a68c29a5fd3e87e094bc4b851841becff0e225",
+   "localBlob": "cf8ec50f687f90050ea12cc798be829ff7605e23",
+   "reason": "TEST-003 fixture UTC interpretation. Original comparison unchanged."
+  },
+  {
+   "path": "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts",
+   "upstreamBlob": "06053d67a87c0d411eaa2b7cd1521ac3e35d09ba",
+   "localBlob": "89693473eb1acc927a863f0f14a1f6ca38784c68",
+   "reason": "022 T033 AC-023. Project the order version as UTC in the test fixture only."
+  },
+  {
+   "path": "specs/036-owner-company-branches/contracts/api.md",
+   "upstreamBlob": "2314dea93445ac0b7fb52d631cdb1e2e2912b99b",
+   "localBlob": "24ebfa12dc0b789d5b526f2f9a192e47b817b1ce",
+   "reason": "Resolve the API contract link relative to the nested directory. No contract change."
+  }
+ ]
 }

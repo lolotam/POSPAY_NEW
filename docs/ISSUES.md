@@ -147,8 +147,8 @@ Release dependencies — B7
 
 ### PM-TEST-003
 HIGH · RESTQA · runtime assurance required · Developer 1 + Tester 3
-CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
-Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
+PARTIALLY_RESOLVED · AC-092/093 fixture corrected. Physical and integrated acceptance missing.
+Keep AC-092/093 passing in UTC and Asia/Kuwait without offset adjustments. Verify identical numbers on display, physical station print and replay after disconnect with zero duplicate tickets.
 Release dependencies — B8, B10
 
 ### PM-OPS-001

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/attendance/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · attendance_areas, attendance_occurrences, attendance_past_corrections, a
 
 Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/__tests__/session-provider-config.test.tsx ('passed', {'passed': 3})
+Candidate receipts · src/app/api/__tests__/salary-slip-pdf.pglite.test.ts ('passed', {'passed': 15})
 
 ## Independent testing
 

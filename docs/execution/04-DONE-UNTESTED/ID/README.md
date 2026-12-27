@@ -4,7 +4,7 @@
 
 [Module](../../../modules/identity/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · account_sessions, email_verification_otps, lockout_events, rate_limit_at
 
 Coordination · Identity. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/app/(auth)/login/__tests__/LoginClient.test.tsx ('passed', {'passed': 5}) · src/app/(auth)/register/__tests__/RegisterClient.test.tsx ('passed', {'passed': 1}) · src/app/(auth)/register/_components/__tests__/StepCountry.test.tsx ('passed', {'passed': 2}) · src/app/(auth)/register/_components/__tests__/StepPassword.test.tsx ('passed', {'passed': 5}) · src/app/(auth)/register/_components/__tests__/StepCountryLegal.test.tsx ('passed', {'passed': 2}) · src/app/(auth)/register/_components/__tests__/StepPersonalInfo.test.tsx ('passed', {'passed': 2}) · src/app/(auth)/register/_components/__tests__/StepEmailVerification.test.tsx ('passed', {'passed': 6}) · src/app/(auth)/register/_components/__tests__/StepPersonalInfo.classification.test.tsx ('passed', {'passed': 8}) · src/__tests__/session-provider-config.test.tsx ('passed', {'passed': 3}) · src/app/(auth)/register/__tests__/RegisterPresentation.test.tsx ('passed', {'passed': 7})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

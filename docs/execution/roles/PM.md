@@ -4,7 +4,7 @@
 
 [Authority and handoff](../../management/roles/PM.md) · [Seed and task branches](../../management/TEAM.md) · [Reservations](../../management/COORDINATION.md)
 
-Seed `roles/PM` at `e6ee3682628fdd7e1646d637f10ced99fa511d3c` is behind this view. Do not run from it. PM must fast-forward clean acknowledged seeds to the approved integration SHA after CI, review and publication. Product comparison `6613847dab4890613798e88b46a9987d183c8380`. Run tests only on the assigned candidate SHA. Check ownership, tool grant, required approvals, budget and lease again after a head change.
+Seed `roles/PM` at `e6ee3682628fdd7e1646d637f10ced99fa511d3c` is behind this view. Do not run from it. PM must fast-forward clean acknowledged seeds to the approved integration SHA after CI, review and publication. Product comparison `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. Run tests only on the assigned candidate SHA. Check ownership, tool grant, required approvals, budget and lease again after a head change.
 
 ## First five for screening · 0 eligible now
 
@@ -44,7 +44,7 @@ Sorted by known holds, dependency depth, priority and ID. A row without predeces
 | `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open. |
 | `PM-TEN-001` | P0 · PM | BACKLOG | — | Tenant/privileged split is hardened in code at 5db1a9a1: pool.ts documents a non-superuser tenant role, refuses production startup when DATABASE_PRIVILEGED_URL is missing or equals the tenant URL (p |
 | `PM-TEST-002` | P0 · PM | BACKLOG | — | 033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here. |
-| `PM-TEST-003` | P0 · PM | BACKLOG | — | AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone. |
+| `PM-TEST-003` | P0 · PM | BACKLOG | — | UTC wall time now explicitly projected by the raw test fixture. No production timestamp change. Physical kitchen acceptance remains open. |
 | `ADD-OFF-006-FR-007a` | P1 · PM | BACKLOG | — | Resolve 006:FR-007a, 006:FR-007b, 006:FR-044a |
 | `ADD-OFF-006-FR-044b` | P1 · PM | BACKLOG | — | Resolve 006:FR-044b |
 | `ADD-REST-002-FR-022a` | P1 · PM | BACKLOG | — | Resolve 002:FR-022a, 002:FR-035a, 002:FR-041a |

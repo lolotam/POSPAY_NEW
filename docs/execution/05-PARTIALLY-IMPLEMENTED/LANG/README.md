@@ -4,7 +4,7 @@
 
 [Module](../../../modules/localization/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Reconcile deferred census and UI contracts, fix outstanding screens after actual viewport review
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/app/account/companies/new/__tests__/page.i18n.test.tsx ('passed', {'passed': 4}) · src/app/(auth)/register/__tests__/RegisterPresentation.test.tsx ('passed', {'passed': 7}) · src/app/account/settings/__tests__/settings-locale.test.tsx ('passed', {'passed': 11}) · src/components/pospay/__tests__/help-version.test.tsx ('passed', {'passed': 2})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

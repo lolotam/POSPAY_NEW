@@ -162,7 +162,7 @@ Entry leads — `src/app/c/[slug]/pos/page.tsx`, `src/app/api/restaurant-orders/
 
 Tables — kitchen_order_items, kitchen_orders, kitchen_station_assignments, kitchen_station_portions, kitchen_stations, restaurant_bill_part_lines, restaurant_bill_parts, restaurant_customer_collection_items, restaurant_customer_collections, restaurant_customer_display_policies, restaurant_customer_display_readiness, restaurant_customer_displays, restaurant_delivery_areas, restaurant_delivery_calendar_exceptions, restaurant_delivery_policies, restaurant_order_item_voids, restaurant_order_items, restaurant_orders, restaurant_tables. SQL history — None recorded.
 
-Checks — regression, negative cases, API, permissions, tenant isolation, browser journey, Arabic/English, responsive, database integration, rollback, unit, exact money and posting, offline recovery, manual hardware, end-to-end and operator acceptance. src/lib/db/__tests__/restaurant-pg18-cli.test.ts
+Checks — regression, negative cases, API, permissions, tenant isolation, browser journey, Arabic/English, responsive, database integration, rollback, unit, exact money and posting, offline recovery, manual hardware, end-to-end and operator acceptance. src/lib/db/__tests__/restaurant-pg18-cli.test.ts, src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts, src/app/api/__tests__/kitchen-stations-print.pglite.test.ts
 
 **Proposed verification** — Approve a guest request and a manual platform order during an active service. Trace distinct tenders, kitchen dispatch, restricted display and close under the guard.
 

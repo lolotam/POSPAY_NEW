@@ -4,7 +4,7 @@
 
 [Module](../../../modules/isolation/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -29,7 +29,7 @@ Finish later writer batches, validate full stock-take set before writes and prov
 - واجهات الحفظ والجرد أولاً. لا تُستثنى الكتابة ذات الامتياز
 - أرسل مرجعاً من شركة أخرى في آخر الجرد. لا رصيد يتغير في الشركتين
 
-Read before proposing writes · [src/app/api/stock-takes/(id)/complete/route.ts](../../../../src/app/api/stock-takes/%5Bid%5D/complete/route.ts) · [src/lib/db/test-support/app-user-grant-expectations.ts](../../../../src/lib/db/test-support/app-user-grant-expectations.ts) · [src/lib/db/test-support/offline-ledger.ts](../../../../src/lib/db/test-support/offline-ledger.ts) · [drizzle/0079_stock_takes_and_batches.sql](../../../../drizzle/0079_stock_takes_and_batches.sql) · [drizzle/0159_attachment_branch_scope.sql](../../../../drizzle/0159_attachment_branch_scope.sql) · [drizzle/0167_users_session_version.sql](../../../../drizzle/0167_users_session_version.sql) · [src/app/api/stock-takes/(id)/items/route.ts](../../../../src/app/api/stock-takes/%5Bid%5D/items/route.ts) · [src/app/api/stock-takes/(id)/route.ts](../../../../src/app/api/stock-takes/%5Bid%5D/route.ts) · [src/app/api/stock-takes/route.ts](../../../../src/app/api/stock-takes/route.ts) · [src/app/c/(slug)/stock-takes/(id)/page.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/%5Bid%5D/page.tsx) · [src/app/c/(slug)/stock-takes/loading.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/loading.tsx) · [src/app/c/(slug)/stock-takes/page.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/page.tsx) · [src/lib/branches/document-scope.ts](../../../../src/lib/branches/document-scope.ts) · [src/lib/db/test-support/tenant-reference-equivalence.ts](../../../../src/lib/db/test-support/tenant-reference-equivalence.ts) · [src/lib/db/test-support/tenant-reference-fixtures.ts](../../../../src/lib/db/test-support/tenant-reference-fixtures.ts) · [src/lib/validation/tenant-references.ts](../../../../src/lib/validation/tenant-references.ts) · [src/lib/websocket/broadcast.ts](../../../../src/lib/websocket/broadcast.ts)
+Read before proposing writes · [src/app/api/stock-takes/(id)/complete/route.ts](../../../../src/app/api/stock-takes/%5Bid%5D/complete/route.ts) · [src/lib/db/test-support/app-user-grant-expectations.ts](../../../../src/lib/db/test-support/app-user-grant-expectations.ts) · [src/lib/db/test-support/offline-ledger.ts](../../../../src/lib/db/test-support/offline-ledger.ts) · [src/__tests__/fixtures/tenant-isolation-allowlist.json](../../../../src/__tests__/fixtures/tenant-isolation-allowlist.json) · [drizzle/0079_stock_takes_and_batches.sql](../../../../drizzle/0079_stock_takes_and_batches.sql) · [drizzle/0159_attachment_branch_scope.sql](../../../../drizzle/0159_attachment_branch_scope.sql) · [drizzle/0167_users_session_version.sql](../../../../drizzle/0167_users_session_version.sql) · [src/app/api/stock-takes/(id)/items/route.ts](../../../../src/app/api/stock-takes/%5Bid%5D/items/route.ts) · [src/app/api/stock-takes/(id)/route.ts](../../../../src/app/api/stock-takes/%5Bid%5D/route.ts) · [src/app/api/stock-takes/route.ts](../../../../src/app/api/stock-takes/route.ts) · [src/app/c/(slug)/stock-takes/(id)/page.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/%5Bid%5D/page.tsx) · [src/app/c/(slug)/stock-takes/loading.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/loading.tsx) · [src/app/c/(slug)/stock-takes/page.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/page.tsx) · [src/lib/branches/document-scope.ts](../../../../src/lib/branches/document-scope.ts) · [src/lib/db/test-support/tenant-reference-equivalence.ts](../../../../src/lib/db/test-support/tenant-reference-equivalence.ts) · [src/lib/db/test-support/tenant-reference-fixtures.ts](../../../../src/lib/db/test-support/tenant-reference-fixtures.ts) · [src/lib/validation/tenant-references.ts](../../../../src/lib/validation/tenant-references.ts) · [src/lib/websocket/broadcast.ts](../../../../src/lib/websocket/broadcast.ts)
 
 UI · [src/app/c/(slug)/stock-takes/page.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/page.tsx) · [src/app/c/(slug)/stock-takes/(id)/page.tsx](../../../../src/app/c/%5Bslug%5D/stock-takes/%5Bid%5D/page.tsx)
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Finish later writer batches, validate full stock-take set before writes and prove tenant rollback
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/components/layout/__tests__/Navbar.alert-bell.test.tsx ('passed', {'passed': 3}) · src/components/layout/__tests__/Navbar.staff-tab.test.tsx ('passed', {'passed': 4})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

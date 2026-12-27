@@ -2,7 +2,11 @@
 
 [Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
 
-Planning snapshot `6613847dab4890613798e88b46a9987d183c8380`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+Planning snapshot `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+
+## Portfolio and contract review
+
+AGENT-1 276 · AGENT-2 1374 · PM 525. Resolve one ID with [contract.py](../management/execution/contract.py). Inspect missing source evidence separately from lifecycle status. [Supplemental intake](../management/SOURCES.md#supplemental-intake-at-238c0866).
 
 ## Phases
 

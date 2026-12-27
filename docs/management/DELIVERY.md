@@ -2,7 +2,7 @@
 
 ## CAT-DELIVER · candidate hold
 
-Comparison product `6613847dab4890613798e88b46a9987d183c8380`. The actual pilot base must be the reviewed, green and approved master successor, still unavailable. No current write grants. Reserve the two paths below plus proposed tests `src/app/api/__tests__/items-department-paging.pglite.test.ts` and `src/app/c/[slug]/stock/departments/__tests__/department-paging.test.tsx` if PM confirms that exact set. Fence catalog readers and item API. D1 and T3 work in sibling task worktrees, never inside seed checkouts. Two independent outside families must review the identical head after the final change. No sample issue publication.
+Comparison product `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. The actual pilot base must be the reviewed, green and approved master successor, still unavailable. No current write grants. Reserve the two paths below plus proposed tests `src/app/api/__tests__/items-department-paging.pglite.test.ts` and `src/app/c/[slug]/stock/departments/__tests__/department-paging.test.tsx` if PM confirms that exact set. Fence catalog readers and item API. D1 and T3 work in sibling task worktrees, never inside seed checkouts. Two independent outside families must review the identical head after the final change. No sample issue publication.
 
 [Policy](../delivery-pipeline.md) · [Coordination](COORDINATION.md) · [Testing](../engineering/TESTING.md) · [Automation](AUTOMATION.md)
 

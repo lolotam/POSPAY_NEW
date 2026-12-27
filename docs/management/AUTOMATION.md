@@ -69,3 +69,10 @@ The DDL family is frozen by policy. The operator migration command requires the 
 GitHub validation uses the published GraphQL schema and isolated transport fixtures only. Read permissions remain insufficient for Projects. Do not publish any issue. Absence of evidence for a required CI check must fail closed. The browser and MCP fixtures never stand in for real team credentials.
 
 Projection queues are partitioned by the authenticated role of the target unit at enqueue, claim and completion. Only PM may handle unscoped messages or resolve uncertain delivery. A role reservation does not confer GitHub credentials. Recheck the remote marker after an interrupted request before allowing a retry.
+
+## Candidate control checks
+
+- Run [contract.py](execution/contract.py) with one unit ID or `--check` for offline coverage. Unverified paths are leads. [Route suggestions](execution/route.py) require explicit eligible provider/model pairs. [Routing rules](../../agents/shared/MODEL-ROUTING.md) still apply.
+- [MCP](execution/control_mcp.py) exposes status, assigned_tasks, task_context, next_eligible, claim, heartbeat, checkpoint, submit, review, verify and release. Status accepts no role selector. Counts reflect only the authenticated role, including PM. Operator grants stay outside the bridge.
+- [Dispatch](execution/dispatch.py) validates the catalog at claim. Renewal checks capacity and pause in the same transaction. Only the caller's exact unexpired epoch is excluded from occupancy. A stale worker cannot recover authority through a new session. Quarantine until PM reconciles files and evidence.
+- Run [isolated controls](execution/trial_checks.py) with a disposable local store. Read, write and operator separation, fencing, outbox uncertainty, negative review, independent retest and recovery are local experiments. The GitHub transport and CI evidence are fixtures. Never grant agents direct access to the store, trust a role string or place SQLite on a network share. A separate protected operator process and isolated OS principals are prerequisites for real multi-agent activation.

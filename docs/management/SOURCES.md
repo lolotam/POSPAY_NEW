@@ -502,3 +502,16 @@ The seven project Spec Kit procedures and scripts remain unchanged. Check the ow
 ## Performance procedures
 
 - [README.md](../../stress-tests/README.md)
+
+## Supplemental intake at 238c0866
+
+Protected 016 quickstart and historical 4.11 journey remain pinned together. Their upstream evidence correction belongs to the source record and does not grant provider acceptance here. 033 payroll reconciliation covers payslip selection and rendering only. 036 is an additional station outside the original registry. S1 T010–T013 is the read-only eligibility slice. Preserve the gates on all writes, UI, credit, billing and history. The new source IDs are indexed separately pending PM review for collision and admission.
+
+- [specs/036-owner-company-branches/acceptance.md](../../specs/036-owner-company-branches/acceptance.md)
+- [specs/036-owner-company-branches/analysis.md](../../specs/036-owner-company-branches/analysis.md)
+- [specs/036-owner-company-branches/contracts/api.md](../../specs/036-owner-company-branches/contracts/api.md)
+- [specs/036-owner-company-branches/data-model.md](../../specs/036-owner-company-branches/data-model.md)
+- [specs/036-owner-company-branches/plan.md](../../specs/036-owner-company-branches/plan.md)
+- [specs/036-owner-company-branches/spec.md](../../specs/036-owner-company-branches/spec.md)
+- [specs/036-owner-company-branches/tasks.md](../../specs/036-owner-company-branches/tasks.md)
+- [specs/033-salon-phase4-e2e-closure/payroll-corrections.md](../../specs/033-salon-phase4-e2e-closure/payroll-corrections.md)

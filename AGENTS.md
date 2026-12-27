@@ -7,6 +7,10 @@ Read the [binding delivery policy](docs/delivery-pipeline.md) in full before wor
 3. Preserve tenant and branch filters even under RLS, permissions, exact money, business lock order, idempotency and migration holds. Apply [technical references](docs/engineering/REFERENCE.md). Use only applicable skills and configured, permitted delegation mechanisms. Do not use superseded model tables.
 4. Follow [delivery and evidence](docs/management/DELIVERY.md). Keep independent tests, reviews, round counts and holds. Implementers never commit. Only the lead commits. PM numbers migrations and merges. Push only to `pospay`, never `origin`. Stop for missing authority, overlap, business decisions, policy exceptions or G8 actions, including a merge triggering production. Record failures and missing evidence before handoff.
 
+## T3 entry
+
+Choose exactly one primary portfolio. Explicitly read [Agent 1 · new development](agents/agent-1/AGENTS.md) or [Agent 2 · existing product](agents/agent-2/AGENTS.md), [execution](agents/shared/WORKFLOW.md), [routing](agents/shared/MODEL-ROUTING.md), [gates](agents/shared/QUALITY-GATES.md) and [recovery](agents/shared/RECOVERY.md). Keep the seven functional permission boundaries. Use authorized bounded T3 delegation. Verify the authenticated grant, approved task branch, worktree, master baseline and reservation before edits. The independent delivery target is master only. Main is a read-only source. No production actions or live Issues publishing. Escalate collisions, blocked dependencies and expired grants.
+
 ## لغة الرد — تعليمات المالك، 2026-12-01
 
 - كلّم المالك بالعربية دائماً في هذا المشروع: تحديثات التقدم، كروت القرارات، والملخصات النهائية.

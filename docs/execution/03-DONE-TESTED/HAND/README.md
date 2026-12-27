@@ -4,7 +4,7 @@
 
 [Module](../../../modules/offline/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 01 → Regression · T1 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 01 → Regression · T1 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -54,7 +54,7 @@ Missing proof · 74f2329ba1c1b16319d63d04042798b36c04ebd9 → 9390b137. QA JOB 6
 - [ ] Failure · Reject an invalid boundary and simulate interruption. Re-read state and prove no partial write or private error disclosure.
 - [ ] Regression · Repeat the original behavior with a clean session and the affected downstream consumer. Compare with approved reference evidence.
 - [ ] Historical 4C · Paired device handoff offline, retry after reconnect in both languages. Require one visible result. No original print sign-off.
-- [ ] AC-092/093 · capture ticket, batch and scoped portion timestamps, sibling isolation, withdrawal and original/reprint outcome. Reproduce the failure at line 472 before retest.
+- [ ] AC-092/093 · capture ticket, batch and scoped portion timestamps, sibling isolation, withdrawal and original/reprint outcome. Compare the pinned red fixture at dc084d0f with the UTC-normalized oracle. Device proof remains separate.
 
 Observed result · unaccepted. Capture actual values, environment, revision, fixture and redacted receipt separately. Preserve a failing reproduction in the linked PM issue or submit a bounded defect to the owning developer. Retest a new head independently.
 

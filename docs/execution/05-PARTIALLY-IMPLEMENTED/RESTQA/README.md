@@ -4,7 +4,7 @@
 
 [Module](../../../modules/restaurant/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6613847dab4890613798e88b46a9987d183c8380` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
 
 ## Boundary
 
@@ -12,7 +12,7 @@ Close a restaurant shift with all ordering channels and verify print and settlem
 
 Supervision harness and prior journeys
 
-No direct product delta identified. Carry prior provisional classification, no new acceptance.
+034 T008 pins PG paths and refusal boundaries. TEST-003 corrects a fixture only.
 
 Historical evidence only · No scoped pass credited here.
 
@@ -51,13 +51,13 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Complete missing fixtures and integrated journeys after platform, menu and activation delivery
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · No direct candidate receipt linked.
+Candidate receipts · src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts ('passed', {'passed': 57}) · src/app/api/__tests__/kitchen-stations-print.pglite.test.ts ('passed', {'passed': 6}) · src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts ('passed', {'passed': 4})
 
 ## Independent testing
 
 Disposable two-company, two-branch dataset, granted and denied identities, synthetic data only. desktop and narrow viewport, Arabic RTL and English LTR, keyboard and touch. isolated DB, capture before/after and rollback. Approved PG 18.7 required for real locks. paired device, disconnect/reconnect and physical evidence where applicable.
 
-Existing or adjacent suite leads · [src/lib/db/__tests__/restaurant-pg18-cli.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-cli.test.ts)
+Existing or adjacent suite leads · [src/lib/db/__tests__/restaurant-pg18-cli.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-cli.test.ts) · [src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts) · [src/app/api/__tests__/kitchen-stations-print.pglite.test.ts](../../../../src/app/api/__tests__/kitchen-stations-print.pglite.test.ts) · [src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts](../../../../src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts)
 
 Missing proof · Inspect linked assertions and supplement missing journey coverage before execution. Candidate execution results in evidence apply only to the named cases.
 
@@ -67,7 +67,7 @@ Missing proof · Inspect linked assertions and supplement missing journey covera
 - [ ] Failure · Reject an invalid boundary and simulate interruption. Re-read state and prove no partial write or private error disclosure.
 - [ ] Regression · Repeat the original behavior with a clean session and the affected downstream consumer. Compare with approved reference evidence.
 - [ ] Where applicable · issue duplicate requests and a linked reversal. Match minor units, physical stock and journals exactly once. Prove rollback under contention.
-- [ ] AC-092/093 · capture ticket, batch and scoped portion timestamps, sibling isolation, withdrawal and original/reprint outcome. Reproduce the failure at line 472 before retest.
+- [ ] AC-092/093 · capture ticket, batch and scoped portion timestamps, sibling isolation, withdrawal and original/reprint outcome. Compare the pinned red fixture at dc084d0f with the UTC-normalized oracle. Device proof remains separate.
 
 Observed result · unaccepted. Capture actual values, environment, revision, fixture and redacted receipt separately. Preserve a failing reproduction in the linked PM issue or submit a bounded defect to the owning developer. Retest a new head independently.
 
@@ -158,7 +158,7 @@ Run `python -B -X utf8 docs/management/execution/context.py ROLE ID` to resolve 
 | `REQ-RESTQA-034-SC-013` | P1 · PM | BACKLOG | — | Resolve 034:SC-013, 034:SC-014, 034:SC-015, 034:SC-016, 034:SC-017, 034:SC-018 |
 | `S-RESTQA-034-T091` | P0 · D1 | HELD | — | hold · Phase 6 · US5 · 022 kitchen stations · 034:T091 |
 | `S-RESTQA-034-T154` | P0 · D1 | HELD | — | hold · Phase 9 · US8 · Integrated E2E journey and documentation closure · 034:T154 |
-| `PM-TEST-003` | P0 · PM | BACKLOG | — | AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone. |
+| `PM-TEST-003` | P0 · PM | BACKLOG | — | UTC wall time now explicitly projected by the raw test fixture. No production timestamp change. Physical kitchen acceptance remains open. |
 | `X-RESTQA-034-T001` | P1 · D1 | BACKLOG | RESTQA-034-T006 | gap-review · Phase 1 · Setup and pre-execution owner gates · 034:T001 |
 | `X-RESTQA-034-T004` | P1 · D1 | BACKLOG | RESTQA-034-T006 | gap-review · Phase 1 · Setup and pre-execution owner gates · 034:T004 |
 | `X-RESTQA-034-T008` | P1 · D1 | BACKLOG | RESTQA-034-T006 | gap-review · Phase 1 · Setup and pre-execution owner gates · 034:T008 |

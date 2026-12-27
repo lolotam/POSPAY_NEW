@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "observed": "2026-12-27",
+  "source": "T3 orchestrator_capabilities; inventory only, check current access, authorization and cost separately",
+  "models": [
+    {
+      "providerInstanceId": "codex",
+      "model": "gpt-6.3-astra",
+      "family": "GPT",
+      "control": "reasoningEffort",
+      "speed": "priority",
+      "uses": [
+        "coordinate",
+        "plan"
+      ],
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "serviceTier": "priority"
+    },
+    {
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "family": "GPT",
+      "control": "reasoningEffort",
+      "speed": "priority",
+      "uses": [
+        "coordinate",
+        "plan",
+        "test",
+        "review",
+        "documentation",
+        "contracts"
+      ],
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "serviceTier": "priority"
+    },
+    {
+      "providerInstanceId": "opencode",
+      "model": "zai-coding-plan/glm-5.3-flash",
+      "family": "GLM",
+      "control": "variant",
+      "speed": "owner exception",
+      "uses": [
+        "documentation",
+        "test",
+        "contracts",
+        "tools"
+      ],
+      "effort": [
+        "low",
+        "high"
+      ]
+    },
+    {
+      "providerInstanceId": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "family": "DeepSeek",
+      "control": "variant",
+      "speed": "owner exception",
+      "uses": [
+        "implement",
+        "test",
+        "review",
+        "documentation",
+        "contracts",
+        "tools"
+      ],
+      "effort": [
+        "low",
+        "high"
+      ]
+    },
+    {
+      "providerInstanceId": "antigravity",
+      "model": "gemini-4-neon",
+      "family": "Gemini",
+      "control": "thought_level",
+      "speed": "owner exception",
+      "uses": [
+        "plan",
+        "review",
+        "test",
+        "documentation",
+        "contracts"
+      ],
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "providerInstanceId": "claudeAgent_zai_xsellpoint",
+      "model": "glm-5.4",
+      "family": "GLM",
+      "control": "effort",
+      "speed": "owner exception",
+      "uses": [
+        "coordinate",
+        "implement",
+        "review",
+        "tools",
+        "test"
+      ],
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ]
+}

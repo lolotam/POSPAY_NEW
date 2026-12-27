@@ -33,7 +33,7 @@ Independent reviews, CI, approved integration, seed verification and rollback re
 
 [Commit and blob ledger](manifest.json) · [Controls](../../management/AUTOMATION.md) · [Pilot](../../management/DELIVERY.md)
 
-Upstream `936f001e1d936b365436dbf08a6c80e4c358c5d5` → local product `6613847dab4890613798e88b46a9987d183c8380`. No merge or role refresh. Excluded records are evidence only. Never copy a whole tree over management. For the next sync use actual accepted target and compare each path. Restore local recovery into a separate checkout only. Revert reviewed deltas in reverse order after approval. Never reverse an applied migration by rewriting history.
+Upstream `238c0866865690aed68d24f20f3791f04876434a` → local product `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. No merge or role refresh. Excluded records are evidence only. Never copy a whole tree over management. For the next sync use actual accepted target and compare each path. Restore local recovery into a separate checkout only. Revert reviewed deltas in reverse order after approval. Never reverse an applied migration by rewriting history.
 
 - [ ] INF-01 · Registry and exact candidate context validated locally. No authorized live board.
 - [ ] INF-02 · Stable import IDs and graph verified locally. Remote duplicate search pending.
@@ -51,8 +51,8 @@ Upstream `936f001e1d936b365436dbf08a6c80e4c358c5d5` → local product `6613847da
 - [ ] INF-10 · Local lease. 0192 occupied. Next number requires new grant.
 - [ ] INF-13 · Local restart and quarantine. Operator recovery drill pending.
 - [ ] INF-11 · Local selection uses reservations. No live queue enabled.
-- [ ] INF-14 · Authenticated local stdio only. Team clients not enrolled.
-- [ ] INF-18 · Bounded child process only. AI client execution unproven.
+- [ ] INF-14 · 11 local stdio tools. Role-scoped status and spoof refusals verified on disposable grants. No live client credentials.
+- [ ] INF-18 · Supervised child process fixture and separate T3 instruction trials. No automatic T3 dispatch or continuous admission.
 - [ ] INF-19 · Local pause and cancellation checks only. No remote runner revocation proof.
 - [ ] INF-20 · Local review transitions. Real independent approvals required.
 - [ ] INF-21 · Local handoff. Independent acceptance on new head pending.

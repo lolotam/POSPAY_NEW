@@ -263,7 +263,7 @@ Upstream references · No selected patch linked. See registry for historical ref
 
 P0 · HIGH · PM-TEST-002 · Tester 2 · [SALQA](../04-DONE-UNTESTED/SALQA/README.md)
 
-033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here.
+Payroll selection and PDF changes imported. Prior provider simulation remains external evidence. Require independent final payroll, device, deposit and operator receipts before closure.
 
 PARTIALLY_RESOLVED · 033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here.
 
@@ -278,16 +278,16 @@ Original claim · **Salon acceptance evidence.** 033 owner-questions:140–151, 
 
 Upstream references · [PR #514 (033 Phase 4)](https://github.com/lolotam/POSPAY_NEW/pull/514)
 
-### TEST-003 · CONFIRMED_OPEN
+### TEST-003 · PARTIALLY_RESOLVED
 
 P0 · HIGH · PM-TEST-003 · Developer 1 + Tester 3 · [RESTQA](../05-PARTIALLY-IMPLEMENTED/RESTQA/README.md)
 
-AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
+UTC wall time now explicitly projected by the raw test fixture. No production timestamp change. Physical kitchen acceptance remains open.
 
-CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
+PARTIALLY_RESOLVED · AC-092/093 fixture corrected. Physical and integrated acceptance missing.
 
-- [ ] Failed on 9e8c0d11 and on follow-up Kuwait check. Not rerun in the account-only selection. HOLD.
-- [ ] Raw batch timestamp is three hours behind projection in the observed case. Check interpretation of timestamp vs timestamptz and retest AC-092/093 in Kuwait and UTC. Do not suppress the assertion.
+- [ ] On dc084d0f Asia/Kuwait failed 5/6 while UTC passed 6/6. Same suite on f3d87757 passed in both timezones. AC-023 returned CONFLICT in Kuwait and passed in UTC on that parent. Corrected snapshot passed all four in each zone on the committed fixture blob.
+- [ ] Obtain exact-head review and integrated kitchen device, original/reprint and forced disconnect evidence.
 - [ ] A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
 - [ ] Revision, baseline reproduction or static proof, decision, independent review and exact-head retest. No automatic closure.
 
@@ -561,7 +561,7 @@ Upstream references · No selected patch linked. See registry for historical ref
 | `PM-FIN-002` | P0 · PM | BACKLOG | — | Payment sandbox journey record exists (docs/pospay/qa/PAYMENT_SANDBOX_JOURNEY_2026-12-12.md) and specs/033 exists at 5db1a9a1, but no link/callback/refund/dispute/payout reconciliation evidence or t |
 | `PM-TEST-001` | P2 · PM | BACKLOG | — | Recheck fixture ownership and dependency cleanup in isolated PostgreSQL. A missing direct cleanup string does not prove a foreign-key failure. |
 | `PM-TEST-002` | P0 · PM | BACKLOG | — | 033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here. |
-| `PM-TEST-003` | P0 · PM | BACKLOG | — | AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone. |
+| `PM-TEST-003` | P0 · PM | BACKLOG | — | UTC wall time now explicitly projected by the raw test fixture. No production timestamp change. Physical kitchen acceptance remains open. |
 | `PM-OPS-001` | P0 · PM | BACKLOG | — | Unchanged at 5db1a9a1: health/route.ts returns constant status 'ok' with version fallback '1.0.0' while package.json is 1.0.7; railway.json sets healthcheckPath /api/health, so Railway liveness prov |
 | `PM-OPS-002` | P2 · PM | BACKLOG | — | Confirmed at 5db1a9a1: server.ts runs a serial 5s deposit sweep with generic '(Server) Deposit worker failed' logging (lines ~442-449); ordered bounded tenant scans and generic failure logging can o |
 | `PM-OPS-003` | P0 · PM | BACKLOG | — | Docs exist at 5db1a9a1 (DEPLOY_DOKPLOY.md, PG18_UPGRADE_RUNBOOK.md and ATTACHMENTS_PRIVATE_ROLLOUT references), but the actual target, private delivery, restoration rehearsal and active-job evidence |

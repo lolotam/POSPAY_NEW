@@ -1,4 +1,4 @@
-# Evidence · 6613847dab4890613798e88b46a9987d183c8380
+# Evidence · 6ab399e143d1f5a3d0221fd940b2cd7f77fa3851
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](README.md)
 
@@ -6,13 +6,23 @@
 
 ## Current scope
 
-- Jest · PASS 9 changed account suites (114/114) and 28 distinct adjacent suites (130/130), 244/244 on 6613847d. Only this subset. No full regression or acceptance.
-- Hold · Earlier 9e8c0d11 candidate had 1 failure in 1055 Jest checks, AC-092/093. Kuwait failure remains open. Historical PostgreSQL 18.7 19/19 does not certify this product revision. No schema change.
-- Authorization · Local round 4 only. No publication, issue creation, activation or production.
-- migrations · PASS · migrations on 6613847d exit 0
-- types · PASS · types on 6613847d exit 0
-- lint · PASS · lint on 6613847d exit 0 · 153 warnings, 0 errors
-- build · PASS · build on 6613847d exit 0
+- targeted · PASS started on f3d87757 Test Suites: 7 passed, 7 total, Tests: 177 passed, 177 total
+- utc · PASS started on f3d87757 Test Suites: 1 passed, 1 total, Tests: 6 passed, 6 total
+- migrations · PASS started on f3d87757
+- isolation · PASS started on f3d87757 Test Suites: 1 passed, 1 total, Tests: 21 passed, 21 total
+- guard · FAIL started on f3d87757 Test Suites: 1 failed, 41 passed, 42 total, Tests: 1 failed, 473 passed, 474 total
+- types · PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.
+- lint · No completed receipt
+- build · No completed receipt
+- full · No accepted final complete run. The earlier regression started before AC-023 correction.
+- scoped8 · 181/181 across eight candidate suites, Kuwait. Both UTC fixture comparisons are independent scope.
+- recovery · 022 T033 original Kuwait 3/4, UTC 4/4. Corrected 4/4 both. No RLS change.
+- runner · 440ac1cc private linked checkout. Bounded identity child succeeded, controlled timeout stopped the process, zero active leases and audit OK. No AI runner authority inferred.
+- control · Role-scoped status and capacity, isolated SQLite leases, stale writer denial, recovery, stdio MCP, exact-head CI fixtures. No live clients.
+- integration · No current PR, CI or activation. No measured team throughput.
+- PG18.7 · On f3d87757 {'salon': 0, 'kitchen': 0, 'replay': 0, 'checkout': 0, 'upgrade191': 0, 'upgrade192': 0} (exit codes); clean journal 193, upgrade 193
+- guards-fixed · PASS on 6ab399e1 Test Suites: 42 passed, 42 total, Tests: 474 passed, 474 total
+- registry · Official source station 036 held separately. All original identifiers preserved. No semantic or release promotion.
 
 ## Record one result per scenario
 
@@ -20,7 +30,7 @@ Unit ID, requirement and case ID, producer, independent reviewer and tester, env
 
 ## Open verification
 
-042-03 and 042-09 remain partial. 7,122 obligation spans are indexed. Declaration and matcher analysis cannot establish meaningful coverage or full behavior. Read missing source joins, changed guards, helper-only assertions and mocks before credit. Preserve original source and historical evidence. Resolve decisions explicitly.
+Offline product checks only. All approvals, devices, production, Issues, CI and downstream master delivery require separate evidence.
 
 ## Scheduling
 

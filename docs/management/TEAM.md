@@ -95,3 +95,9 @@ Resolve old task IDs through `previousUnitMap`, then check `readinessReview.spli
 Relative to the independent workspace parent, `roles/PM` uses `coord/pm/baseline`, `roles/D1` and `roles/D2` use `dev/d1/baseline` and `dev/d2/baseline`, and `roles/T1` through `roles/T4` use `qa/t1/baseline` through `qa/t4/baseline`. These are clean reference branches at the published planning SHA in [Delivery](DELIVERY.md). They do not contain the later local trial. Check drift before use. Create an authorized task branch and checkout only after admission. Never write product changes into a seed.
 
 Start with your role and one unit. Follow its context to the source clause, amendments, relevant acceptance, code and tests. Resolve indirect joins, holds and shared writers with PM before reserving. Reload mandatory policy on revision changes. Use focused packets as pointers, never a substitute for global or applicable policies. For a failed handoff preserve the candidate SHA, failing reproduction, owner, lease and incident evidence. Pause and reconcile under [Automation](AUTOMATION.md) before resuming.
+
+## Two T3 entry points
+
+Start with [Agent 1](../../agents/agent-1/AGENTS.md) for D2/T4 or [Agent 2](../../agents/agent-2/AGENTS.md) for D1/T1/T2/T3. Follow [shared operations](../../agents/shared/WORKFLOW.md) with the matching role card. The client must load these paths explicitly from the approved checkout. PM controls admission and resolves evidence gaps. Portfolio membership never creates an assignment or permits self-approval. PLAT remains manual with Agent 1 even after S1 was selected.
+
+Two isolated T3 instruction reads found the right boundaries. Agent 1 returned PLAT-023-T004 to PM for handoff and B1. Agent 2 detected the unsatisfied BR-ACCEPT prerequisite of CAT-DELIVER. Neither acquired a grant. Verify every new session separately.
