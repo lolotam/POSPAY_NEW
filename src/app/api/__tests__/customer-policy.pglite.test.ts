@@ -27,6 +27,7 @@ import { sql } from 'drizzle-orm'
 import { login, origin } from '@/lib/db/test-support/offline-fixture'
 import { authWithCompany } from '@/lib/auth'
 import { registerPermissionOverrides, resetPermissionOverrides } from '@/lib/auth/roles'
+import { scopeOf } from '@/lib/branches/scope'
 import { asActor, policyFixture } from '@/lib/db/test-support/customer-credit'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { companyExposure, creditCapacity, guardReservedInvoice } from '@/lib/customers/credit-limit'
@@ -1924,14 +1925,20 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
       }),
       { params: Promise.resolve({ id }) },
     )
+    const permissionRefusal = { error: 'Insufficient permissions' }
+    const companyScopeRefusal = {
+      error: 'This screen is only available to company-wide users.',
+      reason: 'COMPANY_SCOPE_REQUIRED',
+    }
     const expectDeleteDeniedWithoutWrites = async (
       result: Response,
       effectsBefore: unknown,
       usersBefore: number,
+      expectedBody: Record<string, string>,
     ) => {
       expect(result.status).toBe(403)
       expect(result.headers.get('Cache-Control')).toBe('private, no-store')
-      expect(await result.json()).toEqual({ error: 'Insufficient permissions' })
+      expect(await result.json()).toEqual(expectedBody)
       expect(await f.effects()).toEqual(effectsBefore)
       expect(await userCount()).toBe(usersBefore)
     }
@@ -1968,7 +1975,32 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
     }, crypto.randomUUID()), ambiguousEffects, ambiguousUsers)
     await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), ambiguousEffects, ambiguousUsers)
     await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), ambiguousEffects, ambiguousUsers)
-    await expectDeleteDeniedWithoutWrites(await del(f.archiveCustomerId), ambiguousEffects, ambiguousUsers)
+    // The scope loader picks one linked row without an ORDER BY, so the
+    // company-screen refusal or the actor refusal follows that loaded scope.
+    const ambiguousSession = await (authWithCompany as jest.Mock)()
+    ;(authWithCompany as jest.Mock).mockResolvedValueOnce(ambiguousSession)
+    const ambiguousDelete = await del(f.archiveCustomerId)
+    const ambiguousScope = scopeOf(ambiguousSession)
+    await expectDeleteDeniedWithoutWrites(
+      ambiguousDelete,
+      ambiguousEffects,
+      ambiguousUsers,
+      ambiguousScope.mode === 'company' ? permissionRefusal : companyScopeRefusal,
+    )
+    // With both linked local users active and company-scoped, scope resolution is
+    // deterministic and policyActorId must refuse the ambiguous actor.
+    await f.pg.query(
+      `update users set is_active=true where tenant_id=$1 and id=$2`,
+      [f.tenantId, inactiveMember],
+    )
+    const bothActiveEffects = await f.effects()
+    const bothActiveUsers = await userCount()
+    await expectDeleteDeniedWithoutWrites(
+      await del(f.archiveCustomerId),
+      bothActiveEffects,
+      bothActiveUsers,
+      permissionRefusal,
+    )
 
     // No matching local actor, with an active company-scoped membership.
     const missingAccount = crypto.randomUUID()
@@ -1990,7 +2022,12 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
     }, crypto.randomUUID()), missingEffects, missingUsers)
     await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), missingEffects, missingUsers)
     await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), missingEffects, missingUsers)
-    await expectDeleteDeniedWithoutWrites(await del(f.archiveCustomerId), missingEffects, missingUsers)
+    await expectDeleteDeniedWithoutWrites(
+      await del(f.archiveCustomerId),
+      missingEffects,
+      missingUsers,
+      permissionRefusal,
+    )
 
     // Disabled local-id session must not switch to another active user under the same account.
     const disabledAccount = crypto.randomUUID()
@@ -2024,7 +2061,12 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
     }, crypto.randomUUID()), disabledEffects, disabledUsers)
     await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), disabledEffects, disabledUsers)
     await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), disabledEffects, disabledUsers)
-    await expectDeleteDeniedWithoutWrites(await del(f.archiveCustomerId), disabledEffects, disabledUsers)
+    await expectDeleteDeniedWithoutWrites(
+      await del(f.archiveCustomerId),
+      disabledEffects,
+      disabledUsers,
+      companyScopeRefusal,
+    )
   } finally {
     await f.pg.close()
   }
