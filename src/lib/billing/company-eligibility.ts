@@ -1,0 +1,280 @@
+import { compareMoneyExact } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+
+/**
+ * The read-only eligibility facts of one account, and the single derivation every
+ * consumer of `GET /api/account/companies/eligibility` shares (station 036, S1).
+ *
+ * The module is pure: it reads no database, holds no state and mutates nothing.
+ * The route assembles the facts from fresh server reads (the account row, the
+ * active owned memberships LEFT JOINed to their subscriptions, the current
+ * `standard` plan row and the existing usable-credit reader) and this module
+ * derives the answer. Every rule below is fail-closed: missing or malformed
+ * money evidence never becomes an eligibility grant, a fabricated price or a
+ * synthesized zero (P0-3, P0-6, D-05).
+ *
+ * Ownership is `isOwner = true AND isActive = true` only — an invitation is not
+ * ownership and never confers or blocks trial/credit eligibility (D-04). The
+ * trial/credit anti-abuse state of the account itself (`trialUsedAt`, the usable
+ * credit) decides the first-owned-company flow, exactly as the creation path's
+ * Flow A does today.
+ */
+
+/** Why creation is allowed or refused. `subscription_unresolved` fails the whole answer closed. */
+export type EligibilityReason =
+  | 'none'
+  | 'upgrade_required'
+  | 'superadmin'
+  | 'subscription_unresolved'
+
+/** The next company's funding flow, when creation is allowed at all. */
+export type NextCompanyFlow = 'trial' | 'credit' | 'paid'
+
+/** The account-level facts the derivation needs. Read fresh by the route, never cached. */
+export interface EligibilityAccountFact {
+  id: string
+  isSuperAdmin: boolean
+  /** Null while the account still holds its one free trial. */
+  trialUsedAt: Date | null
+  /** Fresh result of the existing usable-credit reader (`hasUsableCredit`). */
+  hasUsableCredit: boolean
+}
+
+/** The subscription evidence of one owned company, or null when the row is missing. */
+export interface EligibilitySubscriptionFact {
+  status: string
+  isPaid: boolean
+  /** The literal paid snapshot. Informational only — never a payment instruction (D-05). */
+  subscribedPriceYearly: string | null
+}
+
+/**
+ * One membership of the account with its tenant and subscription evidence.
+ * Only `isOwner = true AND isActive = true` rows are eligible for this list.
+ */
+export interface EligibilityMembershipFact {
+  tenantId: string
+  name: string
+  slug: string
+  tenantStatus: string
+  tenantCreatedAt: Date
+  isOwner: boolean
+  isActive: boolean
+  subscription: EligibilitySubscriptionFact | null
+}
+
+/** The current `standard` plan row, or null when it is missing or unreadable. */
+export interface EligibilityPlanFact {
+  priceYearly: string
+  currency: string
+  version: number
+}
+
+/** Everything the derivation reads. No database, no clock, no state. */
+export interface CompanyEligibilityFacts {
+  account: EligibilityAccountFact
+  memberships: EligibilityMembershipFact[]
+  plan: EligibilityPlanFact | null
+}
+
+/** One owned company as the `/account` dialog renders it. */
+export interface EligibilityCompanyView {
+  tenantId: string
+  name: string
+  slug: string
+  subscriptionStatus: string
+  isPaid: boolean
+  locked: boolean
+  /** The literal snapshot when `isPaid` and the row records one; otherwise null. Never synthesized. */
+  historicalPaidAmount: string | null
+  /** The verified plan currency (KWD) for a literal snapshot; otherwise null. */
+  historicalCurrency: string | null
+  /** The current authoritative quote, only for an unpaid company's upgrade. */
+  upgradeQuote: { amount: string; currency: string } | null
+}
+
+/** The full answer of the eligibility read (FR-003, contracts/api.md). */
+export interface CompanyEligibility {
+  canCreateCompany: boolean
+  reason: EligibilityReason
+  existingCompanies: EligibilityCompanyView[]
+  nextCompanyCost: { amount: string; currency: string; planVersion: number } | null
+  nextCompanyFlow: NextCompanyFlow | null
+  upgradeTargetTenantId: string | null
+}
+
+/** A positive decimal amount with at most three decimals, written exactly. */
+function isDecimalAmount(value: unknown): value is string {
+  return typeof value === 'string' && /^\d+(\.\d{1,3})?$/.test(value)
+}
+
+/** A positive amount: the plan price must buy something (the table's own check). */
+function isPositiveAmount(value: string): boolean {
+  return compareMoneyExact(value, '0') > 0
+}
+
+/**
+ * The plan is usable only when it is present, priced in the platform billing
+ * currency (KWD) with a positive, well-formed amount and a real version.
+ * Anything else fails the whole answer closed — a price that cannot be trusted
+ * never becomes a quote.
+ */
+function isVerifiedPlan(plan: EligibilityPlanFact | null): plan is EligibilityPlanFact {
+  if (!plan) return false
+  if (plan.currency !== PLATFORM_BILLING_CURRENCY) return false
+  if (!isDecimalAmount(plan.priceYearly) || !isPositiveAmount(plan.priceYearly)) return false
+  if (!Number.isSafeInteger(plan.version) || plan.version < 1) return false
+  return true
+}
+
+/**
+ * The subscription evidence of an owned company must be complete and well-formed:
+ * a missing row is unresolved (never a free company), a non-boolean paid flag or a
+ * malformed snapshot literal is unresolved too. A paid company with no recorded
+ * snapshot is legitimate (an old credit that does not know the amount) and stays
+ * null — it is never synthesized into a number.
+ */
+function hasTrustworthySubscription(subscription: EligibilitySubscriptionFact | null): boolean {
+  if (!subscription) return false
+  if (typeof subscription.status !== 'string' || subscription.status.length === 0) return false
+  if (typeof subscription.isPaid !== 'boolean') return false
+  if (
+    subscription.isPaid &&
+    subscription.subscribedPriceYearly !== null &&
+    !isDecimalAmount(subscription.subscribedPriceYearly)
+  ) {
+    return false
+  }
+  return true
+}
+
+/**
+ * Deterministic order: company creation date ascending, then tenant id ascending.
+ * The earliest unpaid company in this order is the upgrade target, so two reads
+ * of the same data always answer the same target.
+ */
+function byCreationThenTenantId(a: EligibilityMembershipFact, b: EligibilityMembershipFact): number {
+  const at = a.tenantCreatedAt.getTime()
+  const bt = b.tenantCreatedAt.getTime()
+  if (at !== bt) return at - bt
+  if (a.tenantId !== b.tenantId) return a.tenantId < b.tenantId ? -1 : 1
+  return 0
+}
+
+/** The one fail-closed answer: nothing is claimed, nothing is quoted. */
+function unresolved(): CompanyEligibility {
+  return {
+    canCreateCompany: false,
+    reason: 'subscription_unresolved',
+    existingCompanies: [],
+    nextCompanyCost: null,
+    nextCompanyFlow: null,
+    upgradeTargetTenantId: null,
+  }
+}
+
+/**
+ * Derive the eligibility answer from fresh, verified facts.
+ *
+ * Read-only by construction: the caller has already read every fact; this function
+ * computes and returns. It never writes, never consumes a credit, never touches
+ * `trialUsedAt`, and never grants a trial or credit the account has not earned.
+ */
+export function deriveCompanyEligibility(facts: CompanyEligibilityFacts): CompanyEligibility {
+  // The plan is the price authority of the whole answer. Unreadable → nothing is quotable.
+  const plan = isVerifiedPlan(facts.plan) ? facts.plan : null
+  if (!plan) return unresolved()
+
+  // Ownership: active owned memberships only, in the deterministic order (D-04, P0-6).
+  const owned = facts.memberships
+    .filter((membership) => membership.isOwner && membership.isActive)
+    .sort(byCreationThenTenantId)
+
+  // One owned company without trustworthy subscription evidence fails the whole
+  // answer closed: no list, no quote, no target (P0-6).
+  for (const membership of owned) {
+    if (!hasTrustworthySubscription(membership.subscription)) return unresolved()
+  }
+
+  const currentQuote = { amount: plan.priceYearly, currency: plan.currency }
+  const nextCompanyCost = {
+    amount: plan.priceYearly,
+    currency: plan.currency,
+    planVersion: plan.version,
+  }
+
+  // A super admin can never create companies (the existing refusal preserved). The
+  // refusal grants no flow and lists no companies: company facts are irrelevant to
+  // a role refusal, so the answer is the bare refusal with the current plan price.
+  if (facts.account.isSuperAdmin) {
+    return {
+      canCreateCompany: false,
+      reason: 'superadmin',
+      existingCompanies: [],
+      nextCompanyCost,
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: null,
+    }
+  }
+
+  // The literal paid history: only when this subscription was actually paid for AND
+  // the row records a snapshot. A stray snapshot on an unpaid (trial or credit-built)
+  // subscription is not paid history; a paid company without a snapshot stays null.
+  const existingCompanies: EligibilityCompanyView[] = owned.map((membership) => {
+    const subscription = membership.subscription as EligibilitySubscriptionFact
+    const literal =
+      subscription.isPaid && subscription.subscribedPriceYearly !== null
+        ? subscription.subscribedPriceYearly
+        : null
+    return {
+      tenantId: membership.tenantId,
+      name: membership.name,
+      slug: membership.slug,
+      subscriptionStatus: subscription.status,
+      isPaid: subscription.isPaid,
+      locked: membership.tenantStatus === 'locked',
+      historicalPaidAmount: literal,
+      historicalCurrency: literal !== null ? plan.currency : null,
+      upgradeQuote: subscription.isPaid ? null : currentQuote,
+    }
+  })
+
+  // The earliest unpaid owned company is the upgrade target: the first company MUST
+  // be upgraded before a second starts (OD-3), whatever its lock state is.
+  const upgradeTarget = existingCompanies.find((company) => !company.isPaid)
+  if (upgradeTarget) {
+    return {
+      canCreateCompany: false,
+      reason: 'upgrade_required',
+      existingCompanies,
+      nextCompanyCost,
+      nextCompanyFlow: null,
+      upgradeTargetTenantId: upgradeTarget.tenantId,
+    }
+  }
+
+  // Creation is allowed. The flow follows the account's own state: an owned company
+  // (paid) always means the next company funds its own independent subscription; a
+  // company-less account uses its unused trial first, then a usable deletion credit,
+  // then pays. Credits are only ever reported, never spent here (deletion-credit
+  // eligibility stays restricted to the first-company flow).
+  let nextCompanyFlow: NextCompanyFlow
+  if (owned.length > 0) {
+    nextCompanyFlow = 'paid'
+  } else if (!facts.account.trialUsedAt) {
+    nextCompanyFlow = 'trial'
+  } else if (facts.account.hasUsableCredit) {
+    nextCompanyFlow = 'credit'
+  } else {
+    nextCompanyFlow = 'paid'
+  }
+
+  return {
+    canCreateCompany: true,
+    reason: 'none',
+    existingCompanies,
+    nextCompanyCost,
+    nextCompanyFlow,
+    upgradeTargetTenantId: null,
+  }
+}
