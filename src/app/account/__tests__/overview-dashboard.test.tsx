@@ -790,6 +790,39 @@ describe('Account overview dashboard', () => {
         expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument()
       },
     )
+
+    it.each(['network-error', 'http-error'] as const)(
+      'ends the activity spinner with a fallback and the activity link when the activity read fails (%s)',
+      async (failure) => {
+        installFetch({ companies: [ALPHA], team: [], activity: failure })
+        renderWithIntl(<AccountOverview />)
+
+        const heading = await screen.findByRole('heading', { name: RECENT_ACTIVITY })
+        const link = screen.getByRole('link', { name: 'Activity Log' })
+        expect(link).toHaveAttribute('href', '/account/activity')
+        const panel = heading.closest('div')?.parentElement ?? heading.parentElement
+        expect(panel).not.toBeNull()
+        if (!panel) return
+
+        await waitFor(() => expect(panel.querySelector('.animate-spin')).toBeNull())
+
+        expect(within(panel).getByRole('heading', { name: RECENT_ACTIVITY })).toBeInTheDocument()
+        expect(within(panel).getByRole('link', { name: 'Activity Log' })).toHaveAttribute(
+          'href',
+          '/account/activity',
+        )
+        const header = link.parentElement
+        const bodyText = Array.from(panel.children)
+          .filter((child) => child !== header)
+          .map((child) => child.textContent ?? '')
+          .join(' ')
+          .trim()
+        const extraLinks = within(panel)
+          .getAllByRole('link')
+          .filter((candidate) => candidate !== link)
+        expect(bodyText.length > 0 || extraLinks.length > 0).toBe(true)
+      },
+    )
   })
 
   describe('onboarding and recovery', () => {

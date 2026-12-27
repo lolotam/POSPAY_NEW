@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
+import { AccountDesignProvider } from '@/app/account/AccountDesignProvider'
 import enMessages from '../../../../../messages/en/account.json'
 import arMessages from '../../../../../messages/ar/account.json'
 
@@ -202,5 +203,59 @@ describe('the account settings page in its language', () => {
         await screen.findByRole('heading', { name: SECTION_HEADINGS.ar[section] }),
       ).toBeInTheDocument()
     }
+  })
+
+  it('navigates all five tabs from the actual page and selects a preference dashboard design', async () => {
+    mockApi({ language: 'en' })
+    const user = userEvent.setup({ delay: null })
+    const accountId = 'acc-settings-navigation'
+    const designKey = `pospay:account-design:${accountId}`
+    window.localStorage.removeItem(designKey)
+
+    const { container } = renderWithIntl(
+      <AccountDesignProvider accountId={accountId}>
+        <SettingsPage />
+      </AccountDesignProvider>,
+      { locale: 'en' },
+    )
+
+    for (const { tab, section } of TABS) {
+      const control = await screen.findByRole('tab', { name: enMessages.settings.tabs[tab] })
+      await user.click(control)
+      expect(control).toHaveAttribute('aria-selected', 'true')
+      expect(
+        await screen.findByRole('heading', { name: SECTION_HEADINGS.en[section] }),
+      ).toBeInTheDocument()
+    }
+
+    const designSection = enMessages.settings.preferences.dashboardDesign
+    const designGroup = await screen.findByRole('radiogroup', { name: designSection.title })
+    const designNames = [
+      designSection.options.executive.name,
+      designSection.options.obsidian.name,
+      designSection.options.glass.name,
+      designSection.options.zest.name,
+      designSection.options.ledger.name,
+    ]
+    expect(within(designGroup).getAllByRole('radio')).toHaveLength(designNames.length)
+    for (const name of designNames) {
+      expect(within(designGroup).getByRole('radio', { name: new RegExp(name) })).toBeInTheDocument()
+    }
+    expect(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.executive.name) }),
+    ).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.ledger.name) }),
+    )
+    expect(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.ledger.name) }),
+    ).toHaveAttribute('aria-checked', 'true')
+    expect(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.executive.name) }),
+    ).toHaveAttribute('aria-checked', 'false')
+    expect(container.querySelector('[data-account-design]')).toHaveAttribute('data-account-design', 'ledger')
+    expect(window.localStorage.getItem(designKey)).toBe('ledger')
+    window.localStorage.removeItem(designKey)
   })
 })
