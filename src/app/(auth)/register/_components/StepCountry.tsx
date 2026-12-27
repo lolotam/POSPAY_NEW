@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select'
 import { gccCountries } from '@/lib/utils/countries'
+import { touchCheckboxDark, touchCheckboxMarkDark } from '@/components/ui/touch-target'
 import { LegalModal } from './LegalModal'
 
 interface StepCountryProps {
@@ -88,14 +89,17 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
         </div>
 
         <div className="flex items-start gap-3">
+          {/* The shared touch checkbox: the hit area is exactly 44px below xl
+              and the small square is drawn inside it, so the visible box stays
+              small while the finger lands on the whole control. */}
           <Checkbox
             id="tos-checkbox"
             checked={tosAccepted}
             onCheckedChange={(checked) => onTosChange(checked === true)}
-            className="relative mt-1 h-11 w-11 xl:h-[18px] xl:w-[18px] shrink-0 rounded-md border border-white/35 bg-white/10 transition-colors data-[checked]:border-amber-300 data-[checked]:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className={`relative mt-1 ${touchCheckboxDark}`}
           >
-            <CheckboxIndicator className="flex h-full w-full items-center justify-center text-slate-950">
-              <Check className="w-3 h-3" aria-hidden="true" />
+            <CheckboxIndicator className={touchCheckboxMarkDark}>
+              <Check className="size-3.5" aria-hidden="true" />
             </CheckboxIndicator>
           </Checkbox>
           <Label htmlFor="tos-checkbox" className="text-sm text-slate-200/90 cursor-pointer select-none">

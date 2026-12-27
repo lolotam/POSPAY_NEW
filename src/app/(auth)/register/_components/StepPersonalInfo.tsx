@@ -19,7 +19,7 @@ interface StepPersonalInfoProps {
 // The fields of the register steps read like the fields of the login card:
 // translucent surfaces, amber focus, and a 44px touch target below xl.
 const inputClass =
-  'w-full h-auto min-h-[44px] xl:min-h-0 ps-11 pe-4 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
+  'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
 
 export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onBack }: StepPersonalInfoProps) {
   const t = useTranslations('auth')
@@ -96,7 +96,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             {t('register.personalInfo.fullName')}
           </Label>
           <div className="relative">
-            <User className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
+            <User className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="fullName"
               value={fullName}
@@ -112,11 +112,12 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           <Label htmlFor="email" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.personalInfo.email')}
           </Label>
-          <div className="relative">
-            <Mail className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
+          <div className="relative" dir="ltr">
+            <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="email"
               type="email"
+              dir="ltr"
               value={email}
               onChange={(e) => { onChange('email', e.target.value); setEmailError('') }}
               placeholder={t('register.personalInfo.emailPlaceholder')}
@@ -133,11 +134,12 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           <Label htmlFor="phone" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.personalInfo.phone')}
           </Label>
-          <div className="relative">
-            <Phone className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
+          <div className="relative" dir="ltr">
+            <Phone className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="phone"
               type="tel"
+              dir="ltr"
               value={phone}
               onChange={(e) => onChange('phone', e.target.value)}
               placeholder={t('register.personalInfo.phonePlaceholder')}

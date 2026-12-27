@@ -63,7 +63,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
   // tablet, so the field leaves that room at its end: the text of the
   // password never goes under the button.
   const inputClass =
-    'w-full h-auto min-h-[44px] xl:min-h-0 ps-11 pe-16 xl:pe-12 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
+    'w-full h-auto min-h-[44px] xl:min-h-0 ps-11 pe-16 xl:pe-11 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
 
   const toggleButtonClass =
     'absolute end-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 xl:p-1.5 items-center justify-center rounded-lg text-slate-200/85 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 transition-colors'
@@ -86,11 +86,12 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
           <Label htmlFor="password" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.password.label')}
           </Label>
-          <div className="relative">
+          <div className="relative" dir="ltr">
             <Lock className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="password"
               type={showPassword ? 'text' : 'password'}
+              dir="ltr"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t('register.password.placeholder')}
@@ -137,11 +138,12 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
           <Label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.password.confirmLabel')}
           </Label>
-          <div className="relative">
+          <div className="relative" dir="ltr">
             <Lock className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="confirmPassword"
               type={showConfirmPassword ? 'text' : 'password'}
+              dir="ltr"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder={t('register.password.confirmPlaceholder')}

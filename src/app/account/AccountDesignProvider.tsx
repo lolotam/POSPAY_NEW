@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useMemo, useSyncExternalStore } from 'react'
+import { createContext, useContext, useMemo, useState, useSyncExternalStore } from 'react'
 
 /** The stable ids of the five account dashboard designs. */
 export const ACCOUNT_DESIGN_IDS = ['executive', 'obsidian', 'glass', 'zest', 'ledger'] as const
@@ -26,17 +26,24 @@ interface AccountDesignContextValue {
 }
 
 /**
- * The safe default context. A settings tab rendered without the provider —
- * a standalone render, a test — reads this and changes nothing.
+ * The shared context. It stays null without the provider, so the hook can
+ * tell a standalone render apart from a real one.
  */
-const AccountDesignContext = createContext<AccountDesignContextValue>({
-  design: DEFAULT_ACCOUNT_DESIGN,
-  setDesign: () => {},
-})
+const AccountDesignContext = createContext<AccountDesignContextValue | null>(null)
 
-/** The design of the current /account screen and its picker. */
-export function useAccountDesign() {
-  return useContext(AccountDesignContext)
+/**
+ * The design of the current /account screen and its picker.
+ *
+ * Without the provider — a standalone render of the settings tab, a test —
+ * the choice lives in a local state of the caller instead: the picker still
+ * updates its checked radio, and nothing touches the storage, because there
+ * is no account id to store against.
+ */
+export function useAccountDesign(): AccountDesignContextValue {
+  const context = useContext(AccountDesignContext)
+  const [localDesign, setLocalDesign] = useState<AccountDesignId>(DEFAULT_ACCOUNT_DESIGN)
+  if (context) return context
+  return { design: localDesign, setDesign: setLocalDesign }
 }
 
 interface AccountDesignProviderProps {

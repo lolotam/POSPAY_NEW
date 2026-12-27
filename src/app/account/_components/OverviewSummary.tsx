@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
-import { Activity, ArrowUpRight, Loader2, Users } from 'lucide-react'
+import { Activity, ArrowUpRight, Loader2, RefreshCw, Users } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { Card } from '@/components/pospay/Card'
 import { useRelativeTime } from '@/components/account/relative-time'
 
@@ -96,25 +97,37 @@ export function TeamTile() {
 /** The recent activity panel: the newest events and the section link. */
 export function ActivityPanel() {
   const t = useTranslations('account')
+  const tUi = useTranslations('ui')
   const formatRelative = useRelativeTime()
-  const [activities, setActivities] = useState<ActivityItem[] | null>(null)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [activities, setActivities] = useState<ActivityItem[]>([])
+  /** The id of the request whose answer may still land; a stale answer never
+      applies, so a retry cannot be overtaken by an older failure. */
+  const requestIdRef = useRef(0)
 
-  useEffect(() => {
-    let cancelled = false
+  const load = useCallback(() => {
+    const requestId = ++requestIdRef.current
     fetch('/api/account/activity?limit=5')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { activities?: ActivityItem[] } | null) => {
-        if (cancelled) return
-        if (data && Array.isArray(data.activities)) setActivities(data.activities)
-        else setActivities(null)
+        if (requestIdRef.current !== requestId) return
+        if (data && Array.isArray(data.activities)) {
+          setActivities(data.activities)
+          setStatus('ready')
+        } else {
+          setStatus('failed')
+        }
       })
       .catch(() => {
-        if (!cancelled) setActivities(null)
+        if (requestIdRef.current !== requestId) return
+        setStatus('failed')
       })
-    return () => {
-      cancelled = true
-    }
   }, [])
+
+  useEffect(() => {
+    load()
+    return () => { requestIdRef.current += 1 }
+  }, [load])
 
   return (
     <Card className="p-0">
@@ -131,9 +144,28 @@ export function ActivityPanel() {
         </Link>
       </div>
 
-      {activities === null ? (
+      {status === 'loading' ? (
         <div className="flex min-h-[96px] items-center justify-center p-6 text-pp-fg-muted">
           <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+        </div>
+      ) : status === 'failed' ? (
+        /* A refusal or a network failure ends the spinner with the localized
+           error words and a retry; the header link above stays the safe path. */
+        <div className="flex flex-col items-center gap-2 p-8 text-center text-pp-fg-muted">
+          <Activity className="size-8" aria-hidden="true" />
+          <p className="text-pp-sm" role="status">{tUi('errorBoundary.title')}</p>
+          <Button
+            type="button"
+            data-variant="secondary"
+            onClick={() => {
+              setStatus('loading')
+              load()
+            }}
+            className="h-auto min-h-[44px] xl:min-h-[36px] px-4"
+          >
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            {tUi('errorBoundary.tryAgain')}
+          </Button>
         </div>
       ) : activities.length === 0 ? (
         <div className="flex flex-col items-center gap-2 p-8 text-center text-pp-fg-muted">

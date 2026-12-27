@@ -287,6 +287,15 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
                   <button
                     {...props}
                     type="button"
+                    onClick={(event) => {
+                      props.onClick?.(event)
+                      // Clicking the already-checked design still persists the
+                      // choice: the radio behaviour skips a same-value change,
+                      // so the default executive would otherwise never reach
+                      // the browser storage. The store makes the write
+                      // idempotent, so a duplicate call costs nothing.
+                      if (state.checked) setDesign(id)
+                    }}
                     className={`relative flex w-full h-auto min-h-[44px] flex-col items-stretch gap-2 border p-3 rounded-pp-md text-start transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring ${
                       state.checked
                         ? 'border-pp-accent bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft'
@@ -357,7 +366,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
         <div className="grid gap-5 lg:grid-cols-2">
           {selectFields.map((field) => (
             <div key={field.key} className="min-w-0">
-              <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
+              <Label htmlFor={`pref-${field.key}`} className="block text-pp-sm font-medium text-pp-fg mb-1.5">
                 {field.icon ? (
                   <span className="flex items-center gap-2">
                     <field.icon className="w-4 h-4 text-pp-fg-muted" />
@@ -368,6 +377,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
                 )}
               </Label>
               <select
+                id={`pref-${field.key}`}
                 value={field.value}
                 onChange={(e) => onPreferencesChange({ ...preferences, [field.key]: e.target.value })}
                 className="account-input"

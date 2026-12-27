@@ -2664,10 +2664,13 @@ html {
   .glow-card:hover { transform: none; }
 }
 
-/* Keep printed links and struck prices intact. Screen links use colour and focus rings. */
+/* Keep printed links and struck prices intact. Screen links use colour and focus rings.
+   The removal covers interactive text — the control itself and the descendants it
+   decorates — so a decorative `.underline` or `hover:underline` on a non-interactive
+   element keeps its line, and `del`/`s`/`.line-through` are never touched. */
 @media screen {
-  :is(a, button, [role="link"], [role="menuitem"], [data-slot="button"], .link-text,
-    .underline, [class*=":underline"]):not(.line-through):not(del):not(s) {
+  :is(a, button, [role="link"], [role="menuitem"], [data-slot="button"], .link-text):not(.line-through):not(del):not(s),
+  :is(a, button, [role="link"], [role="menuitem"], [data-slot="button"], .link-text) :is(.underline, [class*=":underline"]):not(.line-through):not(del):not(s) {
     text-decoration-line: none !important;
   }
 

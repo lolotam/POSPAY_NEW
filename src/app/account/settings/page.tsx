@@ -158,7 +158,7 @@ export default function SettingsPage() {
           className="account-settings-tablist mb-4 flex gap-1 overflow-x-auto no-scrollbar xl:mb-0 xl:flex-col xl:items-stretch xl:gap-0.5"
         >
           {tabs.map((tab) => (
-            <TabsTab key={tab.value} value={tab.value} className="min-h-[44px] xl:min-h-0">
+            <TabsTab key={tab.id} value={tab.id} className="min-h-[44px] xl:min-h-0">
               <TabsTabIcon>
                 <tab.icon aria-hidden="true" className="size-[16px]" />
               </TabsTabIcon>
@@ -167,19 +167,26 @@ export default function SettingsPage() {
           ))}
         </TabsList>
 
-        <TabsPanel value={activeTab} className="min-w-0">
-          <Card className="p-0 overflow-hidden">
-            {activeTab === 'profile' && <ProfileTab profile={profile} onProfileChange={setProfile} />}
-            {activeTab === 'security' && <SecurityTab />}
-            {activeTab === 'sessions' && <SessionsTab />}
-            {activeTab === 'notifications' && (
-              <NotificationsTab notifications={notifications} onNotificationsChange={setNotifications} />
-            )}
-            {activeTab === 'preferences' && (
-              <PreferencesTab preferences={preferences} onPreferencesChange={setPreferences} />
-            )}
-          </Card>
-        </TabsPanel>
+        {/* Every panel stays mounted, the way PageTabs renders them, so each
+            tab keeps its aria-controls target and the keyboard model of the
+            group never points at a missing panel. */}
+        {tabs.map((tab) => (
+          <TabsPanel key={tab.id} value={tab.id} className="min-w-0">
+            {activeTab === tab.id ? (
+              <Card className="p-0 overflow-hidden">
+                {activeTab === 'profile' && <ProfileTab profile={profile} onProfileChange={setProfile} />}
+                {activeTab === 'security' && <SecurityTab />}
+                {activeTab === 'sessions' && <SessionsTab />}
+                {activeTab === 'notifications' && (
+                  <NotificationsTab notifications={notifications} onNotificationsChange={setNotifications} />
+                )}
+                {activeTab === 'preferences' && (
+                  <PreferencesTab preferences={preferences} onPreferencesChange={setPreferences} />
+                )}
+              </Card>
+            ) : null}
+          </TabsPanel>
+        ))}
       </Tabs>
     </div>
   )

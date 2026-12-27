@@ -385,7 +385,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
         ) : null}
 
         {hasSidebar && isXlUp ? (
-          <div className="sticky top-0 z-20 hidden h-dvh shrink-0 xl:block" aria-hidden={sidebarCollapsed || undefined}>
+          <div className="account-sidebar-panel sticky top-0 z-20 hidden h-dvh shrink-0 xl:block" aria-hidden={sidebarCollapsed || undefined}>
             <AppSidebar
               id="account-sidebar"
               title={tNav('account')}
@@ -415,7 +415,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
               aria-modal="true"
               aria-label={tNav('account')}
               onKeyDown={handleOverlayKeyDown}
-              className="fixed inset-y-0 start-[var(--pp-rail-width)] z-[46] w-[var(--pp-sidebar-width)] shadow-pp-lg"
+              className="account-sidebar-panel fixed inset-y-0 start-[var(--pp-rail-width)] z-[46] w-[var(--pp-sidebar-width)] shadow-pp-lg"
             >
               <AppSidebar
                 title={tNav('account')}

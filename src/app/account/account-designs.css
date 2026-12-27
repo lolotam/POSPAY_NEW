@@ -84,7 +84,7 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="obsid
 }
 
 .account-executive[data-account-design="obsidian"] {
-  --pp-font-sans: var(--font-account-cairo), var(--font-account-jakarta), "PosPay Arabic", system-ui, sans-serif;
+  --pp-font-sans: var(--font-account-jakarta), var(--font-account-cairo), "PosPay Arabic", system-ui, sans-serif;
 }
 
 /* The executive dark wash stays on the executive design only. */
@@ -92,6 +92,52 @@ html[data-theme="pospay"].dark .account-executive[data-account-design="obsidian"
 html[data-theme="pospay"].dark .account-executive[data-account-design="zest"],
 html[data-theme="pospay"].dark .account-executive[data-account-design="ledger"] {
   background-image: none;
+}
+
+/* The wallet hero must win over the Card surface utilities. These rules sit
+   unlayered on purpose: unlayered author styles out-rank the layered Tailwind
+   utilities, which would otherwise beat the same values inside
+   account-executive.css @layer components and leave the hero unreadable. */
+.account-executive .account-hero-card {
+  background-color: var(--pp-primary);
+  color: var(--pp-primary-fg);
+  border-color: transparent;
+}
+
+html[data-theme="pospay"].dark .account-executive .account-hero-card {
+  background-color: #0f172a;
+  background-image: linear-gradient(135deg, #172554 0%, #0f172a 56%, #1e1b4b 100%);
+  color: #f8fafc;
+  border-color: rgb(245 158 11 / 0.35);
+}
+
+.account-executive .account-hero-card .account-hero-muted {
+  color: rgb(255 255 255 / 0.72);
+}
+
+.account-executive .account-hero-card .account-hero-label {
+  color: inherit;
+}
+
+html[data-theme="pospay"].dark .account-executive .account-hero-card .account-hero-label {
+  color: #fcd34d;
+}
+
+/* Obsidian keeps the vault identity in every appearance mode: its hero stays
+   navy-and-amber even under a light OS, and its labels stay amber. */
+html:has(.account-executive[data-account-design="obsidian"]) .account-hero-card {
+  background-color: #0f172a;
+  background-image: linear-gradient(135deg, #172554 0%, #0f172a 55%, #1e1b4b 100%);
+  color: #f8fafc;
+  border-color: rgb(245 158 11 / 0.35);
+}
+
+html:has(.account-executive[data-account-design="obsidian"]) .account-hero-card .account-hero-label {
+  color: #fcd34d;
+}
+
+html:has(.account-executive[data-account-design="obsidian"]) .account-hero-card .account-hero-muted {
+  color: #cbd5e1;
 }
 
 /* ═══ Aura Glass ═══════════════════════════════════════════════════════ */
@@ -110,8 +156,8 @@ html[data-theme="pospay"]:has(.account-executive[data-account-design="glass"]) {
   --pp-primary: #4f46e5;
   --pp-primary-hover: #6d28d9;
   --pp-primary-fg: #ffffff;
-  --pp-accent: #6366f1;
-  --pp-accent-hover: #4f46e5;
+  --pp-accent: #4f46e5;
+  --pp-accent-hover: #4338ca;
   --pp-accent-fg: #ffffff;
   --pp-accent-soft: rgb(99 102 241 / 0.13);
   --pp-accent-soft-fg: #4338ca;
@@ -123,7 +169,7 @@ html[data-theme="pospay"]:has(.account-executive[data-account-design="glass"]) {
   --pp-info-soft: rgb(59 130 246 / 0.14);
   --pp-danger: #be123c;
   --pp-danger-soft: rgb(244 63 94 / 0.14);
-  --pp-ring: #6366f1;
+  --pp-ring: #4f46e5;
   --pp-overlay: rgb(49 46 129 / 0.35);
   --pp-shadow-xs: 0 10px 30px rgb(79 70 229 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.9);
   --pp-shadow-sm: 0 12px 32px rgb(79 70 229 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.9);
@@ -153,7 +199,7 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="glass
 }
 
 .account-executive[data-account-design="glass"] {
-  --pp-font-sans: var(--font-account-tajawal), var(--font-account-outfit), "PosPay Arabic", system-ui, sans-serif;
+  --pp-font-sans: var(--font-account-outfit), var(--font-account-tajawal), "PosPay Arabic", system-ui, sans-serif;
   background-image:
     radial-gradient(circle at 12% 10%, rgb(224 231 255 / 0.9) 0%, transparent 42%),
     radial-gradient(circle at 88% 18%, rgb(252 231 243 / 0.8) 0%, transparent 40%),
@@ -168,8 +214,8 @@ html[data-theme="pospay"].dark .account-executive[data-account-design="glass"] {
 }
 
 /* The frosted rail and the floating top bar. */
-.account-executive[data-account-design="glass"] #account-sidebar,
-html:has(.account-executive[data-account-design="glass"]) #account-sidebar {
+.account-executive[data-account-design="glass"] .account-sidebar-panel,
+html:has(.account-executive[data-account-design="glass"]) .account-sidebar-panel {
   background: var(--pp-surface);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -265,18 +311,32 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"
 }
 
 .account-executive[data-account-design="zest"] {
-  --pp-font-sans: var(--font-account-alexandria), var(--font-account-space-grotesk), "PosPay Arabic", system-ui, sans-serif;
+  --pp-font-sans: var(--font-account-space-grotesk), var(--font-account-alexandria), "PosPay Arabic", system-ui, sans-serif;
 }
 
 /* The bold contrast sidebar: ink indigo with a cream text. */
-.account-executive[data-account-design="zest"] #account-sidebar,
-html:has(.account-executive[data-account-design="zest"]) #account-sidebar {
+/* The sidebar subtree carries its own tokens, so the inner components — and
+   the tablet overlay, which renders the same sidebar — inherit the ink
+   indigo instead of mixing it with page colors. */
+html:has(.account-executive[data-account-design="zest"]) .account-sidebar-panel {
+  --pp-surface: #1e1b4b;
+  --pp-surface-2: rgb(255 255 255 / 0.08);
+  --pp-surface-3: rgb(255 255 255 / 0.14);
+  --pp-fg: #fef3c7;
+  --pp-fg-soft: #e0e7ff;
+  --pp-fg-muted: #a5b4fc;
+  --pp-border: rgb(255 255 255 / 0.14);
+  --pp-border-strong: rgb(255 255 255 / 0.32);
   background: #1e1b4b;
   color: #fef3c7;
   border-inline-end: 2px solid #18181b;
 }
 
-html:has(.account-executive[data-account-design="zest"]) #account-sidebar a[aria-current="page"] {
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"]) .account-sidebar-panel {
+  border-inline-end-color: #fdf4e3;
+}
+
+html:has(.account-executive[data-account-design="zest"]) .account-sidebar-panel a[aria-current="page"] {
   background: #ffb703;
   color: #18181b;
   font-weight: 700;
@@ -392,7 +452,7 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledge
 }
 
 .account-executive[data-account-design="ledger"] {
-  --pp-font-sans: "PosPay Noto Arabic", var(--font-inter), system-ui, sans-serif;
+  --pp-font-sans: var(--font-inter), "PosPay Noto Arabic", system-ui, sans-serif;
 }
 
 /* The data console: figures in mono, the active row marked by the accent
@@ -402,10 +462,12 @@ html:has(.account-executive[data-account-design="ledger"]) .account-ledger-num {
   font-family: var(--font-account-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-html:has(.account-executive[data-account-design="ledger"]) #account-sidebar a[aria-current="page"] {
+html:has(.account-executive[data-account-design="ledger"]) .account-sidebar-panel a[aria-current="page"] {
   background: var(--pp-surface-2);
   color: var(--pp-accent);
-  box-shadow: inset 3px 0 0 var(--pp-accent);
+  border-inline-start: 3px solid var(--pp-accent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 
 html:has(.account-executive[data-account-design="ledger"]) .account-hero-card {
@@ -459,6 +521,19 @@ html:has(.account-executive[data-account-design="ledger"]) .account-hero-card .a
     background: var(--pp-surface);
     padding: 8px;
   }
+}
+
+/* The selected settings tab follows the reference settings-tab: the primary
+   fill, in the side column and in the horizontal strip alike. aria-selected
+   is the state the ui-sdk tabs publish, so no extra wiring is needed. */
+.account-settings-tablist [aria-selected="true"] {
+  background: var(--pp-primary);
+  color: var(--pp-primary-fg);
+  border-radius: var(--pp-radius-md);
+}
+
+.account-settings-tablist [aria-selected="true"] svg {
+  color: var(--pp-primary-fg);
 }
 
 @media (prefers-reduced-motion: reduce) {
