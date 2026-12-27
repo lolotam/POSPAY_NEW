@@ -11,6 +11,7 @@ import {
   orderTypeAccess,
 } from '@/lib/pos/restaurant-order-type-access'
 import { deliveryCapabilities } from '@/lib/pos/delivery/access'
+import { deliveryPlatformAccess } from '@/lib/pos/delivery-platform-access'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/role-permissions/effective — Get effective permissions for the current user
@@ -54,6 +55,11 @@ export async function GET() {
       permissions.takeRestaurantOrders === true,
     )
 
+    // The eight platform capabilities are computed on the server with the
+    // same effective map and the owner decision Q1 boundary (023 T018): the
+    // capability object carries no rate, no catalogue row and no branch.
+    const deliveryPlatform = deliveryPlatformAccess(session)
+
     return NextResponse.json({
       permissions,
       allowedOrderTypes: access.types,
@@ -64,6 +70,7 @@ export async function GET() {
       canRecordRestaurantPickup,
       canConfigureDelivery: capabilities.canConfigureDelivery,
       canOverrideDelivery: capabilities.canOverrideDelivery,
+      deliveryPlatformAccess: deliveryPlatform,
     })
   } catch (error) {
     logError('api/role-permissions/effective', error)

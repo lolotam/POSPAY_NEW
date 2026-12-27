@@ -11,10 +11,12 @@ import {
   Bell, FolderTree, Home, User, CreditCard, Warehouse, Monitor, Gift,
   Loader2, LogOut, DollarSign, ArrowLeftRight, Sparkles,
   FileText, Bookmark, ShieldCheck, Image, Bot, Layers, Building2, Wallet, Check,
+  Truck,
 } from 'lucide-react'
 import Link from 'next/link'
 import { OfflineIdleSettings } from '@/components/pos/OfflineIdleSettings'
 import { ServiceChargeSettings } from '@/components/settings/ServiceChargeSettings'
+import { DeliveryPlatformSettings } from '@/components/restaurant/DeliveryPlatformSettings'
 import { usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -458,6 +460,11 @@ export default function SettingsPage() {
             canManageServiceCharge && !permissionsPending && (
             <SectionCard title={t('serviceCharge.title')} icon={<DollarSign size={16} />}>
               <ServiceChargeSettings />
+            </SectionCard>
+          )}
+          {session?.user.businessType === 'restaurant' && isCompanyScope && !permissionsPending && (
+            <SectionCard title={t('deliveryPlatforms.title')} icon={<Truck size={16} />}>
+              <DeliveryPlatformSettings />
             </SectionCard>
           )}
           {session?.user.businessType === 'restaurant' && ['owner','manager'].includes(session.user.role) &&

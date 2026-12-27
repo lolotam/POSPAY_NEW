@@ -24,9 +24,18 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
     uses slot 2b only for this global business-lock chain: it must not lock restaurant orders
     or take any later order, customer, counter or GL lock. Slot 2b comes after slot 2 and
     before slots 3 and 4 (`lockDeliveryPolicy`, `src/lib/pos/delivery/locks.ts:37`).
-2c. *(Phase 5 planned, Station 023)* Delivery platform catalogue and branch assignments —
-   the parent platform row first, then the assignments sorted by `(platform_id, branch_id)`.
-   Slots 2b and 2c are mutually exclusive on a saved order.
+2c. *(Station 023, in implementation — paths join Verified paths only after the
+   station lands on `main` and passes its PG18 contention tests)* Delivery platform
+   catalogue and branch assignments. Configuration writers
+   (`POST`/`PUT /api/restaurant/delivery-platforms*`) take `tenants FOR KEY SHARE`
+   (station 0189 pattern), then the parent `restaurant_delivery_platforms` row
+   `FOR UPDATE`, then the targeted `restaurant_delivery_platform_branches` rows
+   `FOR UPDATE` sorted by `(platform_id, branch_id)`, then write, and close with
+   the `activity_logs` audit insert of `logActivityTx` (slot 12; the `0192`
+   tables carry no `track_storage` trigger — the slot-12 touch of this station
+   is the audit insert alone). Publication must not lock restaurant orders or
+   take any later order, customer, counter or GL lock. Slots 2b and 2c are
+   mutually exclusive on a saved order.
 3. Booking/staff advisory keys (sorted by staff id), then the waitlist queue lock (per tenant), then the salon service-deposit advisory key,
    keyed by (tenant, appointment), even when no deposit exists. Waitlist promotion holds both keys; its normal booking writer reacquires only the already-held staff key. Queue-only join, withdraw and message operations skip the staff and deposit keys. The row of the deposit
    (`service_deposits`) is locked with that key, right after the appointment: a return that a

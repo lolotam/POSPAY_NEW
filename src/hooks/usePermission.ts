@@ -163,6 +163,78 @@ export function useCanDispatchDelivery(): boolean {
   return !loading && !stale && !failed && canDispatchDelivery === true
 }
 
+/** The eight delivery platform capabilities, all false. */
+const PLATFORM_ACCESS_DENIED = {
+  configure: false,
+  takeOrders: false,
+  settle: false,
+  prepare: false,
+  cancelSubmitted: false,
+  refund: false,
+  void: false,
+  viewCommercialReports: false,
+}
+
+/** The trusted shape of the server capability object: the eight booleans and nothing else. */
+function trustedPlatformAccess(value: unknown): Record<string, boolean> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  for (const key of Object.keys(PLATFORM_ACCESS_DENIED)) {
+    if (typeof record[key] !== 'boolean') return null
+  }
+  for (const key of Object.keys(record)) {
+    if (!Object.prototype.hasOwnProperty.call(PLATFORM_ACCESS_DENIED, key)) return null
+  }
+  return record as Record<string, boolean>
+}
+
+/**
+ * The delivery platform capabilities of the current person (023 T016).
+ *
+ * Every state that is not a current, trusted server answer — loading, stale,
+ * failed refresh, missing identity, omitted capability object — reads all
+ * false, and a protected read or control never opens from a role default.
+ * Entry and settlement are intersected with the resolved
+ * `takeRestaurantOrders`/`createSales` grants and the delivery entry of the
+ * server order types, so a revoked grant closes them even while the capability
+ * object of the server still says otherwise. A late answer of another user or
+ * tenant is dropped by the identity binding of the shared read.
+ */
+export function useDeliveryPlatformAccess() {
+  const { data: session } = useSession()
+  const {
+    permissions,
+    allowedOrderTypes,
+    deliveryPlatformAccess,
+    loading,
+    stale,
+    failed,
+  } = useEffectivePermissions()
+
+  const user = session?.user
+  const userId = typeof user?.id === 'string' ? user.id : ''
+  const tenantId = typeof user?.tenantId === 'string' ? user.tenantId : ''
+  if (!userId || !tenantId) return { ...PLATFORM_ACCESS_DENIED }
+  if (loading || stale || failed) return { ...PLATFORM_ACCESS_DENIED }
+  const server = trustedPlatformAccess(deliveryPlatformAccess)
+  if (!server) return { ...PLATFORM_ACCESS_DENIED }
+
+  const granted = (permission: string): boolean => permissions?.[permission] === true
+  const deliveryAllowed = (allowedOrderTypes ?? []).includes('delivery')
+  const takeOrders = server.takeOrders === true && granted('takeRestaurantOrders') && deliveryAllowed
+
+  return {
+    configure: server.configure === true,
+    takeOrders,
+    settle: takeOrders && granted('createSales'),
+    prepare: server.prepare === true,
+    cancelSubmitted: server.cancelSubmitted === true,
+    refund: server.refund === true,
+    void: server.void === true,
+    viewCommercialReports: server.viewCommercialReports === true,
+  }
+}
+
 /**
  * May the person configure branch delivery settings? Uses the resolved map and
  * the server capability; fails closed on loading, failed refreshes, stale maps,

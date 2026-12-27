@@ -1756,5 +1756,23 @@
       "created": "Profile created",
       "updated": "Profile updated"
     }
+  },
+  "deliveryPlatforms": {
+    "title": "Delivery platforms",
+    "accessDenied": "You do not have permission to manage delivery platforms.",
+    "loading": "Loading platform settings…",
+    "loadFailed": "Loading the platform settings failed.",
+    "retry": "Retry",
+    "reload": "Reload",
+    "save": "Save {name}",
+    "saved": "The platform settings were saved.",
+    "saveFailed": "Saving the platform settings failed.",
+    "rateInvalid": "The commission percent is invalid. Write the rate exactly, with at most two decimals.",
+    "conflict": "The settings were changed by another user. Your rows are kept below; reload to see the accepted values.",
+    "conflictHint": "The rows of this platform are locked until you reload.",
+    "commissionPercentField": "commission percent",
+    "enabled": "enabled",
+    "inactive": "inactive",
+    "unsavedChangesWarning": "The platform settings have unsaved changes."
   }
 }
