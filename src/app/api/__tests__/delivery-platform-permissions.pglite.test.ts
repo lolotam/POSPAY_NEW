@@ -742,6 +742,45 @@ describe('fresh delivery platform authority in real tenant transactions (T015b)'
     })
   })
 
+  it('denies revoked manager and cashier takeOrders while keeping waiter and chef boundaries', async () => {
+    const managerA = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.manager)
+    const cashierA = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.cashier)
+    const waiterA = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.waiter)
+    const chefA = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.chef)
+
+    await setOverride(f.a.tenantId, 'manager', 'takeRestaurantOrders', false)
+    await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', false)
+    try {
+      for (const session of [managerA, cashierA]) {
+        expect(await fresh(session, 'takeOrders')).toMatchObject({
+          kind: 'refused',
+          action: 'takeOrders',
+          code: 'PERMISSION_NOT_HELD',
+        })
+      }
+      expect(await fresh(waiterA, 'takeOrders')).toMatchObject({
+        kind: 'refused',
+        action: 'takeOrders',
+        code: 'ORDER_TYPE_NOT_ALLOWED',
+      })
+      expect(await fresh(chefA, 'takeOrders')).toMatchObject({
+        kind: 'refused',
+        action: 'takeOrders',
+        code: 'PLATFORM_ORDER_FORBIDDEN',
+      })
+    } finally {
+      await setOverride(f.a.tenantId, 'manager', 'takeRestaurantOrders', true)
+      await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', true)
+    }
+
+    for (const session of [managerA, cashierA]) {
+      expect(await fresh(session, 'takeOrders')).toMatchObject({
+        kind: 'granted',
+        action: 'takeOrders',
+      })
+    }
+  })
+
   it('maps missing or inactive account memberships and owner-based custom roles to closed authority', async () => {
     const accountId = (await pg.query<{ id: string }>(
       `insert into accounts (email, password_hash, full_name)
@@ -851,8 +890,16 @@ describe('fresh delivery platform authority in real tenant transactions (T015b)'
     })
 
     await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', false)
-    expect((await fresh(cashierA, 'settle')).kind).toBe('refused')
-    expect((await fresh(cashierA, 'cancelSubmitted')).kind).toBe('refused')
+    expect(await fresh(cashierA, 'settle')).toMatchObject({
+      kind: 'refused',
+      action: 'settle',
+      code: 'PERMISSION_NOT_HELD',
+    })
+    expect(await fresh(cashierA, 'cancelSubmitted')).toMatchObject({
+      kind: 'refused',
+      action: 'cancelSubmitted',
+      code: 'PERMISSION_NOT_HELD',
+    })
 
     await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', true)
     await setOverride(f.a.tenantId, 'cashier', 'manageRestaurantOrders', false)
@@ -967,6 +1014,38 @@ describe('cashier /available catalogue confidentiality and branch scope (T015b)'
     const systemManager = await availableRequest(f.a1.branchId)
     expect(systemManager.status).toBe(403)
     expect(await systemManager.json()).toMatchObject({ code: 'PLATFORM_ORDER_FORBIDDEN' })
+  })
+
+  it('refuses revoked manager and cashier takeOrders on a valid branch while preserving waiter and chef codes', async () => {
+    await setOverride(f.a.tenantId, 'manager', 'takeRestaurantOrders', false)
+    await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', false)
+    try {
+      for (const user of [f.a.roles.manager, f.a.roles.cashier]) {
+        asUser(f.a, user)
+        const response = await availableRequest(f.a1.branchId)
+        expect(response.status).toBe(403)
+        expect(await response.json()).toMatchObject({ code: 'PERMISSION_NOT_HELD' })
+      }
+
+      asUser(f.a, f.a.roles.waiter)
+      const waiter = await availableRequest(f.a1.branchId)
+      expect(waiter.status).toBe(403)
+      expect(await waiter.json()).toMatchObject({ code: 'ORDER_TYPE_NOT_ALLOWED' })
+
+      asUser(f.a, f.a.roles.chef)
+      const chef = await availableRequest(f.a1.branchId)
+      expect(chef.status).toBe(403)
+      expect(await chef.json()).toMatchObject({ code: 'PLATFORM_ORDER_FORBIDDEN' })
+    } finally {
+      await setOverride(f.a.tenantId, 'manager', 'takeRestaurantOrders', true)
+      await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', true)
+    }
+
+    for (const user of [f.a.roles.manager, f.a.roles.cashier]) {
+      asUser(f.a, user)
+      const response = await availableRequest(f.a1.branchId)
+      expect(response.status).toBe(200)
+    }
   })
 
   it('authorizes before rejecting a malformed available query', async () => {

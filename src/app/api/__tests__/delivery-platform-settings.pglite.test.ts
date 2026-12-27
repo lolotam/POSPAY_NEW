@@ -55,6 +55,7 @@ import {
 } from '@/lib/db/test-support/delivery-platform-fixture'
 import { scopeOf } from '@/lib/branches/scope'
 import { AbortWrite } from '@/lib/idempotency'
+import { percentOf } from '@/lib/money'
 import { requireActiveDeliveryPlatform } from '@/lib/pos/delivery-platform-settings'
 import {
   GET as GETPlatforms,
@@ -523,12 +524,22 @@ describe('delivery platform owner settings routes (T014)', () => {
       expect(await resolved.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
     }
 
+    const clearingBeforeRevoke = await clearingAccountId(f.a.tenantId)
+    const accountingAuditsBeforeRevoke = (await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length
+    const [settingsBeforeRevoke] = (await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows
+    expect(settingsBeforeRevoke).toBeTruthy()
+
     await pg.query('update users set custom_role_id=null where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
     await refreshPermissions(f.a.tenantId)
     await pg.query('update users set is_active=false where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
     // The DB row is inactive while the stale session still carries the owner
-    // grant; withTenant resolves the empty scope, so the company-screen gate
-    // answers the accounting PUT before the fresh authority is read.
+    // grant. The loaded scope is empty, so the company guard answers both the
+    // platform field and an ordinary PUT before any body read with the scope
+    // reason and the platform settings code.
     actAs(f.a.tenantId, f.a.slug, owner, { role: 'owner', businessType: 'restaurant' })
     for (const call of [
       () => listPlatforms(),
@@ -539,12 +550,35 @@ describe('delivery platform owner settings routes (T014)', () => {
       expect(resolved.status).toBe(403)
       expect(await resolved.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
     }
-    const revokedAccounting = await putAccountingSettings({
+    const revokedClearingRequest = jsonRequest('/api/accounting/settings', 'PUT', {
       platformClearingAccountId: f.a.accounts.receivable,
     })
-    expect(revokedAccounting.status).toBe(403)
-    expect(await revokedAccounting.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const revokedClearing = await PUTAccountingSettings(revokedClearingRequest)
+    expect(revokedClearing.status).toBe(403)
+    const clearingDenial = await revokedClearing.json()
+    expect(clearingDenial).toMatchObject({
+      reason: 'COMPANY_SCOPE_REQUIRED',
+      code: 'PLATFORM_SETTINGS_FORBIDDEN',
+    })
+    expect(revokedClearingRequest.bodyUsed).toBe(false)
+
+    const revokedOrdinaryRequest = jsonRequest('/api/accounting/settings', 'PUT', {
+      autoPostSales: !settingsBeforeRevoke.auto_post_sales,
+    })
+    const revokedOrdinary = await PUTAccountingSettings(revokedOrdinaryRequest)
+    expect(revokedOrdinary.status).toBe(403)
+    expect(await revokedOrdinary.json()).toEqual(clearingDenial)
+    expect(revokedOrdinaryRequest.bodyUsed).toBe(false)
+
+    expect(await clearingAccountId(f.a.tenantId)).toBe(clearingBeforeRevoke)
+    expect((await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows).toEqual([{ auto_post_sales: settingsBeforeRevoke.auto_post_sales }])
+    expect((await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length).toBe(accountingAuditsBeforeRevoke)
     expect(await platformCountByName(f.a.tenantId, 'revoked owner platform')).toBe(0)
+    await pg.query('update users set is_active=true where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
   })
 
   it('creates a complete platform, adds a branch and disables the platform', async () => {
@@ -1201,6 +1235,132 @@ describe('delivery platform owner settings routes (T014)', () => {
     expect(await availableA2.json()).toEqual([])
   })
 
+  it('keeps a saved platform order snapshot while new branch rates drive new estimates (AC-006)', async () => {
+    actAsOwnerA()
+    const savedOrderId = await insertPlatformOrderRow(pg, {
+      tenantId: f.a.tenantId,
+      branchId: f.a1.branchId,
+      orderNo: 'RO-PLAT-AC006-1',
+      platformId: catalog.platforms.aTalabat.id,
+      platformReference: 'TB-AC006-0001',
+      platformNameSnapshot: 'Talabat',
+      commissionBps: 2000,
+      subtotal: '10.000',
+      taxAmount: '0.000',
+      total: '10.000',
+      createdBy: f.a.roles.cashier.id,
+    })
+    const readOrderSnapshot = async () => (await pg.query<{
+      delivery_platform_id: string
+      platform_reference: string
+      platform_name_snapshot: string
+      platform_origin: string
+      platform_commission_bps: number
+      platform_policy_revision: number
+      platform_currency: string
+      platform_accepted_at: string
+      total: string
+    }>(
+      `select delivery_platform_id, platform_reference, platform_name_snapshot, platform_origin,
+              platform_commission_bps, platform_policy_revision, platform_currency,
+              platform_accepted_at::text as platform_accepted_at, total::text as total
+         from restaurant_orders
+        where tenant_id=$1 and id=$2`,
+      [f.a.tenantId, savedOrderId],
+    )).rows[0]
+
+    const saved = await readOrderSnapshot()
+    expect(saved).toMatchObject({
+      delivery_platform_id: catalog.platforms.aTalabat.id,
+      platform_reference: 'TB-AC006-0001',
+      platform_name_snapshot: 'Talabat',
+      platform_origin: 'manual',
+      platform_commission_bps: 2000,
+      platform_policy_revision: 1,
+      platform_currency: 'KWD',
+      total: '10.000',
+    })
+    expect(percentOf(saved.total, String(saved.platform_commission_bps / 100), saved.platform_currency)).toBe('2.000')
+    expect(await branchConfig(f.a.tenantId, catalog.platforms.aTalabat.id, f.a1.branchId)).toMatchObject({
+      enabled: true,
+      commission_bps: 2000,
+      revision: 1,
+    })
+
+    const updated = await updatePlatform(catalog.platforms.aTalabat.id, {
+      expectedRevision: 1,
+      branches: [{
+        branchId: f.a1.branchId,
+        expectedRevision: 1,
+        commissionPercent: '25.00',
+      }],
+    })
+    expect(updated.status).toBe(200)
+    expect(await updated.json()).toMatchObject({
+      id: catalog.platforms.aTalabat.id,
+      revision: 2,
+      branches: expect.arrayContaining([
+        expect.objectContaining({
+          branchId: f.a1.branchId,
+          enabled: true,
+          commissionPercent: '25.00',
+          revision: 2,
+        }),
+        expect.objectContaining({
+          branchId: f.a2.branchId,
+          enabled: true,
+          commissionPercent: '22.50',
+          revision: 1,
+        }),
+      ]),
+    })
+
+    const persistedBranch = await branchConfig(
+      f.a.tenantId,
+      catalog.platforms.aTalabat.id,
+      f.a1.branchId,
+    )
+    expect(persistedBranch).toMatchObject({
+      enabled: true,
+      commission_bps: 2500,
+      revision: 2,
+    })
+
+    const after = await readOrderSnapshot()
+    expect(after).toEqual(saved)
+    if (!persistedBranch) throw new Error('Missing updated platform branch')
+    expect(percentOf(
+      after.total,
+      String(persistedBranch.commission_bps / 100),
+      after.platform_currency,
+    )).toBe('2.500')
+
+    const audits = await auditRows(f.a.tenantId, catalog.platforms.aTalabat.id)
+    expect(audits).toHaveLength(1)
+    expect(audits[0]).toMatchObject({
+      tenant_id: f.a.tenantId,
+      user_id: f.a.roles.owner.id,
+      action: 'update',
+      entity_type: 'delivery_platform',
+      entity_id: catalog.platforms.aTalabat.id,
+      metadata: {
+        branchIds: [f.a1.branchId],
+        before: expect.objectContaining({
+          revision: 1,
+          branches: expect.arrayContaining([
+            expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2000 }),
+          ]),
+        }),
+        after: expect.objectContaining({
+          revision: 2,
+          branches: expect.arrayContaining([
+            expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2500 }),
+          ]),
+        }),
+      },
+    })
+  })
+
   it('writes complete configuration audit evidence and rolls back when audit insertion fails', async () => {
     actAsOwnerA()
     const createdResponse = await createPlatform({
@@ -1648,7 +1808,9 @@ describe('delivery platform owner settings routes (T014)', () => {
     actAs(f.a.tenantId, f.a.slug, f.a.roles.scopedManager)
     const scoped = await putAccountingSettings({ platformClearingAccountId: 'not-a-uuid' })
     expect(scoped.status).toBe(403)
-    expect(await scoped.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const scopedDenial = await scoped.json()
+    expect(scopedDenial).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    expect(scopedDenial).not.toHaveProperty('code')
 
     await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])
     try {
@@ -1845,16 +2007,48 @@ describe('delivery platform owner settings routes (T014)', () => {
     expect(await customClearing.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
     expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
 
+    const accountingAuditsBeforeStaleOwner = (await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length
+    const [settingsBeforeStaleOwner] = (await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows
+    expect(settingsBeforeStaleOwner).toBeTruthy()
+
     await pg.query('update users set custom_role_id=null where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
     await refreshPermissions(f.a.tenantId)
     await pg.query('update users set is_active=false where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
-    // Inactive DB owner: stale session grant remains, but loaded scope is empty.
+    // Inactive DB owner: stale session grant remains, loaded scope is empty.
+    // The company guard rejects the platform field and an ordinary PUT before
+    // reading either body, carrying both the scope reason and platform code.
     actAs(f.a.tenantId, f.a.slug, owner, { role: 'owner', businessType: 'restaurant' })
-    const revokedClearing = await putAccountingSettings({
+    const revokedClearingRequest = jsonRequest('/api/accounting/settings', 'PUT', {
       platformClearingAccountId: f.a.accounts.receivable,
     })
+    const revokedClearing = await PUTAccountingSettings(revokedClearingRequest)
     expect(revokedClearing.status).toBe(403)
-    expect(await revokedClearing.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const clearingDenial = await revokedClearing.json()
+    expect(clearingDenial).toMatchObject({
+      reason: 'COMPANY_SCOPE_REQUIRED',
+      code: 'PLATFORM_SETTINGS_FORBIDDEN',
+    })
+    expect(revokedClearingRequest.bodyUsed).toBe(false)
+
+    const revokedOrdinaryRequest = jsonRequest('/api/accounting/settings', 'PUT', {
+      autoPostSales: !settingsBeforeStaleOwner.auto_post_sales,
+    })
+    const revokedOrdinary = await PUTAccountingSettings(revokedOrdinaryRequest)
+    expect(revokedOrdinary.status).toBe(403)
+    expect(await revokedOrdinary.json()).toEqual(clearingDenial)
+    expect(revokedOrdinaryRequest.bodyUsed).toBe(false)
+
+    expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
+    expect((await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows).toEqual([{ auto_post_sales: settingsBeforeStaleOwner.auto_post_sales }])
+    expect((await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length).toBe(accountingAuditsBeforeStaleOwner)
     await pg.query('update users set is_active=true where tenant_id=$1 and id=$2', [f.a.tenantId, owner.id])
 
     await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])
