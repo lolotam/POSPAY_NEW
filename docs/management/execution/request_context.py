@@ -79,7 +79,7 @@ def package_code(token, raw):
     if token == "REST" and re.search(r"\brest (?:api|endpoint|client|service)s?\b", q):
         return False
     if token == "ID" and re.search(
-            r"\b(?:order|user|customer|tenant|branch|product|task|item|invoice|request|payment|session) id\b", q):
+            r"\b(?:order|user|customer|tenant|branch|product|task|item|invoice|request|payment|session|store|company|employee|transaction|receipt|record|unit) id\b", q):
         return False
     return True
 
@@ -95,6 +95,8 @@ def references(ctx, raw):
         if "/" in token:
             packages.update(paths.get(token.casefold().removeprefix("./"), ()))
             continue
+        if token.startswith("و") and token[1:] in r["workPackages"]:
+            token = token[1:]
         ref = identifiers.get(token.casefold())
         if ref:
             exact.append(ref)
@@ -143,6 +145,21 @@ def references(ctx, raw):
                 unknown.append(sid)
     packages.update(r["execution"]["units"][uid]["packageId"] for uid in ids)
     return packages, sorted(ids), exact, unknown, sorted(supplemental)
+
+
+def split_conjunctions(phrases, query):
+    """Recognize joined package mentions without splitting roots such as وردية."""
+    if "و" not in query:
+        return query
+    starts = {phrase.partition(" ")[0] for phrase in phrases}
+
+    def separate(match):
+        word = match[0]
+        if word not in starts and article(word[1:]) in starts:
+            return "و " + word[1:]
+        return word
+
+    return re.sub(r"\bو[ء-ي]{3,}\b", separate, query)
 
 
 def phrase_matches(phrases, query):
@@ -207,14 +224,17 @@ def leads(ctx, raw, query):
 
 
 # A test run needs execution authority. It is distinct from a production edit.
-ACTIVATION = re.compile(r"\b(?:activate|activation|enable|turn on|unfreeze|تفعيل|فعل|شغل|تشغيل)\b")
+ACTIVATION = re.compile(
+    r"\b(?:activate|activation|enable|unfreeze|start|(?:turn|switch|power) (?:\w+ ){0,6}on|"
+    r"[وف]?(?:تفعيل|فعل|شغل|تشغيل|ابدا|تنشيط|نشط|فتح|افتح))\b")
 EDIT = re.compile(
     r"\b(?:fix|repair|implement|complete|create|add|improve|update|build|edit|modify|change|write|"
     r"move|design|set|allow|turn off|switch off|show (?:\w+ ){1,12}(?:on|in|inside) (?:\w+ ){0,5}(?:display|screen|page|receipt)|"
     r"delete|remove|disable|enable|skip|hide|show only|redact|mask|replace|refactor|rename|patch|"
     r"connect|integrate|link|activate|deactivate|toggle|adjust|migrate|configure|install|upgrade|"
     r"[وف]?(?:صلح|اصلح|عدل|نفذ|كمل|اكمل|ضيف|اضف|حسن|حدث|غير|احذف|امسح|عطل|فعل|الغي|شيل|"
-    r"اربط|وصل|اخفي|بدل|استبدل))\b")
+    r"اربط|وصل|اخفي|بدل|استبدل|[انت](?:عدل|صلح|ضيف|حدث|غير|حذف|نفذ)|"
+    r"[بل]?(?:تعديل|اصلاح|اضافة|تحديث|تغيير|حذف|تنفيذ|تحسين)))\b")
 EXECUTE = re.compile(
     r"\b(?:reverse|retry|recover|reduce|record|deploy|release|pull|push|merge|run|execute|claim|"
     r"resume|continue|start|قلل|استانف|اعد محاولة|اعمل|شغل|انشر|ارفع|اسحب|ابدا)\b")
@@ -222,17 +242,56 @@ TEST_COMMAND = re.compile(
     r"^(?:please |can you |could you |ممكن |لو سمحت )?(?:test|verify|retest|اختبر|جرب|تاكد)\b")
 CONNECTOR = re.compile(
     r"\b(?:live|webhooks?|connectors?|connect(?:ed|ing)?|integrat(?:e|ed|ion)|sync|polling|"
-    r"link(?:ed|ing)?|third party|external api|provider api|ربط مباشر|جهة خارجية|طرف ثالث|"
+    r"link(?:ed|ing)?|external api|provider api|ربط مباشر|"
     r"مباشر[ة]?|تلقائي[ة]?|ربط|اربط|وصل|تكامل|مزامنة)\b")
 
 
 def external_connector(query):
-    # A named provider API is external even if the request mentions manual intake.
+    """Manual orders may come from third parties without a live connection."""
     if CONNECTOR.search(query):
         return True
-    if re.search(r"\bapis?\b", query):
-        local = re.search(r"\b(?:manual|internal|يدوي|داخلي)\b", query)
-        return not local or bool(re.search(r"\b(?:talabat|deliveroo|طلبات دوت كوم)\b", query))
+    api = re.search(r"\b(?:apis?|واجهة برمجة)\b", query)
+    if api and re.search(r"\b(?:talabat|deliveroo|طلبات دوت كوم)\b", query):
+        return True
+    third_party = re.search(r"\b(?:third party|جهة خارجية|طرف ثالث)\b", query)
+    manual = re.search(r"\b(?:manual|manually|اليدوي|يدوي|يدويا|يدوية)\b", query)
+    return bool(third_party and (api or not manual))
+
+
+QUESTION = re.compile(
+    r"^(?:please |ممكن |لو سمحت )?(?:why|how|what|where|when|which|explain|describe|show me how|"
+    r"does|do|is|are|should|would|can|could|will|did|was|were|"
+    r"اشرح|اشرحلي|فهمني|ليه|ازاي|ايه|فين|هل|لماذا|كيف|ما هو|ما هي)\b")
+READ_ONLY = re.compile(r"\b(?:read only|without (?:changes|edits|modifying)|no edits|بدون تعديل|من غير تعديل)\b")
+NEGATION = re.compile(
+    r"\b(?:do not|dont|never|shouldnt|should not|cant|cannot|can not|mustnt|must not|"
+    r"wouldnt|wont|isnt|arent|couldnt|ما ?ت\w+ش|مت\w+ش|لا ت\w+|مش عايز|مش محتاج|مفيش|لا اريد|بلا تعديل)\b")
+
+
+def change_requested(raw):
+    """Evaluate commands per clause. All mentions still inform package selection."""
+    for clause in re.split(r"[,،;؛.!?؟\n]|\b(?:but|then|لكن|ثم|وبعدين)\b", raw, flags=re.I):
+        clause = normalize(clause)
+        clause = re.sub(r"\b(?:do not|dont|never) forget to\b", "", clause).strip()
+        clause = re.sub(r"^(?:please )?(?:can|could|would) you (?:please )?", "", clause)
+        clause = re.sub(r"\bاعمل (?:مراجعة|فحص|تحليل)\b", "راجع", clause)
+        clause = re.sub(r"\badd ons?\b", "addon", clause)
+        if READ_ONLY.search(clause):
+            continue
+        action = NEGATION.split(clause, maxsplit=1)[0]
+        # Preserve shared negatives and questions such as "How do I edit and test?".
+        # Only an explicit review/explanation may precede a joined imperative here.
+        if re.match(r"^(?:explain|review|inspect|اشرح|اشرحلي|راجع|افحص|مراجعة|فحص)\b", action):
+            if re.search(r"\b(?:how|whether|كيف|ازاي|طريقة|كيفية)\b", action):
+                continue
+            parts = re.split(r"\s+(?:and (?=(?:fix|repair|edit|implement|update|test|verify)\b)|"
+                             r"و(?=(?:صلح|اصلح|عدل|نفذ|ضيف|اضف|حدث|اختبر|فعل|شغل)\b))", action, maxsplit=1)
+            if len(parts) == 1:
+                continue
+            action = parts[1]
+        if not QUESTION.search(action) and any(pattern.search(action) for pattern in
+                                               (EDIT, EXECUTE, TEST_COMMAND, ACTIVATION)):
+            return True
     return False
 
 
@@ -240,26 +299,7 @@ def classify(q, has_package, raw):
     def has(pattern):
         return re.search(r"\b(?:" + pattern + r")\b", q)
 
-    question = re.match(
-        r"^(?:please |can you |could you |ممكن |لو سمحت )?"
-        r"(?:why|how|what|where|explain|describe|اشرح|اشرحلي|فهمني|ليه|ازاي|ايه|فين|هل|لماذا|كيف)\b", q)
-    read_only = question or has(r"read only|without (?:changes|edits|modifying)|no edits|بدون تعديل|من غير تعديل")
-    # Retain all package mentions, but only positive clauses can request changes.
-    change = False
-    for clause in re.split(r"[,،;؛.!?\n]|\b(?:but|لكن)\b", raw, flags=re.I):
-        action = normalize(clause)
-        action = re.sub(r"\bاعمل (?:مراجعة|فحص|تحليل)\b", "راجع", action)
-        action = re.sub(r"\badd on\b", "addon", action)
-        action = re.sub(r"\b(?:do not|dont|never) forget to\b", "", action).strip()
-        action = re.split(
-            r"\b(?:do not|dont|never|shouldnt|should not|cant|cannot|can not|mustnt|must not|"
-            r"wouldnt|wont|isnt|arent|couldnt|ما ?ت\w+ش|مت\w+ش|لا ت\w+)\b", action, maxsplit=1)[0]
-        activation = ACTIVATION.search(action) and not re.search(
-            r"\b(?:review|inspect|explain|راجع|افحص|اشرح|مراجعة|فحص)\b", action)
-        if EDIT.search(action) or EXECUTE.search(action) or TEST_COMMAND.search(action) or activation:
-            change = True
-            break
-    mode = "change" if change and not read_only else "read"
+    mode = "change" if change_requested(raw) else "read"
     rules = [
         ("production-g8", r"production(?! orders?\b)|deploy|prod server|go live|برودكشن|البرودكشن|انشر|سيرفر الانتاج"),
         ("reservation-conflict", "reserved|holds the reservation|locked file|concurrent edit|other writer|محجوز|محجوزة|بالتوازي"),
@@ -277,7 +317,7 @@ def classify(q, has_package, raw):
         ("investigate", "review|inspect|investigate|debug|trace|bug|error|failed|inconsistency|راجع|افحص|مراجعة|فحص|حقق|مشكلة|خطا"),
     ]
     for intent, pattern in rules:
-        if has(pattern):
+        if has(pattern) and not (intent == "explain" and mode == "change"):
             return intent, mode
     if has("continue|resume|كمل الشغل|استكمل المهمة") and not has_package:
         return "recovery", mode
@@ -304,17 +344,17 @@ def guides(q, packages, intent):
 def route(ctx, text):
     r, ix, *_ = ctx
     raw = text.strip()
-    q = normalize(raw)
+    q = split_conjunctions(ctx[2], normalize(raw))
     keys, ids, refs, unknown, supplemental = references(ctx, raw)
     explicit = bool(keys)
     if not explicit:
         keys = leads(ctx, raw, q)
-    elif not re.search(r"(?:package:|module:|/)", raw, re.I):
+    elif not re.search(r"(?:package:|module:|/)", raw, re.I) or re.search(r"\bو\b", q):
         # Resolve extra context, without treating components of exact IDs as ordinary words.
-        rest = raw
+        rest = re.sub(r"(?i)\b(?:package|module):\S+|\S*/\S+", " ", raw)
         for ref in refs:
             rest = re.sub(r"(?<![\w:-])" + re.escape(ref) + r"(?![\w:-])", " ", rest, flags=re.I)
-        other = leads(ctx, rest, normalize(rest))
+        other = leads(ctx, rest, split_conjunctions(ctx[2], normalize(rest)))
         if (re.search(r"\b(and|or|vs|with|مع|ولا|او|و)\b", q) or "+" in raw
                 or ("UOFF" in other and keys == {"OFF"})):
             keys.update(other)

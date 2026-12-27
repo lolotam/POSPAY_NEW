@@ -29,6 +29,8 @@ The [aliases](../../docs/management/execution/ROUTING-MAP.json) supplement exist
 
 A unit card describes its registered function. A repair request against a tester unit goes to PM for a separate admitted fix. Verification of a developer unit needs its independent test unit. PM splits verification across packages and separates mixed repair and test requests before assigning independent testers. Unknown qualified IDs stay unresolved even when a nearby feature name matches. Station 036 stays held alongside other IDs, including when G8 also applies. Numeric suffixes such as SUITE-036 do not name the station. Check both the proposed role and the blockers before acting.
 
+For a mixed request, resolve each clause separately. In “Explain checkout, then fix the payment bug”, only the second clause requests a change. In “Fix checkout, do not touch payment”, payment remains a dependency and is excluded from edits. Preserve each exclusion in the brief. The combined package list marks boundaries and never expands the write set.
+
 ## Decision table
 
 | Boundary | First action |

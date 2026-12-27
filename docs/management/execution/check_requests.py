@@ -79,6 +79,14 @@ def _norm(text):
 # units while unknown bracketed IDs stay unresolved, checkout settings
 # stay change, "Turn OFF notifications" selects MSG only, and guides
 # matching is an exact list match.
+# C138-C168 (R3 combined repairs): dialect Arabic repairs route A2/D1
+# change, mixed explain+fix wins change while questions and how-to phrasings
+# stay read, notification switches map MSG change D1, kitchen activation
+# verbs keep decision/PM with GUARD_034, third-party manual PLAT intake
+# stays A1/D2, PLAT API explanation is SUPPORT explain, transaction/store
+# ID tokens never select identity ID, add-on reviews stay read, and the
+# Gemini dual-boundary Arabic phrasings surface both packages with the
+# Multiple boundaries split or the G3 hold restriction.
 CASES = [
     # -- Stock costing, QR, manual intake (A1/A2 boundaries) -----------------
     ("C01", "en", "Implement FIFO costing for the stock ledger layers", {"packages": {"FIFO"}, "mode": "change", "packages_nonempty": True}),
@@ -230,6 +238,38 @@ CASES = [
     ("C135", "en", "Set the checkout rounding to 2 decimals", {"mode": "change"}),
     ("C136", "en", "Allow negative stock in checkout", {"mode": "change"}),
     ("C137", "en", "Turn OFF notifications", {"packages_exact": {"MSG"}, "mode": "change"}),
+    # -- R3 combined-repair regressions --------------------------------------
+    ("C138", "ar", "عايز أعدل الكاشير", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C139", "ar", "عايز تعديل على الكاشير", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C140", "ar", "تعديل الفاتورة", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C141", "ar", "محتاج نصلح الفاتورة", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C142", "ar", "إضافة الإشعارات", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C143", "ar", "تحديث الفاتورة", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C144", "ar", "إصلاح الفاتورة", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C145", "en", "Explain checkout, then fix the payment bug", {"mode": "change"}),
+    ("C146", "en", "Why is checkout failing? Fix it.", {"mode": "change"}),
+    ("C147", "ar", "اشرح الكاشير وصلح الفاتورة", {"mode": "change"}),
+    ("C148", "en", "Does checkout allow negative stock?", {"mode": "read"}),
+    ("C149", "en", "Show me how checkout works on the screen", {"mode": "read"}),
+    ("C150", "en", "How do I edit and test checkout?", {"mode": "read"}),
+    ("C151", "en", "Don't edit and fix checkout", {"mode": "read"}),
+    ("C152", "ar", "ازاي اعدل واصلح الكاشير؟", {"mode": "read"}),
+    ("C153", "en", "Switch on notifications", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C154", "en", "Turn notifications on", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C155", "en", "Start kitchen station routing", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C156", "en", "Switch on kitchen station routing", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C157", "ar", "ابدأ توجيه المطبخ", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C158", "ar", "تنشيط محطات المطبخ", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C159", "en", "Enter third party platform orders manually in PLAT", {"portfolio": "A1", "role": "D2", "packages": {"PLAT"}}),
+    ("C160", "en", "Manual intake for third-party platform orders in PLAT", {"portfolio": "A1", "role": "D2", "packages": {"PLAT"}}),
+    ("C161", "ar", "تسجيل طلبات طرف ثالث يدويا في PLAT", {"portfolio": "A1", "role": "D2", "packages": {"PLAT"}}),
+    ("C162", "en", "Explain the PLAT API", {"portfolio": "SUPPORT", "mode": "read", "intent": "explain"}),
+    ("C163", "en", "Check the customer transaction ID on the receipt", {"packages_exclude": {"ID"}}),
+    ("C164", "en", "Show the store ID on the receipt", {"packages_exclude": {"ID"}}),
+    ("C165", "en", "Review the add-ons in the admin panel", {"mode": "read"}),
+    ("C166", "ar", "نفذ CAT-DELIVER والمخزون", {"portfolio": "PM", "packages": {"CAT", "STOCK"}, "blockers_nonempty": True, "blockers_include": ["Multiple boundaries"]}),
+    ("C167", "ar", "راجع PLAT والصالون", {"packages": {"PLAT", "SALON"}}),
+    ("C168", "en", "Inspect held sale release", {"mode": "read", "blockers_nonempty": True, "blockers_include": ["G3"]}),
 ]
 
 CASE_BY_ID = {case[0]: case for case in CASES}
