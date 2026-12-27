@@ -214,21 +214,27 @@ export function useDeliveryPlatformAccess() {
   const user = session?.user
   const userId = typeof user?.id === 'string' ? user.id : ''
   const tenantId = typeof user?.tenantId === 'string' ? user.tenantId : ''
-  if (!userId || !tenantId) return { ...PLATFORM_ACCESS_DENIED }
+  if (!userId || !tenantId || !permissions) return { ...PLATFORM_ACCESS_DENIED }
   if (loading || stale || failed) return { ...PLATFORM_ACCESS_DENIED }
   const server = trustedPlatformAccess(deliveryPlatformAccess)
   if (!server) return { ...PLATFORM_ACCESS_DENIED }
 
-  const granted = (permission: string): boolean => permissions?.[permission] === true
+  const granted = (permission: string): boolean => permissions[permission] === true
   const deliveryAllowed = (allowedOrderTypes ?? []).includes('delivery')
   const takeOrders = server.takeOrders === true && granted('takeRestaurantOrders') && deliveryAllowed
+  // Entry, settlement and post-send cancellation are intersections of the
+  // server capability with the resolved grants of the same answer: a server
+  // false stays false, and a revoked grant closes the control even when a
+  // stale capability object still says otherwise.
+  const cancelSubmitted = server.cancelSubmitted === true && takeOrders
+    && granted('manageRestaurantOrders')
 
   return {
     configure: server.configure === true,
     takeOrders,
-    settle: takeOrders && granted('createSales'),
+    settle: server.settle === true && takeOrders && granted('createSales'),
     prepare: server.prepare === true,
-    cancelSubmitted: server.cancelSubmitted === true,
+    cancelSubmitted,
     refund: server.refund === true,
     void: server.void === true,
     viewCommercialReports: server.viewCommercialReports === true,

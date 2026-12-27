@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { authWithCompany } from '@/lib/auth'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { AbortWrite } from '@/lib/idempotency'
 import { withTenant } from '@/lib/db'
@@ -26,18 +26,11 @@ export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    const query = availableDeliveryPlatformsQuerySchema.safeParse(
-      Object.fromEntries(new URL(request.url).searchParams),
-    )
-    // A branch id the query cannot read is a branch the caller cannot take an
-    // order for: the same refusal a missing branch gets.
-    if (!query.success) {
-      return NextResponse.json(
-        { error: 'Delivery platforms are available to restaurant branches only', code: 'PLATFORM_INELIGIBLE' },
-        { status: 400 },
-      )
-    }
     return await withTenant(session, async (db) => {
+      // Authorization precedes disclosure: the caller is answered before the
+      // query is examined, so an unauthorized or ineligible caller — or one
+      // whose authority cannot be read — learns nothing about the branches
+      // or the platforms of the company.
       const decision = await freshDeliveryPlatformAuthority(db, session as PlatformAccessSession, 'takeOrders')
       if (decision.kind === 'refused') {
         if (decision.code === 'PLATFORM_INELIGIBLE') {
@@ -55,7 +48,25 @@ export async function GET(request: NextRequest) {
         )
       }
 
-      const branchId = query.data.branchId ?? ''
+      const query = availableDeliveryPlatformsQuerySchema.safeParse(
+        Object.fromEntries(new URL(request.url).searchParams),
+      )
+      if (!query.success || !query.data.branchId) {
+        // A missing branch is a branch the caller cannot take an order for:
+        // the same refusal a foreign or malformed branch gets, with no
+        // difference an absent parameter could exploit.
+        return NextResponse.json(
+          { error: 'Delivery platforms are available to restaurant branches only', code: 'PLATFORM_INELIGIBLE' },
+          { status: 400 },
+        )
+      }
+      const branchId = query.data.branchId
+      // The scope of the caller is checked before any branch read: a scoped
+      // register that asks for another branch of its own company is answered
+      // with the ordinary out-of-scope refusal, not with a difference between
+      // "another branch" and "no such branch" (no existence leak).
+      requireBranchAccess(scopeOf(session), branchId)
+
       const [branch] = await db
         .select({ id: branches.id })
         .from(branches)

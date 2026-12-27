@@ -9,7 +9,7 @@ import {
   type PlatformRow,
 } from '@/lib/pos/delivery-platform'
 import { activities, branches, restaurantDeliveryPlatformBranches, restaurantDeliveryPlatforms, tenants } from '@/lib/db/schema'
-import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
+import { requireBranchAccess, branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import type { DeliveryPlatformInput, DeliveryPlatformUpdateInput } from '@/lib/validation/schemas/delivery-platforms'
@@ -56,6 +56,9 @@ export interface DeliveryPlatformCatalogue {
 function commissionPercentOf(bps: number): string {
   return `${Math.floor(bps / 100)}.${String(bps % 100).padStart(2, '0')}`
 }
+
+/** A platform id that is not even a UUID is a platform the caller cannot reach. */
+const PLATFORM_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Throws the typed refusal of the station; the caller transaction rolls back. */
 function abortRefusal(code: DeliveryPlatformRefusalCode, message?: string): never {
@@ -146,26 +149,51 @@ export async function requireActiveDeliveryPlatform(
   return platform
 }
 
-/** The catalogue the owner configures: the branches of the tenant and every platform with its branch rows. */
+/** The catalogue the owner configures: the eligible branches of the tenant and every platform with its branch rows.
+ *
+ * The read is branch-filtered by the scope of the caller (disposition F): the
+ * branch list carries only the branches the caller may act in — active
+ * branches of an active restaurant activity — and the platform rows are
+ * filtered to those branches the same way. A company-scoped owner reads the
+ * whole catalogue; a scoped reader sees only its own branches.
+ */
 export async function readDeliveryPlatformCatalogue(
   db: TenantDb,
   tenantId: string,
+  scope: BranchScope,
 ): Promise<DeliveryPlatformCatalogue> {
   const branchRows = await db
     .select({ id: branches.id, name: branches.name })
     .from(branches)
-    .where(eq(branches.tenantId, tenantId))
+    .innerJoin(activities, and(
+      eq(activities.tenantId, branches.tenantId),
+      eq(activities.id, branches.activityId),
+    ))
+    .where(and(
+      eq(branches.tenantId, tenantId),
+      eq(branches.isActive, true),
+      eq(activities.isActive, true),
+      eq(activities.businessType, 'restaurant'),
+      branchFilter(scope, branches.id),
+    ))
     .orderBy(branches.name, branches.id)
+  const branchIds = branchRows.map((branch) => branch.id)
   const platforms = await db
     .select()
     .from(restaurantDeliveryPlatforms)
     .where(eq(restaurantDeliveryPlatforms.tenantId, tenantId))
     .orderBy(restaurantDeliveryPlatforms.name, restaurantDeliveryPlatforms.id)
-  const configs = await db
-    .select()
-    .from(restaurantDeliveryPlatformBranches)
-    .where(eq(restaurantDeliveryPlatformBranches.tenantId, tenantId))
-    .orderBy(restaurantDeliveryPlatformBranches.platformId, restaurantDeliveryPlatformBranches.branchId)
+  const configs = branchIds.length > 0
+    ? await db
+      .select()
+      .from(restaurantDeliveryPlatformBranches)
+      .where(and(
+        eq(restaurantDeliveryPlatformBranches.tenantId, tenantId),
+        inArray(restaurantDeliveryPlatformBranches.branchId, branchIds),
+        branchFilter(scope, restaurantDeliveryPlatformBranches.branchId),
+      ))
+      .orderBy(restaurantDeliveryPlatformBranches.platformId, restaurantDeliveryPlatformBranches.branchId)
+    : []
 
   const rowsByPlatform = new Map<string, typeof configs>()
   for (const row of configs) {
@@ -333,6 +361,7 @@ export async function updateDeliveryPlatform(
   },
 ): Promise<DeliveryPlatformCataloguePlatform> {
   await lockTenantKeyShare(db, args.tenantId)
+  if (!PLATFORM_ID_PATTERN.test(args.platformId)) abortRefusal('PLATFORM_NOT_FOUND')
 
   const [platform] = await db
     .select()
@@ -432,20 +461,28 @@ export async function updateDeliveryPlatform(
       ))
   }
 
-  const [updatedPlatform] = await db
-    .update(restaurantDeliveryPlatforms)
-    .set({
-      ...(args.input.name !== undefined && { name: args.input.name, nameKey: args.input.nameKey }),
-      ...(args.input.active !== undefined && { active: args.input.active }),
-      revision: platform.revision + 1,
-      updatedBy: args.userId,
-      updatedAt: new Date(),
-    })
-    .where(and(
-      eq(restaurantDeliveryPlatforms.tenantId, args.tenantId),
-      eq(restaurantDeliveryPlatforms.id, args.platformId),
-    ))
-    .returning()
+  let updatedPlatform
+  try {
+    [updatedPlatform] = await db
+      .update(restaurantDeliveryPlatforms)
+      .set({
+        ...(args.input.name !== undefined && { name: args.input.name, nameKey: args.input.nameKey }),
+        ...(args.input.active !== undefined && { active: args.input.active }),
+        revision: platform.revision + 1,
+        updatedBy: args.userId,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(restaurantDeliveryPlatforms.tenantId, args.tenantId),
+        eq(restaurantDeliveryPlatforms.id, args.platformId),
+      ))
+      .returning()
+  } catch (error) {
+    // A rename that lands on the canonical name of another platform — active
+    // or disabled alike (AC-005) — is the duplicate refusal, never a fault.
+    if (isPlatformNameDuplicateError(error)) abortRefusal('PLATFORM_ALREADY_EXISTS')
+    throw error
+  }
 
   await logActivityTx(db, {
     tenantId: args.tenantId,

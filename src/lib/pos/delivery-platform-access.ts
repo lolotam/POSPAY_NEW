@@ -1,13 +1,18 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import {
   arePermissionOverridesUnavailable,
-  getCustomRoleBaseRole,
   getEffectivePermissions,
-  requireFreshPermission,
+  ROLE_PERMISSIONS,
+  sessionEffectiveRole,
   type Permission,
   type UserRole,
 } from '@/lib/auth/roles'
-import { tenants } from '@/lib/db/schema'
+import {
+  PERMISSION_MODULE,
+  requireFreshPermission,
+} from '@/lib/auth/require-fresh-permission'
+import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { customRoles, moduleAccess, tenants, users } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // ==================== DELIVERY PLATFORM AUTHORITY (STATION 5.8, 023 T018) ====================
@@ -97,56 +102,123 @@ function identityOf(
 }
 
 /**
- * The eight eligibility booleans of the person of the session, from the
- * effective permission map the server already resolved.
+ * The module keys the platform permissions live in, from the shared map of
+ * `require-fresh-permission` — the same modules the fresh route admission
+ * checks, so a capability hint and a route refusal can never disagree about
+ * what a closed module means.
+ */
+const PLATFORM_MODULE_KEYS = [
+  ...new Set(
+    ([
+      'takeRestaurantOrders',
+      'createSales',
+      'manageRestaurantOrders',
+      'processReturns',
+      'voidSales',
+      'viewReports',
+      'manageSettings',
+    ] as Permission[]).map((permission) => PERMISSION_MODULE[permission] ?? ''),
+  ),
+].filter((key) => key.length > 0)
+
+/**
+ * Whether an explicit `module_access` row closes each platform module for the
+ * effective role. A company with no row for a module has it enabled (owner
+ * decision, 2026-12-13) — only an explicit `is_enabled = false` row closes it.
+ */
+export async function readDeliveryPlatformModuleDisabled(
+  db: Pick<TenantDb, 'select'>,
+  tenantId: string,
+  role: UserRole,
+): Promise<Record<string, boolean>> {
+  const rows = await db
+    .select({ moduleKey: moduleAccess.moduleKey, isEnabled: moduleAccess.isEnabled })
+    .from(moduleAccess)
+    .where(and(
+      eq(moduleAccess.tenantId, tenantId),
+      eq(moduleAccess.role, role),
+      inArray(moduleAccess.moduleKey, PLATFORM_MODULE_KEYS),
+    ))
+  const disabled: Record<string, boolean> = {}
+  for (const row of rows) disabled[row.moduleKey] = row.isEnabled === false
+  return disabled
+}
+
+/**
+ * The eight eligibility booleans of the person of the session, projected from
+ * the effective permission map the server already resolved.
+ *
+ * `moduleDisabled` is the hint the caller read from `module_access` for the
+ * effective role (see `readDeliveryPlatformModuleDisabled`) — without it the
+ * projection cannot see a closed module and stays silent about it, which is
+ * why the routes always decide with the fresh engine below and the effective
+ * API passes the hint in.
  *
  * A generic grant never widens the boundary of Q1: a cashier with
  * `manageSettings`, `processReturns` or `viewReports` still configures
  * nothing, reports nothing and refunds nothing, and only a genuine owner —
- * the role `owner` with no custom role — configures at all. Everything fails
- * closed: no identity, a non-restaurant company, an unreadable custom role or
- * unavailable permission overrides answers all false.
+ * the effective role `owner` with no custom role — configures at all. The
+ * `isOwner` flag of the session is set from the membership role alone and is
+ * never trusted here. Everything fails closed: no identity, a non-restaurant
+ * company, an unreadable custom role or unavailable permission overrides
+ * answers all false.
  */
-export function deliveryPlatformAccess(session: PlatformAccessInput): DeliveryPlatformAccess {
+export function deliveryPlatformAccess(
+  session: PlatformAccessInput,
+  moduleDisabled?: Record<string, boolean>,
+): DeliveryPlatformAccess {
   const user = session?.user
   const identity = identityOf(user)
   if (!identity || identity.businessType !== 'restaurant') return denied()
 
-  const isOwner = user!.isOwner === true
-    || (identity.role === 'owner' && identity.customRoleId === null)
+  const isOwner = identity.role === 'owner' && identity.customRoleId === null
   // SEC-PERM-2: the grants of a company whose overrides are unknown are
   // unknown too. Only the genuine owner keeps its own baseline; every other
   // role fails closed until the server can read the state again.
   if (!isOwner && arePermissionOverridesUnavailable(identity.tenantId)) return denied()
 
-  const effectiveRole: string | null = identity.customRoleId
-    ? getCustomRoleBaseRole(identity.tenantId, identity.customRoleId) ?? null
-    : identity.role
+  // The effective role is the base role of the custom role, decided by the
+  // same public fail-closed resolver the rest of the server uses: an
+  // unreadable custom role answers an empty role and everything stays denied.
+  // The shape was validated by `identityOf` above.
+  const effectiveRole = sessionEffectiveRole(session as PlatformEffectiveRoleSession)
   if (!effectiveRole) return denied()
 
-  const permissions = getEffectivePermissions(
-    identity.role as UserRole,
-    identity.tenantId,
-    identity.customRoleId,
-  )
+  const permissions = getEffectivePermissions(identity.role, identity.tenantId, identity.customRoleId)
   const granted = (permission: Permission): boolean => permissions[permission] === true
+  const moduleClosed = (permission: Permission): boolean => {
+    const key = PERMISSION_MODULE[permission]
+    return key !== undefined && moduleDisabled?.[key] === true
+  }
 
-  const takeOrders = PLATFORM_TAKE_ORDER_ROLES.has(effectiveRole) && granted('takeRestaurantOrders')
+  const takeOrders = PLATFORM_TAKE_ORDER_ROLES.has(effectiveRole)
+    && granted('takeRestaurantOrders')
+    && !moduleClosed('takeRestaurantOrders')
   const commercial = PLATFORM_COMMERCIAL_ROLES.has(effectiveRole)
 
   return {
-    configure: isOwner,
+    configure: isOwner && !moduleClosed('manageSettings'),
     takeOrders,
-    settle: takeOrders && granted('createSales'),
-    prepare: granted('manageRestaurantOrders'),
-    cancelSubmitted: takeOrders && granted('manageRestaurantOrders'),
-    refund: commercial && granted('processReturns'),
-    void: commercial && granted('voidSales'),
-    viewCommercialReports: commercial && granted('viewReports'),
+    settle: takeOrders && granted('createSales') && !moduleClosed('createSales'),
+    prepare: granted('manageRestaurantOrders') && !moduleClosed('manageRestaurantOrders'),
+    cancelSubmitted: takeOrders && granted('manageRestaurantOrders') && !moduleClosed('manageRestaurantOrders'),
+    refund: commercial && granted('processReturns') && !moduleClosed('processReturns'),
+    void: commercial && granted('voidSales') && !moduleClosed('voidSales'),
+    viewCommercialReports: commercial && granted('viewReports') && !moduleClosed('viewReports'),
   }
 }
 
+/** The session shape `sessionEffectiveRole` reads; the fields were validated above. */
+type PlatformEffectiveRoleSession = Parameters<typeof sessionEffectiveRole>[0]
+
 // ==================== FRESH AUTHORITY INSIDE THE TENANT TRANSACTION ====================
+//
+// Live write gates and trading actions are decided by `requireFreshPermission`
+// — one call per needed permission, each with its own savepoint, so an
+// unreadable state answers `PERMISSION_UNREADABLE`, a missing, deactivated,
+// ambiguous or foreign actor answers `NO_ACTIVE_ACTOR`, a closed module
+// answers `MODULE_DISABLED`, and the authorized account fallback of the
+// helper is preserved untouched.
 
 /** The stable refusal of the fresh authority; a caller maps each code to its own answer. */
 export type PlatformAuthorityCode =
@@ -169,8 +241,8 @@ export type FreshDeliveryPlatformDecision =
   | { kind: 'granted'; action: DeliveryPlatformAction; role: UserRole; customRoleId: string | null }
   | { kind: 'refused'; action: DeliveryPlatformAction; code: PlatformAuthorityCode }
 
-/** The permission whose fresh decision carries the actor, module and override state of an action. */
-const FRESH_BASE_PERMISSION: Record<DeliveryPlatformAction, Permission> = {
+/** The permission whose fresh decision carries each action's actor, module and override state. */
+const ACTION_PERMISSION: Record<DeliveryPlatformAction, Permission> = {
   configure: 'manageSettings',
   takeOrders: 'takeRestaurantOrders',
   settle: 'createSales',
@@ -238,16 +310,43 @@ function notHeldCodeOf(action: DeliveryPlatformAction, role: string): PlatformAu
 }
 
 /**
+ * The effective role of the actor, read inside the transaction of the
+ * request: the base role of its custom role when it carries a valid one, its
+ * own role otherwise, and null when the actor is missing, deactivated or its
+ * custom role is missing. This is the role the refusal mapping needs when
+ * `requireFreshPermission` answers `PERMISSION_NOT_HELD` — that refusal
+ * carries no role of its own.
+ */
+async function freshEffectiveRole(
+  tx: TenantDb,
+  tenantId: string,
+  userId: string,
+): Promise<string | null> {
+  const [actor] = await tx
+    .select({ role: users.role, customRoleId: users.customRoleId, isActive: users.isActive })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
+    .limit(1)
+  if (!actor || !actor.isActive) return null
+  if (!actor.customRoleId) return actor.role
+  const [custom] = await tx
+    .select({ baseRole: customRoles.baseRole })
+    .from(customRoles)
+    .where(and(eq(customRoles.tenantId, tenantId), eq(customRoles.id, actor.customRoleId)))
+    .limit(1)
+  return custom?.baseRole ?? null
+}
+
+/**
  * The authority of one platform action, decided from the state of the company
  * at the instant of the transaction — never from the session or a cache.
  *
- * The actor, its custom role, the overrides and the module state come from
- * `requireFreshPermission` (one snapshot, one savepoint), so an unreadable
- * state answers `PERMISSION_UNREADABLE`, a deactivated or foreign actor
- * answers `NO_ACTIVE_ACTOR`, and a closed module answers `MODULE_DISABLED`.
- * The business type of the tenant is read in the same transaction, so a
- * company that is not a restaurant is refused with `PLATFORM_INELIGIBLE`
- * before anything else is decided.
+ * The entry actions (`settle`, `cancelSubmitted`) stand on `takeOrders`: the
+ * delivery order type of the effective role is composed with the same
+ * order-type authority the screens read (`canTakeOrderType`), so a waiter
+ * without the delivery type answers `ORDER_TYPE_NOT_ALLOWED` and a chef
+ * outside the Q1 boundary answers `PLATFORM_ORDER_FORBIDDEN`, whatever a
+ * company granted them.
  */
 export async function freshDeliveryPlatformAuthority(
   tx: TenantDb,
@@ -266,30 +365,37 @@ export async function freshDeliveryPlatformAuthority(
     return refused(action, 'PLATFORM_INELIGIBLE')
   }
 
-  // Entry and settlement stand on taking the order: a waiter without the
-  // delivery order type or a chef outside the Q1 boundary is refused there.
+  // Entry and settlement stand on taking the order: the delivery order type
+  // of the effective role and the Q1 boundary are decided there.
   if (action === 'settle' || action === 'cancelSubmitted') {
     const entry = await freshDeliveryPlatformAuthority(tx, session, 'takeOrders')
     if (entry.kind === 'refused') return entry
   }
 
-  const decision = await requireFreshPermission(tx, {
-    permission: FRESH_BASE_PERMISSION[action],
-    userId: identity.userId,
-    accountId: typeof session?.user?.accountId === 'string' && session.user.accountId
-      ? session.user.accountId
-      : null,
-  })
+  const decision = await requireFreshPermissionForPlatform(tx, session, ACTION_PERMISSION[action])
 
   if (decision.kind === 'refused') {
+    // The module and the unreadable state are answered by the helper itself.
     if (
-      decision.code === 'NO_ACTIVE_ACTOR'
-      || decision.code === 'PERMISSION_UNREADABLE'
+      decision.code === 'PERMISSION_UNREADABLE'
       || decision.code === 'MODULE_DISABLED'
     ) {
       return refused(action, decision.code)
     }
-    return refused(action, notHeldCodeOf(action, decision.role))
+    // Every identity failure of the helper — a missing, deactivated,
+    // ambiguous or foreign actor, a deleted or deactivated membership, a
+    // request without a tenant context — is the same answer here: there is
+    // no active actor to decide on.
+    if (decision.code !== 'PERMISSION_NOT_HELD') {
+      return refused(action, 'NO_ACTIVE_ACTOR')
+    }
+    // The refusal carries no role, so the effective role of the actor is
+    // read in the same transaction: a manager whose `processReturns` was
+    // revoked keeps `PERMISSION_NOT_HELD`, while a chef or a waiter outside
+    // the Q1 boundary keeps its own station code whatever its grants say.
+    const effectiveRole = await freshEffectiveRole(tx, identity.tenantId, identity.userId)
+    if (!effectiveRole) return refused(action, 'NO_ACTIVE_ACTOR')
+    return refused(action, notHeldCodeOf(action, effectiveRole))
   }
 
   const boundary = boundaryOf(action, decision.role)
@@ -299,5 +405,31 @@ export async function freshDeliveryPlatformAuthority(
   if (action === 'configure' && decision.customRoleId) {
     return refused(action, 'PLATFORM_SETTINGS_FORBIDDEN')
   }
+  // The delivery entry of the effective role: the same order-type authority
+  // the screens read, composed over the permission the helper just verified.
+  if (action === 'takeOrders'
+    && !canTakeOrderType(session as PlatformEffectiveRoleSession, 'delivery')) {
+    return refused(action, 'ORDER_TYPE_NOT_ALLOWED')
+  }
   return { kind: 'granted', action, role: decision.role, customRoleId: decision.customRoleId }
+}
+
+/**
+ * `requireFreshPermission` of the platform permission an action is taken on.
+ * A thin named wrapper so every caller reads the same intent; the identity,
+ * membership, override, module and savepoint semantics are the helper's own.
+ */
+function requireFreshPermissionForPlatform(
+  tx: TenantDb,
+  session: PlatformAccessInput,
+  permission: Permission,
+) {
+  const identity = identityOf(session?.user)
+  return requireFreshPermission(tx, {
+    permission,
+    userId: identity?.userId ?? null,
+    accountId: typeof session?.user?.accountId === 'string' && session.user.accountId
+      ? session.user.accountId
+      : null,
+  })
 }

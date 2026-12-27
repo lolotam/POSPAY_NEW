@@ -182,19 +182,25 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
       - `src/lib/appointments/deposits/exceptions.ts:141` (`writeDepositException`, the
         money-in adjustment), after `accounting_settings FOR SHARE` (`:140`) and before
         `resolveDepositTender` (`:142`), the same read;
-      - `src/app/api/accounting/settings/route.ts:144` (`PUT`), **when `!existing` or
-        clearing/changing an existing `defaultCostCenterId`** (`preserveNullFields` at
-        `:56` keeps explicit `defaultCostCenterId: null` so `clearingDefaultCostCenter`
-        at `:125`–`:130` runs when clearing or changing the default while omitted fields
-        stay untouched; after `tenants FOR KEY SHARE` at `:104`, `accounting_settings FOR
-        UPDATE` at `:111`, `cost_centers FOR KEY SHARE` at `:134` when
-        `defaultCostCenterId` is set, and `tax_templates FOR KEY SHARE` at `:142` when
-        `defaultTaxTemplateId` / `defaultPurchaseTaxTemplateId` is set; `!existing`
-        inserts a tracked row, while `clearingDefaultCostCenter` takes the lock
-        proactively against the 3-transaction cycle with `DELETE cost-centers/[id]` and a
-        GL writer holding `tenant_usage`; an ordinary existing-row `UPDATE` that leaves
-        `defaultCostCenterId` intact does not fire `track_storage` and never locks
-        `tenant_usage`, avoiding any cycle with `sales` / `layaway` `FOR SHARE` readers);
+      - `src/app/api/accounting/settings/route.ts` (`PUT`), **when `!existing`,
+        clearing/changing an existing `defaultCostCenterId`
+        (`clearingDefaultCostCenter`), or applying an accepted
+        `platformClearingAccountId` change (`clearingChanged`, 023 T023 — the
+        change carries its own `activity_logs` audit insert and the mapped
+        account is checked `chart_of_accounts FOR SHARE` AFTER this lock)**
+        (`preserveNullFields` keeps explicit nulls for
+        `deliveryRevenueAccountId`, `defaultCostCenterId` and
+        `platformClearingAccountId` so omitted fields stay untouched; after
+        `tenants FOR KEY SHARE` and `accounting_settings FOR UPDATE`, the
+        referenced `cost_centers` / `tax_templates` rows are locked
+        `FOR KEY SHARE` and then the row of the usage, BEFORE the clearing
+        account of slot 13 is read; `!existing` inserts a tracked row, while
+        `clearingDefaultCostCenter` takes the lock proactively against the
+        3-transaction cycle with `DELETE cost-centers/[id]` and a GL writer
+        holding `tenant_usage`; an ordinary existing-row `UPDATE` that leaves
+        `defaultCostCenterId` intact AND carries no accepted clearing change
+        does not fire `track_storage` and never locks `tenant_usage`, avoiding
+        any cycle with `sales` / `layaway` `FOR SHARE` readers);
       - `src/app/api/accounting/period-closing/route.ts:146` (`POST`), after `tenants FOR
         KEY SHARE` (`:144`) and before the insert of the draft voucher (`:149`): the foreign
         keys of the voucher take a `KEY SHARE` on `fiscal_years` and on `chart_of_accounts`

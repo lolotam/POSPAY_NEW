@@ -57,14 +57,18 @@ function failure(error: unknown): NextResponse {
   return NextResponse.json({ error: 'Failed to load the delivery platforms' }, { status: 500 })
 }
 
-/** The catalogue of the tenant: its branches and every platform with its branch rows. */
-export async function GET() {
+/** The catalogue of the tenant: its eligible branches and every platform with its branch rows. */
+export async function GET(_request?: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     return await withTenant(session, async (db) => {
       await requirePlatformSettingsAuthority(db, session as PlatformAccessSession)
-      return NextResponse.json(await readDeliveryPlatformCatalogue(db, session.user.tenantId))
+      return NextResponse.json(await readDeliveryPlatformCatalogue(
+        db,
+        session.user.tenantId,
+        scopeOf(session),
+      ))
     })
   } catch (error) {
     return failure(error)
@@ -72,25 +76,27 @@ export async function GET() {
 }
 
 /**
- * Creates a platform with the branch rows it is born with. The raw body is
- * read strictly so an over-precise rate reaches the station parser and is
- * refused with `PLATFORM_RATE_INVALID` — never clipped, never rounded, and
- * never answered with a generic validation failure.
+ * Creates a platform with the branch rows it is born with. The authority is
+ * decided before the body is read, so an unauthorized caller learns nothing
+ * about the shape of a valid payload; the raw body is then read strictly so
+ * an over-precise rate reaches the station parser and is refused with
+ * `PLATFORM_RATE_INVALID` — never clipped, never rounded, and never answered
+ * with a generic validation failure.
  */
 export async function POST(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    const raw = await validateBody(request, z.unknown(), { strictBody: true })
-    if (!raw.success) return raw.response
-    const parsed = createDeliveryPlatformSchema.safeParse(raw.data)
-    if (!parsed.success) {
-      const refusal = abortPlatformValidation(parsed.error, request)
-      if (refusal) return NextResponse.json(refusal, { status: refusal.status })
-      return NextResponse.json({ error: 'Invalid platform payload', code: 'VALIDATION_FAILED' }, { status: 400 })
-    }
     return await withTenant(session, async (db) => {
       await requirePlatformSettingsAuthority(db, session as PlatformAccessSession)
+      const raw = await validateBody(request, z.unknown(), { strictBody: true })
+      if (!raw.success) return raw.response
+      const parsed = createDeliveryPlatformSchema.safeParse(raw.data)
+      if (!parsed.success) {
+        const refusal = abortPlatformValidation(parsed.error, request)
+        if (refusal) return NextResponse.json(refusal, { status: refusal.status })
+        return NextResponse.json({ error: 'Invalid platform payload', code: 'VALIDATION_FAILED' }, { status: 400 })
+      }
       const platform = await createDeliveryPlatform(db, {
         tenantId: session.user.tenantId,
         userId: session.user.id,

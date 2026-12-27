@@ -1,6 +1,7 @@
 'use client'
 
 import { Input } from '@ui-sdk/react/input'
+import { Field, FieldError } from '@ui-sdk/react/field'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { useTranslations } from 'next-intl'
 
@@ -58,16 +59,19 @@ export function DeliveryPlatformBranchTable({
                 </Switch>
               </label>
             </div>
-            <Input
-              type="text"
-              inputMode="decimal"
-              dir="ltr"
-              aria-label={`${platformName} ${row.branchName} ${t('deliveryPlatforms.commissionPercentField')}`}
-              value={row.commissionPercent}
-              disabled={inputDisabled}
-              onChange={(event) => onRateChange(row.branchId, event.target.value)}
-              className="w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
-            />
+            <Field name={`platform-rate-${platformName}-${row.branchId}`}>
+              <Input
+                type="text"
+                inputMode="decimal"
+                dir="ltr"
+                aria-label={`${platformName} ${row.branchName} ${t('deliveryPlatforms.commissionPercentField')}`}
+                value={row.commissionPercent}
+                disabled={inputDisabled}
+                onChange={(event) => onRateChange(row.branchId, event.target.value)}
+                className="w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
+              />
+              <FieldError />
+            </Field>
           </div>
         )
       })}

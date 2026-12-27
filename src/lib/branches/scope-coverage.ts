@@ -434,6 +434,11 @@ export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   // Station 022: kitchen station configuration and board readers verify the
   // branch of the caller's scope and filter the station rows by it.
   '@/lib/pos/kitchen-station-access',
+  // Station 023 slice 2: the delivery platform settings service takes the
+  // scope of the request, filters the owner catalogue by it (branchFilter on
+  // the branches and on restaurant_delivery_platform_branches) and checks
+  // every submitted branch with requireBranchAccess.
+  '@/lib/pos/delivery-platform-settings',
 ]
 
 /**

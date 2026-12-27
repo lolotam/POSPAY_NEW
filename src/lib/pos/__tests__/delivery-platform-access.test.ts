@@ -253,7 +253,7 @@ describe('delivery platform access matrix (§4 and plan §6.2)', () => {
   })
 
   it('resolves custom roles through their base role and custom overrides', () => {
-    setCustomRole('manager-custom')
+    setCustomRole('manager-custom', 'manager')
     expect(accessFor('cashier', { customRoleId: 'manager-custom' })).toEqual({
       ...ALLOWED,
       configure: false,
@@ -335,5 +335,35 @@ describe('delivery platform access matrix (§4 and plan §6.2)', () => {
     }
     expect(accessFor('owner')).toEqual(ALLOWED)
     expect(accessFor('owner', { customRoleId: 'owner-based' })).toEqual(DENIED)
+    expect(accessFor('owner', { customRoleId: 'owner-based', isOwner: true })).toEqual(DENIED)
+  })
+
+  it('denies configure to an owner-based custom role even when the session asserts isOwner', () => {
+    setCustomRole('owner-based', 'owner')
+    expect(accessFor('owner', { customRoleId: 'owner-based', isOwner: true })).toEqual({
+      ...ALLOWED,
+      configure: false,
+    })
+    expect(accessFor('manager', { customRoleId: 'owner-based', isOwner: true })).toEqual({
+      ...ALLOWED,
+      configure: false,
+    })
+  })
+
+  it('fails closed when a custom role is revoked or unknown, and re-resolves a changed base role', () => {
+    expect(accessFor('owner', { customRoleId: 'revoked-custom-role', isOwner: true })).toEqual(DENIED)
+    expect(accessFor('manager', { customRoleId: 'revoked-custom-role' })).toEqual(DENIED)
+
+    setCustomRole('owner-based', 'cashier')
+    expect(accessFor('owner', { customRoleId: 'owner-based', isOwner: true })).toEqual({
+      configure: false,
+      takeOrders: true,
+      settle: true,
+      prepare: false,
+      cancelSubmitted: false,
+      refund: false,
+      void: false,
+      viewCommercialReports: false,
+    })
   })
 })

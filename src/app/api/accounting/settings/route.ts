@@ -41,14 +41,15 @@ async function freshPlatformClearingDecision(
 export async function GET(_request: NextRequest) {
   try {
     const session = await authWithCompany()
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const permError = requirePermission(session, 'viewAccounting')
     if (permError) return permError
 
-    const tenantId = session!.user.tenantId
-    return await withTenant(session!, async (db) => {
+    const tenantId = session.user.tenantId
+    return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
-      requireCompanyScreen(scopeOf(session!))
+      requireCompanyScreen(scopeOf(session))
 
       const settings = await db.query.accountingSettings.findFirst({
         where: eq(accountingSettings.tenantId, tenantId),
@@ -58,7 +59,7 @@ export async function GET(_request: NextRequest) {
       // caller the fresh authority does not name genuine restaurant owner
       // reads the row without the field; an unreadable authority fails
       // closed with 503.
-      const decision = await freshPlatformClearingDecision(db, session!)
+      const decision = await freshPlatformClearingDecision(db, session)
       if (decision.kind === 'refused' && decision.code === 'PERMISSION_UNREADABLE') {
         return permissionsUnavailable()
       }
@@ -78,15 +79,16 @@ export async function GET(_request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const session = await authWithCompany()
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const permError = requirePermission(session, 'manageAccounting')
     if (permError) return permError
 
-    const tenantId = session!.user.tenantId
+    const tenantId = session.user.tenantId
 
-    return await withTenant(session!, async (db) => {
+    return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
-      requireCompanyScreen(scopeOf(session!))
+      requireCompanyScreen(scopeOf(session))
       const parsed = await validateBody(request, updateAccountingSettingsSchema, {
         preserveNullFields: ['deliveryRevenueAccountId', 'defaultCostCenterId', 'platformClearingAccountId'],
       })
@@ -167,7 +169,61 @@ export async function PUT(request: NextRequest) {
         && defaultCostCenterId !== undefined
         && (defaultCostCenterId || null) !== existing.defaultCostCenterId
       )
-      if (!existing || clearingDefaultCostCenter) {
+
+      // 023 T023: the platform clearing mapping is owner-only (fresh genuine
+      // owner of a restaurant company) and the write carries its own
+      // `activity_logs` audit. The decision is taken BEFORE any lock: an
+      // unreadable authority fails closed with 503, a non-restaurant company
+      // answers `PLATFORM_INELIGIBLE` and every other refusal — a manager, an
+      // `accounts_manager`, an owner-based custom role or a revoked owner —
+      // answers `PLATFORM_SETTINGS_FORBIDDEN`, all before a cost center, a
+      // tax template, `tenant_usage` or an account is locked. A `PUT` without
+      // the field keeps the ordinary accounting behavior for every role and
+      // only redacts the commercial field from its answer.
+      const clearingDecision = await freshPlatformClearingDecision(db, session)
+      // The decision runs for the redaction of the answer; a `PUT` that does
+      // not name the field keeps its ordinary accounting behavior even when
+      // the authority is unreadable — the field is simply redacted. A `PUT`
+      // that DOES name the field fails closed with 503: the write itself
+      // cannot be authorized.
+      const fieldPresent = platformClearingAccountId !== undefined
+      if (fieldPresent && clearingDecision.kind === 'refused' && clearingDecision.code === 'PERMISSION_UNREADABLE') {
+        return permissionsUnavailable()
+      }
+      let clearingChanged = false
+      let clearingBefore: string | null = null
+      if (fieldPresent) {
+        if (clearingDecision.kind === 'refused') {
+          if (clearingDecision.code === 'PLATFORM_INELIGIBLE') {
+            return NextResponse.json(
+              { error: 'Delivery platforms are available to restaurant companies only', code: 'PLATFORM_INELIGIBLE' },
+              { status: 400 },
+            )
+          }
+          return NextResponse.json(
+            { error: 'Only the owner manages the platform clearing account', code: 'PLATFORM_SETTINGS_FORBIDDEN' },
+            { status: 403 },
+          )
+        }
+        clearingBefore = existing?.platformClearingAccountId ?? null
+        // No-op semantics, documented: an explicitly resubmitted value that
+        // equals the stored mapping is accepted as-is without re-validating
+        // the stored account, so a mapping that became ineligible after it
+        // was saved is not silently rewritten by an unrelated settings save.
+        // A first-time creation with `null` changes nothing: no audit row is
+        // written for a mapping that starts without a value.
+        clearingChanged = (platformClearingAccountId || null) !== clearingBefore
+      }
+
+      // Station 0189 + 023: cost_centers / tax_templates FOR KEY SHARE and
+      // `tenant_usage` (slot 12) precede the `chart_of_accounts FOR SHARE` of
+      // the clearing eligibility (slot 13) whenever ANY of the three reasons
+      // holds — first creation, a changed default cost center, or an accepted
+      // clearing change. The UPDATE below takes its own foreign-key KEY
+      // SHAREs on cost_centers / tax_templates; holding them since before
+      // slot 12 keeps the order 12 → 13 and never inverts into the
+      // cost-center / tax-template deletion cycle.
+      if (!existing || clearingDefaultCostCenter || clearingChanged) {
         if (defaultCostCenterId) {
           await db.select({ id: costCenters.id }).from(costCenters)
             .where(and(eq(costCenters.tenantId, tenantId), eq(costCenters.id, defaultCostCenterId)))
@@ -183,49 +239,21 @@ export async function PUT(request: NextRequest) {
         }
         await lockTenantUsageForGL(db, tenantId)
       }
-
-      // 023 T023: the platform clearing mapping is owner-only (fresh genuine
-      // owner of a restaurant company) and the write carries its own
-      // `activity_logs` audit. The audit insert is a tracked write (slot 12),
-      // and the eligibility read of the account takes `chart_of_accounts FOR
-      // SHARE` (slot 13), so `tenant_usage` is locked BEFORE the account —
-      // the order never inverts into 13 → 12. An unchanged mapping is an
-      // ordinary field UPDATE: no audit, no slot-12 lock. A `PUT` without the
-      // field keeps the ordinary accounting behavior for every role and only
-      // redacts the commercial field from its answer.
-      let clearingChanged = false
-      let clearingBefore: string | null | undefined
-      const clearingDecision = await freshPlatformClearingDecision(db, session)
-      if (clearingDecision.kind === 'refused' && clearingDecision.code === 'PERMISSION_UNREADABLE') {
-        return permissionsUnavailable()
-      }
-      if (platformClearingAccountId !== undefined) {
-        if (clearingDecision.kind === 'refused') {
-          if (clearingDecision.code === 'PLATFORM_INELIGIBLE') {
-            const code = 'PLATFORM_INELIGIBLE'
-            return errorResponse(request, { error: 'Delivery platforms are available to restaurant companies only', code }, { status: 400, issue: { code } })
-          }
-          const code = 'PLATFORM_SETTINGS_FORBIDDEN'
-          return errorResponse(request, { error: 'Only the owner manages the platform clearing account', code }, { status: 403, issue: { code } })
-        }
-        clearingBefore = existing?.platformClearingAccountId ?? null
-        clearingChanged = (platformClearingAccountId || null) !== (clearingBefore ?? null)
-        if (!existing) clearingChanged = true
-        if (clearingChanged) {
-          await lockTenantUsageForGL(db, tenantId)
-          if (platformClearingAccountId) {
-            const [account] = await db.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
-              eq(chartOfAccounts.tenantId, tenantId),
-              eq(chartOfAccounts.id, platformClearingAccountId),
-              eq(chartOfAccounts.rootType, 'asset'),
-              eq(chartOfAccounts.isActive, true),
-              eq(chartOfAccounts.isGroup, false),
-              inArray(chartOfAccounts.accountType, ['current_asset', 'receivable', 'temporary']),
-            )).for('share')
-            if (!account) {
-              const code = 'INVALID_PLATFORM_CLEARING_ACCOUNT'
-              return errorResponse(request, { error: code, code }, { status: 400, issue: { code } })
-            }
+      if (clearingChanged) {
+        if (platformClearingAccountId) {
+          const [account] = await db.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
+            eq(chartOfAccounts.tenantId, tenantId),
+            eq(chartOfAccounts.id, platformClearingAccountId),
+            eq(chartOfAccounts.rootType, 'asset'),
+            eq(chartOfAccounts.isActive, true),
+            eq(chartOfAccounts.isGroup, false),
+            inArray(chartOfAccounts.accountType, ['current_asset', 'receivable', 'temporary']),
+          )).for('share')
+          if (!account) {
+            return NextResponse.json(
+              { error: 'Choose an active, non-group asset account of this company (current asset, receivable or temporary)', code: 'INVALID_PLATFORM_CLEARING_ACCOUNT' },
+              { status: 400 },
+            )
           }
         }
       }

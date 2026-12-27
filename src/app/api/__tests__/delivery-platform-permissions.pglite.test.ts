@@ -36,7 +36,7 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logWarning: jest.fn(),
 }))
 
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, type CompanySession } from '@/lib/auth'
 import {
   invalidatePermissionCache,
   loadPermissionsForRequest,
@@ -64,6 +64,7 @@ let f: DeliveryPlatformFixture
 let catalog: DeliveryPlatformCatalog
 let systemManagerId: string
 let accountsManagerId: string
+const mockAuthWithCompany = jest.mocked(authWithCompany)
 
 type FixtureRoleLike = {
   id: string
@@ -118,14 +119,19 @@ function sessionFor(
   tenantId: string,
   tenantSlug: string,
   user: FixtureRoleLike,
-  options: { role?: string; customRoleId?: string | null; businessType?: string } = {},
-) {
+  options: {
+    role?: string
+    customRoleId?: string | null
+    businessType?: string
+    accountId?: string | null
+  } = {},
+): CompanySession {
   const role = options.role ?? user.role
   const customRoleId = options.customRoleId === undefined ? null : options.customRoleId
   return {
     user: {
       id: user.id,
-      accountId: null,
+      accountId: options.accountId ?? null,
       email: `${user.id}@example.test`,
       name: 'Platform permissions user',
       role,
@@ -134,15 +140,12 @@ function sessionFor(
       tenantSlug,
       tenantName: tenantSlug,
       businessType: options.businessType ?? 'restaurant',
+      aiEnabled: false,
       isOwner: role === 'owner' && !customRoleId,
       isSuperAdmin: false,
       mode: 'company',
     },
   }
-}
-
-function useSession(session: ReturnType<typeof sessionFor>) {
-  ;(authWithCompany as jest.Mock).mockResolvedValue(session)
 }
 
 function asUser(
@@ -151,7 +154,7 @@ function asUser(
   options: Parameters<typeof sessionFor>[3] = {},
 ) {
   const session = sessionFor(tenant.tenantId, tenant.slug, user, options)
-  useSession(session)
+  mockAuthWithCompany.mockResolvedValue(session)
   return session
 }
 
@@ -219,7 +222,22 @@ async function expectEffectiveAccess(
 ): Promise<Record<string, unknown>> {
   expect(response.status).toBe(200)
   const body = await response.json() as Record<string, unknown>
-  expect(body.permissions).toBeInstanceOf(Object)
+  const permissions = body.permissions
+  expect(permissions).not.toBeNull()
+  expect(typeof permissions).toBe('object')
+  expect(Array.isArray(permissions)).toBe(false)
+  const permissionRecord = permissions as Record<string, unknown>
+  for (const field of [
+    'manageSettings',
+    'takeRestaurantOrders',
+    'createSales',
+    'manageRestaurantOrders',
+    'processReturns',
+    'voidSales',
+    'viewReports',
+  ] as const) {
+    expect(typeof permissionRecord[field]).toBe('boolean')
+  }
   expect(Array.isArray(body.allowedOrderTypes)).toBe(true)
   expect(typeof body.canDispatchDelivery).toBe('boolean')
   expect(body.deliveryPlatformAccess).toEqual(expected)
@@ -243,6 +261,12 @@ function availableRequest(branchId: string) {
     new NextRequest(
       `http://localhost/api/restaurant/delivery-platforms/available?branchId=${branchId}`,
     ),
+  )
+}
+
+function availableQuery(search: string) {
+  return GETAvailable(
+    new NextRequest(`http://localhost/api/restaurant/delivery-platforms/available${search}`),
   )
 }
 
@@ -703,6 +727,173 @@ describe('fresh delivery platform authority in real tenant transactions (T015b)'
       code: 'PLATFORM_REPORT_FORBIDDEN',
     })
   })
+
+  it('maps missing or inactive account memberships and owner-based custom roles to closed authority', async () => {
+    const accountId = (await pg.query<{ id: string }>(
+      `insert into accounts (email, password_hash, full_name)
+       values ($1, 'fixture', 'Platform Membership') returning id`,
+      [`platform-membership-${f.suffix}-${crypto.randomUUID().slice(0, 8)}@example.test`],
+    )).rows[0].id
+    const memberUserId = (await pg.query<{ id: string }>(
+      `insert into users (tenant_id, full_name, email, password_hash, role, access_mode, account_id)
+       values ($1, 'Platform Membership Owner', $2, 'fixture', 'owner', 'company', $3) returning id`,
+      [
+        f.a.tenantId,
+        `platform-member-${f.suffix}-${crypto.randomUUID().slice(0, 8)}@example.test`,
+        accountId,
+      ],
+    )).rows[0].id
+
+    try {
+      const member = sessionFor(
+        f.a.tenantId,
+        f.a.slug,
+        { id: memberUserId, role: 'owner' },
+        { accountId },
+      )
+      expect(await fresh(member, 'configure')).toMatchObject({
+        kind: 'refused',
+        action: 'configure',
+        code: 'NO_ACTIVE_ACTOR',
+      })
+
+      await pg.query(
+        `insert into account_tenants (account_id, tenant_id, role, is_active)
+         values ($1, $2, 'owner', false)`,
+        [accountId, f.a.tenantId],
+      )
+      expect(await fresh(member, 'configure')).toMatchObject({
+        kind: 'refused',
+        action: 'configure',
+        code: 'NO_ACTIVE_ACTOR',
+      })
+
+      await pg.query(
+        'update account_tenants set is_active=true where account_id=$1 and tenant_id=$2',
+        [accountId, f.a.tenantId],
+      )
+      expect(await fresh(member, 'configure')).toMatchObject({
+        kind: 'granted',
+        action: 'configure',
+        role: 'owner',
+      })
+    } finally {
+      await pg.query('delete from account_tenants where account_id=$1', [accountId])
+      await pg.query('delete from users where id=$1', [memberUserId])
+      await pg.query('delete from accounts where id=$1', [accountId])
+    }
+
+    const ownerCustom = await createCustomRole(f.a.tenantId, 'owner', f.a.roles.owner.id)
+    const forgedOwner = sessionFor(
+      f.a.tenantId,
+      f.a.slug,
+      f.a.roles.owner,
+      { role: 'owner', customRoleId: ownerCustom },
+    )
+    forgedOwner.user.isOwner = true
+    expect(await fresh(forgedOwner, 'configure')).toMatchObject({
+      kind: 'refused',
+      action: 'configure',
+      code: 'PLATFORM_SETTINGS_FORBIDDEN',
+    })
+
+    const forgedEffectiveSession = asUser(f.a, f.a.roles.owner, {
+      role: 'owner',
+      customRoleId: ownerCustom,
+    })
+    forgedEffectiveSession.user.isOwner = true
+    await expectEffectiveAccess(await GETEffective(), { ...OWNER, configure: false })
+  })
+
+  it('re-reads the current role and grants so revoked role or grant changes close fresh authority', async () => {
+    const ownerSession = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.owner)
+    expect(await fresh(ownerSession, 'configure')).toMatchObject({ kind: 'granted' })
+
+    await pg.query("update users set role='manager' where tenant_id=$1 and id=$2", [
+      f.a.tenantId,
+      f.a.roles.owner.id,
+    ])
+    try {
+      await setOverride(f.a.tenantId, 'manager', 'manageSettings', true)
+      expect(await fresh(ownerSession, 'configure')).toMatchObject({
+        kind: 'refused',
+        action: 'configure',
+        code: 'PLATFORM_SETTINGS_FORBIDDEN',
+      })
+    } finally {
+      await pg.query("update users set role='owner' where tenant_id=$1 and id=$2", [
+        f.a.tenantId,
+        f.a.roles.owner.id,
+      ])
+      await setOverride(f.a.tenantId, 'manager', 'manageSettings', false)
+    }
+    expect(await fresh(ownerSession, 'configure')).toMatchObject({ kind: 'granted' })
+
+    const cashierA = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.cashier)
+    await setOverride(f.a.tenantId, 'cashier', 'manageRestaurantOrders', true)
+    expect(await fresh(cashierA, 'cancelSubmitted')).toMatchObject({
+      kind: 'granted',
+      action: 'cancelSubmitted',
+    })
+
+    await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', false)
+    expect((await fresh(cashierA, 'settle')).kind).toBe('refused')
+    expect((await fresh(cashierA, 'cancelSubmitted')).kind).toBe('refused')
+
+    await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', true)
+    await setOverride(f.a.tenantId, 'cashier', 'manageRestaurantOrders', false)
+    expect(await fresh(cashierA, 'settle')).toMatchObject({ kind: 'granted', action: 'settle' })
+    expect(await fresh(cashierA, 'cancelSubmitted')).toMatchObject({
+      kind: 'refused',
+      action: 'cancelSubmitted',
+      code: 'PERMISSION_NOT_HELD',
+    })
+  })
+
+  it('withholds platform capabilities whose module is disabled for the effective role', async () => {
+    await pg.query(
+      `insert into module_access (tenant_id, module_key, role, is_enabled)
+       values ($1, 'restaurant', 'manager'::user_role, false),
+              ($1, 'selling', 'manager'::user_role, false),
+              ($1, 'reports', 'manager'::user_role, false)`,
+      [f.a.tenantId],
+    )
+    try {
+      await expectEffectiveAccess(await effectiveAs(f.a, f.a.roles.manager), {
+        ...MANAGER,
+        takeOrders: false,
+        settle: false,
+        prepare: false,
+        cancelSubmitted: false,
+        refund: false,
+        void: false,
+        viewCommercialReports: false,
+      })
+      await expectEffectiveAccess(await effectiveAs(f.a, f.a.roles.owner), OWNER)
+    } finally {
+      await pg.query('delete from module_access where tenant_id=$1', [f.a.tenantId])
+    }
+
+    await pg.query(
+      `insert into module_access (tenant_id, module_key, role, is_enabled)
+       values ($1, 'settings', 'owner'::user_role, false)`,
+      [f.a.tenantId],
+    )
+    try {
+      await expectEffectiveAccess(await effectiveAs(f.a, f.a.roles.owner), {
+        ...OWNER,
+        configure: false,
+      })
+      const ownerA = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.owner)
+      expect(await fresh(ownerA, 'configure')).toMatchObject({
+        kind: 'refused',
+        action: 'configure',
+        code: 'MODULE_DISABLED',
+      })
+    } finally {
+      await pg.query('delete from module_access where tenant_id=$1', [f.a.tenantId])
+    }
+  })
 })
 
 describe('cashier /available catalogue confidentiality and branch scope (T015b)', () => {
@@ -762,6 +953,125 @@ describe('cashier /available catalogue confidentiality and branch scope (T015b)'
     const systemManager = await availableRequest(f.a1.branchId)
     expect(systemManager.status).toBe(403)
     expect(await systemManager.json()).toMatchObject({ code: 'PLATFORM_ORDER_FORBIDDEN' })
+  })
+
+  it('authorizes before rejecting a malformed available query', async () => {
+    const cases: Array<[FixtureRoleLike, string]> = [
+      [f.a.roles.waiter, 'ORDER_TYPE_NOT_ALLOWED'],
+      [f.a.roles.chef, 'PLATFORM_ORDER_FORBIDDEN'],
+      [{ id: systemManagerId, role: 'system_manager' }, 'PLATFORM_ORDER_FORBIDDEN'],
+    ]
+    for (const [user, code] of cases) {
+      asUser(f.a, user)
+      const response = await availableQuery('?branchId=not-a-uuid')
+      expect(response.status).toBe(403)
+      expect(await response.json()).toMatchObject({ code })
+    }
+  })
+
+  it('refuses missing or malformed branch queries and never falls through to the catalogue', async () => {
+    asUser(f.a, f.a.roles.cashier)
+    for (const search of [
+      '',
+      '?branchId=',
+      '?branchId=not-a-uuid',
+      `?branchId=${f.a1.branchId}&unknown=1`,
+    ]) {
+      const response = await availableQuery(search)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    }
+    const own = await availableRequest(f.a1.branchId)
+    expect(own.status).toBe(200)
+  })
+
+  it('checks branch scope before branch lookup so out-of-scope missing branches answer like foreign branches', async () => {
+    await pg.query('insert into user_scopes (tenant_id, user_id, branch_id) values ($1,$2,$3)', [
+      f.a.tenantId,
+      f.a.roles.cashier.id,
+      f.a1.branchId,
+    ])
+    await pg.query("update users set access_mode='scoped' where tenant_id=$1 and id=$2", [
+      f.a.tenantId,
+      f.a.roles.cashier.id,
+    ])
+    asUser(f.a, f.a.roles.cashier)
+
+    const missing = await availableRequest(crypto.randomUUID())
+    expect(missing.status).toBe(403)
+    expect(await missing.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+
+    const foreign = await availableRequest(f.b1.branchId)
+    expect(foreign.status).toBe(403)
+    expect(await foreign.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+
+    const own = await availableRequest(f.a1.branchId)
+    expect(own.status).toBe(200)
+  })
+
+  it('treats only active branches of active restaurant activities as available', async () => {
+    asUser(f.a, f.a.roles.cashier)
+
+    await pg.query('update branches set is_active=false where tenant_id=$1 and id=$2', [
+      f.a.tenantId,
+      f.a1.branchId,
+    ])
+    try {
+      const disabledBranch = await availableRequest(f.a1.branchId)
+      expect(disabledBranch.status).toBe(400)
+      expect(await disabledBranch.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    } finally {
+      await pg.query('update branches set is_active=true where tenant_id=$1 and id=$2', [
+        f.a.tenantId,
+        f.a1.branchId,
+      ])
+    }
+
+    await pg.query('update activities set is_active=false where tenant_id=$1 and id=$2', [
+      f.a.tenantId,
+      f.a.activityId,
+    ])
+    try {
+      const inactiveActivity = await availableRequest(f.a1.branchId)
+      expect(inactiveActivity.status).toBe(400)
+      expect(await inactiveActivity.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    } finally {
+      await pg.query('update activities set is_active=true where tenant_id=$1 and id=$2', [
+        f.a.tenantId,
+        f.a.activityId,
+      ])
+    }
+
+    await pg.query("update activities set business_type='retail' where tenant_id=$1 and id=$2", [
+      f.a.tenantId,
+      f.a.activityId,
+    ])
+    try {
+      const nonRestaurantActivity = await availableRequest(f.a1.branchId)
+      expect(nonRestaurantActivity.status).toBe(400)
+      expect(await nonRestaurantActivity.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    } finally {
+      await pg.query("update activities set business_type='restaurant' where tenant_id=$1 and id=$2", [
+        f.a.tenantId,
+        f.a.activityId,
+      ])
+    }
+
+    await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])
+    try {
+      const nonRestaurantTenant = await availableRequest(f.a1.branchId)
+      expect(nonRestaurantTenant.status).toBe(400)
+      expect(await nonRestaurantTenant.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    } finally {
+      await pg.query("update tenants set business_type='restaurant' where id=$1", [f.a.tenantId])
+    }
+
+    const healthy = await availableRequest(f.a1.branchId)
+    expect(healthy.status).toBe(200)
+    expect(await healthy.json()).toEqual([
+      { id: catalog.platforms.aDeliveroo.id, name: 'Deliveroo' },
+      { id: catalog.platforms.aTalabat.id, name: 'Talabat' },
+    ])
   })
 
   it('confines a scoped cashier to its branch and refuses foreign or ineligible branches', async () => {

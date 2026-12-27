@@ -17,6 +17,7 @@ import Link from 'next/link'
 import { OfflineIdleSettings } from '@/components/pos/OfflineIdleSettings'
 import { ServiceChargeSettings } from '@/components/settings/ServiceChargeSettings'
 import { DeliveryPlatformSettings } from '@/components/restaurant/DeliveryPlatformSettings'
+import { useDeliveryPlatformAccess } from '@/hooks/usePermission'
 import { usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -102,6 +103,11 @@ export default function SettingsPage() {
   const isCompanyScope = scope?.mode === 'company'
   const canManageServiceCharge = useResolvedPermission('manageSettings')
   const permissionsPending = usePermissionsPending()
+  // 023 T022/T017: the delivery platform card answers to the server
+  // capability alone — it fails closed while pending, stale or failed, so no
+  // denial placeholder is offered to a non-owner at all.
+  const deliveryPlatformCard = useDeliveryPlatformAccess()
+  const showDeliveryPlatforms = deliveryPlatformCard.configure === true
   const [settingsSearch, setSettingsSearch] = useState('')
   const [wamd, setWamd] = useState<{ eligible: boolean; mobile: string; changed: boolean }>()
   const mayEditWamd = isCompanyScope && (session?.user?.role === 'owner' || session?.user?.role === 'system_manager')
@@ -462,7 +468,8 @@ export default function SettingsPage() {
               <ServiceChargeSettings />
             </SectionCard>
           )}
-          {session?.user.businessType === 'restaurant' && isCompanyScope && !permissionsPending && (
+          {session?.user.businessType === 'restaurant' && isCompanyScope
+            && showDeliveryPlatforms && (
             <SectionCard title={t('deliveryPlatforms.title')} icon={<Truck size={16} />}>
               <DeliveryPlatformSettings />
             </SectionCard>

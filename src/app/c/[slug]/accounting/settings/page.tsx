@@ -7,7 +7,7 @@ import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { Check, ChevronDown, Save, Loader2 } from 'lucide-react'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
-import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue, type ListData } from '@ui-sdk/react/select'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useRealtimeData, useUnsavedChangesWarning } from '@/hooks'
 import { toast } from '@/components/ui/toast'
@@ -240,7 +240,7 @@ function AccountingSettingsPageInner() {
    * account no longer exists keeps a disabled option carrying the current
    * value, so the trigger shows what is mapped instead of a raw id.
    */
-  const platformClearingItems: ListData = [
+  const platformClearingItems: Array<{ value: string; label: string; disabled?: boolean }> = [
     { value: '', label: t('settings.notSet') },
     ...(settings.platformClearingAccountId
       && !accounts.some((account) => account.id === settings.platformClearingAccountId)

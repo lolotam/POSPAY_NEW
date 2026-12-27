@@ -761,7 +761,12 @@ const platformBranchUpdateInputSchema = z.unknown().transform((raw, ctx): Platfo
   // branch already carries one (023 T014).
   const expectedRevision = raw.expectedRevision === undefined || raw.expectedRevision === null
     ? null
-    : readPlatformField(z.union([platformRevisionInput, z.literal(0)]), raw.expectedRevision, ctx, ['expectedRevision'])
+    : readPlatformField(
+      z.union([platformRevisionInput, z.literal(0), z.literal('0').transform(() => 0)]),
+      raw.expectedRevision,
+      ctx,
+      ['expectedRevision'],
+    )
   if (expectedRevision === undefined) return z.NEVER
   if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') {
     refusePlatformShape(ctx, ['enabled'], 'enabled must be a boolean')

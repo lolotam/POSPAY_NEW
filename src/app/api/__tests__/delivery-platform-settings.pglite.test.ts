@@ -66,6 +66,8 @@ import {
   GET as GETAccountingSettings,
   PUT as PUTAccountingSettings,
 } from '@/app/api/accounting/settings/route'
+import { GET as GETActivityLogs } from '@/app/api/activity-logs/route'
+import { GET as GETDocumentActivity } from '@/app/api/document-activity/route'
 
 const oldRole = process.env.DATABASE_APP_ROLE
 let f: DeliveryPlatformFixture
@@ -133,8 +135,16 @@ function jsonRequest(path: string, method: string, body?: unknown): NextRequest 
   })
 }
 
+function rawJsonRequest(path: string, method: string, rawBody: string): NextRequest {
+  return new NextRequest('http://localhost' + path, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: rawBody,
+  })
+}
+
 function listPlatforms() {
-  return GETPlatforms(jsonRequest('/api/restaurant/delivery-platforms', 'GET'))
+  return GETPlatforms()
 }
 
 function createPlatform(body: unknown) {
@@ -160,6 +170,16 @@ function getAccountingSettings() {
 
 function putAccountingSettings(body: unknown) {
   return PUTAccountingSettings(jsonRequest('/api/accounting/settings', 'PUT', body))
+}
+
+function getActivityLogs(query = '') {
+  return GETActivityLogs(jsonRequest(`/api/activity-logs${query}`, 'GET'))
+}
+
+function getDocumentActivity(entityType: string, entityId: string) {
+  return GETDocumentActivity(
+    jsonRequest(`/api/document-activity?entityType=${entityType}&entityId=${entityId}`, 'GET'),
+  )
 }
 
 async function refreshPermissions(tenantId: string) {
@@ -290,6 +310,12 @@ async function addAccount(
 async function resetDatabase(): Promise<void> {
   const tenants = [f.a.tenantId, f.b.tenantId]
   await pg.query('delete from activity_logs where tenant_id = any($1::uuid[])', [tenants])
+  // Only the platform orders these tests seed reference a platform branch
+  // (ro_delivery_platform_branch_fk); ordinary fixture orders stay untouched.
+  await pg.query(
+    'delete from restaurant_orders where tenant_id = any($1::uuid[]) and delivery_platform_id is not null',
+    [tenants],
+  )
   await pg.query('delete from restaurant_delivery_platform_branches where tenant_id = any($1::uuid[])', [tenants])
   await pg.query('delete from restaurant_delivery_platforms where tenant_id = any($1::uuid[])', [tenants])
   await pg.query('delete from role_permission_overrides where tenant_id = any($1::uuid[])', [tenants])
@@ -512,6 +538,186 @@ describe('delivery platform owner settings routes (T014)', () => {
       expect(await resolved.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
     }
     expect(await platformCountByName(f.a.tenantId, 'revoked owner platform')).toBe(0)
+  })
+
+  it('creates a complete platform, adds a branch and disables the platform', async () => {
+    actAsOwnerA()
+    const created = await createPlatform({
+      name: 'Full Lifecycle',
+      active: true,
+      branches: [
+        { branchId: f.a1.branchId, enabled: true, commissionPercent: '18.25' },
+      ],
+    })
+    expect(created.status).toBe(201)
+    const createdBody = await created.json()
+    expect(createdBody).toMatchObject({
+      name: 'Full Lifecycle',
+      active: true,
+      revision: 1,
+    })
+    expect(createdBody.branches).toEqual([
+      expect.objectContaining({
+        branchId: f.a1.branchId,
+        enabled: true,
+        commissionPercent: '18.25',
+        revision: 1,
+      }),
+    ])
+
+    const added = await updatePlatform(createdBody.id, {
+      expectedRevision: 1,
+      branches: [{
+        branchId: f.a2.branchId,
+        enabled: true,
+        commissionPercent: '9.50',
+      }],
+    })
+    expect(added.status).toBe(200)
+    expect(await added.json()).toMatchObject({ revision: 2 })
+    expect(await branchConfig(f.a.tenantId, createdBody.id, f.a2.branchId)).toMatchObject({
+      enabled: true,
+      commission_bps: 950,
+      revision: 1,
+    })
+
+    const disabled = await updatePlatform(createdBody.id, {
+      expectedRevision: 2,
+      active: false,
+    })
+    expect(disabled.status).toBe(200)
+    expect(await disabled.json()).toMatchObject({ active: false, revision: 3 })
+    expect((await platformState(f.a.tenantId, createdBody.id)).parent).toMatchObject({
+      active: false,
+      revision: 3,
+    })
+    expect(await auditRows(f.a.tenantId, createdBody.id)).toHaveLength(3)
+  })
+
+  it('refuses a duplicate rename and treats a malformed platform id as not found', async () => {
+    actAsOwnerA()
+    const before = await platformState(f.a.tenantId, catalog.platforms.aTalabat.id)
+    const auditCount = (await auditRows(f.a.tenantId)).length
+
+    const duplicate = await updatePlatform(catalog.platforms.aTalabat.id, {
+      expectedRevision: 1,
+      name: '  DELIVEROO  ',
+    })
+    expect(duplicate.status).toBe(409)
+    expect(await duplicate.json()).toMatchObject({ code: 'PLATFORM_ALREADY_EXISTS' })
+    expect(await platformState(f.a.tenantId, catalog.platforms.aTalabat.id)).toEqual(before)
+    expect((await auditRows(f.a.tenantId)).length).toBe(auditCount)
+
+    const malformed = await updatePlatform('not-a-uuid', {
+      expectedRevision: 1,
+      name: 'Never Created',
+    })
+    expect(malformed.status).toBe(404)
+    expect(await malformed.json()).toMatchObject({ code: 'PLATFORM_NOT_FOUND' })
+    expect((await auditRows(f.a.tenantId)).length).toBe(auditCount)
+  })
+
+  it('authorizes before validating malformed bodies on platform settings writes', async () => {
+    await pg.query(
+      `insert into role_permission_overrides (tenant_id, role, permission_key, is_granted)
+       values ($1, 'manager'::user_role, 'manageSettings', true)`,
+      [f.a.tenantId],
+    )
+    await refreshPermissions(f.a.tenantId)
+    actAs(f.a.tenantId, f.a.slug, f.a.roles.manager)
+
+    const malformedCreate = await POSTPlatform(
+      rawJsonRequest('/api/restaurant/delivery-platforms', 'POST', '{"name":'),
+    )
+    expect(malformedCreate.status).toBe(403)
+    expect(await malformedCreate.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+
+    const invalidCreate = await createPlatform({ name: '', branches: [] })
+    expect(invalidCreate.status).toBe(403)
+    expect(await invalidCreate.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+
+    const malformedUpdate = await PUTPlatform(
+      rawJsonRequest(
+        `/api/restaurant/delivery-platforms/${catalog.platforms.aTalabat.id}`,
+        'PUT',
+        '{"expectedRevision":',
+      ),
+      { params: Promise.resolve({ id: catalog.platforms.aTalabat.id }) },
+    )
+    expect(malformedUpdate.status).toBe(403)
+    expect(await malformedUpdate.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+
+    const invalidUpdate = await updatePlatform('not-a-uuid', {
+      expectedRevision: 1,
+      name: 'Unauthorized',
+    })
+    expect(invalidUpdate.status).toBe(403)
+    expect(await invalidUpdate.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+
+    await pg.query("update tenants set business_type='retail' where id=$1", [f.a.tenantId])
+    try {
+      actAsOwnerA()
+      const ineligible = await POSTPlatform(
+        rawJsonRequest('/api/restaurant/delivery-platforms', 'POST', '{not-json'),
+      )
+      expect(ineligible.status).toBe(400)
+      expect(await ineligible.json()).toMatchObject({ code: 'PLATFORM_INELIGIBLE' })
+    } finally {
+      await pg.query("update tenants set business_type='restaurant' where id=$1", [f.a.tenantId])
+    }
+  })
+
+  it('offers only active restaurant branches in the owner catalogue', async () => {
+    actAsOwnerA()
+
+    await pg.query('update branches set is_active=false where tenant_id=$1 and id=$2', [
+      f.a.tenantId,
+      f.a2.branchId,
+    ])
+    try {
+      const disabled = await listPlatforms()
+      expect(disabled.status).toBe(200)
+      const body = await disabled.json()
+      expect(body.branches.map((branch: { id: string }) => branch.id)).not.toContain(f.a2.branchId)
+      expect(body.branches.map((branch: { id: string }) => branch.id)).toContain(f.a1.branchId)
+    } finally {
+      await pg.query('update branches set is_active=true where tenant_id=$1 and id=$2', [
+        f.a.tenantId,
+        f.a2.branchId,
+      ])
+    }
+
+    await pg.query('update activities set is_active=false where tenant_id=$1 and id=$2', [
+      f.a.tenantId,
+      f.a.activityId,
+    ])
+    try {
+      const inactive = await listPlatforms()
+      expect(inactive.status).toBe(200)
+      const body = await inactive.json()
+      expect(body.branches).toEqual([])
+    } finally {
+      await pg.query('update activities set is_active=true where tenant_id=$1 and id=$2', [
+        f.a.tenantId,
+        f.a.activityId,
+      ])
+    }
+
+    await pg.query("update activities set business_type='retail' where tenant_id=$1 and id=$2", [
+      f.a.tenantId,
+      f.a.activityId,
+    ])
+    try {
+      const nonRestaurant = await listPlatforms()
+      expect(nonRestaurant.status).toBe(200)
+      const body = await nonRestaurant.json()
+      expect(body.branches).toEqual([])
+    } finally {
+      await pg.query("update activities set business_type='restaurant' where tenant_id=$1 and id=$2", [
+        f.a.tenantId,
+        f.a.activityId,
+      ])
+    }
   })
 
   it('accepts arbitrary names and refuses canonical duplicates including inactive platforms', async () => {
@@ -1112,6 +1318,141 @@ describe('delivery platform owner settings routes (T014)', () => {
     expect(await auditRows(f.a.tenantId, created.id)).toHaveLength(3)
   })
 
+  it('stores complete commission audit metadata while redacting it from unapproved activity-log readers', async () => {
+    actAsOwnerA()
+    const createdResponse = await createPlatform({
+      name: 'Confidential Platform',
+      branches: [{ branchId: f.a1.branchId, enabled: true, commissionPercent: '20.00' }],
+    })
+    expect(createdResponse.status).toBe(201)
+    const created = await createdResponse.json()
+
+    const stored = await auditRows(f.a.tenantId, created.id)
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      metadata: {
+        after: expect.objectContaining({
+          branches: expect.arrayContaining([
+            expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2000 }),
+          ]),
+        }),
+      },
+    })
+
+    actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })
+    const redacted = await getActivityLogs('?entityType=delivery_platform&limit=50')
+    expect(redacted.status).toBe(200)
+    const redactedBody = await redacted.json() as { logs: Array<Record<string, unknown>> }
+    expect(redactedBody.logs.some((log) => log.entityId === created.id)).toBe(true)
+    expect(JSON.stringify(redactedBody)).not.toMatch(/commissionBps|commissionPercent|commission|bps/i)
+
+    expect(await auditRows(f.a.tenantId, created.id)).toHaveLength(1)
+  })
+
+  it('protects delivery platform before/after commission metadata in document activity by authority and tenant', async () => {
+    actAsOwnerA()
+    const createdResponse = await createPlatform({
+      name: 'Document Activity Platform',
+      branches: [{ branchId: f.a1.branchId, enabled: true, commissionPercent: '20.00' }],
+    })
+    expect(createdResponse.status).toBe(201)
+    const created = await createdResponse.json()
+    const updatedResponse = await updatePlatform(created.id, {
+      expectedRevision: 1,
+      branches: [{
+        branchId: f.a1.branchId,
+        expectedRevision: 1,
+        commissionPercent: '25.00',
+      }],
+    })
+    expect(updatedResponse.status).toBe(200)
+
+    const stored = await auditRows(f.a.tenantId, created.id)
+    expect(stored).toHaveLength(2)
+    expect(stored.find((row) => row.action === 'update')).toMatchObject({
+      metadata: {
+        before: expect.objectContaining({
+          branches: expect.arrayContaining([
+            expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2000 }),
+          ]),
+        }),
+        after: expect.objectContaining({
+          branches: expect.arrayContaining([
+            expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2500 }),
+          ]),
+        }),
+      },
+    })
+
+    // A company-wide staff reader without commercial authority still passes
+    // documentInScope for the unknown document type; metadata must be withheld.
+    actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })
+    const redacted = await getDocumentActivity('delivery_platform', created.id)
+    expect(redacted.status).toBe(200)
+    expect(redacted.headers.get('cache-control')).toBe('private, no-store')
+    const redactedLogs = await redacted.json() as Array<{
+      action: string
+      metadata: Record<string, unknown> | null
+    }>
+    expect(redactedLogs.map((log) => log.action).sort()).toEqual(['create', 'update'])
+    expect(JSON.stringify(redactedLogs)).not.toMatch(
+      /commissionBps|commissionPercent|commission|bps|"before"|"after"/i,
+    )
+    for (const log of redactedLogs) {
+      if (log.metadata !== null) {
+        expect(log.metadata).not.toHaveProperty('before')
+        expect(log.metadata).not.toHaveProperty('after')
+        expect(JSON.stringify(log.metadata)).not.toMatch(
+          /commissionBps|commissionPercent|2000|2500/i,
+        )
+      }
+    }
+
+    actAsOwnerA()
+    const ownerRead = await getDocumentActivity('delivery_platform', created.id)
+    expect(ownerRead.status).toBe(200)
+    expect(ownerRead.headers.get('cache-control')).toBe('private, no-store')
+    const ownerLogs = await ownerRead.json() as Array<{
+      action: string
+      metadata: Record<string, unknown> | null
+    }>
+    expect(ownerLogs).toHaveLength(2)
+    expect(ownerLogs.find((log) => log.action === 'create')?.metadata).toMatchObject({
+      after: expect.objectContaining({
+        branches: expect.arrayContaining([
+          expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2000 }),
+        ]),
+      }),
+    })
+    expect(ownerLogs.find((log) => log.action === 'update')?.metadata).toMatchObject({
+      before: expect.objectContaining({
+        branches: expect.arrayContaining([
+          expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2000 }),
+        ]),
+      }),
+      after: expect.objectContaining({
+        branches: expect.arrayContaining([
+          expect.objectContaining({ branchId: f.a1.branchId, commissionBps: 2500 }),
+        ]),
+      }),
+    })
+    expect(JSON.stringify(ownerLogs)).toMatch(/commissionBps/)
+
+    actAs(f.b.tenantId, f.b.slug, f.b.roles.owner)
+    const foreign = await getDocumentActivity('delivery_platform', created.id)
+    expect(foreign.status).toBe(200)
+    expect(foreign.headers.get('cache-control')).toBe('private, no-store')
+    expect(await foreign.json()).toEqual([])
+
+    actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })
+    const direct = await getActivityLogs('?entityType=delivery_platform&limit=50')
+    expect(direct.status).toBe(200)
+    expect(JSON.stringify(await direct.json())).not.toMatch(
+      /commissionBps|commissionPercent|commission|bps|"before"|"after"/i,
+    )
+    expect(await auditRows(f.a.tenantId, created.id)).toHaveLength(2)
+  })
+
   it('sets and explicitly clears the platform clearing account with owner redaction and audit', async () => {
     actAsOwnerA()
     expect(await clearingAccountId(f.a.tenantId)).toBe(f.a.accounts.platformClearing)
@@ -1291,6 +1632,131 @@ describe('delivery platform owner settings routes (T014)', () => {
       })
       expect(unavailable.status).toBe(503)
       expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
+    } finally {
+      await pg.query('grant select on role_permission_overrides to app_user')
+    }
+  })
+
+  it('preserves a stored clearing mapping when legacy PUTs omit it or the stored account became ineligible', async () => {
+    const accountingAudits = async (tenantId: string) =>
+      (await auditRows(tenantId)).filter((row) => row.entity_type === 'accounting_settings')
+
+    actAsOwnerA()
+    const initial = f.a.accounts.platformClearing
+    expect(await clearingAccountId(f.a.tenantId)).toBe(initial)
+    const [before] = (await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows
+    const initialAudits = (await accountingAudits(f.a.tenantId)).length
+
+    try {
+      const legacy = await putAccountingSettings({ autoPostSales: false })
+      expect(legacy.status).toBe(200)
+      expect(await legacy.json()).toMatchObject({ platformClearingAccountId: initial })
+      expect(await clearingAccountId(f.a.tenantId)).toBe(initial)
+      expect((await accountingAudits(f.a.tenantId)).length).toBe(initialAudits)
+
+      await pg.query(
+        'update chart_of_accounts set is_active=false where tenant_id=$1 and id=$2',
+        [f.a.tenantId, initial],
+      )
+
+      const legacyWhileIneligible = await putAccountingSettings({ autoPostSales: true })
+      expect(legacyWhileIneligible.status).toBe(200)
+      expect(await clearingAccountId(f.a.tenantId)).toBe(initial)
+      expect((await accountingAudits(f.a.tenantId)).length).toBe(initialAudits)
+
+      const resubmitted = await putAccountingSettings({
+        platformClearingAccountId: initial,
+      })
+      expect(resubmitted.status).toBe(200)
+      expect(await clearingAccountId(f.a.tenantId)).toBe(initial)
+      expect((await accountingAudits(f.a.tenantId)).length).toBe(initialAudits)
+
+      const changed = await putAccountingSettings({
+        platformClearingAccountId: f.a.accounts.receivable,
+      })
+      expect(changed.status).toBe(200)
+      expect(await clearingAccountId(f.a.tenantId)).toBe(f.a.accounts.receivable)
+      expect((await accountingAudits(f.a.tenantId)).length).toBe(initialAudits + 1)
+    } finally {
+      await pg.query(
+        'update chart_of_accounts set is_active=true where tenant_id=$1 and id=$2',
+        [f.a.tenantId, initial],
+      )
+      await pg.query(
+        'update accounting_settings set auto_post_sales=$2 where tenant_id=$1',
+        [f.a.tenantId, before.auto_post_sales],
+      )
+    }
+  })
+
+  it('writes no clearing audit for an unchanged mapping, a repeated clear, or first creation with null', async () => {
+    const accountingAudits = async (tenantId: string) =>
+      (await auditRows(tenantId)).filter((row) => row.entity_type === 'accounting_settings')
+
+    actAsOwnerA()
+    const initialClearing = await clearingAccountId(f.a.tenantId)
+    expect(initialClearing).not.toBeNull()
+    const initialAudits = (await accountingAudits(f.a.tenantId)).length
+
+    const unchanged = await putAccountingSettings({ platformClearingAccountId: initialClearing })
+    expect(unchanged.status).toBe(200)
+    expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
+    expect((await accountingAudits(f.a.tenantId)).length).toBe(initialAudits)
+
+    const cleared = await putAccountingSettings({ platformClearingAccountId: null })
+    expect(cleared.status).toBe(200)
+    expect(await clearingAccountId(f.a.tenantId)).toBeNull()
+    const afterClear = (await accountingAudits(f.a.tenantId)).length
+    expect(afterClear).toBe(initialAudits + 1)
+
+    const clearedAgain = await putAccountingSettings({ platformClearingAccountId: null })
+    expect(clearedAgain.status).toBe(200)
+    expect(await clearingAccountId(f.a.tenantId)).toBeNull()
+    expect((await accountingAudits(f.a.tenantId)).length).toBe(afterClear)
+
+    actAs(f.b.tenantId, f.b.slug, f.b.roles.owner)
+    const [originalSettings] = (await pg.query<Record<string, unknown>>(
+      'select * from accounting_settings where tenant_id=$1',
+      [f.b.tenantId],
+    )).rows
+    expect(originalSettings).toBeTruthy()
+    await pg.query('delete from accounting_settings where tenant_id=$1', [f.b.tenantId])
+    try {
+      const created = await putAccountingSettings({
+        platformClearingAccountId: null,
+        autoPostSales: true,
+      })
+      expect(created.status).toBe(200)
+      expect(await clearingAccountId(f.b.tenantId)).toBeNull()
+      expect(await accountingAudits(f.b.tenantId)).toHaveLength(0)
+    } finally {
+      await pg.query('delete from accounting_settings where tenant_id=$1', [f.b.tenantId])
+      const columns = Object.keys(originalSettings)
+      const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ')
+      await pg.query(
+        `insert into accounting_settings (${columns.map((column) => `"${column}"`).join(', ')}) values (${placeholders})`,
+        columns.map((column) => originalSettings[column]),
+      )
+    }
+  })
+
+  it('keeps an ordinary accounting PUT omitting the clearing mapping working while authority is unreadable', async () => {
+    actAsOwnerA()
+    const initial = await clearingAccountId(f.a.tenantId)
+    const audits = async () =>
+      (await auditRows(f.a.tenantId)).filter((row) => row.entity_type === 'accounting_settings').length
+    const initialAudits = await audits()
+    await pg.query('revoke select on role_permission_overrides from app_user')
+    try {
+      const legacy = await putAccountingSettings({ autoPostSales: false })
+      expect(legacy.status).toBe(200)
+      const body = await legacy.json() as Record<string, unknown>
+      expect(body).not.toHaveProperty('platformClearingAccountId')
+      expect(await clearingAccountId(f.a.tenantId)).toBe(initial)
+      expect(await audits()).toBe(initialAudits)
     } finally {
       await pg.query('grant select on role_permission_overrides to app_user')
     }

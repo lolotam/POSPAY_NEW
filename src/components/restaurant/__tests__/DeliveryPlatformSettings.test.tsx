@@ -27,11 +27,22 @@ jest.mock('@/hooks/useEffectivePermissions', () => ({
   useDeliveryPlatformAccess: () => mockAccess,
 }))
 
+const mockRealtime: {
+  refresh: null | ((context?: { source: string; fresh?: boolean; since?: number }) => unknown)
+} = { refresh: null }
+
 jest.mock('@/hooks', () => {
   const { useEffect } = jest.requireActual<typeof import('react')>('react')
   return {
-    useRealtimeData: (refresh: () => Promise<void>) => {
-      useEffect(() => { void refresh() }, [refresh])
+    useRealtimeData: (
+      refresh: (context?: { source: string; fresh?: boolean; since?: number }) => unknown,
+      options?: { enabled?: boolean; refreshOnMount?: boolean },
+    ) => {
+      mockRealtime.refresh = refresh
+      const loadOnMount = options?.enabled !== false && options?.refreshOnMount !== false
+      useEffect(() => {
+        if (loadOnMount) void refresh()
+      }, [refresh, loadOnMount])
       return { refresh }
     },
     useUnsavedChangesWarning: jest.fn(),
@@ -305,7 +316,10 @@ beforeAll(() => {
     disconnect() {}
   }
   if (typeof global.CSS === 'undefined') {
-    global.CSS = { supports: () => false } as typeof CSS
+    Object.defineProperty(global, 'CSS', {
+      configurable: true,
+      value: { supports: () => false },
+    })
   }
   if (typeof performance.getEntriesByType !== 'function') {
     Object.defineProperty(performance, 'getEntriesByType', {
@@ -321,6 +335,7 @@ const originalFetch = global.fetch
 beforeEach(() => {
   jest.clearAllMocks()
   mockAccess = FULL_ACCESS
+  mockRealtime.refresh = null
 })
 
 afterEach(() => {
@@ -329,7 +344,11 @@ afterEach(() => {
 })
 
 function mockCatalogueFetch(
-  handler?: (url: string, init?: RequestInit, call: number) => Response | Promise<Response>,
+  handler?: (
+    url: string,
+    init: RequestInit | undefined,
+    call: number,
+  ) => Response | Promise<Response>,
 ) {
   let calls = 0
   const fetchMock = jest.fn(async (input: unknown, init?: RequestInit) => {
@@ -357,8 +376,7 @@ function putBodies(fetchMock: jest.Mock): Record<string, unknown>[] {
 describe('DeliveryPlatformSettings owner UI (T017)', () => {
   it('withholds every read and clears displayed commercial values when configure authority is lost', async () => {
     mockAccess = NO_ACCESS
-    const fetchMock = jest.fn()
-    global.fetch = fetchMock as unknown as typeof fetch
+    const fetchMock = mockCatalogueFetch()
 
     const view = renderWithIntl(<DeliveryPlatformSettings />)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -383,6 +401,404 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     })).toBeNull()
     expect(screen.queryByDisplayValue('20.00')).toBeNull()
     expect(screen.queryByText(/22\.50/)).toBeNull()
+  })
+
+  it('clears loaded commercial rows on configure revocation and requires a fresh read after restore', async () => {
+    const refreshed = deferred<Response>()
+    let calls = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        calls += 1
+        return calls === 1 ? jsonResponse(CATALOGUE) : refreshed.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    mockAccess = FULL_ACCESS
+    const view = renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(initial).toHaveValue('20.00')
+
+    mockAccess = NO_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('20.00')).toBeNull()
+
+    mockAccess = FULL_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('20.00')).toBeNull()
+
+    await act(async () => {
+      refreshed.resolve(jsonResponse({
+        ...CATALOGUE,
+        platforms: [
+          {
+            ...TALABAT,
+            branches: [
+              { ...TALABAT.branches[0], commissionPercent: '33.00' },
+              TALABAT.branches[1],
+            ],
+          },
+          DELIVEROO,
+        ],
+      }))
+      await Promise.resolve()
+    })
+    const updated = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    await waitFor(() => expect(updated).toHaveValue('33.00'))
+  })
+
+  it('drops a late catalogue response that resolves after configure was revoked', async () => {
+    const first = deferred<Response>()
+    const second = deferred<Response>()
+    let calls = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        calls += 1
+        return calls === 1 ? first.promise : second.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    mockAccess = FULL_ACCESS
+    const view = renderWithIntl(<DeliveryPlatformSettings />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    mockAccess = NO_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    await act(async () => {
+      first.resolve(jsonResponse(CATALOGUE))
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('20.00')).toBeNull()
+
+    mockAccess = FULL_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('20.00')).toBeNull()
+
+    await act(async () => {
+      second.resolve(jsonResponse({
+        ...CATALOGUE,
+        platforms: [
+          {
+            ...TALABAT,
+            branches: [
+              { ...TALABAT.branches[0], commissionPercent: '31.50' },
+              TALABAT.branches[1],
+            ],
+          },
+          DELIVEROO,
+        ],
+      }))
+      await Promise.resolve()
+    })
+    const current = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    await waitFor(() => expect(current).toHaveValue('31.50'))
+  })
+
+  it('refreshes the catalogue when a realtime settings event arrives', async () => {
+    mockAccess = FULL_ACCESS
+    let calls = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        calls += 1
+        return jsonResponse(calls === 1
+          ? CATALOGUE
+          : {
+              ...CATALOGUE,
+              platforms: [
+                {
+                  ...TALABAT,
+                  revision: 2,
+                  branches: [
+                    { ...TALABAT.branches[0], revision: 2, commissionPercent: '27.00' },
+                    TALABAT.branches[1],
+                  ],
+                },
+                DELIVEROO,
+              ],
+            })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(initial).toHaveValue('20.00')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const updated = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    await waitFor(() => expect(updated).toHaveValue('27.00'))
+  })
+
+  it('disables a branch through the switch and saves the disabled state', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(CATALOGUE)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return jsonResponse({
+          ...TALABAT,
+          revision: 2,
+          branches: [
+            { ...TALABAT.branches[0], enabled: false, revision: 2 },
+            TALABAT.branches[1],
+          ],
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const toggle = await screen.findByRole('switch', { name: 'Talabat Main Branch enabled' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    expect(putBodies(fetchMock)[0]).toMatchObject({ expectedRevision: 1 })
+    expect(putBodies(fetchMock)[0].branches).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        branchId: BRANCH_A.id,
+        expectedRevision: 1,
+        enabled: false,
+        commissionPercent: '20.00',
+      }),
+    ]))
+  })
+
+  it('creates a platform through the owner form', async () => {
+    mockAccess = FULL_ACCESS
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(CATALOGUE)
+      }
+      if (url === '/api/restaurant/delivery-platforms' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { name: string }
+        return jsonResponse({
+          id: 'platform-careem',
+          name: body.name,
+          active: true,
+          revision: 1,
+          branches: [],
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const nameInputs = screen.getAllByRole('textbox', { name: 'Platform name' })
+    const createInput = nameInputs.find((input) => (input as HTMLInputElement).value === '')
+    expect(createInput).toBeTruthy()
+    fireEvent.input(createInput!, { target: { value: '  Careem  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add platform' }))
+
+    await waitFor(() => expect(
+      fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST'),
+    ).toBe(true))
+    const postInit = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+    )?.[1] as RequestInit
+    expect(JSON.parse(String(postInit.body))).toEqual({
+      name: 'Careem',
+      active: true,
+      branches: [],
+    })
+    await waitFor(() => expect(
+      screen.getAllByRole('textbox', { name: 'Platform name' })
+        .some((input) => (input as HTMLInputElement).value === 'Careem'),
+    ).toBe(true))
+  })
+
+  it('renames a platform and refreshes the accepted name and revision', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    let saves = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(CATALOGUE)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        saves += 1
+        return jsonResponse({
+          ...TALABAT,
+          name: saves === 1 ? 'Talabat Express' : 'Talabat Express 2',
+          revision: saves === 1 ? 2 : 3,
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const talabatNameInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((input) => (input as HTMLInputElement).value === 'Talabat')
+    expect(talabatNameInput).toBeTruthy()
+    fireEvent.input(talabatNameInput!, { target: { value: '  Talabat Express  ' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat Express' }))
+
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    expect(putBodies(fetchMock)[0]).toEqual({
+      expectedRevision: 1,
+      name: '  Talabat Express  ',
+    })
+    await waitFor(() => expect(
+      screen.getAllByRole('textbox', { name: 'Platform name' })
+        .some((input) => (input as HTMLInputElement).value === 'Talabat Express'),
+    ).toBe(true))
+    expect(screen.getByRole('button', { name: 'Save Talabat Express' })).toBeInTheDocument()
+
+    const acceptedNameInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((input) => (input as HTMLInputElement).value === 'Talabat Express')
+    fireEvent.input(acceptedNameInput!, { target: { value: 'Talabat Express 2' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat Express 2' }))
+
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(2))
+    expect(putBodies(fetchMock)[1]).toEqual({
+      expectedRevision: 2,
+      name: 'Talabat Express 2',
+    })
+    await waitFor(() => expect(
+      screen.getAllByRole('textbox', { name: 'Platform name' })
+        .some((input) => (input as HTMLInputElement).value === 'Talabat Express 2'),
+    ).toBe(true))
+  })
+
+  it('adds an unlinked branch alongside a current-revision branch edit and saves both intents', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const BRANCH_C = { id: 'branch-c', name: 'Hawally Branch' }
+    const singleBranchCatalogue = {
+      branches: [BRANCH_A, BRANCH_B, BRANCH_C],
+      platforms: [{
+        ...DELIVEROO,
+        branches: [DELIVEROO.branches[0]],
+      }],
+    }
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(singleBranchCatalogue)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-deliveroo' && init?.method === 'PUT') {
+        return jsonResponse({
+          ...DELIVEROO,
+          revision: 2,
+          branches: [
+            { ...DELIVEROO.branches[0], commissionPercent: '16.00', revision: 2 },
+            {
+              branchId: BRANCH_B.id,
+              enabled: true,
+              commissionPercent: '12.50',
+              revision: 1,
+            },
+          ],
+        })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })
+    fireEvent.input(screen.getByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    }), { target: { value: '16.00' } })
+    const branchChooser = screen.getByRole('combobox', { name: 'Choose a branch' })
+    await user.click(branchChooser)
+    await user.click(await screen.findByRole('option', { name: BRANCH_B.name }))
+    await waitFor(() => expect(branchChooser).toHaveTextContent(BRANCH_B.name))
+    fireEvent.input(screen.getByRole('textbox', { name: 'commission percent' }), {
+      target: { value: '12.50' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Add branch' }))
+    await waitFor(() => {
+      const resetChooser = screen.getByRole('combobox', { name: 'Choose a branch' })
+      expect(resetChooser).toHaveTextContent('Choose a branch')
+      expect(resetChooser).not.toHaveTextContent(BRANCH_B.name)
+    })
+    await user.click(screen.getByRole('button', { name: 'Save Deliveroo' }))
+
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    expect(putBodies(fetchMock)[0]).toEqual({
+      expectedRevision: 1,
+      branches: [
+        {
+          branchId: BRANCH_A.id,
+          expectedRevision: 1,
+          enabled: true,
+          commissionPercent: '16.00',
+        },
+        {
+          branchId: BRANCH_B.id,
+          expectedRevision: 0,
+          enabled: true,
+          commissionPercent: '12.50',
+        },
+      ],
+    })
+    const updatedExisting = await screen.findByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })
+    await waitFor(() => expect(updatedExisting).toHaveValue('16.00'))
+    const added = await screen.findByRole('textbox', {
+      name: 'Deliveroo Salmiya Branch commission percent',
+    })
+    await waitFor(() => expect(added).toHaveValue('12.50'))
+  })
+
+  it('deactivates a platform through the active switch and saves active false', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(CATALOGUE)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return jsonResponse({ ...TALABAT, active: false, revision: 2 })
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const toggle = await screen.findByRole('switch', { name: 'Talabat Active' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    expect(putBodies(fetchMock)[0]).toEqual({ expectedRevision: 1, active: false })
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
   })
 
   it('shows branch availability and exact configured rates, and edits a disabled branch', async () => {

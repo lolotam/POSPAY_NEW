@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { scopeOf } from '@/lib/branches/scope'
 import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { freshDeliveryPlatformAuthority } from '@/lib/pos/delivery-platform-access'
 
 const getActivitySchema = z.object({
   entityType: z.string().min(1).max(50), // e.g., 'purchase_order', 'work_order'
@@ -51,6 +52,14 @@ export async function GET(request: NextRequest) {
         .orderBy(desc(activityLogs.createdAt))
         .limit(50)
 
+      // The query restricts every row to this entity type. Platform metadata
+      // includes the commission terms recorded before and after each change.
+      if (entityType === 'delivery_platform' && logs.length > 0) {
+        const commercial = await freshDeliveryPlatformAuthority(db, session, 'viewCommercialReports')
+        if (commercial.kind !== 'granted') {
+          return { data: logs.map((log) => ({ ...log, metadata: null })) }
+        }
+      }
       return { data: logs }
     })
 
@@ -61,7 +70,7 @@ export async function GET(request: NextRequest) {
       return result.error instanceof NextResponse ? result.error : NextResponse.json({ error: 'Failed' }, { status: 500 })
     }
 
-    return NextResponse.json(result.data)
+    return NextResponse.json(result.data, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     // Station 1.9b, B14: the refusal of the branch scope and the missing
     // document are mapped before anything is logged.

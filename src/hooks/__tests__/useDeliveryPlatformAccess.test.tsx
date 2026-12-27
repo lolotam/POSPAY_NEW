@@ -344,4 +344,61 @@ describe('useDeliveryPlatformAccess fail-closed behavior (T016)', () => {
     })
     await waitFor(() => expect(result.current).toEqual(FULL_ACCESS))
   })
+
+  it('intersects settlement with server settle and cancellation with entry and management authority', async () => {
+    async function readPlatform(body: Record<string, unknown>) {
+      __resetSharedReadsForTests()
+      global.fetch = jest.fn(async () => jsonResponse(body)) as unknown as typeof fetch
+      const hook = renderHook(() => useDeliveryPlatformAccess())
+      await waitFor(() => expect(hook.result.current.configure).toBe(true))
+      const value = hook.result.current
+      hook.unmount()
+      return value
+    }
+
+    const serverSettleDenied = await readPlatform(responseBody({
+      ...FULL_ACCESS,
+      settle: false,
+    }))
+    expect(serverSettleDenied.takeOrders).toBe(true)
+    expect(serverSettleDenied.settle).toBe(false)
+
+    const deliveryNotAllowed = await readPlatform(responseBody(FULL_ACCESS, {
+      allowedOrderTypes: ['dine_in', 'takeaway'],
+    }))
+    expect(deliveryNotAllowed.takeOrders).toBe(false)
+    expect(deliveryNotAllowed.settle).toBe(false)
+    expect(deliveryNotAllowed.cancelSubmitted).toBe(false)
+
+    const takeGrantRevoked = await readPlatform(responseBody(FULL_ACCESS, {
+      permissions: { ...ALL_PERMISSIONS, takeRestaurantOrders: false },
+    }))
+    expect(takeGrantRevoked.takeOrders).toBe(false)
+    expect(takeGrantRevoked.cancelSubmitted).toBe(false)
+
+    const manageGrantRevoked = await readPlatform(responseBody(FULL_ACCESS, {
+      permissions: { ...ALL_PERMISSIONS, manageRestaurantOrders: false },
+    }))
+    expect(manageGrantRevoked.takeOrders).toBe(true)
+    expect(manageGrantRevoked.cancelSubmitted).toBe(false)
+  })
+
+  it('removes configure and commercial capabilities when a settings refresh returns revoked access', async () => {
+    const fetchMock = jest.fn(async () => jsonResponse(responseBody(FULL_ACCESS)))
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    const { result } = renderHook(() => useDeliveryPlatformAccess())
+    await waitFor(() => expect(result.current).toEqual(FULL_ACCESS))
+
+    const revoked = {
+      ...FULL_ACCESS,
+      configure: false,
+      viewCommercialReports: false,
+    }
+    fetchMock.mockImplementation(async () => jsonResponse(responseBody(revoked)))
+    act(() => settingsChanged())
+
+    await waitFor(() => expect(result.current.configure).toBe(false), { timeout: 3000 })
+    expect(result.current.viewCommercialReports).toBe(false)
+  })
 })
