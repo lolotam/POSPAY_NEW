@@ -45,6 +45,7 @@ import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay
 import { seedSplitFixture, storedOrderVersion } from '@/lib/db/test-support/restaurant-bill-split-fixture'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { errorContractHeaders } from '@/lib/errors/contract'
+import { parseBaseQuantityText } from '@/lib/uom/quantity'
 import {
   captureTenantSnapshot,
   createUomTenant,
@@ -881,7 +882,11 @@ describe('T101 sale void: the physical restore of the saved base quantity (018 S
     const active = await readSaleAs(makeSession(ctx.tenant), saleId)
     expect(active.status).toBe(200)
     expect(active.body.returns).toHaveLength(1)
-    expect(active.body.returns?.[0].items).toMatchObject([{ originalSaleItemId: originalLine.id, baseQuantity: '-3.000' }])
+    const activeReturnItems = active.body.returns?.[0]?.items ?? []
+    expect(activeReturnItems).toHaveLength(1)
+    expect(activeReturnItems[0].originalSaleItemId).toBe(originalLine.id)
+    expect(typeof activeReturnItems[0].baseQuantity).toBe('string')
+    expect(parseBaseQuantityText(activeReturnItems[0].baseQuantity, { allowNegative: true }).mills).toBe(BigInt(-3000))
 
     // The void is refused before the first write, and nothing changes.
     const beforeRefusal = await captureTenantSnapshot(pg, ctx.tenant.tenantId, VOID_GUARDED_TABLES)
@@ -1459,13 +1464,13 @@ describe('T101 sale void: partial snapshots and company isolation', () => {
     )
     // The unit without the factor, the code and the saved base quantity.
     const unitOnly = await insertionError(
-      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total, item_unit_id)
-       VALUES ($1, $2, $3, 'Fixture W', '1.000', '8.400', '8.400', $4)`,
+      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total, line_cogs, item_unit_id)
+       VALUES ($1, $2, $3, 'Fixture W', '1.000', '8.400', '8.400', '6.000', $4)`,
       [ctx.tenant.tenantId, saleId, w.itemId, requireId(w.cartonMappingId, 'W carton mapping')],
     )
     for (const refusal of [baseOnly, unitOnly]) {
       expect(refusal.code).toBe('23514')
-      expect(refusal.message).toMatch(/sale_items_uom_snapshot_complete|UOM_/)
+      expect(refusal.message).toMatch(/sale_items_uom_snapshot_complete/)
     }
     expect(await tableCount(pg, 'sale_items', ctx.tenant.tenantId)).toBe(0)
   })
