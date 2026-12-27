@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { renderWithIntl } from '@/test-utils/intl'
 import enAccount from '../../../../messages/en/account.json'
+import { ActivityPanel } from '../_components/OverviewSummary'
 import AccountOverview from '../page'
 
 // Behavioral acceptance tests of the /account overview refresh. Roles and
@@ -840,6 +841,66 @@ describe('Account overview dashboard', () => {
         expect(panel.querySelector('.animate-spin')).toBeNull()
       },
     )
+
+    it('keeps the newer activity when a stale StrictMode request resolves last', async () => {
+      const newerActivity: ActivityItemFixture = {
+        id: 'act-new',
+        type: 'sale',
+        action: 'create',
+        description: 'Newer activity after the rerun',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-21T10:00:00.000Z',
+      }
+      const olderActivity: ActivityItemFixture = {
+        id: 'act-old',
+        type: 'sale',
+        action: 'create',
+        description: 'Stale activity from the first request',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-18T10:00:00.000Z',
+      }
+
+      let resolveOlder!: (response: Response) => void
+      const olderResponse = new Promise<Response>((resolve) => {
+        resolveOlder = resolve
+      })
+      let calls = 0
+      const fetchMock = jest.fn(async () => {
+        calls += 1
+        if (calls === 1) return olderResponse
+        return jsonResponse({
+          activities: [newerActivity],
+          total: 1,
+          limit: 5,
+          offset: 0,
+        })
+      })
+      global.fetch = fetchMock as unknown as typeof fetch
+
+      renderWithIntl(<ActivityPanel />, { reactStrictMode: true })
+
+      expect(await screen.findByText(newerActivity.description)).toBeInTheDocument()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(fetchMock).toHaveBeenCalledWith('/api/account/activity?limit=5')
+      expect(screen.queryByText(olderActivity.description)).not.toBeInTheDocument()
+
+      await act(async () => {
+        resolveOlder(
+          jsonResponse({
+            activities: [olderActivity],
+            total: 1,
+            limit: 5,
+            offset: 0,
+          }),
+        )
+        await olderResponse
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(screen.getByText(newerActivity.description)).toBeInTheDocument()
+      expect(screen.queryByText(olderActivity.description)).not.toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
   })
 
   describe('onboarding and recovery', () => {
