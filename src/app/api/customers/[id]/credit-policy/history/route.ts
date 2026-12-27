@@ -110,7 +110,7 @@ export async function GET(
     if (refusal) return refusal
     const scope = hierarchyErrorResponse(error)
     if (scope) return withNoStore(scope)
-    logError('api/customers/[id]/credit-policy/history', error)
+    logError('api/customers/[id]/credit-policy/history', new Error('Customer policy history read failed'))
     return noStoreJson({ error: 'Failed to load customer policy history' }, 500)
   }
 }

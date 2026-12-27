@@ -5,7 +5,8 @@ import { isUomError } from '@/lib/uom/errors'
 import { errorResponse } from '@/lib/errors/response'
 import { isErrorCode } from '@/lib/errors/catalogue'
 import type { CompanySession } from '@/lib/auth'
-import { resolveActiveActor } from '@/lib/auth/actor'
+import { and, eq } from 'drizzle-orm'
+import { users } from '@/lib/db/schema'
 import { compareMoneyExact } from '@/lib/money'
 
 const decisions = {
@@ -95,13 +96,24 @@ export async function refuseProfilePolicy(request:Request) {
   if (protectedPolicyFields(raw)) return customerRefusal(request,new CustomerError('CUSTOMER_CREDIT_FORBIDDEN'))
 }
 
-/** Only legacy account-id sessions need a lookup. Never provision a user
- * during a read or silently switch from an inactive local identity. */
+/** Bind account-backed sessions to a tenant user without provisioning.
+ * A local id must match that exact user. Legacy sessions only carry an
+ * account id, so count inactive candidates too before accepting a match. */
 export async function policyActorId(db: TenantDb, session: CompanySession): Promise<string> {
-  if (session.user.id !== session.user.accountId) return session.user.id
-  const actor = await resolveActiveActor(db, session)
-  if (!actor) throw new CustomerError('CUSTOMER_CREDIT_FORBIDDEN')
-  return actor.id
+  const { tenantId, id, accountId } = session.user
+  if (!accountId) return id
+  const candidates = await db.select({ id: users.id, active: users.isActive })
+    .from(users)
+    .where(and(
+      eq(users.tenantId, tenantId),
+      eq(users.accountId, accountId),
+      id === accountId ? undefined : eq(users.id, id),
+    ))
+    .limit(2)
+  if (candidates.length !== 1 || !candidates[0].active) {
+    throw new CustomerError('CUSTOMER_CREDIT_FORBIDDEN')
+  }
+  return candidates[0].id
 }
 
 export async function requireCustomerAuthority(db:TenantDb, actor:Omit<FreshPermissionRequest,'permission'>,

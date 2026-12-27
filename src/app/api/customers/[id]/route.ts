@@ -11,7 +11,8 @@ import { errorResponse } from '@/lib/errors/response'
 import type { ErrorDependency } from '@/lib/errors/catalogue'
 import { updateCustomerSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { refuseProfilePolicy, withNoStore } from '@/lib/customers/policy'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import { CustomerError, customerRefusal, policyActorId, refuseProfilePolicy, withNoStore } from '@/lib/customers/policy'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { serviceAppointments } from '@/lib/db/schema'
@@ -213,9 +214,6 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageCustomers')
     if (permError) return withNoStore(permError)
 
-    const paramsParsed = validateParams(await params, idParamSchema, request)
-    if (!paramsParsed.success) return withNoStore(paramsParsed.response)
-    const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
     // Execute with RLS tenant context
@@ -225,6 +223,18 @@ export async function DELETE(
       // the sales of every branch. A scoped person cannot see the references
       // of the other branches, so it must not delete the customer at all.
       requireCompanyScreen(scopeOf(session!))
+      const actorId = await policyActorId(db, session!)
+      if (session!.user.accountId) {
+        const decision = await requireFreshPermission(db, {
+          userId: actorId,
+          accountId: session!.user.accountId,
+          permission: 'manageCustomers',
+        })
+        if (decision.kind !== 'granted') throw new CustomerError('CUSTOMER_CREDIT_FORBIDDEN')
+      }
+      const paramsParsed = validateParams(await params, idParamSchema, request)
+      if (!paramsParsed.success) return withNoStore(paramsParsed.response)
+      const { id } = paramsParsed.data
 
       // Lock the affected enrollments before the customer. Recheck the set
       // under the customer lock so a concurrent assignment cannot invert it.
@@ -363,7 +373,7 @@ export async function DELETE(
       // Retained evidence extends the archival eligibility beyond the offline
       // allocations: policy events and tag links also forbid a physical delete
       // (critique finding 19 — the event foreign keys have no cascade), and the
-      // tag links are removed atomically on archive and before any delete.
+      // tag links are removed atomically on archive.
       const [retained] = await db.select({
         events: sql<number>`(select count(*)::int from customer_policy_events
           where tenant_id = ${tenantId} and customer_id = ${id})`,
@@ -432,11 +442,10 @@ export async function DELETE(
         // Tag links are evidence on the customer, not on the vocabulary: they
         // are removed atomically here while the tag rows themselves survive.
         await unlinkTags()
-        await db.update(customers).set({ archivedAt: new Date(), archivedBy: session!.user.id }).where(customer)
+        await db.update(customers).set({ archivedAt: new Date(), archivedBy: actorId }).where(customer)
         logAndBroadcast(tenantId, 'customer', 'deleted', id)
         return withNoStore(NextResponse.json({ success: true, archived: true }))
       }
-      await unlinkTags()
       const [deleted] = await db.delete(customers).where(customer).returning({ id: customers.id })
       if (!deleted) {
         return withNoStore(errorResponse(request, { error: 'Customer not found' }, {
@@ -451,6 +460,8 @@ export async function DELETE(
     })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const denied = customerRefusal(request, error)
+    if (denied) return denied
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return withNoStore(refusal)
     if (hasBookingConstraint(error, '23503', ['service_appointments_customer_fk'])) {

@@ -124,7 +124,7 @@ export async function GET(
     if (refusal) return refusal
     const scope = hierarchyErrorResponse(error)
     if (scope) return withNoStore(scope)
-    logError('api/customers/[id]/credit-summary', error)
+    logError('api/customers/[id]/credit-summary', new Error('Customer credit summary read failed'))
     return noStoreJson({ error: 'Failed to load the customer credit summary' }, 500)
   }
 }

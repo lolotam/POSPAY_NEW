@@ -1453,7 +1453,7 @@ it('History: company manager reads strict allowlisted events newest-first with p
     expectHistoryEvent(thirdEvents[0])
     expect(thirdEvents[0]).toMatchObject({ version: '1', actorId: f.policyManager, reason: reasonA })
 
-    // paginationSchema bounds: page and pageSize are 1..200; invalid values are refused 400.
+    // paginationSchema requires page >= 1 and pageSize between 1 and 200.
     for (const query of ['?page=0', '?pageSize=0', '?pageSize=201']) {
       const invalid = await historyOf(f, f.policyCustomerId, query)
       expect(invalid.status).toBe(400)
@@ -1795,6 +1795,210 @@ it('Summary access: fresh actor, membership, live grant, nonempty scope, malform
   }
 })
 
+it('Legacy account-id session resolves the single active local actor for PATCH, history, summary and archive', async () => {
+  const f = await policyFixture()
+  try {
+    resetObservers()
+    const accountId = crypto.randomUUID()
+    const localUser = crypto.randomUUID()
+    await f.pg.query(
+      `insert into accounts(id,email,password_hash,full_name)
+       values($1,$2,'fixture','Legacy Account Manager')`,
+      [accountId, `legacy-${accountId.slice(0, 8)}@policy.test`],
+    )
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,account_id)
+       values($1,$2,'Legacy Local Manager',$3,'fixture','manager','company',$4)`,
+      [f.tenantId, localUser, `legacy-local-${localUser.slice(0, 8)}@policy.test`, accountId],
+    )
+    await f.pg.query(
+      `insert into account_tenants(account_id,tenant_id,role,is_active)
+       values($1,$2,'manager',true)`,
+      [accountId, f.tenantId],
+    )
+
+    // Legacy JWT carries the account id in both user.id and accountId.
+    login(accountId, f.tenantId, 'manager', { accountId })
+    const reason = 'Private legacy account reason'
+    const patched = await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '0', reason, creditLimit: '90.000',
+    }, crypto.randomUUID())
+    expect(patched.status).toBe(200)
+    expect(patched.body).toEqual({
+      creditLimit: '90.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+    })
+    expect(patched.text).not.toContain(reason)
+    const events = await policyEvents(f, f.policyCustomerId)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ version: '1', actor_id: localUser, reason })
+
+    const history = await historyOf(f, f.policyCustomerId)
+    expect(history.status).toBe(200)
+    const historyData = expectHistoryEnvelope(history.body, {
+      page: 1, pageSize: 50, total: 1, totalPages: 1,
+    })
+    expect(historyData).toHaveLength(1)
+    expectHistoryEvent(historyData[0])
+    expect(historyData[0]).toMatchObject({ version: '1', actorId: localUser, reason })
+
+    const summary = await summaryOf(f, f.policyCustomerId)
+    expect(summary.status).toBe(200)
+    expect(summary.body).toEqual({
+      status: 'active', creditLimit: '90.000', totalOutstanding: '80.000',
+      availableAmount: '10.000', displayReason: null, currency: 'KWD',
+    })
+
+    // Archive of a customer with retained policy history records the local user FK.
+    const legacyArchive = crypto.randomUUID()
+    await f.pg.query(
+      `insert into customers(tenant_id,id,name) values($1,$2,'Legacy Archive Customer')`,
+      [f.tenantId, legacyArchive],
+    )
+    const archiveReason = 'Private legacy archive reason'
+    const archiveEvent = await runPatch(f, legacyArchive, {
+      expectedVersion: '0', reason: archiveReason, creditLimit: '15.000',
+    }, crypto.randomUUID())
+    expect(archiveEvent.status).toBe(200)
+    expect(archiveEvent.text).not.toContain(archiveReason)
+    expect((await policyEvents(f, legacyArchive))[0]).toMatchObject({
+      version: '1', actor_id: localUser, reason: archiveReason,
+    })
+    const archived = await deleteCustomer(
+      new NextRequest(`${origin}/api/customers/${legacyArchive}`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id: legacyArchive }) },
+    )
+    expect(archived.status).toBe(200)
+    expect(archived.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await archived.json()).toMatchObject({ success: true, archived: true })
+    const archivedRow = await customerRow(f, legacyArchive)
+    expect(archivedRow.archived_at).not.toBeNull()
+    expect(archivedRow.archived_by).toBe(localUser)
+    expect((await f.pg.query<{ id: string }>(
+      `select id from users where tenant_id=$1 and id=$2`, [f.tenantId, localUser],
+    )).rows).toEqual([{ id: localUser }])
+    expect(await policyEvents(f, legacyArchive)).toHaveLength(1)
+
+    // Fresh local-id sessions also keep working when the account membership is present.
+    login(localUser, f.tenantId, 'manager', { accountId })
+    expect((await summaryOf(f, f.policyCustomerId)).status).toBe(200)
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('Legacy account-id sessions fail closed for ambiguous, missing and disabled identities without writes or provisioning', async () => {
+  const f = await policyFixture()
+  try {
+    resetObservers()
+    const userCount = async () => (await f.pg.query<{ count: number }>(
+      `select count(*)::int as count from users where tenant_id=$1`, [f.tenantId],
+    )).rows[0].count
+    const expectDeniedWithoutWrites = async (
+      result: RouteResult,
+      effectsBefore: unknown,
+      usersBefore: number,
+    ) => {
+      expect(result.status).toBe(403)
+      expect(result.body?.error ?? result.body?.reason ?? result.body?.code).toBeTruthy()
+      expect(result.text).not.toContain('Policy Buyer')
+      expect(result.text).not.toContain('80.000')
+      expect(await f.effects()).toEqual(effectsBefore)
+      expect(await userCount()).toBe(usersBefore)
+    }
+
+    // Ambiguous legacy account: two linked local users (one inactive, one active).
+    const ambiguousAccount = crypto.randomUUID()
+    await f.pg.query(
+      `insert into accounts(id,email,password_hash,full_name)
+       values($1,$2,'fixture','Ambiguous Account')`,
+      [ambiguousAccount, `ambiguous-${ambiguousAccount.slice(0, 8)}@policy.test`],
+    )
+    const activeMember = crypto.randomUUID()
+    const inactiveMember = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,is_active,account_id)
+       values($1,$2,'Ambiguous Active',$5,'fixture','manager','company',true,$3),
+              ($1,$4,'Ambiguous Inactive',$6,'fixture','manager','company',false,$3)`,
+      [
+        f.tenantId, activeMember, ambiguousAccount, inactiveMember,
+        `active-${activeMember.slice(0, 8)}@policy.test`,
+        `inactive-${inactiveMember.slice(0, 8)}@policy.test`,
+      ],
+    )
+    await f.pg.query(
+      `insert into account_tenants(account_id,tenant_id,role,is_active)
+       values($1,$2,'manager',true)`,
+      [ambiguousAccount, f.tenantId],
+    )
+    login(ambiguousAccount, f.tenantId, 'manager', { accountId: ambiguousAccount })
+    const ambiguousEffects = await f.effects()
+    const ambiguousUsers = await userCount()
+    await expectDeniedWithoutWrites(await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '0', reason: 'Private ambiguous attempt', creditLimit: '90.000',
+    }, crypto.randomUUID()), ambiguousEffects, ambiguousUsers)
+    await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), ambiguousEffects, ambiguousUsers)
+    await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), ambiguousEffects, ambiguousUsers)
+
+    // No matching local actor, with an active company-scoped membership.
+    const missingAccount = crypto.randomUUID()
+    await f.pg.query(
+      `insert into accounts(id,email,password_hash,full_name)
+       values($1,$2,'fixture','Missing Actor Account')`,
+      [missingAccount, `missing-${missingAccount.slice(0, 8)}@policy.test`],
+    )
+    await f.pg.query(
+      `insert into account_tenants(account_id,tenant_id,role,is_owner,is_active)
+       values($1,$2,'owner',true,true)`,
+      [missingAccount, f.tenantId],
+    )
+    login(missingAccount, f.tenantId, 'manager', { accountId: missingAccount })
+    const missingEffects = await f.effects()
+    const missingUsers = await userCount()
+    await expectDeniedWithoutWrites(await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '0', reason: 'Private missing attempt', creditLimit: '90.000',
+    }, crypto.randomUUID()), missingEffects, missingUsers)
+    await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), missingEffects, missingUsers)
+    await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), missingEffects, missingUsers)
+
+    // Disabled local-id session must not switch to another active user under the same account.
+    const disabledAccount = crypto.randomUUID()
+    await f.pg.query(
+      `insert into accounts(id,email,password_hash,full_name)
+       values($1,$2,'fixture','Disabled Identity Account')`,
+      [disabledAccount, `disabled-acc-${disabledAccount.slice(0, 8)}@policy.test`],
+    )
+    const disabledLocal = crypto.randomUUID()
+    const otherActive = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,is_active,account_id)
+       values($1,$2,'Disabled Local',$5,'fixture','manager','company',false,$3),
+              ($1,$4,'Other Active',$6,'fixture','manager','company',true,$3)`,
+      [
+        f.tenantId, disabledLocal, disabledAccount, otherActive,
+        `disabled-local-${disabledLocal.slice(0, 8)}@policy.test`,
+        `other-active-${otherActive.slice(0, 8)}@policy.test`,
+      ],
+    )
+    await f.pg.query(
+      `insert into account_tenants(account_id,tenant_id,role,is_active)
+       values($1,$2,'manager',true)`,
+      [disabledAccount, f.tenantId],
+    )
+    login(disabledLocal, f.tenantId, 'manager', { accountId: disabledAccount })
+    const disabledEffects = await f.effects()
+    const disabledUsers = await userCount()
+    await expectDeniedWithoutWrites(await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '0', reason: 'Private disabled attempt', creditLimit: '90.000',
+    }, crypto.randomUUID()), disabledEffects, disabledUsers)
+    await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), disabledEffects, disabledUsers)
+    await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), disabledEffects, disabledUsers)
+  } finally {
+    await f.pg.close()
+  }
+})
+
 it('Diagnostics: companyExposure keeps consumed/incompatible flags and summary fails closed; creditCapacity behavior is unchanged', async () => {
   const f = await policyFixture()
   try {
@@ -1896,6 +2100,20 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     expect(malformedDelete.status).toBe(400)
     expect(malformedDelete.headers.get('Cache-Control')).toBe('private, no-store')
     expect(await malformedDelete.json()).toMatchObject({ issue: { code: 'INVALID_PATH_PARAMETERS' } })
+
+    // A scoped manager reaches the company-screen refusal before malformed-id validation.
+    login(f.waiter, f.tenantId, 'manager')
+    const scopedMalformedDelete = await deleteCustomer(
+      new NextRequest(`${origin}/api/customers/not-a-uuid`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id: 'not-a-uuid' }) },
+    )
+    expect(scopedMalformedDelete.status).toBe(403)
+    expect(scopedMalformedDelete.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await scopedMalformedDelete.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    login(f.policyManager, f.tenantId, 'manager')
+
     const noManageUser = crypto.randomUUID()
     await f.pg.query(
       `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode)
