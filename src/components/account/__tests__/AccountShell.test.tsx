@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
+import { AccountDesignProvider } from '@/app/account/AccountDesignProvider'
 import { AccountShell } from '../AccountShell'
 
 const mockUsePathname = jest.fn<string, []>()
@@ -48,6 +50,10 @@ function setViewport(viewport: Viewport) {
 
 /** The key that remembers the collapsed sidebar on the desktop. */
 const SIDEBAR_COLLAPSED_KEY = 'pospay.account.sidebar.collapsed'
+
+/** The signed-in account and its stored design used by the shell harness. */
+const ACCOUNT_ID = 'acc-shell-test'
+const DESIGN_STORAGE_KEY = `pospay:account-design:${ACCOUNT_ID}`
 
 /** The pages of the active group, laid out horizontally under the top bar. */
 const ACCOUNT_HREFS = [
@@ -107,6 +113,15 @@ async function walletBalanceSettled() {
   })
 }
 
+/** Renders the shell inside the real account design provider. */
+function renderShell(children: ReactNode = <div />) {
+  return renderWithIntl(
+    <AccountDesignProvider accountId={ACCOUNT_ID}>
+      <AccountShell>{children}</AccountShell>
+    </AccountDesignProvider>,
+  )
+}
+
 describe('AccountShell', () => {
   beforeAll(() => {
     // The ui-sdk drawer waits for the end of the animations and reads the
@@ -124,12 +139,15 @@ describe('AccountShell', () => {
   beforeEach(() => {
     setViewport('desktop')
     window.localStorage.clear()
+    // The grouped-sidebar design is obsidian, stored under the account's real key.
+    window.localStorage.setItem(DESIGN_STORAGE_KEY, 'obsidian')
     global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ balance: 12, currency: 'KWD' }) })) as unknown as typeof fetch
   })
 
   it('shows the rows of the account group on the shared sidebar and marks the active one', async () => {
     mockUsePathname.mockReturnValue('/account/billing')
-    renderWithIntl(<AccountShell><div data-testid="page" /></AccountShell>)
+    const { container } = renderShell(<div data-testid="page" />)
+    expect(container.querySelector('[data-account-design]')).toHaveAttribute('data-account-design', 'obsidian')
     const sidebar = screen.getAllByRole('link', { name: 'Billing' })[0]
     expect(sidebar).toBeInTheDocument()
     expect(sidebar).toHaveAttribute('aria-current', 'page')
@@ -140,7 +158,7 @@ describe('AccountShell', () => {
 
   it('switches to the support rows on a support page', async () => {
     mockUsePathname.mockReturnValue('/account/messages')
-    renderWithIntl(<AccountShell><div /></AccountShell>)
+    renderShell(<div />)
     expect(screen.getAllByRole('link', { name: 'Messages' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: 'Billing' })).not.toBeInTheDocument()
     await walletBalanceSettled()
@@ -148,7 +166,7 @@ describe('AccountShell', () => {
 
   it('lets the page use the full width (no centred max-width wrapper)', async () => {
     mockUsePathname.mockReturnValue('/account')
-    renderWithIntl(<AccountShell><div data-testid="page" /></AccountShell>)
+    renderShell(<div data-testid="page" />)
     const page = screen.getByTestId('page')
     const ancestors: string[] = []
     for (let node = page.parentElement; node; node = node.parentElement) ancestors.push(node.className)
@@ -158,7 +176,7 @@ describe('AccountShell', () => {
 
   it('keeps the wallet balance one click from the top bar', async () => {
     mockUsePathname.mockReturnValue('/account')
-    renderWithIntl(<AccountShell><div /></AccountShell>)
+    renderShell(<div />)
     const bar = screen.getByRole('banner')
     expect(await within(bar).findByRole('link', { name: /wallet balance/i })).toHaveAttribute('href', '/account/wallet')
   })
@@ -166,7 +184,7 @@ describe('AccountShell', () => {
   describe('the navigation of each size', () => {
     it('keeps one current page on the desktop while the sidebar is expanded', async () => {
       mockUsePathname.mockReturnValue('/account/billing')
-      renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+      renderShell(<div>Page</div>)
 
       const sidebar = document.getElementById('account-sidebar')
       expect(sidebar).toBeInTheDocument()
@@ -188,7 +206,7 @@ describe('AccountShell', () => {
       'moves the current page to the horizontal navigation when "%s" collapses the sidebar',
       async (control) => {
         mockUsePathname.mockReturnValue('/account/billing')
-        renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+        renderShell(<div>Page</div>)
 
         fireEvent.click(screen.getByRole('button', { name: control }))
 
@@ -224,7 +242,7 @@ describe('AccountShell', () => {
     it('restores the collapsed sidebar and its horizontal navigation from the storage', async () => {
       window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, 'true')
       mockUsePathname.mockReturnValue('/account/billing')
-      renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+      renderShell(<div>Page</div>)
 
       await waitFor(() => expect(getTopNav()).toBeInTheDocument())
       const tab = within(getTopNav() as HTMLElement).getByRole('link', { name: 'Billing' })
@@ -235,7 +253,7 @@ describe('AccountShell', () => {
     it('lays the pages out horizontally on a tablet, where there is no sidebar', async () => {
       setViewport('tablet')
       mockUsePathname.mockReturnValue('/account/billing')
-      renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+      renderShell(<div>Page</div>)
       await viewportSettled()
 
       expect(document.getElementById('account-sidebar')).not.toBeInTheDocument()
@@ -257,7 +275,7 @@ describe('AccountShell', () => {
     it('keeps one current page on a tablet while the section overlay is open', async () => {
       setViewport('tablet')
       mockUsePathname.mockReturnValue('/account/billing')
-      renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+      renderShell(<div>Page</div>)
       await viewportSettled()
 
       fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation' }))
@@ -278,7 +296,7 @@ describe('AccountShell', () => {
     it('renders neither the sidebar nor the horizontal navigation on a phone while the drawer is closed', async () => {
       setViewport('mobile')
       mockUsePathname.mockReturnValue('/account/billing')
-      renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+      renderShell(<div>Page</div>)
       await viewportSettled()
 
       expect(document.getElementById('account-sidebar')).not.toBeInTheDocument()
@@ -290,7 +308,7 @@ describe('AccountShell', () => {
     it('shows the pages of the active group in the phone drawer once it opens', async () => {
       setViewport('mobile')
       mockUsePathname.mockReturnValue('/account/billing')
-      renderWithIntl(<AccountShell><div>Page</div></AccountShell>)
+      renderShell(<div>Page</div>)
       await viewportSettled()
 
       fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
@@ -299,6 +317,70 @@ describe('AccountShell', () => {
       expect(within(drawer).getByRole('link', { name: 'Billing' })).toHaveAttribute('aria-current', 'page')
       expect(within(drawer).getByRole('link', { name: 'Messages' })).toBeInTheDocument()
       expect(currentPageLinksTo(BILLING)).toHaveLength(1)
+    })
+  })
+
+  describe('the executive default design', () => {
+    it('has no sidebar and keeps one active page link with settings and support on desktop', async () => {
+      window.localStorage.removeItem(DESIGN_STORAGE_KEY)
+      mockUsePathname.mockReturnValue('/account/billing')
+      const { container } = renderShell(<div>Page</div>)
+
+      expect(container.querySelector('[data-account-design]')).toHaveAttribute('data-account-design', 'executive')
+      expect(document.getElementById('account-sidebar')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Toggle sidebar' })).not.toBeInTheDocument()
+
+      const topNav = getTopNav()
+      expect(topNav).toBeInTheDocument()
+      expect(topNav).toHaveAccessibleName('Account')
+      const links = within(topNav as HTMLElement).getAllByRole('link')
+      expect(links.map((link) => link.getAttribute('href'))).toEqual([
+        ...ACCOUNT_HREFS,
+        '/account/messages',
+        '/account/notifications',
+        '/account/support',
+      ])
+      expect(within(topNav as HTMLElement).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+        'href',
+        '/account/settings',
+      )
+      expect(within(topNav as HTMLElement).getByRole('link', { name: 'Support' })).toHaveAttribute(
+        'href',
+        '/account/support',
+      )
+
+      const activeLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[aria-current="page"]'))
+      expect(activeLinks).toHaveLength(1)
+      expect(activeLinks[0]).toHaveAttribute('href', BILLING)
+      expect(within(topNav as HTMLElement).getByRole('link', { name: 'Billing' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      expect(screen.getAllByRole('link', { name: 'Billing' })).toHaveLength(1)
+      await walletBalanceSettled()
+    })
+
+    it('keeps the mobile menu accessible and reaches the account and support rows', async () => {
+      window.localStorage.removeItem(DESIGN_STORAGE_KEY)
+      setViewport('mobile')
+      mockUsePathname.mockReturnValue('/account/billing')
+      const { container } = renderShell(<div>Page</div>)
+      expect(container.querySelector('[data-account-design]')).toHaveAttribute('data-account-design', 'executive')
+      await viewportSettled()
+
+      expect(document.getElementById('account-sidebar')).not.toBeInTheDocument()
+      expect(getTopNav()).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      const menu = await screen.findByRole('button', { name: 'Open navigation' })
+      expect(menu).toHaveAccessibleName('Open navigation')
+      fireEvent.click(menu)
+
+      const drawer = await screen.findByRole('dialog', { name: 'Account' })
+      expect(within(drawer).getByRole('link', { name: 'Billing' })).toHaveAttribute('aria-current', 'page')
+      expect(within(drawer).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/account/settings')
+      expect(within(drawer).getByRole('link', { name: 'Support' })).toHaveAttribute('href', '/account/support')
+      await walletBalanceSettled()
     })
   })
 })

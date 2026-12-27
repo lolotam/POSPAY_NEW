@@ -16,6 +16,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import CompanyLayout from '@/app/c/[slug]/layout'
 jest.mock('@/lib/attendance/navigation', () => ({ attendanceNavigation: async () => undefined }))
+// Next precompiled font functions are not callable in this Node test runner.
+jest.mock('@/app/account/account-fonts', () => ({
+  accountFontVars: 'font-account-test-vars',
+}))
 import AccountLayout from '@/app/account/layout'
 
 /** The props the provider of the layout was given. */

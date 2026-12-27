@@ -424,6 +424,8 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
           <button
             type="button"
             onClick={() => setHelpMenuOpen(!helpMenuOpen)}
+            aria-label={t('navbar.help')}
+            title={`${t('navbar.help')} · V1`}
             className="flex items-center gap-1 px-2 py-1.5 rounded text-[13px] font-medium transition-colors"
             style={{ color: 'var(--navbar-text-muted)' }}
             onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
@@ -437,7 +439,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
               <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700">
                 <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{t('navbar.system')}</p>
                 {appVersion && (
-                  <p className="text-xs text-gray-400 dark:text-gray-500">{t('navbar.version', { version: appVersion })}</p>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">V1</p>
                 )}
               </div>
               <button
@@ -683,7 +685,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 {/* App version */}
                 {appVersion && (
                   <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('navbar.version', { version: appVersion })}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">V1</p>
                   </div>
                 )}
               </div>

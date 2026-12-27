@@ -59,36 +59,25 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
           </div>
         </div>
       </div>
-      <div className="p-6 space-y-5 max-w-lg">
-        <div>
-          <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
+      <div className="grid gap-5 p-6 sm:p-8 lg:grid-cols-2">
+        <div className="min-w-0">
+          <Label htmlFor="profile-full-name" className="block text-pp-sm font-medium text-pp-fg mb-1.5">
             {t('common.fullName')}
           </Label>
           <Input
+            id="profile-full-name"
             type="text"
             value={profile.fullName}
             onChange={(e) => onProfileChange({ ...profile, fullName: e.target.value })}
             className="account-input h-auto"
           />
         </div>
-        <div>
-          <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
-            {t('common.emailAddress')}
-          </Label>
-          <Input
-            type="email"
-            value={profile.email}
-            disabled
-            dir="ltr"
-            className="account-input h-auto disabled:opacity-100"
-          />
-          <p className="text-pp-xs text-pp-fg-muted mt-1.5">{t('common.emailCannotBeChanged')}</p>
-        </div>
-        <div>
-          <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
+        <div className="min-w-0">
+          <Label htmlFor="profile-phone" className="block text-pp-sm font-medium text-pp-fg mb-1.5">
             {t('common.phoneNumber')}
           </Label>
           <Input
+            id="profile-phone"
             type="tel"
             value={profile.phone}
             onChange={(e) => onProfileChange({ ...profile, phone: e.target.value })}
@@ -97,21 +86,39 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
             className="account-input h-auto"
           />
         </div>
-        <Button
-          type="button"
-          data-variant="primary"
-          onClick={handleSave}
-          disabled={saving}
-          pendingAnnouncement=""
-          className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
-        >
-          {saving ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : saved ? (
-            <Check className="w-4 h-4" />
-          ) : null}
-          {saved ? t('common.saved') : tUi('grid.saveChanges')}
-        </Button>
+        <div className="min-w-0 lg:col-span-full">
+          <Label htmlFor="profile-email" className="block text-pp-sm font-medium text-pp-fg mb-1.5">
+            {t('common.emailAddress')}
+          </Label>
+          <Input
+            id="profile-email"
+            type="email"
+            value={profile.email}
+            disabled
+            dir="ltr"
+            className="account-input h-auto disabled:opacity-100"
+          />
+          <p className="text-pp-xs text-pp-fg-muted mt-1.5">{t('common.emailCannotBeChanged')}</p>
+        </div>
+
+        {/* The save row closes the form: one clear action at its end. */}
+        <div className="lg:col-span-full flex justify-end border-t border-pp-border pt-4">
+          <Button
+            type="button"
+            data-variant="primary"
+            onClick={handleSave}
+            disabled={saving}
+            pendingAnnouncement=""
+            className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : saved ? (
+              <Check className="w-4 h-4" />
+            ) : null}
+            {saved ? t('common.saved') : tUi('grid.saveChanges')}
+          </Button>
+        </div>
       </div>
     </div>
   )

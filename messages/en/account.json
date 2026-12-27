@@ -626,6 +626,7 @@
       "settings": "Settings"
     },
     "recentTitle": "Recent Activity",
+    "loadError": "Could not load recent activity",
     "eventCount": "{count, plural, one {{countText} event} other {{countText} events}}",
     "emptyTitle": "No activity found",
     "emptyFilteredHint": "Try a different filter to see more activity",
@@ -699,6 +700,32 @@
     "preferences": {
       "title": "Display Preferences",
       "subtitle": "Customize your experience",
+      "dashboardDesign": {
+        "title": "Dashboard design",
+        "browserNote": "The design applies at once and is saved in this browser for this account only.",
+        "options": {
+          "executive": {
+            "name": "PosPay Executive",
+            "description": "The default — light ink & vermilion, horizontal top navigation"
+          },
+          "obsidian": {
+            "name": "Obsidian Vault",
+            "description": "Dark premium — deep navy, amber gold, grouped sidebar"
+          },
+          "glass": {
+            "name": "Aura Glass",
+            "description": "Soft glassmorphism — floating frosted rail, pastel wash"
+          },
+          "zest": {
+            "name": "Zest Studio",
+            "description": "Playful tactile — ink borders, offset shadows, coral buttons"
+          },
+          "ledger": {
+            "name": "Ledger Pro",
+            "description": "Dense data console — compact teal precision"
+          }
+        }
+      },
       "theme": "Theme",
       "language": "Language",
       "timezone": "Timezone",

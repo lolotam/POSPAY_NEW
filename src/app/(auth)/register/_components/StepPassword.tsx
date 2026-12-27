@@ -57,34 +57,41 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
     }
   }
 
+  // The fields of the register steps read like the fields of the login card:
+  // translucent surfaces, amber focus, and a 44px touch target below xl.
   // The button that shows the password is 44 px wide on a phone and on a
   // tablet, so the field leaves that room at its end: the text of the
   // password never goes under the button.
-  const inputClass = 'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-16 xl:pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass =
+    'w-full h-auto min-h-[44px] xl:min-h-0 ps-11 pe-16 xl:pe-11 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
+
+  const toggleButtonClass =
+    'absolute end-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 xl:p-1.5 items-center justify-center rounded-lg text-slate-200/85 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 transition-colors'
 
   return (
     <div>
       <div className="text-center mb-6">
         <h2 className="text-2xl font-extrabold text-white">{t('register.password.title')}</h2>
-        <p className="text-zinc-500 mt-1">{t('register.password.subtitle')}</p>
+        <p className="text-slate-200/80 mt-1">{t('register.password.subtitle')}</p>
       </div>
 
       {error && (
-        <div role="alert" className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-md">
-          <p className="text-red-400 text-sm">{error}</p>
+        <div role="alert" className="mb-4 rounded-xl border border-rose-400/35 bg-rose-500/15 p-3.5">
+          <p className="text-rose-200 text-sm">{error}</p>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <Label htmlFor="password" className="block text-sm font-medium text-zinc-300 mb-1.5">
+          <Label htmlFor="password" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.password.label')}
           </Label>
-          <div className="relative">
-            <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+          <div className="relative" dir="ltr">
+            <Lock className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="password"
               type={showPassword ? 'text' : 'password'}
+              dir="ltr"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t('register.password.placeholder')}
@@ -96,7 +103,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
-              className="absolute end-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
+              className={toggleButtonClass}
             >
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -110,16 +117,16 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
                   <div
                     key={level}
                     className={`h-1.5 flex-1 rounded-full transition-colors ${
-                      level <= strength.score ? strength.color : 'bg-zinc-700'
+                      level <= strength.score ? strength.color : 'bg-white/15'
                     }`}
                   />
                 ))}
               </div>
               <p className={`text-xs font-medium ${
-                strength.score <= 1 ? 'text-red-500' :
-                strength.score === 2 ? 'text-orange-500' :
-                strength.score === 3 ? 'text-amber-600' :
-                'text-emerald-500'
+                strength.score <= 1 ? 'text-red-400' :
+                strength.score === 2 ? 'text-orange-400' :
+                strength.score === 3 ? 'text-amber-300' :
+                'text-emerald-400'
               }`}>
                 {t(STRENGTH_KEYS[strength.key])}
               </p>
@@ -128,14 +135,15 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
         </div>
 
         <div>
-          <Label htmlFor="confirmPassword" className="block text-sm font-medium text-zinc-300 mb-1.5">
+          <Label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.password.confirmLabel')}
           </Label>
-          <div className="relative">
-            <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+          <div className="relative" dir="ltr">
+            <Lock className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="confirmPassword"
               type={showConfirmPassword ? 'text' : 'password'}
+              dir="ltr"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder={t('register.password.confirmPlaceholder')}
@@ -146,7 +154,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
               type="button"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
               aria-label={showConfirmPassword ? t('common.hidePassword') : t('common.showPassword')}
-              className="absolute end-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
+              className={toggleButtonClass}
             >
               {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -154,7 +162,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
           {/* The two passwords are compared here, and the screen says so in
               its own language when they do not match. */}
           {confirmPassword && !passwordsMatch && (
-            <p role="alert" className="mt-2 text-sm text-red-400">
+            <p role="alert" className="mt-2 text-sm text-rose-300">
               {t('register.password.mismatch')}
             </p>
           )}
@@ -163,7 +171,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full h-auto min-h-[44px] xl:min-h-0 rounded-xl border-0 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 px-4 py-3 text-base! font-bold text-slate-950 shadow-lg shadow-amber-500/25 focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-amber-300! flex items-center justify-center gap-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {loading ? (
             <>
@@ -179,7 +187,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
       <Button
         type="button"
         onClick={onBack}
-        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
+        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-4 rounded-xl border border-white/25 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 transition-colors flex items-center justify-center gap-2"
       >
         <ArrowLeft size={18} className="rtl:-scale-x-100" />
         {t('register.password.back')}
