@@ -6,6 +6,15 @@ Use the [execution view](execution/START-HERE.md) for the selected product candi
 
 Retail, supermarket, restaurant and salon operations share tenant-scoped products, documents, staff and accounts. Automotive and dealership functionality has separate acceptance. Follow [the release boundary](ROADMAP.md) before interpreting package completeness. The [agent entry](../AGENTS.md), [Claude adapter](../CLAUDE.md), [local setup](../README.md) and [contributor rules](../CONTRIBUTING.md) apply across modules.
 
+## Integration evidence
+
+The following upstream notes document decisions and verification at their recorded revisions. Consult the current task and delivery gates before acting.
+
+- [023 platform setup](../specs/023-delivery-platforms-p1/slice-2-integration.md) and [024 QR boundaries](../specs/024-qr-menu-table-ordering/integration-boundaries.md)
+- [031 credit analysis](../specs/031-customer-credit-tags-block/analysis-round-3.md) and [customer policy integration](../specs/031-customer-credit-tags-block/customer-policy-integration.md)
+- [034 kitchen integration](../specs/034-restaurant-phase5-e2e-closure/kitchen-integration-evidence.md) and [supervision verification](../specs/034-restaurant-phase5-e2e-closure/supervision-verification.md)
+- [035 inventory readiness](../specs/035-inventory-phase6-e2e-closure/scope-readiness.md) and [integration evidence](../specs/035-inventory-phase6-e2e-closure/integration-evidence.md)
+
 ## Start with the assignment
 
 Follow the [interactive T3 workflow](../agents/shared/WORKFLOW.md).

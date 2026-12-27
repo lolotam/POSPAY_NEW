@@ -6,6 +6,8 @@ Binding delivery policy for POSPAY_NEW, owner-ratified on 2026-12-25. `G4` sets 
 
 ## Scope
 
+**Integration target (owner decision, 2026-12-27).** Use topic branches and PRs to `pospay/main` by default. Earlier `master` delivery directions are historical. Dokploy auto-deploys main pushes. The branch preference gives no standing G8 approval. Verify the exact diff, release holds and scoped production authorization before merging. Do not change deployment settings.
+
 - The manager classifies and starts each task as `Light`, `Medium` or `Heavy` automatically. Record the tier, reason, scope, acceptance checks and exceptions in the brief and the PR. Reclassify when risk changes. Ask the owner in Arabic about unresolved business choices, exceptions or reserved actions. Carry the review count forward on handoff or rebase.
 - This policy supersedes earlier dated tier cards, model routing tables, review counts and routine merge instructions. It still respects `.specify/memory/constitution.md`, project checks, release constraints and explicit holds.
 
@@ -48,7 +50,7 @@ Use the [selector](../scripts/ci/impact.mjs) for the Jest gate in [stage 6](posp
 
 For local comparison against an available base and checked-out candidate, set BASE and GITHUB_SHA to full SHAs and GITHUB_EVENT_NAME to pull_request. Run `node scripts/ci/impact.mjs`. For docs run `python -B docs/management/execution/check_docs.py`. For related run `node scripts/ci/run.mjs`. For full, including a returned `scope=full`, run `npx jest --ci` or all [CI shards](../.github/workflows/full.yml). The standard in-process profile reports skipped real-PG suites separately. Never credit them as executed.
 
-**Failure response.** PM checks the latest background result before dependent integration and release. Treat missing evidence as unverified. Download the sanitized per-shard suites.json, compare the tested revision with the previous full green and inspect implicated paths. Record exact SHA, failed suites, modules, confirmed reproduction, affected tasks and retest in the existing local defect register. Follow the package routing in the report, with PM resolving unowned or overlapping cases. Prioritize repair, hold dependent or unsafe integrations and block release and production until affected tests and full regression recover. No automatic revert or public issue. For faulty CI, restore the previous full checks through a scoped reviewed master PR. Never deploy from this workflow.
+**Failure response.** PM checks the latest background result before dependent integration and release. Treat missing evidence as unverified. Download the sanitized per-shard suites.json, compare the tested revision with the previous full green and inspect implicated paths. Record exact SHA, failed suites, modules, confirmed reproduction, affected tasks and retest in the existing local defect register. Follow the package routing in the report, with PM resolving unowned or overlapping cases. Prioritize repair, hold dependent or unsafe integrations and block release and production until affected tests and full regression recover. No automatic revert or public issue. For faulty CI, restore the previous full checks through a scoped reviewed main PR. Never deploy from this workflow.
 
 ## Review and merge
 

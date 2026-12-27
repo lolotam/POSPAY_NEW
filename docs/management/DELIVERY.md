@@ -10,11 +10,11 @@ A queue entry is a planning proposal. The PM must read the complete clause and i
 
 ## Remote decision
 
-[Binding policy](../delivery-pipeline.md) permits pushes solely to `pospay`. The owner selected a normal public `master` branch of `lolotam/POSPAY_NEW`. The independent clone has a separate local `pospay` remote pointing at that repository. Always verify its push URL, no collision, content confidentiality, protection and hosting triggers at publication. The existence of a local remote proves neither publication nor hosting safety. Changing the rule itself requires owner authority. Never silently alias or push to origin. Obtain G8 before any production-triggering operation.
+[Binding policy](../delivery-pipeline.md) permits pushes solely to `pospay`. The owner selected `main` as the default integration target of `lolotam/POSPAY_NEW`. Push topic branches for review. The production trigger requires scoped G8 before each merge. The independent clone has a separate local `pospay` remote pointing at that repository. Always verify its push URL, no collision, content confidentiality, protection and hosting triggers at publication. The existence of a local remote proves neither publication nor hosting safety. Changing the rule itself requires owner authority. Never silently alias or push to origin. Obtain G8 before any production-triggering operation.
 
-## Proposed baseline sequence
+## Integration sequence
 
-Use the [interactive workflow](../../agents/shared/WORKFLOW.md) in the approved checkout. Compare HEAD and the pospay master tip, preserve local edits and agree the writer. Reuse clean branches. Create a topic branch for safe delivery if the current one cannot serve that purpose. The lead commits scoped changes. PRs target master only. Never force-push or reuse a publication exception.
+Use the [interactive workflow](../../agents/shared/WORKFLOW.md) in the approved checkout. Compare HEAD and the pospay main tip, preserve local edits and agree the writer. Reuse clean branches. Create a topic branch for safe delivery if the current one cannot serve that purpose. The lead commits scoped changes. Target `main` through a PR. No direct updates to the deployment branch. Never force-push or reuse a publication exception.
 
 ## Reusable task brief
 
