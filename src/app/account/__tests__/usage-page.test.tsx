@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useRef } from 'react'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -32,7 +32,7 @@ function usagePayload(totalBytes: number) {
   return {
     tenant: { id: TENANT_ID, name: 'Alpha Market', slug: 'alpha-market', businessType: 'retail' },
     usage: { updatedAt: '2026-12-24T00:00:00.000Z' },
-    totals: { storageBytes: totalBytes, fileStorageBytes: 5 * 1024 },
+    totals: { storageBytes: totalBytes, fileStorageBytes: 2516582 + 819200 },
     subscription: { status: 'active', trialEndsAt: null },
     limits: { maxFileStorageBytes: 5 * GIB },
     canManage: true,
@@ -63,9 +63,26 @@ function breakdownPayload(totalBytes: number) {
       ],
     },
     files: {
-      totalBytes: 5 * 1024,
-      byCategory: [{ category: 'receipts', bytes: 5 * 1024, count: 3, color: '#f59e0b' }],
-      topFiles: [],
+      totalBytes: 2516582 + 819200,
+      byCategory: [{ category: 'receipts', bytes: 2516582 + 819200, count: 2, color: '#f59e0b' }],
+      topFiles: [
+        {
+          id: 'f1',
+          fileName: 'invoice-2026-kitchen-refit-supply-agreement-signed-copy.pdf',
+          fileType: 'application/pdf',
+          fileSize: 2516582,
+          createdAt: '2026-12-01T08:30:00.000Z',
+          thumbnailUrl: null,
+        },
+        {
+          id: 'f2',
+          fileName: 'storefront.jpg',
+          fileType: 'image/jpeg',
+          fileSize: 819200,
+          createdAt: '2026-11-30T12:00:00.000Z',
+          thumbnailUrl: null,
+        },
+      ],
     },
   }
 }
@@ -130,6 +147,33 @@ describe('Account usage page', () => {
     await user.click(customers)
     expect(customers).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('95 rows')).not.toBeInTheDocument()
+  })
+
+  it('renders the largest files inside a named focusable scroll region', async () => {
+    installFetch(1024)
+    await renderPage()
+
+    // The scroller of the largest files is a named region the keyboard reaches.
+    const region = await screen.findByRole('region', { name: 'Largest Files' })
+    expect(region).toHaveAttribute('tabindex', '0')
+    region.focus()
+    expect(region).toHaveFocus()
+
+    // Every column heading and both rows render their real data.
+    expect(within(region).getByRole('columnheader', { name: 'File' })).toBeInTheDocument()
+    expect(within(region).getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
+    expect(within(region).getByRole('columnheader', { name: 'Size' })).toBeInTheDocument()
+    expect(within(region).getByRole('columnheader', { name: 'Uploaded' })).toBeInTheDocument()
+    expect(
+      within(region).getByText('invoice-2026-kitchen-refit-supply-agreement-signed-copy.pdf'),
+    ).toBeInTheDocument()
+    expect(within(region).getByText('PDF')).toBeInTheDocument()
+    expect(within(region).getByText('2.4 MB')).toBeInTheDocument()
+    expect(within(region).getByText('Dec 1, 2026')).toBeInTheDocument()
+    expect(within(region).getByText('storefront.jpg')).toBeInTheDocument()
+    expect(within(region).getByText('JPEG')).toBeInTheDocument()
+    expect(within(region).getByText('800 KB')).toBeInTheDocument()
+    expect(within(region).getByText('Nov 30, 2026')).toBeInTheDocument()
   })
 
   it('refetches the usage and the breakdown through the refresh action', async () => {

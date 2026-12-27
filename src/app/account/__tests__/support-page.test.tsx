@@ -3,14 +3,20 @@ import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import SupportPage from '../support/page'
 
+// Exercise the saved phone fallback independently of the host environment.
+jest.mock('@/lib/config/contact', () => ({
+  ...jest.requireActual('@/lib/config/contact'),
+  CONTACT_PHONE: '',
+}))
+
 // Behavioral tests of the support screen: the FAQ search and expansion and the
 // ticket form validation and reset. English captions are the `en` message
 // values the test provider pins on purpose.
 
-function installFetch() {
+function installFetch(settings: unknown = {}) {
   const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input) => {
     if (String(input) === '/api/public/settings') {
-      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({}) } as unknown as Response
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => settings } as unknown as Response
     }
     return { ok: false, status: 404, headers: { get: () => 'application/json' }, json: async () => ({}) } as unknown as Response
   })
@@ -31,8 +37,8 @@ describe('Account support page', () => {
     global.fetch = originalFetch
   })
 
-  function renderPage() {
-    installFetch()
+  function renderPage(settings: unknown = {}) {
+    installFetch(settings)
     renderWithIntl(<SupportPage />)
   }
 
@@ -60,6 +66,22 @@ describe('Account support page', () => {
     expect(screen.getByText(/Go to the Sites page and click/)).toBeInTheDocument()
     await user.click(trigger)
     expect(screen.queryByText(/Go to the Sites page and click/)).not.toBeInTheDocument()
+  })
+
+  it('shows the saved platform contact details with a dialler link', async () => {
+    renderPage({
+      contactInfo: {
+        email: 'care@example.com',
+        phone: '+965 5000 0000',
+        businessHours: 'Sun-Thu 9 AM - 5 PM',
+      },
+    })
+
+    // The dialler link carries the digits only; the reader keeps the spacing.
+    const tel = await screen.findByRole('link', { name: '+965 5000 0000' })
+    expect(tel).toHaveAttribute('href', 'tel:+96550000000')
+    expect(screen.getByText('care@example.com')).toBeInTheDocument()
+    expect(screen.getByText('Sun-Thu 9 AM - 5 PM')).toBeInTheDocument()
   })
 
   it('requires the ticket fields before submitting and resets them after success', async () => {

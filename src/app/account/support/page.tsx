@@ -202,7 +202,7 @@ export default function SupportPage() {
               <div>
                 <h2 className="font-semibold text-pp-fg">{t('support.contact.phoneTitle')}</h2>
                 <p className="mt-1 text-pp-sm text-pp-fg-soft wrap-anywhere">
-                  <a href={`tel:${toTelHref(contactPhone)}`} className="hover:underline">
+                  <a href={`tel:${toTelHref(contactPhone)}`} className="inline-flex min-h-[44px] items-center hover:underline xl:min-h-0">
                     <bdi dir="ltr">{contactPhone}</bdi>
                   </a>
                 </p>

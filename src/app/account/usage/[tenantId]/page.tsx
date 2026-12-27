@@ -380,7 +380,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
           </div>
         </div>
 
-        <div className="account-ledger-list max-h-[400px] overflow-y-auto">
+        <div className="account-ledger-list max-h-[400px] overflow-y-auto rounded-b-pp-lg">
           {filteredModules.map(mod => {
             const isExpanded = expandedModule === mod.key || search.trim().length > 0
             const pct = totalBytes > 0 ? (mod.totalBytes / totalBytes) * 100 : 0
@@ -390,7 +390,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
                   onClick={() => setExpandedModule(expandedModule === mod.key ? null : mod.key)}
                   data-variant="ghost"
                   aria-expanded={isExpanded}
-                  className="account-ledger-row flex h-auto w-full min-h-[44px] flex-wrap items-center justify-start gap-x-2 gap-y-1 whitespace-normal text-start xl:min-h-[36px]"
+                  className="account-ledger-row flex h-auto w-full min-h-[44px] flex-wrap items-center justify-start gap-x-2 gap-y-1 whitespace-normal text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pp-ring xl:min-h-[36px]"
                 >
                   {isExpanded
                     ? <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" />
@@ -532,16 +532,21 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
       {topFiles.length > 0 && (
         <div className="border-t border-pp-border">
           <div className="px-4 py-3 sm:px-5">
-            <h4 className="text-pp-sm font-medium text-pp-fg-soft">{t('usage.largestFiles')}</h4>
+            <h4 id="usage-largest-files-heading" className="text-pp-sm font-medium text-pp-fg-soft">{t('usage.largestFiles')}</h4>
           </div>
-          <div className="max-h-[320px] overflow-auto">
-            <table className="w-full table-fixed text-pp-xs sm:text-pp-sm [&_td]:whitespace-normal [&_th]:whitespace-normal">
+          <div
+            role="region"
+            aria-labelledby="usage-largest-files-heading"
+            tabIndex={0}
+            className="max-h-[320px] min-w-0 max-w-full overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pp-ring"
+          >
+            <table className="w-full min-w-[400px] table-fixed text-pp-xs sm:text-pp-sm [&_td]:whitespace-normal [&_th]:whitespace-normal">
               <thead className="sticky top-0 z-10 bg-pp-surface">
                 <tr className="border-b border-pp-border text-pp-fg-muted">
-                  <th className="w-[34%] px-2 py-2 text-start font-medium wrap-anywhere sm:px-4">{t('usage.table.file')}</th>
-                  <th className="w-[20%] px-2 py-2 text-start font-medium wrap-anywhere">{t('usage.table.type')}</th>
-                  <th className="w-[20%] px-2 py-2 text-end font-medium wrap-anywhere">{t('usage.table.size')}</th>
-                  <th className="px-2 py-2 text-end font-medium wrap-anywhere sm:px-4">{t('usage.table.uploaded')}</th>
+                  <th scope="col" className="w-[34%] px-2 py-2 text-start font-medium wrap-anywhere sm:px-4">{t('usage.table.file')}</th>
+                  <th scope="col" className="w-[20%] px-2 py-2 text-start font-medium wrap-anywhere">{t('usage.table.type')}</th>
+                  <th scope="col" className="w-[20%] px-2 py-2 text-end font-medium wrap-anywhere">{t('usage.table.size')}</th>
+                  <th scope="col" className="px-2 py-2 text-end font-medium wrap-anywhere sm:px-4">{t('usage.table.uploaded')}</th>
                 </tr>
               </thead>
               <tbody>

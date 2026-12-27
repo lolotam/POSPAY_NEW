@@ -22,12 +22,16 @@ const ACCESS_LOCKED = 'Company access is locked'
 const PASSWORD_LABEL = 'Enter your password to confirm'
 const TRY_AGAIN = 'Try Again'
 
-// The stand-in of the realtime hook does the mount read only, like the real
-// hook without a WebSocket. It is a named custom hook, so the react-hooks rule
-// accepts its useEffect, and jest.fn defers the reference the hoisted
-// jest.mock factory captures to call time.
+// The stand-in of the realtime hook does the mount read and keeps the latest
+// read reachable, so a test can trigger the later reads of a live update. It
+// is a named custom hook, so the react-hooks rule accepts its useEffect, and
+// jest.fn defers the reference the hoisted jest.mock factory captures to call
+// time.
+let realtimeRead: (() => void | Promise<void>) | null = null
+
 function useMountRead(fetchFn: () => void | Promise<void>) {
   useEffect(() => {
+    realtimeRead = fetchFn
     void fetchFn()
   }, [fetchFn])
   return { refresh: jest.fn(), isRealtime: false, isConnected: false }
@@ -99,6 +103,12 @@ const BETA = makeCompany({
   businessType: 'salon',
   setupCompletedAt: null,
   subscription: { status: 'trial', trialEndsAt: null, currentPeriodEnd: null },
+})
+const GAMMA = makeCompany({
+  id: 'co-gamma',
+  name: 'Gamma Cafe',
+  slug: 'gamma-cafe',
+  businessType: 'restaurant',
 })
 
 type DeleteOutcome = { ok: true } | { ok: false; body: { error: string } }
@@ -223,6 +233,7 @@ describe('Account overview dashboard', () => {
 
   afterEach(() => {
     global.fetch = originalFetch
+    realtimeRead = null
     jest.restoreAllMocks()
   })
 
@@ -315,15 +326,19 @@ describe('Account overview dashboard', () => {
       expect(planLink).not.toBeNull()
       expect(planLink).toHaveAttribute('href', `/account/subscription/${ALPHA_ID}`)
 
-      // The keyboard focus entered the menu list, so the items are reachable.
-      expect(menu.contains(document.activeElement)).toBe(true)
-
-      // Observe keyboard activation without asking jsdom to leave the document.
-      const activate = jest.fn((event: MouseEvent) => event.preventDefault())
+      // Observe the actual destination after React's click handlers, before jsdom navigates.
+      const activate = jest.fn((event: MouseEvent) => {
+        const target = event.target instanceof Element ? event.target.closest('a') : null
+        const suppressed = event.defaultPrevented
+        event.preventDefault()
+        return { target, suppressed }
+      })
       document.addEventListener('click', activate)
       try {
         await user.keyboard('{Enter}')
         expect(activate).toHaveBeenCalledTimes(1)
+        expect(activate.mock.results[0].value.target).toBe(planLink)
+        expect(activate.mock.results[0].value.suppressed).toBe(false)
       } finally {
         document.removeEventListener('click', activate)
       }
@@ -494,6 +509,41 @@ describe('Account overview dashboard', () => {
       // The refetch comes back empty, so the onboarding view replaces the list.
       expect(await screen.findByRole('heading', { name: 'Welcome, Waleed!' })).toBeInTheDocument()
       await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+    })
+  })
+
+  describe('the stale site dialog', () => {
+    it.each([
+      { change: 'last site removed', initial: [ALPHA], updated: [] },
+      { change: 'site removed', initial: [ALPHA, GAMMA], updated: [GAMMA] },
+      { change: 'ownership revoked', initial: [ALPHA], updated: [makeCompany({ isOwner: false, role: 'admin' })] },
+    ])('clears a stale delete dialog on a realtime update: $change', async ({ initial, updated }) => {
+      const user = userEvent.setup()
+      const first = installFetch({ companies: initial })
+      renderWithIntl(
+        <main id="account-main" tabIndex={-1}>
+          <AccountOverview />
+        </main>,
+      )
+
+      const menu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(menu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText(PASSWORD_LABEL), 'correct horse')
+
+      const changed = installFetch({ companies: updated })
+      await act(async () => { await realtimeRead?.() })
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(document.getElementById('account-main')).toHaveFocus())
+
+      // Even if the same site returns, it needs a fresh confirmation.
+      const restored = installFetch({ companies: [ALPHA] })
+      await act(async () => { await realtimeRead?.() })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      const nextMenu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(nextMenu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      expect(within(await screen.findByRole('dialog')).getByLabelText(PASSWORD_LABEL)).toHaveValue('')
+      for (const fetchMock of [first, changed, restored]) expect(deleteCallCount(fetchMock)).toBe(0)
     })
   })
 

@@ -509,6 +509,7 @@ export default function AccountDashboard() {
   })
   const [deletePassword, setDeletePassword] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const deleteSelection = useRef<Company | null>(null)
   const deleteFocusTargetId = useRef('')
   const deleteInFlight = useRef(false)
 
@@ -522,7 +523,14 @@ export default function AccountDashboard() {
       ])
 
       if (companiesRes.ok) {
-        const companiesData = await companiesRes.json()
+        const companiesData: Company[] = await companiesRes.json()
+        const selectedCompany = deleteSelection.current
+        if (selectedCompany && !companiesData.some((company) => company.id === selectedCompany.id && company.isOwner)) {
+          deleteSelection.current = null
+          deleteFocusTargetId.current = 'account-main'
+          setDeleteModal({ open: false, company: null })
+          setDeletePassword('')
+        }
         setCompanies(companiesData)
 
         const active = companiesData.filter((c: Company) => c.subscription?.status === 'active').length
@@ -616,20 +624,22 @@ export default function AccountDashboard() {
 
   useEffect(() => {
     // A realtime update can remove the last site before the dialog closes.
-    if (!deleteModal.open && deleteModal.company && (loading || error || companies.length === 0) && deleteFocusTargetId.current === 'account-main') {
+    if (!deleteModal.open && (loading || error || companies.length === 0) && deleteFocusTargetId.current === 'account-main') {
       document.getElementById('account-main')?.focus()
       deleteFocusTargetId.current = ''
     }
-  }, [deleteModal.open, deleteModal.company, loading, error, companies.length])
+  }, [deleteModal.open, loading, error, companies.length])
 
   const closeDeleteModal = () => {
+    deleteSelection.current = null
     // Keep the focused control mounted until the dialog returns focus.
     setDeleteModal((modal) => ({ ...modal, open: false }))
     setDeletePassword('')
   }
 
   const handleDelete = async () => {
-    if (!deleteModal.open || !deleteModal.company || !deletePassword || deleteInFlight.current) return
+    const selectedCompany = deleteSelection.current
+    if (!deleteModal.open || !selectedCompany || !deletePassword || deleteInFlight.current) return
 
     deleteInFlight.current = true
     setDeleting(true)
@@ -639,7 +649,7 @@ export default function AccountDashboard() {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tenantId: deleteModal.company.id,
+          tenantId: selectedCompany.id,
           password: deletePassword,
         }),
       })
@@ -656,8 +666,10 @@ export default function AccountDashboard() {
 
       if (res.ok) {
         toast.success(t('common.toast.siteDeleted'))
-        deleteFocusTargetId.current = 'account-main'
-        closeDeleteModal()
+        if (deleteSelection.current === selectedCompany) {
+          deleteFocusTargetId.current = 'account-main'
+          closeDeleteModal()
+        }
 
         fetchData()
       } else {
@@ -819,6 +831,8 @@ export default function AccountDashboard() {
                 key={company.id}
                 company={company}
                 onDelete={(site) => {
+                  if (deleteInFlight.current) return
+                  deleteSelection.current = site
                   deleteFocusTargetId.current = `overview-site-menu-${site.id}`
                   setDeleteModal({ open: true, company: site })
                 }}
@@ -916,14 +930,18 @@ export default function AccountDashboard() {
           if (open) return
           if (deleteFocusTargetId.current === 'account-main') {
             document.getElementById('account-main')?.focus()
+            deleteFocusTargetId.current = ''
           }
-          setDeleteModal({ open: false, company: null })
+          setDeleteModal((modal) => modal.open || !modal.company ? modal : { open: false, company: null })
         }}
       >
         <DialogBackdrop className="bg-[color:var(--pp-overlay)]" />
         <DialogContent
           initialFocus="#overview-delete-password"
-          finalFocus={() => document.getElementById(deleteFocusTargetId.current) ?? document.getElementById('overview-create-site')}
+          finalFocus={() => (
+            document.getElementById(deleteFocusTargetId.current || 'account-main') ??
+            document.getElementById('overview-create-site')
+          )}
           className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-pp-xl border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-pp-lg sm:p-6"
         >
           {deleteModal.company && (

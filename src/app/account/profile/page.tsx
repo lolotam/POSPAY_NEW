@@ -643,7 +643,7 @@ export default function ProfilePage() {
                 </bdi>
               </span>
             </div>
-            <div className="account-ledger-row flex flex-wrap items-center justify-between gap-2">
+            <div className="account-ledger-row flex flex-wrap items-center justify-between gap-2 rounded-b-pp-lg">
               <div className="flex items-center gap-3">
                 <Mail className="size-4 text-pp-fg-muted" />
                 <span className="text-pp-fg-muted">{t('profile.account.emailVerified')}</span>
