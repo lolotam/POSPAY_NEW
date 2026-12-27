@@ -8,6 +8,7 @@ import type {
   PayslipLocale,
   PayslipProjection,
 } from './payslip'
+import { selectPayslipTableComponents } from './payslip-selection'
 import { displayMoney } from '@/lib/utils/money-values'
 import { toMinor } from '@/lib/money'
 
@@ -326,29 +327,11 @@ function isNonZeroMoney(value: string, currency: string): boolean {
   }
 }
 
-export function selectPayslipTableComponents(
-  components: ReadonlyArray<PayslipComponentProjection>,
-): {
-  earnings: PayslipComponentProjection[]
-  deductions: PayslipComponentProjection[]
-  employerContributions: PayslipComponentProjection[]
-} {
-  return {
-    earnings: components.filter(
-      (component) =>
-        component.componentType === 'earning' &&
-        !component.isPayableByEmployer &&
-        !component.doNotIncludeInTotal,
-    ),
-    deductions: components.filter(
-      (component) =>
-        component.componentType === 'deduction' &&
-        !component.isPayableByEmployer &&
-        !component.doNotIncludeInTotal,
-    ),
-    employerContributions: components.filter((component) => component.isPayableByEmployer),
-  }
-}
+// The table selection lives in the shared client-safe module (payroll
+// corrections §4.1: src/lib/payroll/payslip-selection.ts) so the HR and
+// self-service views render the exact buckets this renderer prints. This
+// module keeps the export its callers and tests read.
+export { selectPayslipTableComponents }
 
 class PayslipRenderer {
   private readonly doc: PDFKit.PDFDocument

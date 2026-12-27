@@ -8,10 +8,13 @@ import type { Company } from '@/lib/attendance/test-support/fixtures'
 import { authWithCompany } from '@/lib/auth'
 import { seedSupportEmployees } from '@/lib/payroll/test-support/fixtures'
 import type { PayslipComponentProjection } from '@/lib/payroll/payslip'
+import { toMinor, type MoneyInput } from '@/lib/money'
 import * as pdfMod from '@/lib/payroll/pdf'
 import { GET as listMySlips } from '../my/salary-slips/route'
 import { GET as getMySlip } from '../my/salary-slips/[id]/route'
 import { GET as getMySlipPdf } from '../my/salary-slips/[id]/pdf/route'
+import { POST as createSlip } from '../salary-slips/route'
+import { GET as getHrSlip } from '../salary-slips/[id]/route'
 import { GET as getHrSlipPdf } from '../salary-slips/[id]/pdf/route'
 
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: async () => null }))
@@ -120,6 +123,20 @@ const monthBounds = ({ payrollYear, payrollMonth }: Period) => {
 const params = (id: string) => ({ params: Promise.resolve({ id }) })
 
 const makeGetReq = (url: string): NextRequest => new NextRequest(url, { method: 'GET' })
+
+const makePostReq = (
+  url: string,
+  body: unknown,
+  options: { key?: string } = {},
+): NextRequest => {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  if (options.key !== undefined) headers.set('Idempotency-Key', options.key)
+  return new NextRequest(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  })
+}
 
 const asRecord = (value: unknown): JsonRecord => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -1252,6 +1269,473 @@ describe('Slice 5: My salary slips projection & PDF downloads (032 T036–T037 /
       })
     } finally {
       statSpy.mockRestore()
+    }
+  })
+
+  it('redacts actionable evidence keys for a viewPayroll-only HR viewer while preserving numeric adjustments and full owner evidence', async () => {
+    const viewer = await seedEmployee(fixture.a, {
+      scope: 'company',
+      fullName: 'HR Viewer Only',
+    })
+    await q(
+      fixture.a,
+      `update users set role = 'manager' where tenant_id = $1 and id = $2`,
+      [fixture.a.tenantId, viewer.userId],
+    )
+    const seeded = await seedQuickstartSlip(fixture.a, viewer, { status: 'submitted' })
+
+    asUser(fixture.a, viewer.userId, 'manager')
+    const viewerRes = await getHrSlip(
+      makeGetReq(`https://example.test/api/salary-slips/${seeded.slipId}`),
+      params(seeded.slipId),
+    )
+    expect(viewerRes.status).toBe(200)
+    expectPrivateNoStore(viewerRes)
+    const { text, record } = await readJson(viewerRes)
+    const evidence = asRecord(record.evidence)
+    expect(evidence.absenceReduction).toBe('10.000')
+    expect(evidence.unpaidReduction).toBe('10.000')
+    expect(evidence.overtimePay).toBe('1.250')
+    for (const key of ['facts', 'unresolvedFacts', 'confirmableAbsenceIds', 'reviewFlags', 'confirmations']) {
+      expect(key in evidence).toBe(false)
+    }
+    expect(text).not.toContain(seeded.privateIds.factId)
+    expect(text).not.toContain(seeded.privateIds.occurrenceId)
+    expect(text).not.toContain(seeded.privateIds.decisionId)
+
+    asOwner(fixture.a)
+    const ownerRes = await getHrSlip(
+      makeGetReq(`https://example.test/api/salary-slips/${seeded.slipId}`),
+      params(seeded.slipId),
+    )
+    expect(ownerRes.status).toBe(200)
+    expectPrivateNoStore(ownerRes)
+    const ownerEvidence = asRecord((await readJson(ownerRes)).record.evidence)
+    expect(Array.isArray(ownerEvidence.facts)).toBe(true)
+    expect(Array.isArray(ownerEvidence.confirmations)).toBe(true)
+  })
+
+  const seedParityStructure = async (c: Company): Promise<string> => {
+    const structureId = randomUUID()
+    const basicId = randomUUID()
+    const allowanceId = randomUUID()
+    const infoEarningId = randomUUID()
+    const employeeDeductionId = randomUUID()
+    const employerDeductionId = randomUUID()
+    await q(
+      c,
+      `insert into salary_structures (id, tenant_id, name, is_active) values ($1, $2, $3, true)`,
+      [structureId, c.tenantId, `Parity Structure ${structureId.slice(0, 8)}`],
+    )
+    await q(
+      c,
+      `insert into salary_components (
+         id, tenant_id, name, abbreviation, component_type, default_amount,
+         is_statutory, do_not_include_in_total, is_payable_by_employer, is_active, sort_order
+       ) values
+         ($1, $6, 'Basic Salary', 'BASIC', 'earning', '300.000', false, false, false, true, 1),
+         ($2, $6, 'Housing Allowance', 'ALLOW', 'earning', '25.000', false, false, false, true, 2),
+         ($3, $6, 'Informational Bonus', 'INFO_EARN', 'earning', '50.000', false, true, false, true, 3),
+         ($4, $6, 'Social Security Employee', 'GOSI_EMP', 'deduction', '6.000', true, false, false, true, 4),
+         ($5, $6, 'Social Security Employer', 'GOSI_ER', 'deduction', '3.000', true, false, true, true, 5)`,
+      [basicId, allowanceId, infoEarningId, employeeDeductionId, employerDeductionId, c.tenantId],
+    )
+    await q(
+      c,
+      `insert into salary_structure_components (tenant_id, structure_id, component_id, sort_order, is_active)
+       values ($1, $2, $3, 1, true), ($1, $2, $4, 2, true), ($1, $2, $5, 3, true),
+              ($1, $2, $6, 4, true), ($1, $2, $7, 5, true)`,
+      [c.tenantId, structureId, basicId, allowanceId, infoEarningId, employeeDeductionId, employerDeductionId],
+    )
+    return structureId
+  }
+
+  const seedParityUnpaidLeave = async (
+    c: Company,
+    userId: string,
+    branchId: string,
+    day: string,
+  ): Promise<void> => {
+    const typeId = randomUUID()
+    const requestId = randomUUID()
+    const dateId = randomUUID()
+    const eventId = randomUUID()
+    await q(
+      c,
+      `insert into leave_types (tenant_id, id, name, paid, created_by) values ($1, $2, $3, false, $4)`,
+      [c.tenantId, typeId, `Parity-Unpaid-${typeId.slice(0, 8)}`, c.owner],
+    )
+    await q(
+      c,
+      `insert into leave_requests (
+         tenant_id, id, user_id, branch_id, type_id, type_name, paid,
+         start_date, end_date, time_zone, state, version
+       ) values ($1, $2, $3, $4, $5, $6, false, $7, $7, 'UTC', 'approved', 2)`,
+      [c.tenantId, requestId, userId, branchId, typeId, `Parity-Unpaid-${typeId.slice(0, 8)}`, day],
+    )
+    await q(
+      c,
+      `insert into leave_dates (tenant_id, id, user_id, branch_id, request_id, day, binding_revision, active)
+       values ($1, $2, $3, $4, $5, $6, 'off', true)`,
+      [c.tenantId, dateId, userId, branchId, requestId, day],
+    )
+    await q(
+      c,
+      `insert into leave_events (tenant_id, id, user_id, branch_id, request_id, actor_id, state, request_version)
+       values ($1, $2, $3, $4, $5, $6, 'approved', 2)`,
+      [c.tenantId, eventId, userId, branchId, requestId, c.owner],
+    )
+  }
+
+  const seedParityAdvance = async (
+    c: Company,
+    emp: { userId: string; profileId: string },
+  ): Promise<void> => {
+    const advanceId = randomUUID()
+    await q(
+      c,
+      `insert into employee_advances (
+         id, tenant_id, advance_no, employee_profile_id, user_id, employee_name,
+         requested_amount, approved_amount, disbursed_amount, recovered_amount, balance_amount,
+         recovery_method, recovery_amount_per_installment, status
+       ) values ($1, $2, $3, $4, $5, 'Parity Employee', '20.000', '20.000', '20.000', '0.000', '20.000',
+                 'salary_deduction', '10.000', 'disbursed')`,
+      [advanceId, c.tenantId, `ADV-${advanceId.slice(0, 8)}`, emp.profileId, emp.userId],
+    )
+  }
+
+  const createSubmittedParitySlip = async (
+    c: Company,
+    employeeProfileId: string,
+    period: Period,
+  ): Promise<{ slipId: string; slipNo: string }> => {
+    asOwner(c)
+    const res = await createSlip(
+      makePostReq('https://example.test/api/salary-slips', {
+        employeeProfileId,
+        ...period,
+      }, { key: randomUUID() }),
+    )
+    expectPrivateNoStore(res)
+    const parsed = await readJson(res)
+    expect(res.status).toBe(201)
+    const slipId = String(parsed.record.id)
+    expect(slipId.length).toBeGreaterThan(0)
+    // POST /api/salary-slips computed the rows and totals with the production
+    // calculator. The direct draft -> submitted update below is a test-only
+    // display transition for the read/PDF routes: it does not process payroll,
+    // post GL, allocate commissions, or create advance_recovery_records.
+    const updated = await q<{ id: string; slip_no: string }>(
+      c,
+      `update salary_slips
+          set status = 'submitted', submitted_at = now(), submitted_by = $3
+        where tenant_id = $1 and id = $2 and status = 'draft' and evidence is not null
+        returning id, slip_no`,
+      [c.tenantId, slipId, c.owner],
+    )
+    expect(updated).toHaveLength(1)
+    return { slipId, slipNo: updated[0].slip_no }
+  }
+
+  it.each([
+    { label: 'structure-ful', structured: true },
+    { label: 'structure-less', structured: false },
+  ])('projects structure-ful/zero-component payslip fields identically to HR, self and PDF ($label)', async ({ structured }) => {
+    const period: Period = structured
+      ? { payrollYear: 2026, payrollMonth: 4 }
+      : { payrollYear: 2026, payrollMonth: 5 }
+    const emp = await seedEmployee(fixture.a, {
+      fullName: `Parity ${structured ? 'Structure' : 'Structure-less'}`,
+      baseSalary: structured ? '300.000' : '325.000',
+    })
+
+    let structureId: string | null = null
+    if (structured) {
+      structureId = await seedParityStructure(fixture.a)
+      const linked = await q<{ id: string }>(
+        fixture.a,
+        `update employee_profiles
+            set salary_structure_id = $3
+          where tenant_id = $1 and id = $2
+          returning id`,
+        [fixture.a.tenantId, emp.profileId, structureId],
+      )
+      expect(linked).toEqual([{ id: emp.profileId }])
+      await seedParityUnpaidLeave(
+        fixture.a,
+        emp.userId,
+        fixture.a.branchId,
+        `${period.payrollYear}-${String(period.payrollMonth).padStart(2, '0')}-10`,
+      )
+      await seedParityAdvance(fixture.a, emp)
+    }
+
+    const seeded = await createSubmittedParitySlip(fixture.a, emp.profileId, period)
+    const [storedSlip] = await q<{
+      salary_structure_id: string | null
+      gross_pay: string
+      total_deductions: string
+      total_employer_contributions: string
+      net_pay: string
+      advance_deduction: string
+    }>(
+      fixture.a,
+      `select salary_structure_id, gross_pay::text, total_deductions::text,
+              total_employer_contributions::text, net_pay::text, advance_deduction::text
+         from salary_slips
+        where tenant_id = $1 and id = $2`,
+      [fixture.a.tenantId, seeded.slipId],
+    )
+    const [storedProfile] = await q<{ salary_structure_id: string | null }>(
+      fixture.a,
+      `select salary_structure_id from employee_profiles where tenant_id = $1 and id = $2`,
+      [fixture.a.tenantId, emp.profileId],
+    )
+    if (structured) {
+      expect(structureId).not.toBeNull()
+      expect(storedSlip?.salary_structure_id).toBe(structureId)
+      expect(storedProfile?.salary_structure_id).toBe(structureId)
+      expect(storedSlip).toMatchObject({
+        gross_pay: '315.000',
+        total_deductions: '16.000',
+        total_employer_contributions: '3.000',
+        net_pay: '299.000',
+        advance_deduction: '10.000',
+      })
+    } else {
+      expect(structureId).toBeNull()
+      expect(storedSlip?.salary_structure_id).toBeNull()
+      expect(storedProfile?.salary_structure_id).toBeNull()
+      expect(storedSlip).toMatchObject({
+        gross_pay: '325.000',
+        total_deductions: '0.000',
+        total_employer_contributions: '0.000',
+        net_pay: '325.000',
+        advance_deduction: '0.000',
+      })
+    }
+
+    asOwner(fixture.a)
+    const hrRes = await getHrSlip(
+      makeGetReq(`https://example.test/api/salary-slips/${seeded.slipId}`),
+      params(seeded.slipId),
+    )
+    expect(hrRes.status).toBe(200)
+    expectPrivateNoStore(hrRes)
+    const hr = (await readJson(hrRes)).record
+    expect(hr.salaryStructureId).toBe(structureId)
+
+    asUser(fixture.a, emp.userId, 'cashier')
+    const myRes = await getMySlip(
+      makeGetReq(`https://example.test/api/my/salary-slips/${seeded.slipId}`),
+      params(seeded.slipId),
+    )
+    expect(myRes.status).toBe(200)
+    expectPrivateNoStore(myRes)
+    const my = (await readJson(myRes)).record
+
+    const renderSpy = jest.spyOn(pdfMod, 'renderPayslipPdf')
+    let pdf: JsonRecord = {}
+    try {
+      asOwner(fixture.a)
+      const pdfRes = await getHrSlipPdf(
+        makeGetReq(`https://example.test/api/salary-slips/${seeded.slipId}/pdf?locale=en`),
+        params(seeded.slipId),
+      )
+      expectPdfHeaders(pdfRes, `payslip-${seeded.slipNo}-en.pdf`)
+      expect(renderSpy).toHaveBeenCalledTimes(1)
+      pdf = asRecord(renderSpy.mock.calls[0][0])
+    } finally {
+      renderSpy.mockRestore()
+    }
+
+    const componentFields = (component: JsonRecord) => ({
+      componentName: component.componentName,
+      componentType: component.componentType,
+      abbreviation: component.abbreviation,
+      amount: component.amount,
+      isStatutory: component.isStatutory,
+      doNotIncludeInTotal: component.doNotIncludeInTotal,
+      isPayableByEmployer: component.isPayableByEmployer,
+      sortOrder: component.sortOrder,
+    })
+    const hrEvidence = asRecord(hr.evidence)
+    const hrComparable = {
+      baseSalary: hr.baseSalary,
+      grossPay: hr.grossPay,
+      totalDeductions: hr.totalDeductions,
+      totalEmployerContributions: hr.totalEmployerContributions,
+      netPay: hr.netPay,
+      commissionAmount: hr.commissionAmount,
+      advanceDeduction: hr.advanceDeduction,
+      adjustments: {
+        absenceReduction: hrEvidence.absenceReduction,
+        unpaidReduction: hrEvidence.unpaidReduction,
+        overtimePay: hrEvidence.overtimePay,
+      },
+      components: (hr.components as JsonRecord[]).map(componentFields),
+    }
+    const myComponents = my.components as JsonRecord[]
+    const myComparable = {
+      baseSalary: my.baseSalary,
+      grossPay: my.grossPay,
+      totalDeductions: my.totalDeductions,
+      totalEmployerContributions: my.totalEmployerContributions,
+      netPay: my.netPay,
+      commissionAmount: my.commissionAmount,
+      advanceDeduction: my.advanceDeduction,
+      adjustments: asRecord(my.adjustments),
+      components: myComponents.map(componentFields),
+    }
+    const pdfComparable = {
+      baseSalary: pdf.baseSalary,
+      grossPay: pdf.grossPay,
+      totalDeductions: pdf.totalDeductions,
+      totalEmployerContributions: pdf.totalEmployerContributions,
+      netPay: pdf.netPay,
+      commissionAmount: pdf.commissionAmount,
+      advanceDeduction: pdf.advanceDeduction,
+      adjustments: asRecord(pdf.adjustments),
+      components: (pdf.components as JsonRecord[]).map(componentFields),
+    }
+
+    expect(hrComparable).toEqual(myComparable)
+    expect(pdfComparable).toEqual(myComparable)
+    expect('advanceRemainingBalance' in hr).toBe(false)
+    // The display-only transition never runs payroll processing, so no
+    // advance_recovery_records row exists for the seeded structured advance
+    // (and the structure-less slip has no advance); both projections report
+    // null here. The non-null recovered balance is asserted separately by the
+    // seeded submitted-slip test above.
+    expect(my.advanceRemainingBalance).toBeNull()
+    expect(pdf.advanceRemainingBalance).toBeNull()
+
+    if (structured) {
+      const shownEarnings = myComponents.filter((component) =>
+        component.componentType === 'earning' &&
+        component.isPayableByEmployer !== true &&
+        component.doNotIncludeInTotal !== true)
+      const shownDeductions = myComponents.filter((component) =>
+        component.componentType === 'deduction' &&
+        component.isPayableByEmployer !== true &&
+        component.doNotIncludeInTotal !== true)
+      const employerContributions = myComponents.filter((component) =>
+        component.isPayableByEmployer === true)
+
+      expect(myComponents.map((component) => component.abbreviation).sort()).toEqual([
+        'ALLOW', 'BASIC', 'GOSI_EMP', 'GOSI_ER', 'INFO_EARN',
+      ])
+      expect(shownEarnings.map((component) => component.abbreviation).sort()).toEqual(['ALLOW', 'BASIC'])
+      expect(shownDeductions.map((component) => component.abbreviation)).toEqual(['GOSI_EMP'])
+      expect(employerContributions.map((component) => component.abbreviation)).toEqual(['GOSI_ER'])
+      expect(myComparable).toEqual({
+        baseSalary: '300.000',
+        grossPay: '315.000',
+        totalDeductions: '16.000',
+        totalEmployerContributions: '3.000',
+        netPay: '299.000',
+        commissionAmount: '0.000',
+        advanceDeduction: '10.000',
+        adjustments: {
+          absenceReduction: '0.000',
+          unpaidReduction: '10.000',
+          overtimePay: '0.000',
+        },
+        components: [
+          {
+            componentName: 'Basic Salary',
+            componentType: 'earning',
+            abbreviation: 'BASIC',
+            amount: '300.000',
+            isStatutory: false,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: false,
+            sortOrder: 1,
+          },
+          {
+            componentName: 'Housing Allowance',
+            componentType: 'earning',
+            abbreviation: 'ALLOW',
+            amount: '25.000',
+            isStatutory: false,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: false,
+            sortOrder: 2,
+          },
+          {
+            componentName: 'Informational Bonus',
+            componentType: 'earning',
+            abbreviation: 'INFO_EARN',
+            amount: '50.000',
+            isStatutory: false,
+            doNotIncludeInTotal: true,
+            isPayableByEmployer: false,
+            sortOrder: 3,
+          },
+          {
+            componentName: 'Social Security Employee',
+            componentType: 'deduction',
+            abbreviation: 'GOSI_EMP',
+            amount: '6.000',
+            isStatutory: true,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: false,
+            sortOrder: 4,
+          },
+          {
+            componentName: 'Social Security Employer',
+            componentType: 'deduction',
+            abbreviation: 'GOSI_ER',
+            amount: '3.000',
+            isStatutory: true,
+            doNotIncludeInTotal: false,
+            isPayableByEmployer: true,
+            sortOrder: 5,
+          },
+        ],
+      })
+
+      const asMoneyInput = (value: unknown): MoneyInput => {
+        if (typeof value !== 'string' && typeof value !== 'number') {
+          throw new TypeError(`Expected a concrete money value, received ${typeof value}`)
+        }
+        return value
+      }
+      const toKwdMinor = (value: unknown): bigint => toMinor(asMoneyInput(value), 'KWD')
+      const sumKwdMinor = (rows: JsonRecord[]): bigint =>
+        rows.reduce((sum, row) => sum + toKwdMinor(row.amount), BigInt(0))
+      const adjustments = asRecord(my.adjustments)
+      const grossFromShown =
+        sumKwdMinor(shownEarnings) +
+        toKwdMinor(my.commissionAmount) -
+        toKwdMinor(adjustments.absenceReduction) -
+        toKwdMinor(adjustments.unpaidReduction) +
+        toKwdMinor(adjustments.overtimePay)
+      expect(grossFromShown).toBe(toKwdMinor(my.grossPay))
+      expect(sumKwdMinor(shownDeductions) + toKwdMinor(my.advanceDeduction)).toBe(
+        toKwdMinor(my.totalDeductions),
+      )
+      expect(toKwdMinor(my.grossPay) - toKwdMinor(my.totalDeductions)).toBe(toKwdMinor(my.netPay))
+      expect(sumKwdMinor(employerContributions)).toBe(toKwdMinor(my.totalEmployerContributions))
+    } else {
+      // Structure-less exception: the profile synthesizes BASIC only for the
+      // calculator; no component row is invented on the slip and row arithmetic
+      // is not asserted, while stored totals still match across all three views.
+      expect(myComparable.components).toEqual([])
+      expect(myComparable).toMatchObject({
+        baseSalary: '325.000',
+        grossPay: '325.000',
+        totalDeductions: '0.000',
+        totalEmployerContributions: '0.000',
+        netPay: '325.000',
+        commissionAmount: '0.000',
+        advanceDeduction: '0.000',
+        adjustments: {
+          absenceReduction: '0.000',
+          unpaidReduction: '0.000',
+          overtimePay: '0.000',
+        },
+      })
     }
   })
 })
