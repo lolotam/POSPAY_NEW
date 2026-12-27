@@ -2,4 +2,4 @@
 
 @AGENTS.md
 
-Confirm [repository instructions](AGENTS.md) loaded and follow the [project entry](docs/PROJECT.md). An unavailable import or scoped rule must be resolved before work. Claude tooling grants no additional authority.
+Confirm the [root](AGENTS.md) import and use [request routing](agents/shared/REQUEST-ROUTING.md) to load the selected agent, role, skills and binding policy. Check `/memory` in supported interactive sessions. If import is unavailable, open the root explicitly before work. [Claude Code memory](https://code.claude.com/docs/en/memory).

@@ -8,7 +8,7 @@ Check for duplicates. Use the repository bug template with [reproduction and ret
 
 ## Submit a scoped change
 
-Keep one feature or fix per PR, follow existing patterns and perform applicable local checks. Record the tested revision, failures and missing evidence. Agent implementers never commit. The lead commits and the PM manages migration numbering and merge. The only permitted push remote is `pospay`. This independent checkout has only `origin`. Resolve delivery authority before publication. Preserve independent checks and G8.
+Keep one feature or fix per PR, follow existing patterns and perform applicable local checks. Record the tested revision, failures and missing evidence. Agent implementers never commit. The lead commits and the PM manages migration numbering and merge. The only permitted push remote is `pospay`. Check the configured push URL and delivery authority in this checkout before publication. Preserve independent checks and G8.
 
 
 [Engineering conventions](docs/engineering/REFERENCE.md#code-guidelines) · [Delivery contract](docs/management/DELIVERY.md) · [Binding gates](docs/delivery-pipeline.md).
