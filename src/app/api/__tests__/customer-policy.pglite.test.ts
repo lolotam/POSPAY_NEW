@@ -959,7 +959,7 @@ async function allocateOffline(f: Fixture, customerId: string, currency: 'KWD' |
       await tx.query(
         `update pos_offline_credit_allocations
          set state='released', released_amount=assigned_amount-consumed_amount,
-             reconciled_at=now(), archived_at=now(), archived_by=$3
+             reconciled_at=greatest(now(), assigned_at), archived_at=greatest(now(), assigned_at), archived_by=$3
          where tenant_id=$1 and id=$2 and device_id=$4 and customer_id=$5 and state='active'`,
         [f.tenantId, previousId, f.policyManager, f.deviceId, customerId],
       )
