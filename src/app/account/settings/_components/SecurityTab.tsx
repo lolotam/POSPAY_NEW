@@ -54,9 +54,9 @@ export function SecurityTab() {
   }
 
   const passwordFields = [
-    { key: 'current' as const, label: t('common.currentPassword') },
-    { key: 'new' as const, label: t('common.newPassword'), hint: t('settings.security.minimumHint') },
-    { key: 'confirm' as const, label: t('common.confirmNewPassword') },
+    { key: 'current' as const, id: 'security-current', label: t('common.currentPassword') },
+    { key: 'new' as const, id: 'security-new', label: t('common.newPassword'), hint: t('settings.security.minimumHint') },
+    { key: 'confirm' as const, id: 'security-confirm', label: t('common.confirmNewPassword') },
   ]
 
   return (
@@ -72,19 +72,23 @@ export function SecurityTab() {
           </div>
         </div>
       </div>
-      <div className="p-6 space-y-5 max-w-lg">
+      <div className="grid gap-5 p-6 sm:p-8 lg:grid-cols-2">
         {passwordError && (
-          <div className="p-4 bg-pp-danger-soft border border-pp-danger/30 text-pp-danger rounded-pp-md text-pp-sm">
+          <div
+            role="alert"
+            className="lg:col-span-full rounded-pp-md border border-pp-danger/30 bg-pp-danger-soft p-4 text-pp-sm text-pp-danger"
+          >
             {passwordError}
           </div>
         )}
         {passwordFields.map((field) => (
-          <div key={field.key}>
-            <Label className="block text-pp-sm font-medium text-pp-fg mb-2">
+          <div key={field.key} className="min-w-0">
+            <Label htmlFor={field.id} className="block text-pp-sm font-medium text-pp-fg mb-2">
               {field.label}
             </Label>
             <div className="relative" dir="ltr">
               <Input
+                id={field.id}
                 type={showPasswords[field.key] ? 'text' : 'password'}
                 value={passwords[field.key]}
                 onChange={(e) => setPasswords({ ...passwords, [field.key]: e.target.value })}
@@ -104,17 +108,21 @@ export function SecurityTab() {
             {field.hint && <p className="text-pp-xs text-pp-fg-muted mt-2">{field.hint}</p>}
           </div>
         ))}
-        <Button
-          type="button"
-          data-variant="primary"
-          onClick={handleChangePassword}
-          disabled={saving || !passwords.current || !passwords.new || !passwords.confirm}
-          pendingAnnouncement=""
-          className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
-        >
-          {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-          {t('common.updatePassword')}
-        </Button>
+
+        {/* The save row closes the form: one clear action at its end. */}
+        <div className="lg:col-span-full flex justify-end border-t border-pp-border pt-4">
+          <Button
+            type="button"
+            data-variant="primary"
+            onClick={handleChangePassword}
+            disabled={saving || !passwords.current || !passwords.new || !passwords.confirm}
+            pendingAnnouncement=""
+            className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
+          >
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+            {t('common.updatePassword')}
+          </Button>
+        </div>
       </div>
     </div>
   )

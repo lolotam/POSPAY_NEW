@@ -16,6 +16,11 @@ interface StepPersonalInfoProps {
   onBack: () => void
 }
 
+// The fields of the register steps read like the fields of the login card:
+// translucent surfaces, amber focus, and a 44px touch target below xl.
+const inputClass =
+  'w-full h-auto min-h-[44px] xl:min-h-0 ps-11 pe-4 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
+
 export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onBack }: StepPersonalInfoProps) {
   const t = useTranslations('auth')
   const [checking, setChecking] = useState(false)
@@ -78,22 +83,20 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
     }
   }
 
-  const inputClass = 'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
-
   return (
     <div>
       <div className="text-center mb-6">
         <h2 className="text-2xl font-extrabold text-white">{t('register.personalInfo.title')}</h2>
-        <p className="text-zinc-500 mt-1">{t('register.personalInfo.subtitle')}</p>
+        <p className="text-slate-200/80 mt-1">{t('register.personalInfo.subtitle')}</p>
       </div>
 
       <div className="space-y-4">
         <div>
-          <Label htmlFor="fullName" className="block text-sm font-medium text-zinc-300 mb-1.5">
+          <Label htmlFor="fullName" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.personalInfo.fullName')}
           </Label>
           <div className="relative">
-            <User className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <User className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="fullName"
               value={fullName}
@@ -106,11 +109,11 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
         </div>
 
         <div>
-          <Label htmlFor="email" className="block text-sm font-medium text-zinc-300 mb-1.5">
+          <Label htmlFor="email" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.personalInfo.email')}
           </Label>
           <div className="relative">
-            <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Mail className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="email"
               type="email"
@@ -122,16 +125,16 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             />
           </div>
           {emailError && (
-            <p role="alert" className="text-xs text-red-400 mt-1.5">{emailError}</p>
+            <p role="alert" className="text-xs text-rose-300 mt-1.5">{emailError}</p>
           )}
         </div>
 
         <div>
-          <Label htmlFor="phone" className="block text-sm font-medium text-zinc-300 mb-1.5">
+          <Label htmlFor="phone" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.personalInfo.phone')}
           </Label>
           <div className="relative">
-            <Phone className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Phone className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none" size={18} />
             <Input
               id="phone"
               type="tel"
@@ -150,7 +153,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           type="button"
           onClick={onBack}
           aria-label={t('register.personalInfo.back')}
-          className="h-auto min-h-[44px] xl:min-h-0 min-w-[44px] px-4 py-3 border border-white/10 bg-transparent text-zinc-300 rounded-md hover:bg-white/5 transition-colors"
+          className="h-auto min-h-[44px] xl:min-h-0 min-w-[44px] px-4 rounded-xl border border-white/25 bg-transparent text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 transition-colors flex items-center justify-center"
         >
           <ArrowLeft size={20} className="rtl:-scale-x-100" />
         </Button>
@@ -158,7 +161,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           type="button"
           onClick={handleNext}
           disabled={!canContinue || checking}
-          className="flex-1 h-auto min-h-[44px] xl:min-h-0 py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex-1 h-auto min-h-[44px] xl:min-h-0 rounded-xl border-0 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 px-4 py-3 text-base! font-bold text-slate-950 shadow-lg shadow-amber-500/25 focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-amber-300! flex items-center justify-center gap-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {checking ? (
             <>

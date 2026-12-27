@@ -112,6 +112,33 @@ const GAMMA = makeCompany({
 })
 
 type DeleteOutcome = { ok: true } | { ok: false; body: { error: string } }
+type AuxiliaryOutcome = 'http-error' | 'network-error'
+
+interface TeamMemberFixture {
+  id: string
+  accountId: string
+  fullName: string
+  email: string
+  isOwner: boolean
+  sites: { id: string; name: string; role: string }[]
+  joinedAt: string | null
+}
+
+interface ActivityItemFixture {
+  id: string
+  type: string
+  action: string
+  description: string
+  companyName: string | null
+  createdAt: string
+}
+
+interface ActivityFixture {
+  activities: ActivityItemFixture[]
+  total?: number
+  limit?: number
+  offset?: number
+}
 
 function jsonResponse(body: unknown, ok = true, status = 200): Response {
   return {
@@ -131,9 +158,20 @@ function installFetch(options: {
   deleteOutcome?: DeleteOutcome
   deleteResponse?: Promise<Response>
   transferToken?: string | null
+  team?: TeamMemberFixture[] | AuxiliaryOutcome
+  activity?: ActivityFixture | AuxiliaryOutcome
 } = {}) {
   let deleted = false
-  const { companies, wallet = { balance: 125.5, currency: 'KWD' }, plan, deleteOutcome, deleteResponse, transferToken } = options
+  const {
+    companies,
+    wallet = { balance: 125.5, currency: 'KWD' },
+    plan,
+    deleteOutcome,
+    deleteResponse,
+    transferToken,
+    team = [],
+    activity,
+  } = options
   const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
     async (input, init) => {
       const url = String(input)
@@ -155,6 +193,22 @@ function installFetch(options: {
           : jsonResponse(deleted ? options.afterDelete ?? companies : companies)
       }
       if (url === '/api/account/wallet') return jsonResponse(wallet)
+      if (url === '/api/account/team') {
+        if (team === 'network-error') throw new Error('team unreachable')
+        if (team === 'http-error') return jsonResponse({ error: 'Failed to fetch team' }, false, 500)
+        return jsonResponse({ members: team })
+      }
+      if (url === '/api/account/activity?limit=5') {
+        if (activity === 'network-error') throw new Error('activity unreachable')
+        if (activity === 'http-error') return jsonResponse({ error: 'Failed to fetch activity' }, false, 500)
+        const activities = activity?.activities ?? []
+        return jsonResponse({
+          activities,
+          total: activity?.total ?? activities.length,
+          limit: activity?.limit ?? 5,
+          offset: activity?.offset ?? 0,
+        })
+      }
       if (url === '/api/plan') {
         return jsonResponse(plan ?? { priceYearly: '149.000', currency: 'KWD', fileStorageCapBytes: 5 * GIB })
       }
@@ -655,6 +709,87 @@ describe('Account overview dashboard', () => {
       })
       expect(await screen.findByRole('menu')).toBeInTheDocument()
     })
+  })
+
+  describe('the recent activity and team summary', () => {
+    const RECENT_ACTIVITY = 'Recent Activity'
+    const TEAM_MEMBERS: TeamMemberFixture[] = [
+      {
+        id: 'tm-1',
+        accountId: 'acc-test-1',
+        fullName: 'Test Owner',
+        email: 'owner@example.test',
+        isOwner: true,
+        sites: [{ id: ALPHA_ID, name: ALPHA.name, role: 'owner' }],
+        joinedAt: '2026-01-15T00:00:00.000Z',
+      },
+      {
+        id: 'tm-2',
+        accountId: 'acc-test-2',
+        fullName: 'Test Manager',
+        email: 'manager@example.test',
+        isOwner: false,
+        sites: [{ id: ALPHA_ID, name: ALPHA.name, role: 'manager' }],
+        joinedAt: '2026-02-01T00:00:00.000Z',
+      },
+    ]
+    const RECENT_ACTIVITIES: ActivityItemFixture[] = [
+      {
+        id: 'act-1',
+        type: 'sale',
+        action: 'create',
+        description: 'Recorded a test sale',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-20T10:00:00.000Z',
+      },
+      {
+        id: 'act-2',
+        type: 'product',
+        action: 'update',
+        description: 'Updated a test product',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-19T09:00:00.000Z',
+      },
+    ]
+
+    it('shows the real recent activity from the activity route', async () => {
+      const fetchMock = installFetch({
+        companies: [ALPHA],
+        team: TEAM_MEMBERS,
+        activity: { activities: RECENT_ACTIVITIES, total: 2, limit: 5, offset: 0 },
+      })
+      renderWithIntl(<AccountOverview />)
+
+      expect(await screen.findByText('Recorded a test sale')).toBeInTheDocument()
+      expect(screen.getByText('Updated a test product')).toBeInTheDocument()
+      expect(screen.getByText(RECENT_ACTIVITY)).toBeInTheDocument()
+
+      const urls = fetchMock.mock.calls.map(([input]) => String(input))
+      expect(urls).toContain('/api/account/team')
+      expect(urls).toContain('/api/account/activity?limit=5')
+    })
+
+    it.each(['http-error', 'network-error'] as const)(
+      'keeps company actions, storage and wallet when the auxiliary reads fail (%s)',
+      async (failure) => {
+        installFetch({ companies: [ALPHA], team: failure, activity: failure })
+        renderWithIntl(<AccountOverview />)
+
+        expect(await screen.findByRole('heading', { name: YOUR_COMPANIES })).toBeInTheDocument()
+        const sites = namedSitesContainer()
+        expect(sites).not.toBeNull()
+        if (sites) {
+          expect(within(sites).getByText('Alpha Market')).toBeInTheDocument()
+          expect(within(sites).getByText('48 MB')).toBeInTheDocument()
+          expect(within(sites).getByText(/2 GB/)).toBeInTheDocument()
+          const open = within(sites).getByRole('button', { name: nameRe(OPEN_DASHBOARD) })
+          expect(open).toBeEnabled()
+          expect(open).toHaveAccessibleName(new RegExp(escapeRegExp('Alpha Market')))
+        }
+        expect(screen.getAllByText(/125\.500/).length).toBeGreaterThan(0)
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument()
+      },
+    )
   })
 
   describe('onboarding and recovery', () => {

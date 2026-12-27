@@ -15,7 +15,6 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select'
 import { gccCountries } from '@/lib/utils/countries'
-import { touchCheckboxDark, touchCheckboxMarkDark } from '@/components/ui/touch-target'
 import { LegalModal } from './LegalModal'
 
 interface StepCountryProps {
@@ -25,6 +24,11 @@ interface StepCountryProps {
   onTosChange: (accepted: boolean) => void
   onNext: () => void
 }
+
+// The fields of the register steps read like the fields of the login card:
+// translucent surfaces, amber focus, and a 44px touch target below xl.
+const inputTriggerClass =
+  'w-full min-w-0 h-auto min-h-[44px] xl:min-h-0 ps-11 pe-4 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
 
 export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange, onNext }: StepCountryProps) {
   const t = useTranslations('auth')
@@ -43,34 +47,34 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
     <div>
       <div className="text-center mb-6">
         <h2 className="text-2xl font-extrabold text-white">{t('register.country.title')}</h2>
-        <p className="text-zinc-500 mt-1">{t('register.country.subtitle')}</p>
+        <p className="text-slate-200/80 mt-1">{t('register.country.subtitle')}</p>
       </div>
 
       <div className="space-y-5">
         <div>
-          <Label htmlFor="country" className="block text-sm font-medium text-zinc-300 mb-1.5">
+          <Label htmlFor="country" className="block text-sm font-medium text-slate-200 mb-1.5">
             {t('register.country.label')}
           </Label>
           <div className="relative">
-            <Globe className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none z-10" size={18} />
+            <Globe className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85 pointer-events-none z-10" size={18} />
             <Select
               value={country || null}
               onValueChange={(value) => onCountryChange((value as string | null) ?? '')}
             >
               <SelectTrigger
                 id="country"
-                className="w-full min-w-0 h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                className={inputTriggerClass}
               >
                 <SelectValue placeholder={t('register.country.placeholder')} />
-                <ChevronDown className="w-4 h-4 shrink-0 text-zinc-500" aria-hidden="true" />
+                <ChevronDown className="w-4 h-4 shrink-0 text-slate-200/85" aria-hidden="true" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-900 border border-white/10 text-zinc-200 rounded-md shadow-2xl">
+              <SelectContent className="bg-slate-900 border border-white/20 text-slate-200 rounded-xl shadow-2xl">
                 {gccCountries.map((c) => (
                   <SelectItem
                     key={c.code}
                     value={c.code}
                     label={c.name}
-                    className="text-sm text-zinc-200 data-highlighted:bg-white/10 data-selected:text-emerald-400"
+                    className="text-sm text-slate-200 data-highlighted:bg-white/10 data-selected:text-amber-300"
                   >
                     {c.name}
                     <SelectItemIndicator>
@@ -88,20 +92,20 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             id="tos-checkbox"
             checked={tosAccepted}
             onCheckedChange={(checked) => onTosChange(checked === true)}
-            className={`relative mt-1 ${touchCheckboxDark}`}
+            className="relative mt-1 h-11 w-11 xl:h-[18px] xl:w-[18px] shrink-0 rounded-md border border-white/35 bg-white/10 transition-colors data-[checked]:border-amber-300 data-[checked]:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
-            <CheckboxIndicator className={touchCheckboxMarkDark}>
+            <CheckboxIndicator className="flex h-full w-full items-center justify-center text-slate-950">
               <Check className="w-3 h-3" aria-hidden="true" />
             </CheckboxIndicator>
           </Checkbox>
-          <Label htmlFor="tos-checkbox" className="text-sm text-zinc-400 cursor-pointer select-none">
+          <Label htmlFor="tos-checkbox" className="text-sm text-slate-200/90 cursor-pointer select-none">
             {t('register.country.consentPrefix')}{' '}
             <span
               role="button"
               tabIndex={0}
               onClick={(e) => { e.preventDefault(); openLegal('terms') }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('terms') } }}
-              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-medium cursor-pointer"
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-amber-300 hover:text-amber-200 hover:underline font-medium cursor-pointer"
             >
               {t('register.country.termsLink')}
             </span>
@@ -111,7 +115,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
               tabIndex={0}
               onClick={(e) => { e.preventDefault(); openLegal('privacy') }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('privacy') } }}
-              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-medium cursor-pointer"
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-amber-300 hover:text-amber-200 hover:underline font-medium cursor-pointer"
             >
               {t('register.country.privacyLink')}
             </span>
@@ -123,7 +127,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
         type="button"
         onClick={onNext}
         disabled={!canContinue}
-        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-6 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full h-auto min-h-[44px] xl:min-h-0 rounded-xl border-0 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 px-4 py-3 text-base! font-bold text-slate-950 shadow-lg shadow-amber-500/25 focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-amber-300! flex items-center justify-center gap-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
       >
         {t('register.country.continue')}
       </Button>

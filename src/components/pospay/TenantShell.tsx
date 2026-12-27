@@ -648,14 +648,14 @@ export function TenantShell({
         onOpenChange={handlePanelOpenChange('help')}
         onOpenChangeComplete={handlePanelSettled('help')}
       >
-        <MenuTrigger aria-label={tNav('help')} title={tNav('help')} className={railIconClass}>
+        <MenuTrigger aria-label={tNav('help')} title={`${tNav('help')} · V1`} className={railIconClass}>
           <HelpCircle aria-hidden="true" className="size-[18px]" />
         </MenuTrigger>
         <MenuContent side="end" align="end" sideOffset={8} className="w-[220px]">
           <MenuGroup>
             <MenuGroupLabel className="text-pp-xs font-medium text-pp-fg-muted">
               <span className="block">PosPay System</span>
-              {appVersion ? <span className="block">{tNav('version', { version: appVersion })}</span> : null}
+              {appVersion ? <span className="block">V1</span> : null}
             </MenuGroupLabel>
           </MenuGroup>
           <MenuSeparator />
@@ -1014,7 +1014,7 @@ export function TenantShell({
         </p>
         <div className="px-[8px] pb-[4px] text-pp-xs text-pp-fg-muted">
           <p>PosPay System</p>
-          {appVersion ? <p>{tNav('version', { version: appVersion })}</p> : null}
+          {appVersion ? <p>V1</p> : null}
         </div>
         <button
           type="button"

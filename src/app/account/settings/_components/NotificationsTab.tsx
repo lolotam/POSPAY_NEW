@@ -56,13 +56,13 @@ export function NotificationsTab({ notifications, onNotificationsChange }: Notif
           </div>
         </div>
       </div>
-      <div className="p-6 space-y-4 max-w-lg">
+      <div className="p-6 sm:p-8 space-y-4">
         {NOTIFICATION_ITEMS.map((item) => (
           <div
             key={item}
             className="flex items-center justify-between gap-3 p-4 bg-pp-surface-2 border border-pp-border rounded-pp-md"
           >
-            <div>
+            <div className="min-w-0">
               <p className="font-medium text-pp-fg">
                 {t(`settings.notifications.items.${item}.label`)}
               </p>
@@ -85,21 +85,25 @@ export function NotificationsTab({ notifications, onNotificationsChange }: Notif
             </Switch>
           </div>
         ))}
-        <Button
-          type="button"
-          data-variant="primary"
-          onClick={handleSave}
-          disabled={saving}
-          pendingAnnouncement=""
-          className="h-auto min-h-[44px] xl:min-h-[36px] px-5 mt-2"
-        >
-          {saving ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : saved ? (
-            <Check className="w-4 h-4" />
-          ) : null}
-          {saved ? t('common.saved') : t('settings.savePreferences')}
-        </Button>
+
+        {/* The save row closes the form: one clear action at its end. */}
+        <div className="flex justify-end border-t border-pp-border pt-4 mt-2">
+          <Button
+            type="button"
+            data-variant="primary"
+            onClick={handleSave}
+            disabled={saving}
+            pendingAnnouncement=""
+            className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : saved ? (
+              <Check className="w-4 h-4" />
+            ) : null}
+            {saved ? t('common.saved') : t('settings.savePreferences')}
+          </Button>
+        </div>
       </div>
     </div>
   )

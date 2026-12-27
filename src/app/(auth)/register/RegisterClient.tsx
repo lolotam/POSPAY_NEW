@@ -3,15 +3,12 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 import {
-  Check, Lock, ShieldCheck, LogIn, X,
+  Check, ShieldCheck, LogIn, X,
 } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
-import { Logo } from '@/components/ui/logo'
-import { MockDashboard } from '@/components/landing/mockups/MockDashboard'
-import { MockBrowserFrame } from '@/components/landing/mockups/MockBrowserFrame'
+import { AuthVisualFrame } from '../components/AuthVisualFrame'
 import { DEFAULT_GCC_COUNTRY, detectCountryFromTimezone, resolveGccCountry } from '@/lib/utils/countries'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { useErrorDisplay } from '@/lib/errors/adapter'
@@ -108,93 +105,47 @@ export default function RegisterClient() {
   ]
 
   return (
-    <div className="min-h-dvh flex">
-      {/* Left side — Image + gradient hero panel */}
-      <div className="hidden lg:flex lg:w-[55%] relative overflow-hidden">
-        {/* Background image */}
-        <Image
-          src="https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200"
-          alt=""
-          fill
-          className="object-cover"
-          priority
-          quality={85}
-        />
-        {/* Gradient overlay */}
-        <div className="absolute inset-0 bg-gradient-to-br from-emerald-900/90 via-emerald-800/80 to-stone-900/70" />
+    <AuthVisualFrame
+      marketing={
+        <>
+          <h1 className="text-2xl sm:text-4xl xl:text-5xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm">
+            {t('register.heroTitleLead')}{' '}
+            <span className="text-amber-300">
+              {t('register.heroTitleAccent')}
+            </span>
+          </h1>
+          <p className="hidden sm:block mt-3 text-base lg:text-lg text-slate-200 leading-relaxed max-w-lg">
+            {t('register.heroBody')}
+          </p>
 
-        {/* Floating decorative shapes */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-          <div className="absolute top-[12%] right-[12%] w-20 h-20 rounded-2xl bg-white/10 backdrop-blur-sm rotate-12 sparkle-1" />
-          <div className="absolute bottom-[25%] left-[8%] w-16 h-16 rounded-full bg-white/10 backdrop-blur-sm sparkle-2" />
-          <div className="absolute top-[50%] right-[5%] w-12 h-12 rounded-md bg-white/10 backdrop-blur-sm -rotate-12 sparkle-3" />
-          <div className="absolute top-[75%] left-[20%] w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-sm rotate-45 sparkle-1" />
-        </div>
-
-        {/* Content */}
-        <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <div>
-            <Logo variant="full" size={44} onDark subtitle={t('common.pointOfSaleSystem')} />
+          <div className="hidden md:grid grid-cols-2 gap-3 mt-7">
+            {benefits.map((benefit) => (
+              <div
+                key={benefit}
+                className="flex items-start gap-3 rounded-2xl border border-white/15 bg-slate-950/55 p-3.5 backdrop-blur-md"
+              >
+                <span className="mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full bg-amber-400/20" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} className="text-amber-300" />
+                </span>
+                <p className="min-w-0 text-sm font-semibold text-white">{benefit}</p>
+              </div>
+            ))}
           </div>
 
-          <div>
-            <h2 className="text-4xl xl:text-5xl font-extrabold leading-tight text-white mb-4 tracking-tight">
-              {t('register.heroTitleLead')}{' '}
-              <span className="bg-gradient-to-r from-amber-300 to-emerald-300 bg-clip-text text-transparent">
-                {t('register.heroTitleAccent')}
-              </span>
-            </h2>
-            <p className="text-lg text-emerald-200 mb-10 max-w-md">
-              {t('register.heroBody')}
-            </p>
-
-            {/* App mockup preview */}
-            <div className="my-6 rounded-md overflow-hidden shadow-2xl shadow-black/30 border border-white/20">
-              <MockBrowserFrame url="app.pospay.systems/dashboard">
-                <div className="max-h-[220px] overflow-hidden">
-                  <MockDashboard />
-                </div>
-              </MockBrowserFrame>
-            </div>
-
-            {/* Benefits list */}
-            <div className="space-y-3">
-              {benefits.map((benefit) => (
-                <div key={benefit} className="flex items-center gap-3">
-                  <div className="w-7 h-7 bg-white/15 backdrop-blur-sm rounded flex items-center justify-center border border-white/20 flex-shrink-0">
-                    <Check size={14} className="text-emerald-300" />
-                  </div>
-                  <span className="text-sm text-emerald-100">{benefit}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <ShieldCheck size={20} className="text-emerald-300 flex-shrink-0" />
+          <div className="hidden lg:flex items-center gap-4 mt-8 pt-6 border-t border-white/15">
+            <ShieldCheck size={20} className="shrink-0 text-amber-300" aria-hidden="true" />
             <div>
-              <p className="text-sm text-emerald-200">{t('register.trustLine')}</p>
+              <p className="text-sm text-slate-200">{t('register.trustLine')}</p>
               <p className="text-base font-bold text-white">{t('register.trustTitle')}</p>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Right side — Form panel */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-[#09090b]">
-        {/* Subtle orbs */}
-        <div className="absolute -top-24 -end-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl" />
-
-        <div className="w-full max-w-md relative z-10">
-          {/* Mobile logo */}
-          <div className="lg:hidden flex items-center justify-center mb-8">
-            <Logo variant="full" size={44} onDark subtitle={t('common.pointOfSaleSystem')} />
-          </div>
-
+        </>
+      }
+      form={
+        <>
           {/* Logged-in banner */}
           {loggedInUser && !bannerDismissed && (
-            <div className="mb-4 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-md relative">
+            <div className="mb-4 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl relative">
               <Button
                 type="button"
                 onClick={() => setBannerDismissed(true)}
@@ -209,78 +160,73 @@ export default function RegisterClient() {
               </p>
               <Link
                 href="/account"
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-medium rounded hover:from-emerald-700 hover:to-emerald-600 transition-all shadow-sm"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 text-sm font-bold rounded-lg hover:from-amber-400 hover:to-amber-300 transition-all shadow-sm shadow-amber-500/25"
               >
                 <LogIn size={16} className="rtl:-scale-x-100" />
                 {t('register.goToAccount')}
               </Link>
-              <p className="text-emerald-400 text-xs mt-2">
+              <p className="text-emerald-300/90 text-xs mt-2">
                 {t('register.orContinue')}
               </p>
             </div>
           )}
 
-          {/* Form card */}
-          <div className="glass-card-v2 rounded-2xl p-8">
-            <ProgressSteps steps={stepLabels} currentStep={currentStep} />
+          <ProgressSteps steps={stepLabels} currentStep={currentStep} />
 
-            {currentStep === 0 && (
-              <StepCountry
-                country={formData.country}
-                tosAccepted={formData.tosAccepted}
-                onCountryChange={(country) => handleFieldChange('country', country)}
-                onTosChange={(accepted) => setFormData(prev => ({ ...prev, tosAccepted: accepted }))}
-                onNext={() => setCurrentStep(1)}
-              />
-            )}
+          {currentStep === 0 && (
+            <StepCountry
+              country={formData.country}
+              tosAccepted={formData.tosAccepted}
+              onCountryChange={(country) => handleFieldChange('country', country)}
+              onTosChange={(accepted) => setFormData(prev => ({ ...prev, tosAccepted: accepted }))}
+              onNext={() => setCurrentStep(1)}
+            />
+          )}
 
-            {currentStep === 1 && (
-              <StepPersonalInfo
-                fullName={formData.fullName}
-                email={formData.email}
-                phone={formData.phone}
-                onChange={handleFieldChange}
-                onNext={() => setCurrentStep(2)}
-                onBack={() => setCurrentStep(0)}
-              />
-            )}
+          {currentStep === 1 && (
+            <StepPersonalInfo
+              fullName={formData.fullName}
+              email={formData.email}
+              phone={formData.phone}
+              onChange={handleFieldChange}
+              onNext={() => setCurrentStep(2)}
+              onBack={() => setCurrentStep(0)}
+            />
+          )}
 
-            {currentStep === 2 && (
-              <StepEmailVerification
-                email={formData.email}
-                onVerified={(token) => {
-                  setFormData(prev => ({ ...prev, verificationToken: token }))
-                  setCurrentStep(3)
-                }}
-                onBack={() => setCurrentStep(1)}
-              />
-            )}
+          {currentStep === 2 && (
+            <StepEmailVerification
+              email={formData.email}
+              onVerified={(token) => {
+                setFormData(prev => ({ ...prev, verificationToken: token }))
+                setCurrentStep(3)
+              }}
+              onBack={() => setCurrentStep(1)}
+            />
+          )}
 
-            {currentStep === 3 && (
-              <StepPassword
-                onSubmit={handleSubmit}
-                loading={loading}
-                error={error}
-                onBack={() => setCurrentStep(2)}
-              />
-            )}
+          {currentStep === 3 && (
+            <StepPassword
+              onSubmit={handleSubmit}
+              loading={loading}
+              error={error}
+              onBack={() => setCurrentStep(2)}
+            />
+          )}
 
-            <div className="mt-5 text-center">
-              <p className="text-zinc-400">
-                {t('register.alreadyHaveAccount')}{' '}
-                <Link href="/login" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-semibold">
-                  {t('register.signIn')}
-                </Link>
-              </p>
-            </div>
+          <div className="mt-5 text-center">
+            <p className="text-sm text-slate-200/90">
+              {t('register.alreadyHaveAccount')}{' '}
+              <Link
+                href="/login"
+                className="inline-flex min-h-[44px] xl:min-h-0 items-center rounded-md px-1 font-bold text-amber-300 hover:text-amber-200 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                {t('register.signIn')}
+              </Link>
+            </p>
           </div>
-
-          <div className="mt-6 flex items-center justify-center gap-2 text-zinc-500">
-            <Lock size={14} />
-            <span className="text-xs">{t('common.secureBadge')}</span>
-          </div>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    />
   )
 }

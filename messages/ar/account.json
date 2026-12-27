@@ -699,6 +699,32 @@
     "preferences": {
       "title": "تفضيلات العرض",
       "subtitle": "خصّص تجربتك",
+      "dashboardDesign": {
+        "title": "تصميم لوحة التحكم",
+        "browserNote": "يُطبَّق التصميم فوراً، ويُحفَظ في هذا المتصفح لهذا الحساب فقط.",
+        "options": {
+          "executive": {
+            "name": "PosPay Executive",
+            "description": "الافتراضي — فاتح، حبر وكستنائي، وتنقّل علوي أفقي"
+          },
+          "obsidian": {
+            "name": "Obsidian Vault",
+            "description": "داكن فاخر — كحلي عميق وذهبي كهرماني وشريط جماعي"
+          },
+          "glass": {
+            "name": "Aura Glass",
+            "description": "زجاجي شفاف — شريط عائم متجمد وغسلة باستيل"
+          },
+          "zest": {
+            "name": "Zest Studio",
+            "description": "لمسي ومرح — حدود حبرية وظلال مزاحة وأزرار مرجانية"
+          },
+          "ledger": {
+            "name": "Ledger Pro",
+            "description": "وحدة تحكم بيانات — فيروزي دقيق وكتلة مضغوطة"
+          }
+        }
+      },
       "theme": "المظهر",
       "language": "اللغة",
       "timezone": "المنطقة الزمنية",

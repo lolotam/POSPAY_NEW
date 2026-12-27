@@ -32,7 +32,7 @@ export function DashboardHeader({ tenantName, userEmail, appVersion, companySlug
           <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{tenantName}</span>
           {appVersion && (
             <span className="text-[10px] px-1.5 py-0.5 bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded-full font-mono">
-              v{appVersion}
+              V1
             </span>
           )}
           <ConnectionDot className="ml-0.5" />

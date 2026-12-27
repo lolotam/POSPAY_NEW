@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
-import { User, Lock, Bell, Palette, Monitor } from 'lucide-react'
+import { User, Lock, Bell, Palette, Monitor, Settings } from 'lucide-react'
+import { Tabs, TabsList, TabsPanel, TabsTab, TabsTabIcon } from '@ui-sdk/react/tabs'
 import { Card } from '@/components/pospay/Card'
-import { PageTabs } from '@/components/pospay/PageTabs'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useUnsavedChangesWarning } from '@/hooks'
+import { useBreakpoint } from '@/hooks/useResponsive'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { DEFAULT_LOCALE, toAppLocale } from '@/i18n/config'
 import { ProfileTab } from './_components/ProfileTab'
@@ -25,6 +26,7 @@ const tabs = [
 
 export default function SettingsPage() {
   const t = useTranslations('account')
+  const isXlUp = useBreakpoint('xl', 'up')
   const [activeTab, setActiveTab] = useState('profile')
   const [loading, setLoading] = useState(true)
 
@@ -130,37 +132,55 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('settings.title')}</h1>
-        <p className="text-pp-sm text-pp-fg-muted mt-1">{t('settings.subtitle')}</p>
+      <div className="flex items-start gap-3">
+        <span className="account-icon-box account-icon-box-accent mt-0.5">
+          <Settings className="size-4" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('settings.title')}</h1>
+          <p className="text-pp-sm text-pp-fg-muted mt-1">{t('settings.subtitle')}</p>
+        </div>
       </div>
 
-      <PageTabs
-        tabs={tabs.map((tab) => ({
-          value: tab.id,
-          label: t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0]),
-          icon: tab.icon,
-        }))}
-        ariaLabel={t('settings.tabsLabel')}
+      {/* The navigation reads as a side column on the desktop and as a
+          horizontal strip on the smaller screens; the orientation prop keeps
+          the keyboard model matched to the layout in both. */}
+      <Tabs
         value={activeTab}
-        onValueChange={setActiveTab}
-        className="mb-5 overflow-x-auto no-scrollbar"
-        panels={{
-          [activeTab]: (
-            <Card className="p-0 overflow-hidden">
-              {activeTab === 'profile' && <ProfileTab profile={profile} onProfileChange={setProfile} />}
-              {activeTab === 'security' && <SecurityTab />}
-              {activeTab === 'sessions' && <SessionsTab />}
-              {activeTab === 'notifications' && (
-                <NotificationsTab notifications={notifications} onNotificationsChange={setNotifications} />
-              )}
-              {activeTab === 'preferences' && (
-                <PreferencesTab preferences={preferences} onPreferencesChange={setPreferences} />
-              )}
-            </Card>
-          ),
+        onValueChange={(next) => {
+          if (next !== null) setActiveTab(next)
         }}
-      />
+        orientation={isXlUp ? 'vertical' : 'horizontal'}
+        className="account-settings-layout"
+      >
+        <TabsList
+          aria-label={t('settings.tabsLabel')}
+          className="account-settings-tablist mb-4 flex gap-1 overflow-x-auto no-scrollbar xl:mb-0 xl:flex-col xl:items-stretch xl:gap-0.5"
+        >
+          {tabs.map((tab) => (
+            <TabsTab key={tab.value} value={tab.value} className="min-h-[44px] xl:min-h-0">
+              <TabsTabIcon>
+                <tab.icon aria-hidden="true" className="size-[16px]" />
+              </TabsTabIcon>
+              {t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0])}
+            </TabsTab>
+          ))}
+        </TabsList>
+
+        <TabsPanel value={activeTab} className="min-w-0">
+          <Card className="p-0 overflow-hidden">
+            {activeTab === 'profile' && <ProfileTab profile={profile} onProfileChange={setProfile} />}
+            {activeTab === 'security' && <SecurityTab />}
+            {activeTab === 'sessions' && <SessionsTab />}
+            {activeTab === 'notifications' && (
+              <NotificationsTab notifications={notifications} onNotificationsChange={setNotifications} />
+            )}
+            {activeTab === 'preferences' && (
+              <PreferencesTab preferences={preferences} onPreferencesChange={setPreferences} />
+            )}
+          </Card>
+        </TabsPanel>
+      </Tabs>
     </div>
   )
 }

@@ -9,7 +9,10 @@ import { SystemAnnouncement } from '@/components/layout/SystemAnnouncement'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { AccountDesignProvider } from './AccountDesignProvider'
+import { accountFontVars } from './account-fonts'
 import './account-executive.css'
+import './account-designs.css'
 
 export default async function AccountLayout({
   children,
@@ -56,11 +59,16 @@ export default async function AccountLayout({
           validateUrl="/api/account-auth/validate"
           scope="account"
         />
-        <div className="account-executive bg-pp-bg">
+        {/* The design wrapper: the provider replaces the plain executive div
+            and carries the per-account design on data-account-design. */}
+        <AccountDesignProvider
+          accountId={session.user.accountId ?? null}
+          fontVars={accountFontVars}
+        >
           <AccountShell announcement={<SystemAnnouncement />}>
             {children}
           </AccountShell>
-        </div>
+        </AccountDesignProvider>
       </SessionValidator>
     </SessionProvider>
     </AppIntlProvider>

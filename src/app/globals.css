@@ -2663,3 +2663,15 @@ html {
   }
   .glow-card:hover { transform: none; }
 }
+
+/* Keep printed links and struck prices intact. Screen links use colour and focus rings. */
+@media screen {
+  :is(a, button, [role="link"], [role="menuitem"], [data-slot="button"], .link-text,
+    .underline, [class*=":underline"]):not(.line-through):not(del):not(s) {
+    text-decoration-line: none !important;
+  }
+
+  .hover\:underline:where(:hover, :focus-visible):not(:disabled) {
+    filter: brightness(0.88);
+  }
+}

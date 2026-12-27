@@ -1,0 +1,470 @@
+/*
+ * Account-only dashboard designs.
+ *
+ * The wrapper that AccountDesignProvider renders carries
+ * `data-account-design` and this file turns that attribute into the whole
+ * /account look: tokens, typography, shape, density and shell structure.
+ *
+ * executive  PosPay Executive — the default. No tokens here: the look is the
+ *            one pospay-theme.css and account-executive.css already define,
+ *            with a horizontal top navigation instead of a desktop sidebar.
+ * obsidian   Obsidian Vault — dark premium fintech, grouped sidebar. The
+ *            reference appearance is dark in every mode.
+ * glass      Aura Glass — floating frosted rail over a pastel wash.
+ * zest       Zest Studio — tactile ink borders, offset shadows, coral.
+ * ledger     Ledger Pro — compact teal data console.
+ *
+ * Token blocks live on the html scope through :has(), the same pattern
+ * account-executive.css uses for the dark executive theme, so portalled
+ * surfaces (menus, drawers, toasts) inherit the design too. Structural rules
+ * live on the wrapper. Fonts are declared on the wrapper, because the
+ * next/font variable classes are carried by the wrapper element itself.
+ */
+
+/* Ledger Pro reads figures in a mono face; the Arabic subset is a project
+   asset served from public/, so nothing is fetched at runtime. */
+@font-face {
+  font-family: "PosPay Noto Arabic";
+  src: url("/fonts/noto-sans-arabic/NotoSansArabic-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PosPay Noto Arabic";
+  src: url("/fonts/noto-sans-arabic/NotoSansArabic-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ═══ Obsidian Vault ═══════════════════════════════════════════════════ */
+
+html[data-theme="pospay"]:has(.account-executive[data-account-design="obsidian"]),
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="obsidian"]) {  color-scheme: dark;
+  --pp-bg: #080c15;
+  --pp-paper: #0d1320;
+  --pp-surface: #101726;
+  --pp-surface-2: #172136;
+  --pp-surface-3: #22304c;
+  --pp-fg: #f8fafc;
+  --pp-fg-soft: #cbd5e1;
+  --pp-fg-muted: #94a3b8;
+  --pp-border: rgb(148 163 184 / 0.14);
+  --pp-border-strong: rgb(148 163 184 / 0.32);
+  --pp-primary: #f59e0b;
+  --pp-primary-hover: #fbbf24;
+  --pp-primary-fg: #0b1120;
+  --pp-accent: #f59e0b;
+  --pp-accent-hover: #fbbf24;
+  --pp-accent-fg: #0b1120;
+  --pp-accent-soft: rgb(245 158 11 / 0.14);
+  --pp-accent-soft-fg: #fbbf24;
+  --pp-success: #34d399;
+  --pp-success-soft: rgb(16 185 129 / 0.15);
+  --pp-warning: #fbbf24;
+  --pp-warning-soft: rgb(245 158 11 / 0.15);
+  --pp-info: #60a5fa;
+  --pp-info-soft: rgb(59 130 246 / 0.15);
+  --pp-danger: #fb7185;
+  --pp-danger-soft: rgb(244 63 94 / 0.15);
+  --pp-ring: #f59e0b;
+  --pp-overlay: rgb(4 8 16 / 0.68);
+  --pp-shadow-xs: 0 8px 24px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --pp-shadow-sm: 0 10px 28px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --pp-shadow-md: 0 16px 36px rgb(0 0 0 / 0.42);
+  --pp-shadow-lg: 0 24px 56px rgb(0 0 0 / 0.5);
+  --pp-radius-sm: 8px;
+  --pp-radius-md: 11px;
+  --pp-radius-lg: 16px;
+  --pp-radius-xl: 20px;
+  --pp-sidebar-width: 244px;
+  --ui-radius: var(--pp-radius-md);
+}
+
+.account-executive[data-account-design="obsidian"] {
+  --pp-font-sans: var(--font-account-cairo), var(--font-account-jakarta), "PosPay Arabic", system-ui, sans-serif;
+}
+
+/* The executive dark wash stays on the executive design only. */
+html[data-theme="pospay"].dark .account-executive[data-account-design="obsidian"],
+html[data-theme="pospay"].dark .account-executive[data-account-design="zest"],
+html[data-theme="pospay"].dark .account-executive[data-account-design="ledger"] {
+  background-image: none;
+}
+
+/* ═══ Aura Glass ═══════════════════════════════════════════════════════ */
+
+html[data-theme="pospay"]:has(.account-executive[data-account-design="glass"]) {
+  --pp-bg: #eef2f9;
+  --pp-paper: #f6f8fd;
+  --pp-surface: rgb(255 255 255 / 0.74);
+  --pp-surface-2: rgb(255 255 255 / 0.55);
+  --pp-surface-3: rgb(224 231 255 / 0.55);
+  --pp-fg: #1e1b4b;
+  --pp-fg-soft: #3730a3;
+  --pp-fg-muted: #5b5f87;
+  --pp-border: rgb(255 255 255 / 0.82);
+  --pp-border-strong: rgb(99 102 241 / 0.4);
+  --pp-primary: #4f46e5;
+  --pp-primary-hover: #6d28d9;
+  --pp-primary-fg: #ffffff;
+  --pp-accent: #6366f1;
+  --pp-accent-hover: #4f46e5;
+  --pp-accent-fg: #ffffff;
+  --pp-accent-soft: rgb(99 102 241 / 0.13);
+  --pp-accent-soft-fg: #4338ca;
+  --pp-success: #047857;
+  --pp-success-soft: rgb(16 185 129 / 0.16);
+  --pp-warning: #b45309;
+  --pp-warning-soft: rgb(251 191 36 / 0.18);
+  --pp-info: #1d4ed8;
+  --pp-info-soft: rgb(59 130 246 / 0.14);
+  --pp-danger: #be123c;
+  --pp-danger-soft: rgb(244 63 94 / 0.14);
+  --pp-ring: #6366f1;
+  --pp-overlay: rgb(49 46 129 / 0.35);
+  --pp-shadow-xs: 0 10px 30px rgb(79 70 229 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --pp-shadow-sm: 0 12px 32px rgb(79 70 229 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --pp-shadow-md: 0 16px 40px rgb(79 70 229 / 0.14);
+  --pp-shadow-lg: 0 24px 56px rgb(79 70 229 / 0.18);
+  --pp-radius-sm: 12px;
+  --pp-radius-md: 16px;
+  --pp-radius-lg: 22px;
+  --pp-radius-xl: 26px;
+  --pp-sidebar-width: 232px;
+  --ui-radius: var(--pp-radius-md);
+}
+
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="glass"]) {
+  --pp-bg: #0e0b2a;
+  --pp-paper: #13103a;
+  --pp-surface: rgb(30 27 75 / 0.55);
+  --pp-surface-2: rgb(49 46 129 / 0.45);
+  --pp-surface-3: rgb(67 56 202 / 0.35);
+  --pp-fg: #eef2ff;
+  --pp-fg-soft: #c7d2fe;
+  --pp-fg-muted: #a5b4fc;
+  --pp-border: rgb(165 180 252 / 0.22);
+  --pp-border-strong: rgb(165 180 252 / 0.45);
+  --pp-accent-soft: rgb(129 140 248 / 0.16);
+  --pp-accent-soft-fg: #c7d2fe;
+}
+
+.account-executive[data-account-design="glass"] {
+  --pp-font-sans: var(--font-account-tajawal), var(--font-account-outfit), "PosPay Arabic", system-ui, sans-serif;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgb(224 231 255 / 0.9) 0%, transparent 42%),
+    radial-gradient(circle at 88% 18%, rgb(252 231 243 / 0.8) 0%, transparent 40%),
+    radial-gradient(circle at 50% 92%, rgb(207 250 254 / 0.8) 0%, transparent 45%);
+}
+
+html[data-theme="pospay"].dark .account-executive[data-account-design="glass"] {
+  background-image:
+    radial-gradient(circle at 12% 10%, rgb(79 70 229 / 0.22) 0%, transparent 42%),
+    radial-gradient(circle at 88% 18%, rgb(219 39 119 / 0.14) 0%, transparent 40%),
+    radial-gradient(circle at 50% 92%, rgb(8 145 178 / 0.16) 0%, transparent 45%);
+}
+
+/* The frosted rail and the floating top bar. */
+.account-executive[data-account-design="glass"] #account-sidebar,
+html:has(.account-executive[data-account-design="glass"]) #account-sidebar {
+  background: var(--pp-surface);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-lg);
+  box-shadow: var(--pp-shadow-xs);
+}
+
+.account-executive[data-account-design="glass"] .account-card-header {
+  backdrop-filter: blur(12px);
+}
+
+html:has(.account-executive[data-account-design="glass"]) .account-hero-card {
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+html:has(.account-executive[data-account-design="glass"]) .account-hero-card .account-hero-muted {
+  color: rgb(255 255 255 / 0.78);
+}
+
+html:has(.account-executive[data-account-design="glass"]) .account-hero-card .account-hero-label {
+  color: #e0e7ff;
+}
+
+/* Aura Glass buttons read as pills. */
+.account-executive[data-account-design="glass"] [data-slot="button"],
+html:has(.account-executive[data-account-design="glass"]) [data-slot="button"] {
+  border-radius: 999px;
+}
+
+/* ═══ Zest Studio ══════════════════════════════════════════════════════ */
+
+html[data-theme="pospay"]:has(.account-executive[data-account-design="zest"]) {
+  --pp-bg: #fffbf2;
+  --pp-paper: #fffdf7;
+  --pp-surface: #ffffff;
+  --pp-surface-2: #fef3d9;
+  --pp-surface-3: #fde6b8;
+  --pp-fg: #18181b;
+  --pp-fg-soft: #3f3f46;
+  --pp-fg-muted: #52525b;
+  --pp-border: #18181b;
+  --pp-border-strong: #18181b;
+  --pp-primary: #ff5a5f;
+  --pp-primary-hover: #e0484d;
+  --pp-primary-fg: #ffffff;
+  --pp-accent: #3a86ff;
+  --pp-accent-hover: #1d4ed8;
+  --pp-accent-fg: #ffffff;
+  --pp-accent-soft: #dbeafe;
+  --pp-accent-soft-fg: #1d4ed8;
+  --pp-success: #047857;
+  --pp-success-soft: #bbf7d0;
+  --pp-warning: #92400e;
+  --pp-warning-soft: #fde68a;
+  --pp-info: #1e40af;
+  --pp-info-soft: #dbeafe;
+  --pp-danger: #b91c1c;
+  --pp-danger-soft: #fee2e2;
+  --pp-ring: #18181b;
+  --pp-overlay: rgb(24 24 27 / 0.55);
+  --pp-shadow-xs: 3px 3px 0 #18181b;
+  --pp-shadow-sm: 3px 3px 0 #18181b;
+  --pp-shadow-md: 4px 4px 0 #18181b;
+  --pp-shadow-lg: 6px 6px 0 #18181b;
+  --pp-radius-sm: 10px;
+  --pp-radius-md: 12px;
+  --pp-radius-lg: 16px;
+  --pp-radius-xl: 20px;
+  --pp-sidebar-width: 236px;
+  --ui-radius: var(--pp-radius-md);
+}
+
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"]) {
+  --pp-bg: #101012;
+  --pp-paper: #18181b;
+  --pp-surface: #1c1c1f;
+  --pp-surface-2: #26262b;
+  --pp-surface-3: #333338;
+  --pp-fg: #fdf4e3;
+  --pp-fg-soft: #e4e4e7;
+  --pp-fg-muted: #a1a1aa;
+  --pp-border: #fdf4e3;
+  --pp-border-strong: #fdf4e3;
+  --pp-danger-soft: rgb(248 113 113 / 0.16);
+  --pp-ring: #fdf4e3;
+  --pp-shadow-xs: 3px 3px 0 #fdf4e3;
+  --pp-shadow-sm: 3px 3px 0 #fdf4e3;
+  --pp-shadow-md: 4px 4px 0 #fdf4e3;
+  --pp-shadow-lg: 6px 6px 0 #fdf4e3;
+}
+
+.account-executive[data-account-design="zest"] {
+  --pp-font-sans: var(--font-account-alexandria), var(--font-account-space-grotesk), "PosPay Arabic", system-ui, sans-serif;
+}
+
+/* The bold contrast sidebar: ink indigo with a cream text. */
+.account-executive[data-account-design="zest"] #account-sidebar,
+html:has(.account-executive[data-account-design="zest"]) #account-sidebar {
+  background: #1e1b4b;
+  color: #fef3c7;
+  border-inline-end: 2px solid #18181b;
+}
+
+html:has(.account-executive[data-account-design="zest"]) #account-sidebar a[aria-current="page"] {
+  background: #ffb703;
+  color: #18181b;
+  font-weight: 700;
+  border: 2px solid #18181b;
+  box-shadow: 2px 2px 0 #18181b;
+}
+
+/* Tactile borders on the page furniture. */
+.account-executive[data-account-design="zest"] .account-card-header {
+  border-bottom: 2px solid #18181b;
+}
+
+html[data-theme="pospay"].dark .account-executive[data-account-design="zest"] .account-card-header {
+  border-bottom: 2px solid #fdf4e3;
+}
+
+/* Coral primary buttons with the offset shadow; the press sinks it. */
+.account-executive[data-account-design="zest"] [data-slot="button"][data-variant="primary"],
+html:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="primary"] {
+  border: 2px solid #18181b;
+  box-shadow: 3px 3px 0 #18181b;
+}
+
+.account-executive[data-account-design="zest"] [data-slot="button"][data-variant="primary"]:hover,
+html:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="primary"]:hover {
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 #18181b;
+}
+
+.account-executive[data-account-design="zest"] [data-slot="button"][data-variant="secondary"],
+html:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="secondary"] {
+  border: 2px solid #18181b;
+  box-shadow: 2px 2px 0 #18181b;
+}
+
+html:has(.account-executive[data-account-design="zest"]) .account-hero-card {
+  background: #1e1b4b;
+  color: #ffffff;
+  border: 2px solid #18181b;
+}
+
+html:has(.account-executive[data-account-design="zest"]) .account-hero-card .account-hero-muted {
+  color: #c7d2fe;
+}
+
+html:has(.account-executive[data-account-design="zest"]) .account-hero-card .account-hero-label {
+  color: #fef3c7;
+}
+
+/* ═══ Ledger Pro ═══════════════════════════════════════════════════════ */
+
+html[data-theme="pospay"]:has(.account-executive[data-account-design="ledger"]) {
+  --pp-bg: #f1f3f5;
+  --pp-paper: #f8f9fa;
+  --pp-surface: #ffffff;
+  --pp-surface-2: #f8f9fa;
+  --pp-surface-3: #e9ecef;
+  --pp-fg: #111827;
+  --pp-fg-soft: #374151;
+  --pp-fg-muted: #4b5563;
+  --pp-border: #d1d5db;
+  --pp-border-strong: #9ca3af;
+  --pp-primary: #0f766e;
+  --pp-primary-hover: #115e59;
+  --pp-primary-fg: #ffffff;
+  --pp-accent: #0f766e;
+  --pp-accent-hover: #115e59;
+  --pp-accent-fg: #ffffff;
+  --pp-accent-soft: #ccfbf1;
+  --pp-accent-soft-fg: #115e59;
+  --pp-success: #047857;
+  --pp-success-soft: #d1fae5;
+  --pp-warning: #92400e;
+  --pp-warning-soft: #fef3c7;
+  --pp-info: #1d4ed8;
+  --pp-info-soft: #dbeafe;
+  --pp-danger: #b91c1c;
+  --pp-danger-soft: #fee2e2;
+  --pp-ring: #0f766e;
+  --pp-overlay: rgb(17 24 39 / 0.5);
+  --pp-shadow-xs: none;
+  --pp-shadow-sm: none;
+  --pp-shadow-md: 0 1px 3px rgb(17 24 39 / 0.12);
+  --pp-shadow-lg: 0 4px 12px rgb(17 24 39 / 0.16);
+  --pp-radius-sm: 3px;
+  --pp-radius-md: 4px;
+  --pp-radius-lg: 6px;
+  --pp-radius-xl: 6px;
+  --pp-sidebar-width: 204px;
+  --pp-text-sm: 12.5px;
+  --pp-text-md: 13px;
+  --ui-radius: var(--pp-radius-md);
+}
+
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledger"]) {
+  color-scheme: dark;
+  --pp-bg: #0f1216;
+  --pp-paper: #12161c;
+  --pp-surface: #161a20;
+  --pp-surface-2: #1c222a;
+  --pp-surface-3: #242c36;
+  --pp-fg: #e5e7eb;
+  --pp-fg-soft: #cbd5e1;
+  --pp-fg-muted: #94a3b8;
+  --pp-border: #2b3440;
+  --pp-border-strong: #55637a;
+  --pp-accent: #14b8a6;
+  --pp-accent-hover: #0d9488;
+  --pp-accent-soft: rgb(20 184 166 / 0.14);
+  --pp-accent-soft-fg: #5eead4;
+  --pp-danger-soft: rgb(248 113 113 / 0.14);
+  --pp-ring: #14b8a6;
+}
+
+.account-executive[data-account-design="ledger"] {
+  --pp-font-sans: "PosPay Noto Arabic", var(--font-inter), system-ui, sans-serif;
+}
+
+/* The data console: figures in mono, the active row marked by the accent
+   edge instead of a fill. */
+.account-executive[data-account-design="ledger"] .account-ledger-num,
+html:has(.account-executive[data-account-design="ledger"]) .account-ledger-num {
+  font-family: var(--font-account-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html:has(.account-executive[data-account-design="ledger"]) #account-sidebar a[aria-current="page"] {
+  background: var(--pp-surface-2);
+  color: var(--pp-accent);
+  box-shadow: inset 3px 0 0 var(--pp-accent);
+}
+
+html:has(.account-executive[data-account-design="ledger"]) .account-hero-card {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledger"]) .account-hero-card {
+  background: #134e4a;
+  color: #e5e7eb;
+}
+
+html:has(.account-executive[data-account-design="ledger"]) .account-hero-card .account-hero-muted {
+  color: rgb(255 255 255 / 0.72);
+}
+
+/* ═══ Account settings layout ══════════════════════════════════════════ */
+
+/* The settings navigation reads as a side column on the desktop and as a
+   horizontal strip on smaller screens; the page passes the ui-sdk tabs the
+   matching orientation, so the keyboard model follows the layout. */
+.account-settings-layout {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 1280px) {
+  .account-settings-layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+}
+
+.account-settings-tablist {
+  scrollbar-width: none;
+}
+
+.account-settings-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .account-settings-tablist {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    overflow-x: visible;
+    min-width: 220px;
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-lg);
+    background: var(--pp-surface);
+    padding: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-executive[data-account-design] *,
+  html:has(.account-executive[data-account-design]) [data-slot] {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
