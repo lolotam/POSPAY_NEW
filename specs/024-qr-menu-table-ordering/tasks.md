@@ -4,7 +4,7 @@
 **Specification** `specs/024-qr-menu-table-ordering/spec.md`  
 **Plan** `specs/024-qr-menu-table-ordering/plan.md`  
 **Tier** Heavy  
-**Migration** `0189`, assigned by PM in merge order.
+**Migration** Pending PM allocation. `NNNN` below is a placeholder only.
 
 ## Execution rules
 
@@ -22,13 +22,13 @@
 
 **Goal** — Establish the actual implementation baseline and confirm independently developed dependencies.
 
-- [ ] T001 Review `specs/024-qr-menu-table-ordering/spec.md`, `specs/024-qr-menu-table-ordering/plan.md`, `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md` against the current implementation head.
-- [ ] T002 [P] Compare `specs/019-service-charge/plan.md`, `specs/020-delivery-zones-hours/plan.md` and `src/lib/pos/restaurant-bill.ts`. Record integrated service and payment-protection interfaces in `specs/024-qr-menu-table-ordering/plan.md`.
-- [ ] T003 [P] Inspect `docs/pospay/LOCK_ORDER.md`, `src/lib/pos/open-table-bills.ts`, `src/lib/pos/restaurant-bill.ts`, `src/lib/pos/offline/orders.ts` and `src/app/api/pos/payment-attempts/route.ts`. Document the complete proposed transaction order before approval implementation.
+- [x] T001 Review `specs/024-qr-menu-table-ordering/spec.md`, `specs/024-qr-menu-table-ordering/plan.md`, `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md` against the current implementation head.
+- [x] T002 [P] Compare `specs/019-service-charge/plan.md`, `specs/020-delivery-zones-hours/plan.md` and `src/lib/pos/restaurant-bill.ts`. Record integrated service and payment-protection interfaces in `specs/024-qr-menu-table-ordering/plan.md`.
+- [x] T003 [P] Inspect `docs/pospay/LOCK_ORDER.md`, `src/lib/pos/open-table-bills.ts`, `src/lib/pos/restaurant-bill.ts`, `src/lib/pos/offline/orders.ts` and `src/app/api/pos/payment-attempts/route.ts`. Document the complete proposed transaction order before approval implementation.
 - [ ] T004 [P] Inspect `.agents/skills/ui-sdk/SKILL.md`, `node_modules/@ui-sdk/react/docs/llms.txt`, the relevant `core.md` and `rendering.md` sections and applicable `node_modules/next/dist/docs/` guides before UI implementation.
-- [ ] T005 Confirm PM allocation for `drizzle/0189_qr_menu_table_ordering.sql` and the matching `drizzle/meta/_journal.json` position before generating migration artifacts.
+- [ ] T005 Confirm PM allocation for `drizzle/NNNN_qr_menu_table_ordering.sql` and the matching `drizzle/meta/_journal.json` position before generating migration artifacts.
 
-**Checkpoint** — Existing interfaces and migration ownership are known. No commercial dependency is assumed complete without repository evidence.
+**[T001–T003 evidence](integration-boundaries.md)** — Reviewed at `7910d5f23`. The proposed order is in [the plan](plan.md#9-transaction-design-and-lock-order). T004 and T005 remain open. No migration has been allocated to QR.
 
 ## Phase 2 — Foundational persistence, authority and public protection
 
@@ -48,7 +48,7 @@
 ### Implementation
 
 - [ ] T014 Define the tenant-owned QR entities, constraints, composite parent relationships and indexes from plan sections 5.2–5.4 in `src/lib/db/schema.ts`.
-- [ ] T015 Implement `drizzle/0189_qr_menu_table_ordering.sql`, `drizzle/meta/_journal.json` and the corresponding snapshot with forced RLS, restrictive branch policies and applicable storage triggers.
+- [ ] T015 Implement `drizzle/NNNN_qr_menu_table_ordering.sql`, `drizzle/meta/_journal.json` and the corresponding snapshot with forced RLS, restrictive branch policies and applicable storage triggers.
 - [ ] T016 Update migration fixture support in `src/lib/db/test-support/replay-migrations.ts` and `src/lib/db/test-support/replay-pglite.ts`. Update `src/lib/db/recount-storage.ts` and `src/lib/billing/delete-tenant.ts`.
 - [ ] T017 Implement restricted QR public context in `src/lib/db/tenant-context.ts` and `src/lib/restaurant-qr/public-context.ts`. Preserve staff and existing explicit system transaction behavior.
 - [ ] T018 Implement public reference lifecycle and independent guest ownership in `src/lib/restaurant-qr/references.ts` and `src/lib/restaurant-qr/guest.ts`.
@@ -181,7 +181,7 @@
 - [ ] T075 [US5] Implement quotation revisions, component increase detection and explicit guest confirmation in `src/lib/restaurant-qr/quotation.ts` and `src/app/api/public/qr/requests/[reference]/confirm/route.ts`.
 - [ ] T076 [US5] Preserve original and accepted monetary evidence through `src/lib/restaurant-qr/acceptance.ts` and `src/lib/pos/restaurant-bill.ts`.
 - [ ] T077 [US5] Integrate the actual station 5.2 policy, removal and historical pricing functions with `src/lib/restaurant-qr/quotation.ts` and `src/lib/pos/restaurant-bill.ts`.
-- [ ] T078 [US5] Establish reliable protected-attempt association and compatible locking in `src/lib/pos/payment-attempts.ts`, `src/lib/pos/checkout-intent.ts`, `src/lib/pos/terminal-attempt-core.ts` and `src/app/api/pos/payment-attempts/route.ts`. Reuse the integrated station 5.2 association where available.
+- [ ] T078 [US5] Establish reliable protected-attempt association and compatible locking in `src/lib/pos/payment-attempts.ts`, `src/lib/pos/checkout-intent.ts`, `src/lib/pos/terminal-attempt-core.ts` and `src/app/api/pos/payment-attempts/route.ts`. Reuse the station 5.2 association from migration 0185 and verify the accepted order version under lock.
 - [ ] T079 [US5] Integrate approval protection with `src/lib/pos/restaurant-bill-split.ts`, `src/lib/pos/split-terminal.ts`, `src/app/api/restaurant-orders/[id]/split/route.ts` and `src/app/api/sales/route.ts` without creating a QR settlement path.
 - [ ] T080 [US5] Preserve staff-only collection and confirmed receipt presentation in `src/lib/pos/collect-payment-policy.ts`, `src/components/restaurant/OrderSettleDialog.tsx` and `src/components/restaurant/OrderReceipt.tsx`.
 - [ ] T081 [US5] Implement localized reconfirmation, increased amount and accepted amount presentation in `src/app/qr/QrRequestStatus.tsx`, `messages/ar/restaurant.json` and `messages/en/restaurant.json`.
