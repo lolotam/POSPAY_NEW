@@ -2,8 +2,8 @@
 
 **Branch**: `docs/owner-company-branches-specs` (proposed) | **Date**: 2026-12-27 | **Spec**: [036](spec.md)
 **Input**: `specs/036-owner-company-branches/spec.md` and the owner decision record (2026-12-27) inside it.
-**Status**: Phase 1 — plan draft for the cross-family debate. No implementation is authorized. The plan debate, the independent test author assignment and PM integration precede any code (Heavy tier, [docs/delivery-pipeline.md](../../docs/delivery-pipeline.md)).
-**Base of record**: commit `4d9e419c311712199808fca6b221a3ca5fecbfa8`. Every reference below was read at that commit (`git show` / `git ls-tree`); the local worktree was stale and was not used as evidence.
+**Status**: T001–T004 verified on 2026-12-27. The [adjudication record](analysis.md) releases T010–T013 only. All writes, pending history and UI remain gated.
+**Baseline**: implementation baseline `e1abd3478` (pospay/main — same relevant code as the Stage-1/Stage-2 review evidence `b7fbcb639`). Intake references were read at `4d9e419c311712199808fca6b221a3ca5fecbfa8`.
 
 ## Summary
 
@@ -31,12 +31,12 @@ Put the owner's 2026-12-27 money rules in front of the existing billing machine 
 | I Tenant isolation | The two new account-scoped branch endpoints verify owner membership and tenant identity on both sides before any tenant-scoped transaction; all branch work stays inside `withTenantTransaction` with the hierarchy advisory lock; explicit tenant predicates everywhere; two-tenant PGlite tests are tasks, not hopes. |
 | II Money correctness | No new money computation: prices are read from `subscription_plans` / `subscriptions` and rendered as-is; amounts stay scale-3 in `KWD`; the gate refuses *before* any money row is created; no double charging (existing guards unchanged); no automatic new subscription. |
 | III Test-backed delivery | Every gate ships with its refusal test first (fails before the fix); races that PGlite cannot order use `.pg.test.ts` per K2; tests are never weakened; the four gates run in CI. |
-| IV Migration discipline | Zero migration: nothing in `drizzle/` changes; `npm run validate:migrations` proves the chain untouched; no slot claimed during the `0192` window (OD-16). |
+| IV Migration discipline | Zero migration: nothing in `drizzle/` changes; `npm run validate:migrations` proves the chain untouched; no slot claimed after `0192` (OD-16). |
 | V Arabic-first responsive UI | All copy via `messages/ar|en/account.json`; RTL/LTR verified at 390/820/1024/1440; ≥44 px targets; ui-sdk components. |
 | VI Production and secret safety | Docs-only phase writes nothing outside `specs/036-owner-company-branches/`; implementation pushes only to `pospay`; no secrets, no production access. |
 | VII Spec-driven delivery | This plan precedes `/speckit-analyze` and the cross-family debate; implementers never commit; reviewers outside the implementer's family. |
 
-## Verified existing code references (base commit `4d9e419c`)
+## Verified existing code references (intake `4d9e419c3`; adjudication evidence `b7fbcb639`; baseline `e1abd3478`)
 
 Read and cited as evidence — these are the exact surfaces OD-12 enumerates:
 
@@ -64,6 +64,7 @@ Read and cited as evidence — these are the exact surfaces OD-12 enumerates:
 | i18n | `messages/en/account.json` (`newCompany`, `addCompany`), `messages/ar/account.json` (mirror) | Where all new dialog/card strings go. |
 | Imports | `src/app/api/import/*`, vehicle imports, bank-statement import | Verified: none create companies or branches → OD-12's "imports if any" is answered "none"; no gate needed. |
 | Tests (adjacent, to extend not weaken) | `src/app/api/__tests__/d6-yearly-plan-billing.pglite.test.ts`, `billing-gateway.pglite.test.ts`, `src/app/api/account/__tests__/reserved-slug-*.test.ts`, `src/lib/billing/__tests__/lock-order.test.ts`, `plan-expiry.test.ts`, `deposit-expectation.pglite.test.ts`, `wallet-reservations.pglite.test.ts` | The money suites the new gates must not break, and the patterns to follow. |
+| Adjudication evidence (Stage 1/2) | `b7fbcb639:src/app/api/billing/checkout/route.ts:99-193` (connector diagnostics precede pending validation), `b7fbcb639:src/app/api/account/payments/route.ts:125-200` (deposit insert not transactional), `src/lib/branches/http.ts:5-40` (hierarchy conflicts 409 `{ error, reason }`), `drizzle/0041_fix_storage_calculation.sql:13-15` + `src/__tests__/rls-coverage.test.ts:14` (`subscriptions` RLS-exempt; `app_user` SELECT-only per `0138`), `src/lib/billing/__tests__/lock-order.test.ts:41` (`LOCKED_PATHS` list) | The exact defects the adjudication fixes; parity with baseline `e1abd3478` asserted by the PM. |
 
 ## Design
 
@@ -72,13 +73,26 @@ Read and cited as evidence — these are the exact surfaces OD-12 enumerates:
 Define once, in a small module under `src/lib/billing/` (name proposed: `company-eligibility.ts`), the single predicate both creation paths and the eligibility endpoint share:
 
 ```
-ownedCompanies(accountId)       → memberships isOwner && isActive, joined to subscriptions
+ownedCompanies(accountId)       → memberships isOwner && isActive only (D-04: invitations never
+                                  count as ownership), LEFT JOIN subscriptions — a missing
+                                  subscription row or an unreadable plan/currency fails the whole
+                                  answer closed (P0-6)
 unpaidTrialExists(accountId)    → any owned company with subscription.isPaid === false
-mayStartCompany(account, ...)   → false with reason when superadmin (existing refusal preserved),
-                                  or unpaidTrialExists, else true
-currentCosts(accountId)         → per owned company: { amount, currency, source } where source is
-                                  'subscription_snapshot' (isPaid, read subscribedPriceYearly) or
-                                  'plan_price'; plus next company: getCurrentPlanPrice()
+mayStartCompany(account)        → false with reason: superadmin (existing refusal preserved),
+                                  subscription_unresolved (fail closed), upgrade_required when
+                                  unpaidTrialExists; otherwise true. The Flow A / Flow B routing
+                                  decision runs inside the same accounts-locked transaction (P0-6).
+nextCompanyFlow(account)        → 'trial' when no owned company and accounts.trialUsedAt is null;
+                                  'credit' when no owned company, trialUsedAt is set and a usable deletion credit
+                                  exists; 'paid' otherwise (EC-2); null when blocked. Trial/credit
+                                  anti-abuse is untouched: one trial per account, credits only
+                                  spent when they exist, never minted (D-04).
+currentCosts(accountId)         → per owned company: literal historical snapshot
+                                  (historicalPaidAmount / historicalCurrency, null when
+                                  subscribedPriceYearly is null — never fabricated) and, only when
+                                  !isPaid, upgradeQuote from getCurrentPlanPrice(); plus
+                                  nextCompanyCost { amount, currency, planVersion } (null when
+                                  unresolved). Informational only — never payment instructions (D-05).
 ```
 
 - The predicate runs **inside** the transactional gate of each write path (D4), never as a trusted pre-check alone.
@@ -88,13 +102,13 @@ currentCosts(accountId)         → per owned company: { amount, currency, sourc
 
 | Path | Change | Behavior when gated |
 | --- | --- | --- |
-| `POST /api/account/companies` (Flow B entry) | Wrap Flow B in a transaction that locks `accounts` `FOR UPDATE` first, then evaluates the predicate; refuse `403 COMPANY_UPGRADE_REQUIRED` before the pending insert. Flow A keeps its existing transaction and checks (trial-used + credit semantics untouched). | No `pending_companies` row, no credit consumption, 403 + code. |
-| `POST /api/account/pending-companies` | Same transactional gate before the insert; cap 5 and 7-day expiry unchanged. | No row, 403 + code. |
-| `POST /api/billing/checkout` (pendingCompanyId target) | Predicate check after target ownership validation and before `guardPendingCheckout` (mirrors the reserved-slug refusal position). `subscriptionId` targets are never gated (A-3). | No `gateway_transactions` row, no provider call, 403 + code. |
-| `POST /api/account/payments` (pendingCompanyId target) | Predicate check before the deposit insert (mirrors the reserved-slug refusal). `subscriptionId` targets never gated. | No `payment_deposits` row, 403 + code. |
-| `GET /api/account/companies/eligibility` (new) | Read-only; returns gate state + `currentCosts` (D1). Shapes per [contracts/api.md](contracts/api.md). | Always answerable; never throws for gate reasons. |
-| `src/lib/branches/service.ts` → `checkBranchAllowance` | Replace the stub body: inside the tenant transaction (callers already hold `lockHierarchy`), read the tenant's subscription `isPaid`; unpaid → `HierarchyConflictError('BRANCH_UPGRADE_REQUIRED', …)` after counting active branches; paid → uncapped; unreadable → `SUBSCRIPTION_UNRESOLVED` (fail closed). | 403 + stable code from both branch surfaces; no branch row. |
-| `GET/POST /api/account/companies/[id]/branches` (new) | Account-scoped read/create for the `/account` cards (pattern precedent: `[id]/admins`, `[id]/switch`): verify owner membership + tenant identity, tenant not locked, then `withTenantTransaction` → `lockHierarchy` → allowance → write. GET returns branches + `allowance` state. | Same codes as `POST /api/branches`; no scope widening (OD-10/OD-11). |
+| `POST /api/account/companies` (Flow B entry) | Unify the Flow A / Flow B routing decision in one transaction that locks `accounts` `FOR UPDATE` first (P0-6): membership checks gain `isOwner = true` (invitations never block or confer eligibility), the gate evaluates inside, refuse `403 COMPANY_UPGRADE_REQUIRED` before the pending insert; `403 SUBSCRIPTION_UNRESOLVED` when an owned company has no subscription row or the plan read fails. Flow A's existing checks (trial-used + credit semantics) are preserved unchanged inside that transaction. | No `pending_companies` row, no credit consumption, 403 + code. |
+| `POST /api/account/pending-companies` | Same account-locked gate before the insert; cap 5 and 7-day expiry unchanged. | No row, 403 + code. |
+| `POST /api/billing/checkout` (pendingCompanyId target) | Move pending-target ownership validation **before** connector resolution (P0-1). With no open/unapplied money on the target: gate (`403`) + quote check (`409 PRICE_CHANGED` via optional `confirmedAmount`/`confirmedCurrency`) fire **before** `resolvePlatformGatewayWithDiagnostics()`. With open/unapplied money: `guardPendingCheckout` recovery runs first and a `beforeCreate(tx)` gate inside the two locked creation branches (Tx1/Tx2), after the settlement re-check and before `cancelSupersededCheckouts`/`insert`, gates only new commitments. Refuse `400 PENDING_COMPANY_EXPIRED` for new payments on expired pendings, after recovery. `subscriptionId` targets are never gated (A-3). | No new `gateway_transactions` row for gated accounts; recovery of provider-taken money never blocked; gated + broken connector → 403, never 503 (EC-10). |
+| `POST /api/account/payments` (pendingCompanyId target) | Pending-target deposits in one transaction locked `accounts FOR UPDATE → pending_companies FOR UPDATE → gateway_transactions → payment_deposits`: gate + status + expiry + quote revalidated under the lock, `409` refusal on an open/unapplied gateway row or an existing pending deposit, insert + pending update in the same transaction (P0-2). `400 PENDING_COMPANY_EXPIRED` for expired pendings after recovery. `subscriptionId` targets never gated; `matchAcceptableYearlyAmount` window preserved. | At most one funding artifact per pending company under concurrency; no `payment_deposits` row for gated or expired targets. |
+| `GET /api/account/companies/eligibility` (new) | Read-only; returns gate state + split costs (historical literal / upgradeQuote / nextCompanyCost+planVersion) + `nextCompanyFlow`, fail-closed on missing subscription rows (D1). Shapes per [contracts/api.md](contracts/api.md). | Always answerable; never throws for gate reasons. |
+| `src/lib/branches/service.ts` → `checkBranchAllowance` | Replace the stub body: inside the tenant transaction (callers already hold `lockHierarchy`), read the tenant's subscription with a mandatory explicit `eq(subscriptions.tenantId, tenantId)` (`subscriptions` has no RLS — migration `0041`; the predicate and the two-tenant tests are the isolation wall, P1-3); unpaid → a dedicated `BranchAllowanceError('BRANCH_UPGRADE_REQUIRED')` after counting active branches; paid → uncapped; unreadable/missing → `SUBSCRIPTION_UNRESOLVED` (fail closed). | Map the allowance error in `src/lib/branches/http.ts` before generic conflicts to HTTP 403 with `{ error, code, reason: code }` on both surfaces. Keep existing hierarchy conflicts at 409. No branch row. |
+| `GET/POST /api/account/companies/[id]/branches` (new) | Account-scoped read/create for the `/account` cards (pattern precedent: `[id]/admins`, `[id]/switch`): verify owner membership with a unified `404`, build the session context from the owner's `users.id` (`loadScopeOfPerson` grants `COMPANY_SCOPE` — no `systemTenant`, no ESLint allowlist change), then `withTenantTransaction` → `lockHierarchy` → re-check `tenants.status !== 'locked'` **inside** the transaction (P1-1) → allowance → write. GET returns branches + active `activities`/`defaultActivityId` + `allowance` state; POST accepts `activityId` optionally (default activity) and broadcasts `logAndBroadcast(..., { userId })` + `broadcastAccountChange(...)`. | Same codes as `POST /api/branches`; no scope widening (OD-10/OD-11). |
 | Webhook, return, sys-control, cron and activation | **Unchanged** (verified paths above). The only money-path touch is the two pre-money gate refusals on checkout/deposit entry. | Existing idempotency/recovery behavior intact. |
 
 ### D3. Branch allowance semantics (OD-1, OD-6, OD-7)
@@ -108,8 +122,8 @@ currentCosts(accountId)         → per owned company: { amount, currency, sourc
 
 - Company/pending creation gates: `SELECT … FROM accounts WHERE id = … FOR UPDATE` is the first lock of the transaction (first in `BILLING_LOCK_ORDER`); predicate reads join `subscriptions` after it. Two simultaneous creations serialize on the account row; the loser re-evaluates against committed state (US6-1, US6-2).
 - Online checkout: preflight the owned target before provider I/O, then recheck under the account lock in both order-creation branches of the checkout guard, before locking later billing rows. Do not interrupt settlement of an existing order. Manual payment currently inserts directly. For pending targets add a transaction, lock the account first, then revalidate eligibility, quote and ownership before the deposit insert. Never hold database locks across provider calls.
-- Branch allowance: the hierarchy advisory lock (transaction-scoped, per tenant) is already taken FIRST by every caller (`lockHierarchy` before eligibility reads — verified in `POST /api/branches` and to be reproduced in the new account-scoped POST).
-- Respect BILLING_LOCK_ORDER and pre-existing writer order. Test against real renewal, expiry and activation paths before asserting compatibility. For branch writes serialize subscription checks against concurrent plan changes and recheck eligibility in the write transaction.
+- Branch allowance: the hierarchy advisory lock (transaction-scoped, per tenant) serializes **branch writers among themselves only** — no billing, cron or admin writer takes `lockHierarchy`. The `isPaid` decision is therefore serialized against plan changes by the account row, not by the advisory lock: every writer that sets `isPaid` (webhook apply, sys-control payment approval, `activateCompanyFromPending`, Flow A) locks `accounts FOR UPDATE` first (verified set), the cron and admin subscription paths never write `isPaid`, and `isPaid` is monotonic `false → true` — so a branch write racing an upgrade can only observe the older state and fail closed with a temporary 403, never a torn grant. The `tenants.status` lock re-check runs inside the write transaction (P1-1).
+- Respect BILLING_LOCK_ORDER and pre-existing writer order; add `pending-companies/route.ts` and `payments/route.ts` to `LOCKED_PATHS` in `src/lib/billing/__tests__/lock-order.test.ts` (P1-1). Test against real renewal, expiry and activation paths before asserting compatibility. For branch writes serialize subscription checks against concurrent plan changes and recheck eligibility in the write transaction.
 - Test lock ordering with two real PostgreSQL sessions. An unlocked check or a source-text assertion alone cannot establish serialization.
 
 ### D5. `/account` presentation (OD-8, OD-9, OD-13, OD-15)
@@ -117,7 +131,7 @@ currentCosts(accountId)         → per owned company: { amount, currency, sourc
 - Company cards first: reuse the existing `GET /api/account/companies` payload (shape unchanged — `src/app/account/sites/page.tsx` and others consume it); cards are clickable and expand to that company's branch cards fed by `GET /api/account/companies/[id]/branches` (owner memberships only, D-06).
 - "Add Company" affordances (all four verified link sites in `src/app/account/page.tsx`) become eligibility-checking buttons: allowed → navigate to `/account/companies/new`; gated → open the localized upgrade dialog (FR-006) before navigation, before any form field, before any write request.
 - The dialog renders both separate annual prices and the current target from the eligibility endpoint (FR-007); its primary CTA routes to the first company's subscription page (`/account/subscription/[tenantId]`) for the upgrade; it never POSTs anything.
-- Add an explicit owner-scoped history mode to GET /api/account/pending-companies for US5. Preserve the default active-only response used by existing consumers. The server classifies expiry, excludes approved requests, returns only safe display fields and never exposes another account’s data. Block only new payments where D-02 applies. In-flight transactions keep reconciliation actions.
+- Add an explicit owner-scoped history mode to GET /api/account/pending-companies for US5 (schema in [contracts/api.md](contracts/api.md), backend task T014). Preserve the default active-only response used by existing consumers. The server classifies expiry, merges the latest linked gateway/deposit state into `reconciliationState` (`none|in_flight|needs_review|pending_deposit`) with `recheckOrderRef` for in-flight money, excludes approved requests, returns only safe display fields and never exposes another account's data. Block only new payments where D-02 applies, and refuse any new payment on an expired pending with `400 PENDING_COMPANY_EXPIRED` — expiry is never extended, nothing auto-settled, no additional charge. In-flight transactions keep reconciliation actions.
 - The form page (`/account/companies/new`) renders the blocked state when deep-linked while gated; its submit target behavior is unchanged when allowed.
 - Branch creation inline on the card and from the dashboard both go through the same service rules (OD-9); the dashboard file's behavior is unchanged except that its refusal now surfaces the localized upgrade dialog for `BRANCH_UPGRADE_REQUIRED` (OD-7).
 - All strings in `messages/ar/account.json` + `messages/en/account.json`; ui-sdk components; responsive at the four widths.
@@ -144,28 +158,30 @@ Sliced so each slice is independently mergeable, testable and revertible, and so
 
 Feature flag: none. The gates are small, pure and transactional; a flag would add a second code path to every money decision — rejected per "no option without a present-day caller" (constitution VII). Reversal is by revert (recovery below).
 
+**Merge order vs deploy unit (P1-4)**: S1→S2→S3→S4→S5→S6 is the merge order on the feature branch. The production deploy unit is different: **S1 is deployable alone** (pure additive read). **S2+S3+S4+S5 deploy as one unit** — a write gate deployed without its dialog (or S4 without S5) would surface raw 403/409 codes to users. If the PM must split it, the UI ships handling for the new codes (403 gate dialog, 409 `PRICE_CHANGED` with `currentPrice`, 400 `PENDING_COMPANY_EXPIRED`, 403 `BRANCH_UPGRADE_REQUIRED`) **before** the gates activate.
+
 ## Recovery / Rollback Plan
 
 - **Schema**: nothing to roll back — zero migration (SC-6 proves the chain). Any future migration this feature might later need is a separate station with a PM-assigned number (OD-16: none claimed now).
-- **Code revert**: each slice is 1–3 files plus tests; `git revert` of the slice's merge restores prior behavior with no data consequence (the gate only *refuses writes*; it never mutates or backfills). Revert order does not matter across slices except S5 after S1 (S5 renders what S1 answers; reverting S1 alone would make the dialog show unknown state → revert S5 with S1).
+- **Code revert**: each slice is 1–3 files plus tests; `git revert` of the slice's merge restores prior behavior with no data consequence (the gate only *refuses writes*; it never mutates or backfills). Revert coupling (P1-4): S5 depends on S1 (dialog payload), S3 (`PRICE_CHANGED`/`PENDING_COMPANY_EXPIRED` handling) and S4 (branch endpoints + history read) — reverting S1, S3 or S4 for production requires reverting S5 with or before them; inside the single S2–S5 deploy unit they revert together. S1 reverts alone safely only while the UI consumes no gated state. Post-deploy/post-rollback smoke checklist: eligibility answers for trial/paid/unresolved accounts; gated dialog renders in ar/en; one checkout + one deposit on a paid account's pending; branch create on a paid company; history page renders with accurate states.
 - **Stuck states after deploy** (all recoverable without data loss):
   - *Owner blocked but should not be* (e.g., a subscription that is paid but the gate misreads it): the gate reads `isPaid` only; the fix is data or code revert — the refused writes created nothing, so retrying after fix is clean.
   - *Historical pending requests*: never mutated by the gate; on revert they behave exactly as before.
-  - *Mid-flight payments at deploy time*: unaffected — the gate sits before checkout/deposit creation; an in-progress order continues under the unchanged guard/webhook/activation machinery.
+  - *Mid-flight payments at deploy time*: unaffected — the gate never precedes the guard's recovery of an open order (P0-1); an in-progress order continues under the unchanged guard/webhook/activation machinery.
   - *Branches created just before deploy under the uncapped stub*: left as-is; no data fix removes branches. A trial company that ends up with >1 branch because of the deploy window is an accepted pre-existing state (recorded in the PR), not auto-cleaned.
 - **Operational recovery hooks preserved**: sys-control review/settle paths, return-path re-check and the webhook's settled-row immobility remain the recovery surfaces for any money question (OD-12, unchanged).
 
 ## Compatibility
 
 - **PR #524 (`owner-ui-register-settings`)**: touches register/settings UI in parallel. This plan's UI work is confined to `/account` surfaces listed in D5 and adds no register/settings files; if the debate or diff review finds overlap, the PM sequences the merges and this plan re-bases — escalated before code, not after (FR-018).
-- **`0192` migration window**: zero-migration design; no `drizzle/` change and no slot claim; `npm run validate:migrations` must stay green with the in-flight chain.
+- **Deployed migration `0192`**: zero-migration design; no `drizzle/` change and no slot claim; `npm run validate:migrations` must stay green on the deployed chain.
 - **Existing consumers**: `GET /api/account/companies` response shape unchanged (sites page and overview depend on it); the eligibility read is a new endpoint, not a shape change. `GET /api/branches` and `POST /api/branches` contracts unchanged except the new refusal code path on POST.
 
 ## Risks
 
 | # | Risk | Mitigation |
 | --- | --- | --- |
-| R-1 | `subscriptions` readability inside the tenant-scoped transaction of `checkBranchAllowance` (RLS scoping of billing tables differs per table). | Task T021 verifies the read under `withTenantTransaction` first; if unreadable there, the allowance reads via the documented privileged reader inside the same transaction without breaking the lock order — decided at plan debate, before code. |
+| R-1 | `subscriptions` readability inside the tenant transaction of `checkBranchAllowance`. **Resolved at adjudication (P1-3)**: migration `0041` disabled RLS on `subscriptions` (`ALTER TABLE subscriptions DISABLE ROW LEVEL SECURITY`; policy dropped), `src/__tests__/rls-coverage.test.ts:14` lists it exempt, and `app_user` retains `SELECT` only per `0138`. The allowance reads `subscriptions` directly inside `withTenantTransaction` with a mandatory `eq(subscriptions.tenantId, tenantId)` predicate and fails closed on zero rows — no privileged fallback, no privilege widening, no RLS change. | Two-tenant PGlite probe with `app_user` (T021). |
 | R-2 | Race between webhook-applied upgrade and second-company creation produces a refused request the owner just saw pass in the UI. | Acceptable and specified (EC-6): the server recomputes at submit; the UI re-fetches eligibility on dialog action. |
 | R-3 | Grandfathered multi-company accounts behave unexpectedly (e.g., one trial + one paid via older flows). | The gate is per-owned-company on `isPaid` (not "the first company" specifically); tests include the mixed portfolio fixture (EC-4). |
 | R-4 | Dialog shown twice (card + form) feels redundant. | Specified deliberately (FR-006): the form page must render the same blocked state for deep links; the dialog is one component reused. |
