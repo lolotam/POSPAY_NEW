@@ -10,7 +10,7 @@ import {
   PERMISSION_MODULE,
   requireFreshPermission,
 } from '@/lib/auth/require-fresh-permission'
-import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { allowedOrderTypesFor } from '@/lib/pos/restaurant-order-type-policy'
 import { customRoles, moduleAccess, tenants, users } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -368,11 +368,12 @@ async function freshEffectiveRole(
  * at the instant of the transaction — never from the session or a cache.
  *
  * The entry actions (`settle`, `cancelSubmitted`) stand on `takeOrders`: the
- * delivery order type of the effective role is composed with the same
- * order-type authority the screens read (`canTakeOrderType`), so a waiter
- * without the delivery type answers `ORDER_TYPE_NOT_ALLOWED` and a chef
- * outside the Q1 boundary answers `PLATFORM_ORDER_FORBIDDEN`, whatever a
- * company granted them.
+ * delivery order type of the FRESH effective role is composed with the fresh
+ * grant (`allowedOrderTypesFor(decision.role, true)`), so a waiter without
+ * the delivery type answers `ORDER_TYPE_NOT_ALLOWED`, a stale waiter→cashier
+ * role change is honored from the database, and a chef outside the Q1
+ * boundary answers `PLATFORM_ORDER_FORBIDDEN`, whatever a company granted
+ * them or the cached session still claims.
  */
 export async function freshDeliveryPlatformAuthority(
   tx: TenantDb,
@@ -431,10 +432,12 @@ export async function freshDeliveryPlatformAuthority(
   if (action === 'configure' && decision.customRoleId) {
     return refused(action, 'PLATFORM_SETTINGS_FORBIDDEN')
   }
-  // The delivery entry of the effective role: the same order-type authority
-  // the screens read, composed over the permission the helper just verified.
+  // The delivery entry of the effective role: composed over the FRESH role
+  // the helper just verified from the database — never over the cached
+  // session order rights, so a stale waiter→cashier role change is honored
+  // and an opposite revocation stays refused (023 R5 finding 4).
   if (action === 'takeOrders'
-    && !canTakeOrderType(session as PlatformEffectiveRoleSession, 'delivery')) {
+    && !allowedOrderTypesFor(decision.role, true).includes('delivery')) {
     return refused(action, 'ORDER_TYPE_NOT_ALLOWED')
   }
   return { kind: 'granted', action, role: decision.role, customRoleId: decision.customRoleId }

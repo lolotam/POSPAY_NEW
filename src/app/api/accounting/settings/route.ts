@@ -81,7 +81,26 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    // 023 T023 (AC-003, R5 finding 1): a caller without `manageAccounting` —
+    // a `system_manager` holding `manageSettings`, a cashier, chef, waiter or
+    // a revoked manager — is denied BEFORE the body is parsed and can never
+    // mutate the settings or the audit. For a restaurant session the blanket
+    // 403 keeps the generic permission error and carries the platform code:
+    // a mapping attempt cannot be told apart from an unrelated settings
+    // write without a payload peek. A non-restaurant session, an unreadable
+    // permission state (503) and every other status keep the helper's
+    // answer untouched.
     const permError = requirePermission(session, 'manageAccounting')
+    if (
+      permError
+      && permError.status === 403
+      && session.user.businessType === 'restaurant'
+    ) {
+      return NextResponse.json(
+        { error: 'Insufficient permissions', code: 'PLATFORM_SETTINGS_FORBIDDEN' },
+        { status: 403 },
+      )
+    }
     if (permError) return permError
 
     const tenantId = session.user.tenantId

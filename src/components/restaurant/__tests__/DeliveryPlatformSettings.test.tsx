@@ -266,6 +266,39 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response
 }
 
+function refreshedCatalogue() {
+  return {
+    ...CATALOGUE,
+    platforms: [
+      {
+        ...TALABAT,
+        revision: 2,
+        branches: [
+          { ...TALABAT.branches[0], revision: 2, commissionPercent: '27.00' },
+          TALABAT.branches[1],
+        ],
+      },
+      DELIVEROO,
+    ],
+  }
+}
+
+function responseWithDeferredJson(
+  status: number,
+  body: Promise<unknown>,
+  onJson: () => void = () => {},
+): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(),
+    json: () => {
+      onJson()
+      return body
+    },
+  } as Response
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((res) => {
@@ -637,6 +670,293 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
       name: 'Talabat Main Branch commission percent',
     })
     await waitFor(() => expect(updated).toHaveValue('27.00'))
+  })
+
+  it('drops a stale save response that resolves its JSON after revocation and a newer reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const staleBody = deferred<Record<string, unknown>>()
+    let markJsonStarted!: () => void
+    const jsonStarted = new Promise<void>((resolve) => {
+      markJsonStarted = resolve
+    })
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return responseWithDeferredJson(200, staleBody.promise, markJsonStarted)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    const view = renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(initial, { target: { value: '99.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    await act(async () => {
+      await jsonStarted
+    })
+
+    mockAccess = NO_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    expect(screen.queryByDisplayValue('99.00')).toBeNull()
+
+    mockAccess = FULL_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    const reloaded = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    await waitFor(() => expect(reloaded).toHaveValue('27.00'))
+
+    await act(async () => {
+      staleBody.resolve({
+        ...TALABAT,
+        revision: 2,
+        branches: [
+          { ...TALABAT.branches[0], revision: 2, commissionPercent: '88.00' },
+          TALABAT.branches[1],
+        ],
+      })
+      await Promise.resolve()
+    })
+    const current = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(current).toHaveValue('27.00')
+    expect(screen.queryByDisplayValue('88.00')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+  })
+
+  it('drops a stale create response that resolves its JSON after revocation and a newer reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const createdBody = deferred<Record<string, unknown>>()
+    let markJsonStarted!: () => void
+    const jsonStarted = new Promise<void>((resolve) => {
+      markJsonStarted = resolve
+    })
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms' && init?.method === 'POST') {
+        return responseWithDeferredJson(201, createdBody.promise, markJsonStarted)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    const view = renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const createInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((element) => (element as HTMLInputElement).value === '')
+    expect(createInput).toBeTruthy()
+    fireEvent.input(createInput!, { target: { value: 'Careem' } })
+    await user.click(screen.getByRole('button', { name: 'Add platform' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+    )).toBe(true))
+    await act(async () => {
+      await jsonStarted
+    })
+
+    mockAccess = NO_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    expect(screen.queryByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toBeNull()
+
+    mockAccess = FULL_ACCESS
+    view.rerender(<DeliveryPlatformSettings />)
+    const reloaded = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    await waitFor(() => expect(reloaded).toHaveValue('27.00'))
+
+    await act(async () => {
+      createdBody.resolve({
+        id: 'platform-careem',
+        name: 'Careem',
+        active: true,
+        revision: 1,
+        branches: [],
+      })
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('button', { name: 'Save Careem' })).toBeNull()
+    expect(screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toHaveValue('27.00')
+  })
+
+  it('keeps unsaved edits and conflict locks across a disconnected background poll', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    let gets = 0
+    const refreshed = refreshedCatalogue()
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshed)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return jsonResponse({ error: 'Stale revision', code: 'CONFLICT' }, 409)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(initial, { target: { value: '99.00' } })
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'poll', fresh: false, since: Date.now() })
+    })
+    const afterPoll = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(afterPoll).toHaveValue('99.00')
+    expect(screen.queryByDisplayValue('27.00')).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      true,
+      expect.any(String),
+    ))
+
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed|conflict|another user/i)
+    await waitFor(() => expect(screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toBeDisabled())
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'poll', fresh: false, since: Date.now() })
+    })
+    const conflicted = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(conflicted).toHaveValue('99.00')
+    expect(conflicted).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Reload/i })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/changed|conflict|another user/i)
+    expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(true, expect.any(String))
+  })
+
+  it('protects edits made after a background poll started', async () => {
+    mockAccess = FULL_ACCESS
+    const pollResponse = deferred<Response>()
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        if (gets === 1) return jsonResponse(CATALOGUE)
+        if (gets === 2) return pollResponse.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(initial).toHaveValue('20.00')
+
+    await act(async () => {
+      void mockRealtime.refresh?.({ source: 'poll', fresh: false, since: Date.now() })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const editing = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(editing, { target: { value: '99.00' } })
+
+    await act(async () => {
+      pollResponse.resolve(jsonResponse(refreshedCatalogue()))
+      await Promise.resolve()
+    })
+    const kept = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(kept).toHaveValue('99.00')
+    expect(screen.queryByDisplayValue('27.00')).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      true,
+      expect.any(String),
+    ))
+  })
+
+  it('purges unsaved commercial edits on manual and forced refresh and fails closed', async () => {
+    mockAccess = FULL_ACCESS
+    const manualResponse = deferred<Response>()
+    const eventResponse = deferred<Response>()
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        if (gets === 1) return jsonResponse(CATALOGUE)
+        if (gets === 2) return manualResponse.promise
+        if (gets === 3) return eventResponse.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(initial, { target: { value: '99.00' } })
+
+    await act(async () => {
+      void mockRealtime.refresh?.({ source: 'manual', fresh: true, since: Date.now() })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(screen.queryByDisplayValue('99.00')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+    await waitFor(() => expect(mockUnsavedChangesWarning).toHaveBeenLastCalledWith(
+      false,
+      expect.any(String),
+    ))
+
+    await act(async () => {
+      manualResponse.resolve(jsonResponse(refreshedCatalogue()))
+      await Promise.resolve()
+    })
+    const refreshed = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(refreshed).toHaveValue('27.00')
+
+    fireEvent.input(refreshed, { target: { value: '88.00' } })
+    await act(async () => {
+      void mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(screen.queryByDisplayValue('88.00')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
+
+    await act(async () => {
+      eventResponse.resolve(jsonResponse({ error: 'unavailable' }, 500))
+      await Promise.resolve()
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed|unavailable/i)
+    expect(screen.queryByDisplayValue('88.00')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /commission percent/i })).toBeNull()
   })
 
   it('disables a branch through the switch and saves the disabled state', async () => {
@@ -1100,6 +1420,9 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     })
     await waitFor(() => expect(refreshedInput).toHaveValue('22.00'))
     expect(refreshedInput).not.toBeDisabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Reload/i })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
     expect(getCalls).toBe(2)
     expect(putBodies(fetchMock)).toHaveLength(1)
   })
@@ -1235,6 +1558,225 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     await user.click(chooser)
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(putBodies(fetchMock)).toHaveLength(1)
+  })
+
+  it('ignores a stale save response and protects a newer saving flag after a newer reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const stalePut = deferred<Response>()
+    const newerPut = deferred<Response>()
+    let puts = 0
+    let gets = 0
+    const refreshed = refreshedCatalogue()
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshed)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        puts += 1
+        return puts === 1 ? stalePut.promise : newerPut.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(initial, { target: { value: '99.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    await waitFor(() => expect(puts).toBe(1))
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeDisabled()
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    const reloaded = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(reloaded).toHaveValue('27.00')
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+
+    fireEvent.input(reloaded, { target: { value: '28.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    await waitFor(() => expect(puts).toBe(2))
+    expect(putBodies(fetchMock)).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeDisabled()
+
+    await act(async () => {
+      stalePut.resolve(jsonResponse({
+        ...TALABAT,
+        revision: 2,
+        branches: [
+          { ...TALABAT.branches[0], revision: 2, commissionPercent: '88.00' },
+          TALABAT.branches[1],
+        ],
+      }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toHaveValue('28.00')
+    expect(screen.queryByDisplayValue('88.00')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeDisabled()
+
+    await act(async () => {
+      newerPut.resolve(jsonResponse({
+        ...TALABAT,
+        revision: 3,
+        branches: [
+          { ...TALABAT.branches[0], revision: 3, commissionPercent: '28.00' },
+          TALABAT.branches[1],
+        ],
+      }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled())
+    expect(screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })).toHaveValue('28.00')
+  })
+
+  it('does not apply a stale conflict body that resolves after a newer reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const conflictBody = deferred<Record<string, unknown>>()
+    let markJsonStarted!: () => void
+    const jsonStarted = new Promise<void>((resolve) => {
+      markJsonStarted = resolve
+    })
+    let gets = 0
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        return responseWithDeferredJson(409, conflictBody.promise, markJsonStarted)
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    const initial = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    fireEvent.input(initial, { target: { value: '99.00' } })
+    await user.click(screen.getByRole('button', { name: 'Save Talabat' }))
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
+    await act(async () => {
+      await jsonStarted
+    })
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    const reloaded = await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(reloaded).toHaveValue('27.00')
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+
+    await act(async () => {
+      conflictBody.resolve({ error: 'Stale revision', code: 'CONFLICT' })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const current = screen.getByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    expect(current).toHaveValue('27.00')
+    expect(current).not.toBeDisabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Reload/i })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Talabat' })).toBeEnabled()
+  })
+
+  it('ignores a stale create error and protects a newer creating flag after a newer reload', async () => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const staleErrorBody = deferred<Record<string, unknown>>()
+    const newerCreate = deferred<Response>()
+    let markJsonStarted!: () => void
+    const jsonStarted = new Promise<void>((resolve) => {
+      markJsonStarted = resolve
+    })
+    let gets = 0
+    let posts = 0
+    mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        gets += 1
+        return jsonResponse(gets === 1 ? CATALOGUE : refreshedCatalogue())
+      }
+      if (url === '/api/restaurant/delivery-platforms' && init?.method === 'POST') {
+        posts += 1
+        if (posts === 1) {
+          return responseWithDeferredJson(500, staleErrorBody.promise, markJsonStarted)
+        }
+        return newerCreate.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const createInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((element) => (element as HTMLInputElement).value === '')
+    expect(createInput).toBeTruthy()
+    fireEvent.input(createInput!, { target: { value: 'Careem' } })
+    const addButton = screen.getByRole('button', { name: 'Add platform' })
+    await user.click(addButton)
+    await waitFor(() => expect(posts).toBe(1))
+    await act(async () => {
+      await jsonStarted
+    })
+    expect(addButton).toBeDisabled()
+
+    await act(async () => {
+      await mockRealtime.refresh?.({ source: 'event', fresh: true, since: Date.now() })
+    })
+    await screen.findByRole('textbox', {
+      name: 'Talabat Main Branch commission percent',
+    })
+    const reloadedCreateInput = screen.getAllByRole('textbox', { name: 'Platform name' })
+      .find((element) => {
+        const value = (element as HTMLInputElement).value
+        return value === '' || value === 'Careem'
+      })
+    expect(reloadedCreateInput).toBeTruthy()
+    fireEvent.input(reloadedCreateInput!, { target: { value: 'Second' } })
+    expect(screen.getByRole('button', { name: 'Add platform' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Add platform' }))
+    await waitFor(() => expect(posts).toBe(2))
+    expect(screen.getByRole('button', { name: 'Add platform' })).toBeDisabled()
+
+    await act(async () => {
+      staleErrorBody.resolve({ error: 'Plate rejected' })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save Careem' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add platform' })).toBeDisabled()
+
+    await act(async () => {
+      newerCreate.resolve(jsonResponse({
+        id: 'platform-second',
+        name: 'Second',
+        active: true,
+        revision: 1,
+        branches: [],
+      }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(await screen.findByRole('button', { name: 'Save Second' })).toBeInTheDocument()
   })
 
   it('shows loading and failed reads without stale commercial values', async () => {

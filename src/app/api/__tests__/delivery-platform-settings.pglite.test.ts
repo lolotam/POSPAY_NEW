@@ -410,6 +410,7 @@ describe('delivery platform owner settings routes (T014)', () => {
     actAsOwnerA()
     const listA = await listPlatforms()
     expect(listA.status).toBe(200)
+    expect(listA.headers.get('cache-control')).toBe('private, no-store')
     const bodyA = await listA.json()
 
     expect(bodyA.branches.map((branch: { id: string }) => branch.id)).toEqual(
@@ -446,6 +447,7 @@ describe('delivery platform owner settings routes (T014)', () => {
     actAs(f.b.tenantId, f.b.slug, f.b.roles.owner)
     const listB = await listPlatforms()
     expect(listB.status).toBe(200)
+    expect(listB.headers.get('cache-control')).toBe('private, no-store')
     const bodyB = await listB.json()
     expect(bodyB.platforms.map((platform: { id: string }) => platform.id))
       .toEqual([catalog.platforms.bTalabat.id])
@@ -1775,6 +1777,79 @@ describe('delivery platform owner settings routes (T014)', () => {
     expect(await clearingAccountId(f.a.tenantId)).toBe(clearingBefore)
     expect((await auditRows(f.a.tenantId, f.a.accountingSettingsId))
       .filter((row) => row.entity_type === 'accounting_settings')).toHaveLength(4)
+  })
+
+  it('denies roles missing manageAccounting before parsing a restaurant clearing PUT without mutation', async () => {
+    const setRoleOverride = async (role: string, permission: string, granted: boolean) => {
+      await pg.query(
+        'delete from role_permission_overrides where tenant_id=$1 and role=$2::user_role and permission_key=$3',
+        [f.a.tenantId, role, permission],
+      )
+      await pg.query(
+        `insert into role_permission_overrides (tenant_id, role, permission_key, is_granted)
+         values ($1, $2::user_role, $3, $4)`,
+        [f.a.tenantId, role, permission, granted],
+      )
+    }
+    for (const role of ['system_manager', 'cashier', 'chef', 'waiter', 'manager']) {
+      await setRoleOverride(role, 'manageSettings', true)
+    }
+    await setRoleOverride('manager', 'manageAccounting', false)
+    await refreshPermissions(f.a.tenantId)
+
+    const initialClearing = await clearingAccountId(f.a.tenantId)
+    const [settingsBefore] = (await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows
+    const auditsBefore = (await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length
+    const actors: Array<[string, FixtureRoleLike]> = [
+      ['system_manager', { id: systemManagerId, role: 'system_manager' }],
+      ['cashier', f.a.roles.cashier],
+      ['chef', f.a.roles.chef],
+      ['waiter', f.a.roles.waiter],
+      ['manager', f.a.roles.manager],
+    ]
+
+    for (const [role, user] of actors) {
+      actAs(f.a.tenantId, f.a.slug, user, { role })
+      const clearingRequest = jsonRequest('/api/accounting/settings', 'PUT', {
+        platformClearingAccountId: f.a.accounts.receivable,
+      })
+      const clearingResponse = await PUTAccountingSettings(clearingRequest)
+      expect(clearingResponse.status).toBe(403)
+      const clearingBody = await clearingResponse.json() as Record<string, unknown>
+      expect(clearingBody).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+      expect(JSON.stringify(clearingBody)).not.toContain(f.a.accounts.receivable)
+      expect(clearingRequest.bodyUsed).toBe(false)
+
+      const ordinaryRequest = jsonRequest('/api/accounting/settings', 'PUT', {
+        autoPostSales: !settingsBefore.auto_post_sales,
+      })
+      const ordinaryResponse = await PUTAccountingSettings(ordinaryRequest)
+      expect(ordinaryResponse.status).toBe(403)
+      expect(ordinaryRequest.bodyUsed).toBe(false)
+    }
+
+    actAs(f.a.tenantId, f.a.slug, { id: systemManagerId, role: 'system_manager' })
+    const malformedRequest = rawJsonRequest(
+      '/api/accounting/settings',
+      'PUT',
+      '{"platformClearingAccountId":',
+    )
+    const malformedResponse = await PUTAccountingSettings(malformedRequest)
+    expect(malformedResponse.status).toBe(403)
+    expect(await malformedResponse.json()).toMatchObject({ code: 'PLATFORM_SETTINGS_FORBIDDEN' })
+    expect(malformedRequest.bodyUsed).toBe(false)
+
+    expect(await clearingAccountId(f.a.tenantId)).toBe(initialClearing)
+    expect((await pg.query<{ auto_post_sales: boolean }>(
+      'select auto_post_sales from accounting_settings where tenant_id=$1',
+      [f.a.tenantId],
+    )).rows).toEqual([{ auto_post_sales: settingsBefore.auto_post_sales }])
+    expect((await auditRows(f.a.tenantId))
+      .filter((row) => row.entity_type === 'accounting_settings').length).toBe(auditsBefore)
   })
 
   it('authorizes a raw platform clearing field before accounting schema validation and locks', async () => {

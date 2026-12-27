@@ -781,6 +781,162 @@ describe('fresh delivery platform authority in real tenant transactions (T015b)'
     }
   })
 
+  it('uses the fresh DB role for takeOrders, available and derived actions despite stale cached order rights', async () => {
+    const waiterSession = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.waiter)
+    const cashierSession = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.cashier)
+
+    await pg.query(
+      `insert into role_permission_overrides (tenant_id, role, permission_key, is_granted)
+       values ($1, 'cashier'::user_role, 'manageRestaurantOrders', true)`,
+      [f.a.tenantId],
+    )
+    try {
+      await pg.query(
+        "update users set role='cashier' where tenant_id=$1 and id=$2",
+        [f.a.tenantId, f.a.roles.waiter.id],
+      )
+      await pg.query(
+        "update users set role='waiter' where tenant_id=$1 and id=$2",
+        [f.a.tenantId, f.a.roles.cashier.id],
+      )
+
+      expect(await fresh(waiterSession, 'takeOrders')).toMatchObject({
+        kind: 'granted',
+        action: 'takeOrders',
+        role: 'cashier',
+      })
+      expect(await fresh(waiterSession, 'settle')).toMatchObject({
+        kind: 'granted',
+        action: 'settle',
+        role: 'cashier',
+      })
+      expect(await fresh(waiterSession, 'cancelSubmitted')).toMatchObject({
+        kind: 'granted',
+        action: 'cancelSubmitted',
+        role: 'cashier',
+      })
+
+      asUser(f.a, f.a.roles.waiter)
+      const available = await availableRequest(f.a1.branchId)
+      expect(available.status).toBe(200)
+      expect(await available.json()).toEqual(expect.arrayContaining([
+        { id: catalog.platforms.aTalabat.id, name: 'Talabat' },
+        { id: catalog.platforms.aDeliveroo.id, name: 'Deliveroo' },
+      ]))
+
+      expect(await fresh(cashierSession, 'takeOrders')).toMatchObject({
+        kind: 'refused',
+        action: 'takeOrders',
+        code: 'ORDER_TYPE_NOT_ALLOWED',
+      })
+      expect(await fresh(cashierSession, 'settle')).toMatchObject({
+        kind: 'refused',
+        action: 'settle',
+        code: 'ORDER_TYPE_NOT_ALLOWED',
+      })
+      expect(await fresh(cashierSession, 'cancelSubmitted')).toMatchObject({
+        kind: 'refused',
+        action: 'cancelSubmitted',
+        code: 'ORDER_TYPE_NOT_ALLOWED',
+      })
+
+      asUser(f.a, f.a.roles.cashier)
+      const revoked = await availableRequest(f.a1.branchId)
+      expect(revoked.status).toBe(403)
+      expect(await revoked.json()).toMatchObject({ code: 'ORDER_TYPE_NOT_ALLOWED' })
+    } finally {
+      await pg.query(
+        "update users set role='waiter' where tenant_id=$1 and id=$2",
+        [f.a.tenantId, f.a.roles.waiter.id],
+      )
+      await pg.query(
+        "update users set role='cashier' where tenant_id=$1 and id=$2",
+        [f.a.tenantId, f.a.roles.cashier.id],
+      )
+      await pg.query(
+        `delete from role_permission_overrides
+          where tenant_id=$1 and role='cashier'::user_role and permission_key='manageRestaurantOrders'`,
+        [f.a.tenantId],
+      )
+    }
+  })
+
+  it('uses a fresh takeRestaurantOrders grant while the cache denies and refuses a stale allowed cache after revocation', async () => {
+    const cashierSession = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.cashier)
+    const managerSession = sessionFor(f.a.tenantId, f.a.slug, f.a.roles.manager)
+
+    await setOverride(f.a.tenantId, 'cashier', 'takeRestaurantOrders', false)
+    await pg.query(
+      `update role_permission_overrides set is_granted=true
+        where tenant_id=$1 and role='cashier'::user_role and permission_key='takeRestaurantOrders'`,
+      [f.a.tenantId],
+    )
+    await pg.query(
+      `insert into role_permission_overrides (tenant_id, role, permission_key, is_granted)
+       values ($1, 'cashier'::user_role, 'manageRestaurantOrders', true)`,
+      [f.a.tenantId],
+    )
+    await pg.query(
+      `insert into role_permission_overrides (tenant_id, role, permission_key, is_granted)
+       values ($1, 'manager'::user_role, 'takeRestaurantOrders', false)`,
+      [f.a.tenantId],
+    )
+    try {
+      expect(await fresh(cashierSession, 'takeOrders')).toMatchObject({
+        kind: 'granted',
+        action: 'takeOrders',
+        role: 'cashier',
+      })
+      expect(await fresh(cashierSession, 'settle')).toMatchObject({
+        kind: 'granted',
+        action: 'settle',
+        role: 'cashier',
+      })
+      expect(await fresh(cashierSession, 'cancelSubmitted')).toMatchObject({
+        kind: 'granted',
+        action: 'cancelSubmitted',
+        role: 'cashier',
+      })
+
+      asUser(f.a, f.a.roles.cashier)
+      const available = await availableRequest(f.a1.branchId)
+      expect(available.status).toBe(200)
+
+      expect(await fresh(managerSession, 'takeOrders')).toMatchObject({
+        kind: 'refused',
+        action: 'takeOrders',
+        code: 'PERMISSION_NOT_HELD',
+      })
+      expect(await fresh(managerSession, 'settle')).toMatchObject({
+        kind: 'refused',
+        action: 'settle',
+        code: 'PERMISSION_NOT_HELD',
+      })
+      expect(await fresh(managerSession, 'cancelSubmitted')).toMatchObject({
+        kind: 'refused',
+        action: 'cancelSubmitted',
+        code: 'PERMISSION_NOT_HELD',
+      })
+
+      asUser(f.a, f.a.roles.manager)
+      const denied = await availableRequest(f.a1.branchId)
+      expect(denied.status).toBe(403)
+      expect(await denied.json()).toMatchObject({ code: 'PERMISSION_NOT_HELD' })
+    } finally {
+      await pg.query(
+        `delete from role_permission_overrides
+          where tenant_id=$1 and role='cashier'::user_role
+            and permission_key in ('takeRestaurantOrders','manageRestaurantOrders')`,
+        [f.a.tenantId],
+      )
+      await pg.query(
+        `delete from role_permission_overrides
+          where tenant_id=$1 and role='manager'::user_role and permission_key='takeRestaurantOrders'`,
+        [f.a.tenantId],
+      )
+    }
+  })
+
   it('maps missing or inactive account memberships and owner-based custom roles to closed authority', async () => {
     const accountId = (await pg.query<{ id: string }>(
       `insert into accounts (email, password_hash, full_name)

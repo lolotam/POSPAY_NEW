@@ -64,11 +64,13 @@ export async function GET(_request?: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     return await withTenant(session, async (db) => {
       await requirePlatformSettingsAuthority(db, session as PlatformAccessSession)
+      // The catalogue carries the commercial terms of every branch: it is
+      // private to the owner session and never cached (R5 finding 5).
       return NextResponse.json(await readDeliveryPlatformCatalogue(
         db,
         session.user.tenantId,
         scopeOf(session),
-      ))
+      ), { headers: { 'Cache-Control': 'private, no-store' } })
     })
   } catch (error) {
     return failure(error)

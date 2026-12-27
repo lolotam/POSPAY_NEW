@@ -16,7 +16,7 @@ import {
 } from '@ui-sdk/react/select'
 import { ChevronDown } from 'lucide-react'
 import { useDeliveryPlatformAccess } from '@/hooks/usePermission'
-import { useRealtimeData, useUnsavedChangesWarning } from '@/hooks'
+import { useRealtimeData, useUnsavedChangesWarning, type RealtimeRefreshContext } from '@/hooks'
 import {
   DeliveryPlatformBranchTable,
   type DeliveryPlatformBranchRow,
@@ -110,8 +110,12 @@ export function DeliveryPlatformSettings() {
   const [savingId, setSavingId] = useState<string | null>(null)
   const [conflictedIds, setConflictedIds] = useState<Set<string>>(new Set())
   const [status, setStatus] = useState<PlatformStatus>(null)
-  /** Guard of the newest catalogue read: a stale response is dropped whole. */
+  // Only explicit reloads and access loss invalidate pending writes.
+  const pollRef = useRef(0)
+  const refreshingRef = useRef(false)
   const loadGenRef = useRef(0)
+  /** True while the surface carries unsaved edits or a locked 409 conflict. */
+  const surfaceDirtyRef = useRef(false)
   /** A pending add row per platform: a branch the platform has no row for yet. */
   const [pendingAdds, setPendingAdds] = useState<Record<string, PendingBranchAdd | null>>({})
   const configureRef = useRef(false)
@@ -134,43 +138,69 @@ export function DeliveryPlatformSettings() {
     }))
     setPendingAdds({})
     setConflictedIds(new Set())
+    // An accepted catalogue is the newest truth: the obsolete 409 alert and
+    // its row lock are cleared with it (R5 finding 2).
+    setStatus(null)
   }, [])
 
-  /** Forces a fresh catalogue read, whatever the mounted state is. */
-  const reload = useCallback(async () => {
-    if (!configureRef.current) return
-    const generation = loadGenRef.current + 1
-    loadGenRef.current = generation
-    setLoading(true)
-    setReadFailed(false)
-    // A forced reload drops the whole commercial surface first: stale rows,
-    // baselines and pending edits never survive a failed refresh, and the
-    // retry starts from an empty, honest surface (T017/R1).
+  const clearCatalogue = useCallback(() => {
+    loadGenRef.current += 1
+    savedRef.current = new Map()
     setPlatforms([])
     setBranches([])
-    savedRef.current = new Map()
     setPendingAdds({})
     setConflictedIds(new Set())
+    setStatus(null)
+    setCreating(false)
+    setSavingId(null)
+    setNewName('')
+    setReadFailed(false)
+    refreshingRef.current = false
+    setLoading(false)
+  }, [])
+
+  const reload = useCallback(async (context?: RealtimeRefreshContext) => {
+    if (!configureRef.current) return
+    const polling = context?.source === 'poll'
+    if (polling && refreshingRef.current) return
+    if (!polling) {
+      clearCatalogue()
+      refreshingRef.current = true
+      setLoading(true)
+    }
+    const generation = loadGenRef.current
+    const poll = ++pollRef.current
+    const startedDirty = surfaceDirtyRef.current
+    const current = () => configureRef.current && generation === loadGenRef.current
+    // A poll may discover revoked access, but must never replace a draft,
+    // a conflict or the result of a write that started after the poll.
+    const canApply = () => current() && (!polling || (poll === pollRef.current && !startedDirty && !surfaceDirtyRef.current))
     try {
       const response = await fetch('/api/restaurant/delivery-platforms', { cache: 'no-store' })
-      // The capability or the generation moved while the read was on its
-      // way: the answer of another authority or another life is dropped.
-      if (!configureRef.current || generation !== loadGenRef.current) return
+      if (!current()) return
+      if (response.status === 401 || response.status === 403) {
+        clearCatalogue()
+        setReadFailed(true)
+        return
+      }
+      if (!canApply()) return
       if (!response.ok) {
         setReadFailed(true)
         return
       }
       const data = await response.json() as Catalogue
-      // The same guards run again after the body has been read: a stale
-      // generation or a lost capability never applies a catalogue.
-      if (!configureRef.current || generation !== loadGenRef.current) return
+      if (!canApply()) return
+      setReadFailed(false)
       applyCatalogue(data)
     } catch {
-      if (configureRef.current && generation === loadGenRef.current) setReadFailed(true)
+      if (canApply()) setReadFailed(true)
     } finally {
-      if (generation === loadGenRef.current) setLoading(false)
+      if (!polling && generation === loadGenRef.current) {
+        refreshingRef.current = false
+        setLoading(false)
+      }
     }
-  }, [applyCatalogue])
+  }, [applyCatalogue, clearCatalogue])
 
   // Realtime refresh: a change of the company settings asks for the
   // catalogue again (the forced path above, never a guarded no-op).
@@ -184,22 +214,9 @@ export function DeliveryPlatformSettings() {
     if (access.configure) void refresh()
   }, [access.configure, refresh])
 
-  // The capability is gone: the surface stops and the commercial state —
-  // rows, rates, baselines, pending adds — is dropped whole, so nothing
-  // flashes when the capability comes back and a failed re-read cannot leave
-  // the old rates behind (T017).
   useEffect(() => {
-    if (access.configure) return
-    loadGenRef.current += 1
-    setPlatforms([])
-    setBranches([])
-    savedRef.current = new Map()
-    setPendingAdds({})
-    setConflictedIds(new Set())
-    setReadFailed(false)
-    setStatus(null)
-    setLoading(false)
-  }, [access.configure])
+    if (!access.configure) clearCatalogue()
+  }, [access.configure, clearCatalogue])
 
   function editPlatform(platformId: string, patch: Partial<Pick<PlatformState, 'name' | 'active'>>): void {
     setPlatforms((previous) => previous.map((platform) => (
@@ -266,22 +283,29 @@ export function DeliveryPlatformSettings() {
     return Object.values(pendingAdds).some((pending) => pending !== null)
   }
 
-  useUnsavedChangesWarning(hasUnsaved(), t('deliveryPlatforms.unsavedChangesWarning'))
+  const dirty = hasUnsaved() || newName.trim().length > 0
+  useUnsavedChangesWarning(dirty, t('deliveryPlatforms.unsavedChangesWarning'))
+  surfaceDirtyRef.current = dirty || conflictedIds.size > 0 || creating || savingId !== null
 
   async function createPlatform(): Promise<void> {
     const name = newName.trim()
-    if (!name || creating) return
+    if (!name || creating || refreshingRef.current) return
+    pollRef.current += 1
     setCreating(true)
     setStatus(null)
+    const generation = loadGenRef.current
     try {
       const response = await fetch('/api/restaurant/delivery-platforms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, active: true, branches: [] }),
       })
-      if (!configureRef.current) return
+      // The capability or a newer reload moved while the create was on its
+      // way: the answer is dropped whole, before or after the body is read.
+      if (!configureRef.current || generation !== loadGenRef.current) return
       if (response.ok) {
         const created = await response.json() as PlatformState
+        if (!configureRef.current || generation !== loadGenRef.current) return
         const names = new Map(branches.map((branch) => [branch.id, branch.name]))
         const snapshot = snapshotOf(created)
         savedRef.current.set(created.id, snapshot)
@@ -291,13 +315,14 @@ export function DeliveryPlatformSettings() {
         return
       }
       const body = await response.json().catch(() => null) as { code?: string } | null
+      if (!configureRef.current || generation !== loadGenRef.current) return
       if (body?.code === 'PLATFORM_ALREADY_EXISTS') setStatus({ kind: 'duplicate' })
       else if (body?.code === 'PLATFORM_RATE_INVALID') setStatus({ kind: 'rate' })
       else setStatus({ kind: 'saveFailed' })
     } catch {
-      setStatus({ kind: 'saveFailed' })
+      if (configureRef.current && generation === loadGenRef.current) setStatus({ kind: 'saveFailed' })
     } finally {
-      setCreating(false)
+      if (generation === loadGenRef.current) setCreating(false)
     }
   }
 
@@ -322,8 +347,10 @@ export function DeliveryPlatformSettings() {
     const nameChanged = baseline.name !== platform.name
     const activeChanged = baseline.active !== platform.active
     if (!nameChanged && !activeChanged && branchWrites.length === 0) return
+    pollRef.current += 1
     setSavingId(platform.id)
     setStatus(null)
+    const generation = loadGenRef.current
     try {
       const response = await fetch(`/api/restaurant/delivery-platforms/${platform.id}`, {
         method: 'PUT',
@@ -335,11 +362,13 @@ export function DeliveryPlatformSettings() {
           ...(branchWrites.length > 0 && { branches: branchWrites }),
         }),
       })
-      // The capability moved while the save was on its way: the answer of
-      // another authority is dropped whole and the in-memory rows with it.
-      if (!configureRef.current) return
+      // The capability or a newer reload moved while the save was on its
+      // way: the answer — success, 409, error — is dropped whole, before or
+      // after the body is read.
+      if (!configureRef.current || generation !== loadGenRef.current) return
       if (response.ok) {
         const accepted = await response.json() as PlatformState
+        if (!configureRef.current || generation !== loadGenRef.current) return
         const names = new Map(branches.map((branch) => [branch.id, branch.name]))
         const snapshot = snapshotOf(accepted)
         savedRef.current.set(accepted.id, snapshot)
@@ -351,6 +380,7 @@ export function DeliveryPlatformSettings() {
         return
       }
       const body = await response.json().catch(() => null) as { code?: string } | null
+      if (!configureRef.current || generation !== loadGenRef.current) return
       if (response.status === 409 && body?.code === 'CONFLICT') {
         setConflictedIds((previous) => new Set(previous).add(platform.id))
         setStatus({ kind: 'conflict' })
@@ -366,9 +396,9 @@ export function DeliveryPlatformSettings() {
       }
       setStatus({ kind: 'saveFailed' })
     } catch {
-      setStatus({ kind: 'saveFailed' })
+      if (configureRef.current && generation === loadGenRef.current) setStatus({ kind: 'saveFailed' })
     } finally {
-      setSavingId(null)
+      if (generation === loadGenRef.current) setSavingId(null)
     }
   }
 
@@ -396,7 +426,7 @@ export function DeliveryPlatformSettings() {
         <Button
           type="button"
           onClick={() => void createPlatform()}
-          disabled={creating || newName.trim().length === 0}
+          disabled={loading || creating || newName.trim().length === 0}
           className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium rounded border border-pp-border disabled:opacity-50"
         >
           {t('deliveryPlatforms.create')}
