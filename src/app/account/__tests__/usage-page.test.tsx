@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useRef } from 'react'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -92,14 +92,16 @@ describe('Account usage page', () => {
     global.fetch = originalFetch
   })
 
-  function renderPage() {
-    renderWithIntl(<UsagePage params={Promise.resolve({ tenantId: TENANT_ID })} />)
+  async function renderPage() {
+    await act(async () => {
+      renderWithIntl(<UsagePage params={Promise.resolve({ tenantId: TENANT_ID })} />)
+    })
   }
 
   it('narrows the table list through the search and shows the no-match note', async () => {
     const user = userEvent.setup()
     installFetch(1024)
-    renderPage()
+    await renderPage()
 
     const search = await screen.findByRole('textbox', { name: 'Search tables...' })
     await user.type(search, 'sales')
@@ -116,7 +118,7 @@ describe('Account usage page', () => {
   it('expands a module through its own action and collapses it again', async () => {
     const user = userEvent.setup()
     installFetch(1024)
-    renderPage()
+    await renderPage()
 
     const customers = await screen.findByRole('button', { name: /Customers/ })
     expect(customers).toHaveAttribute('aria-expanded', 'false')
@@ -133,7 +135,7 @@ describe('Account usage page', () => {
   it('refetches the usage and the breakdown through the refresh action', async () => {
     const user = userEvent.setup()
     installFetch(1024)
-    renderPage()
+    await renderPage()
     // The database total shows on the card and in the doughnut centre.
     expect((await screen.findAllByText('1 KB')).length).toBeGreaterThan(0)
 

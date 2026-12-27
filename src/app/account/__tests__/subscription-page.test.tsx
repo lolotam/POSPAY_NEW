@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useRef } from 'react'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -114,13 +114,15 @@ describe('Account subscription page', () => {
     window.history.replaceState(null, '', originalUrl)
   })
 
-  function renderPage() {
-    renderWithIntl(<SubscriptionPage params={Promise.resolve({ tenantId: TENANT_ID })} />)
+  async function renderPage() {
+    await act(async () => {
+      renderWithIntl(<SubscriptionPage params={Promise.resolve({ tenantId: TENANT_ID })} />)
+    })
   }
 
   it('hides the management sections from an account that cannot manage', async () => {
     installFetch({ subscription: makeSubscription(false) })
-    renderPage()
+    await renderPage()
 
     expect(await screen.findByRole('heading', { name: 'Manage Subscription' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Pay by card' })).not.toBeInTheDocument()
@@ -136,7 +138,7 @@ describe('Account subscription page', () => {
       subscription: makeSubscription(true),
       checkout: { ok: true, body: { redirectUrl: '#test-provider-checkout' } },
     })
-    renderPage()
+    await renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Pay by card' }))
 
@@ -156,7 +158,7 @@ describe('Account subscription page', () => {
       subscription: makeSubscription(true),
       checkout: { ok: false, body: { error: 'Gateway offline' } },
     })
-    renderPage()
+    await renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Pay by card' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Gateway offline')

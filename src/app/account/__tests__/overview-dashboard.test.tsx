@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { createAgent } from '@ui-sdk/react/agent'
@@ -318,7 +318,15 @@ describe('Account overview dashboard', () => {
       // The keyboard focus entered the menu list, so the items are reachable.
       expect(menu.contains(document.activeElement)).toBe(true)
 
-      await user.keyboard('{Enter}')
+      // Observe keyboard activation without asking jsdom to leave the document.
+      const activate = jest.fn((event: MouseEvent) => event.preventDefault())
+      document.addEventListener('click', activate)
+      try {
+        await user.keyboard('{Enter}')
+        expect(activate).toHaveBeenCalledTimes(1)
+      } finally {
+        document.removeEventListener('click', activate)
+      }
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
     })
 
@@ -591,8 +599,10 @@ describe('Account overview dashboard', () => {
       )
       if (!menuTrigger) throw new Error('The agent bridge sees no menu trigger named after the site.')
 
-      const result = await agent.act({ steps: [{ ref: menuTrigger.ref, action: 'press' }] })
-      expect(result.error).toBeUndefined()
+      await act(async () => {
+        const result = await agent.act({ steps: [{ ref: menuTrigger.ref, action: 'press' }] })
+        expect(result.error).toBeUndefined()
+      })
       expect(await screen.findByRole('menu')).toBeInTheDocument()
     })
   })
