@@ -67,7 +67,7 @@ interface PendingBranchAdd {
   commissionPercent: string
 }
 
-type PlatformStatus = { kind: 'rate' } | { kind: 'conflict' } | { kind: 'saveFailed' } | null
+type PlatformStatus = { kind: 'rate' } | { kind: 'conflict' } | { kind: 'saveFailed' } | { kind: 'duplicate' } | null
 
 function snapshotOf(platform: PlatformState): PlatformSnapshot {
   return {
