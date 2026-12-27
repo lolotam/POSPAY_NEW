@@ -79,7 +79,7 @@ def package_code(token, raw):
     if token == "REST" and re.search(r"\brest (?:api|endpoint|client|service)s?\b", q):
         return False
     if token == "ID" and re.search(
-            r"\b(?:order|user|customer|tenant|branch|product|task|item|invoice|request|payment|session|store|company|employee|transaction|receipt|record|unit) id\b", q):
+            r"\b(?:order|user|customer|tenant|branch|product|task|item|invoice|request|payment|session|store|company|employee|transaction|receipt|record|unit|shift|sale|table|device|file|account|stock|reference|cashier|client|merchant|staff|sku|warehouse|location)(?:s|es)? id\b", q):
         return False
     return True
 
@@ -95,7 +95,10 @@ def references(ctx, raw):
         if "/" in token:
             packages.update(paths.get(token.casefold().removeprefix("./"), ()))
             continue
-        if token.startswith("و") and token[1:] in r["workPackages"]:
+        if token.startswith("و") and (
+                token[1:] in r["workPackages"] or token[1:].casefold() in identifiers
+                or token[1:].partition(":")[0] in r["additionalStations"]
+                or ID_LIKE.fullmatch(token[1:])):
             token = token[1:]
         ref = identifiers.get(token.casefold())
         if ref:
@@ -225,16 +228,19 @@ def leads(ctx, raw, query):
 
 # A test run needs execution authority. It is distinct from a production edit.
 ACTIVATION = re.compile(
-    r"\b(?:activate|activation|enable|unfreeze|start|(?:turn|switch|power) (?:\w+ ){0,6}on|"
-    r"[وف]?(?:تفعيل|فعل|شغل|تشغيل|ابدا|تنشيط|نشط|فتح|افتح))\b")
+    r"\b(?:(?:re)?activate|activation|enable|unfreeze|(?:re)?start|make (?:\w+ ){1,8}active|"
+    r"(?:خلي|اجعل) (?:\w+ ){1,8}(?:نشطة|نشط|فعالة|فعال)|(?:turn|switch|power) (?:\w+ ){0,6}on|"
+    r"[وف]?(?:تفعيل|(?:فعل|شغل|نشط)(?:ها|ه|هم)?|تشغيل|ابدا|تنشيط|فتح|افتح))\b")
 EDIT = re.compile(
     r"\b(?:fix|repair|implement|complete|create|add|improve|update|build|edit|modify|change|write|"
-    r"move|design|set|allow|turn off|switch off|show (?:\w+ ){1,12}(?:on|in|inside) (?:\w+ ){0,5}(?:display|screen|page|receipt)|"
+    r"move|design|set|allow|(?:turn|switch|power) (?:\w+ ){0,6}off|show (?:\w+ ){1,12}(?:on|in|inside) (?:\w+ ){0,5}(?:display|screen|page|receipt)|"
     r"delete|remove|disable|enable|skip|hide|show only|redact|mask|replace|refactor|rename|patch|"
     r"connect|integrate|link|activate|deactivate|toggle|adjust|migrate|configure|install|upgrade|"
-    r"[وف]?(?:صلح|اصلح|عدل|نفذ|كمل|اكمل|ضيف|اضف|حسن|حدث|غير|احذف|امسح|عطل|فعل|الغي|شيل|"
-    r"اربط|وصل|اخفي|بدل|استبدل|[انت](?:عدل|صلح|ضيف|حدث|غير|حذف|نفذ)|"
-    r"[بل]?(?:تعديل|اصلاح|اضافة|تحديث|تغيير|حذف|تنفيذ|تحسين)))\b")
+    # Conjunction + imperative/present stem + optional object or beneficiary.
+    r"[وف]?(?:(?:صلح|اصلح|عدل|نفذ|كمل|اكمل|ضيف|اضف|حسن|حدث|غير|احذف|امسح|عطل|فعل|الغي|شيل|"
+    r"اربط|وصل|اخفي|بدل|استبدل|[انتي](?:ت?عدل|ت?صلح|ضيف|ت?حدث|ت?غير|حذف|ت?نفذ|ربط|لغي|عطل))"
+    r"(?:ها|هم|ه|نا|ك|لي|لنا)?|"
+    r"(?:[بل]?(?:ال)?|لل)(?:تعديل|اصلاح|اضافة|تحديث|تغيير|حذف|تنفيذ|تحسين|الغاء|تعطيل|ربط)))\b")
 EXECUTE = re.compile(
     r"\b(?:reverse|retry|recover|reduce|record|deploy|release|pull|push|merge|run|execute|claim|"
     r"resume|continue|start|قلل|استانف|اعد محاولة|اعمل|شغل|انشر|ارفع|اسحب|ابدا)\b")
@@ -259,19 +265,28 @@ def external_connector(query):
 
 
 QUESTION = re.compile(
-    r"^(?:please |ممكن |لو سمحت )?(?:why|how|what|where|when|which|explain|describe|show me how|"
+    r"^(?:please |ممكن |لو سمحت )?(?:why|how|what|where|when|which|explain|describe|(?:show|tell)(?: me)? how|"
     r"does|do|is|are|should|would|can|could|will|did|was|were|"
     r"اشرح|اشرحلي|فهمني|ليه|ازاي|ايه|فين|هل|لماذا|كيف|ما هو|ما هي)\b")
-READ_ONLY = re.compile(r"\b(?:read only|without (?:changes|edits|modifying)|no edits|بدون تعديل|من غير تعديل)\b")
+READ_ONLY = re.compile(r"\b(?:read only|without (?:changes|edits|modifying)|no (?:edits?|changes?|modifications?)|بدون تعديل|من غير تعديل|للقراءة فقط|قراءة فقط)\b")
 NEGATION = re.compile(
-    r"\b(?:do not|dont|never|shouldnt|should not|cant|cannot|can not|mustnt|must not|"
+    r"\b(?:do not|dont|never|not|no|shouldnt|should not|cant|cannot|can not|mustnt|must not|"
     r"wouldnt|wont|isnt|arent|couldnt|ما ?ت\w+ش|مت\w+ش|لا ت\w+|مش عايز|مش محتاج|مفيش|لا اريد|بلا تعديل)\b")
 
 
-def change_requested(raw):
+def change_requested(raw, guarded):
     """Evaluate commands per clause. All mentions still inform package selection."""
-    for clause in re.split(r"[,،;؛.!?؟\n]|\b(?:but|then|لكن|ثم|وبعدين)\b", raw, flags=re.I):
-        clause = normalize(clause)
+    segments = re.split(r"[,،;؛.!?؟\n]|\b(?:but|then|لكن|ثم|وبعدين)\b", raw, flags=re.I)
+    clauses = [text for segment in segments if (text := normalize(segment))]
+    # A final standalone restriction applies to the whole request.
+    if clauses and READ_ONLY.fullmatch(re.sub(
+            r"^(?:please|لو سمحت) | (?:please|لو سمحت|من فضلك)$", "", clauses[-1])):
+        return False
+    for clause in clauses:
+        if not guarded or re.search(r"\b(?:مشكلة|خطا|اخطاء)\b", clause):
+            clause = re.sub(r"\b[وف]?(?:افتح|فتح)\b", "عرض", clause)
+        if re.search(r"\b(?:مشكلة|خطا|اخطاء)\b", clause):
+            clause = re.sub(r"\b(?:تحدث|احدث|يتحدث)\b", "حصلت", clause)
         clause = re.sub(r"\b(?:do not|dont|never) forget to\b", "", clause).strip()
         clause = re.sub(r"^(?:please )?(?:can|could|would) you (?:please )?", "", clause)
         clause = re.sub(r"\bاعمل (?:مراجعة|فحص|تحليل)\b", "راجع", clause)
@@ -280,26 +295,29 @@ def change_requested(raw):
             continue
         action = NEGATION.split(clause, maxsplit=1)[0]
         # Preserve shared negatives and questions such as "How do I edit and test?".
-        # Only an explicit review/explanation may precede a joined imperative here.
-        if re.match(r"^(?:explain|review|inspect|اشرح|اشرحلي|راجع|افحص|مراجعة|فحص)\b", action):
+        # A follow-up imperative can be joined to a question or a review.
+        if re.match(r"^(?:can|should|could|would|do|will) (?:i|we)\b", action):
+            continue
+        if QUESTION.search(action) or re.match(
+                r"^(?:review|inspect|investigate|plan|راجع|افحص|تقييم|مراجعة|فحص|عرض|وريني|(?:عايز |محتاج )?اشوف)\b", action):
             if re.search(r"\b(?:how|whether|كيف|ازاي|طريقة|كيفية)\b", action):
                 continue
-            parts = re.split(r"\s+(?:and (?=(?:fix|repair|edit|implement|update|test|verify)\b)|"
-                             r"و(?=(?:صلح|اصلح|عدل|نفذ|ضيف|اضف|حدث|اختبر|فعل|شغل)\b))", action, maxsplit=1)
-            if len(parts) == 1:
-                continue
-            action = parts[1]
-        if not QUESTION.search(action) and any(pattern.search(action) for pattern in
-                                               (EDIT, EXECUTE, TEST_COMMAND, ACTIVATION)):
+            # Use the same command vocabulary after conjunctions as at the start.
+            parts = re.split(r"\s+(?:and\s+|و(?=[ء-ي]))", action)
+            if any(pattern.match(part) for part in parts[1:]
+                   for pattern in (EDIT, EXECUTE, TEST_COMMAND, ACTIVATION)):
+                return True
+            continue
+        if any(pattern.search(action) for pattern in (EDIT, EXECUTE, TEST_COMMAND, ACTIVATION)):
             return True
     return False
 
 
-def classify(q, has_package, raw):
+def classify(q, packages, raw):
     def has(pattern):
         return re.search(r"\b(?:" + pattern + r")\b", q)
 
-    mode = "change" if change_requested(raw) else "read"
+    mode = "change" if change_requested(raw, packages & {"STATION", "HOLD"}) else "read"
     rules = [
         ("production-g8", r"production(?! orders?\b)|deploy|prod server|go live|برودكشن|البرودكشن|انشر|سيرفر الانتاج"),
         ("reservation-conflict", "reserved|holds the reservation|locked file|concurrent edit|other writer|محجوز|محجوزة|بالتوازي"),
@@ -312,14 +330,14 @@ def classify(q, has_package, raw):
         ("status", "project status|progress|project readiness|حالة المشروع|المشروع فين|وصلنا لفين|حاله المشروع|وضع المشروع"),
         ("documentation", "وثيقة|documentation|docs|readme|agents md|التوثيق|الوثائق"),
         ("scope-intake", r"unapproved|new scope|new unrelated|unsupported feature|live(?: \w+){0,3} (?:connector|integration)s?|غير معتمد|غير معتمدة|ربط مباشر"),
-        ("explain", "explain|architecture|how does|اشرح|فهمني"),
+        ("explain", "explain|architecture|how does|(?:show|tell)(?: me)? how|اشرح|فهمني"),
         ("verify", "test|tests|retest|verify|regression|اختبر|اختبار|جرب|تاكد"),
         ("investigate", "review|inspect|investigate|debug|trace|bug|error|failed|inconsistency|راجع|افحص|مراجعة|فحص|حقق|مشكلة|خطا"),
     ]
     for intent, pattern in rules:
         if has(pattern) and not (intent == "explain" and mode == "change"):
             return intent, mode
-    if has("continue|resume|كمل الشغل|استكمل المهمة") and not has_package:
+    if has("continue|resume|كمل الشغل|استكمل المهمة") and not packages:
         return "recovery", mode
     return ("change" if mode == "change" else "lookup"), mode
 
@@ -353,12 +371,12 @@ def route(ctx, text):
         # Resolve extra context, without treating components of exact IDs as ordinary words.
         rest = re.sub(r"(?i)\b(?:package|module):\S+|\S*/\S+", " ", raw)
         for ref in refs:
-            rest = re.sub(r"(?<![\w:-])" + re.escape(ref) + r"(?![\w:-])", " ", rest, flags=re.I)
+            rest = re.sub(r"(?<![\w:-])و?" + re.escape(ref) + r"(?![\w:-])", " ", rest, flags=re.I)
         other = leads(ctx, rest, split_conjunctions(ctx[2], normalize(rest)))
         if (re.search(r"\b(and|or|vs|with|مع|ولا|او|و)\b", q) or "+" in raw
                 or ("UOFF" in other and keys == {"OFF"})):
             keys.update(other)
-    intent, mode = ("lookup", "read") if raw.casefold() in {s.casefold() for s in refs} else classify(q, bool(keys), raw)
+    intent, mode = ("lookup", "read") if raw.casefold() in {s.casefold() for s in refs} else classify(q, keys, raw)
     alerts = ["No admission or write authority from lookup"]
     if unknown:
         alerts.append("Unresolved ID. Confirm qualified source before selection.")

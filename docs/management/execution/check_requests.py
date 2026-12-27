@@ -45,7 +45,7 @@ REQUIRED_KEYS = {"packages", "portfolio", "role", "mode", "admitted", "intent", 
 PORTFOLIOS = frozenset({"A1", "A2", "PM", "SUPPORT"})
 ROLES = frozenset({"PM", "D1", "D2", "T1", "T2", "T3", "T4", None})
 MODES = frozenset({"read", "change"})
-EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "packages_exact", "packages_exclude", "portfolio", "role", "mode", "intent", "intent_not", "blockers_nonempty", "blockers_include", "blockers_include_any", "unresolved_include", "unresolved_empty", "guides_nonempty", "guides_include"})
+EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "packages_exact", "packages_exclude", "portfolio", "role", "mode", "intent", "intent_not", "blockers_nonempty", "blockers_include", "blockers_include_any", "units_include", "unresolved_include", "unresolved_empty", "guides_nonempty", "guides_include"})
 GENERIC_BLOCKERS = {"no admission or write authority from lookup"}
 
 
@@ -87,6 +87,15 @@ def _norm(text):
 # ID tokens never select identity ID, add-on reviews stay read, and the
 # Gemini dual-boundary Arabic phrasings surface both packages with the
 # Multiple boundaries split or the G3 hold restriction.
+# C169-C214 (R4 combined repairs): dialect Arabic repair verbs map POS /
+# SALE / MSG exactly with change intent and D1, mixed explain+fix keeps
+# change while "not fix"/"no change"/how-to phrasings stay read or SUPPORT
+# explain, kitchen restart verbs keep decision/PM with GUARD_034, held-sale
+# review+activate keeps decision/PM with G3, mixed read+write pairs win
+# change, explicit read-only scoping and problem reports stay read,
+# possessive ID tokens never select identity ID, notification off switches
+# stay MSG change, dual unit references must both resolve, and CAT-DELIVER
+# with 036 stays supplemental PM HOLD without unresolved IDs.
 CASES = [
     # -- Stock costing, QR, manual intake (A1/A2 boundaries) -----------------
     ("C01", "en", "Implement FIFO costing for the stock ledger layers", {"packages": {"FIFO"}, "mode": "change", "packages_nonempty": True}),
@@ -270,6 +279,53 @@ CASES = [
     ("C166", "ar", "نفذ CAT-DELIVER والمخزون", {"portfolio": "PM", "packages": {"CAT", "STOCK"}, "blockers_nonempty": True, "blockers_include": ["Multiple boundaries"]}),
     ("C167", "ar", "راجع PLAT والصالون", {"packages": {"PLAT", "SALON"}}),
     ("C168", "en", "Inspect held sale release", {"mode": "read", "blockers_nonempty": True, "blockers_include": ["G3"]}),
+    # -- R4 combined-repair regressions --------------------------------------
+    ("C169", "ar", "عايز التعديل على الكاشير", {"packages_exact": {"POS"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C170", "ar", "لازم يتعدل الكاشير", {"packages_exact": {"POS"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C171", "ar", "الكاشير صلحه", {"packages_exact": {"POS"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C172", "ar", "الفاتورة عايز أعدلها", {"packages_exact": {"SALE"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C173", "ar", "إلغاء الإشعارات", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C174", "ar", "عايز الكاشير يتصلح", {"packages_exact": {"POS"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C175", "ar", "الفاتورة حدثها", {"packages_exact": {"SALE"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C176", "ar", "الإشعارات ضيفها", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C177", "ar", "الإشعارات الغيها", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C178", "ar", "صلحلي الكاشير", {"packages_exact": {"POS"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C179", "ar", "عدللي الفاتورة", {"packages_exact": {"SALE"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C180", "ar", "التحديث على الفاتورة", {"packages_exact": {"SALE"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C181", "ar", "تعطيل الإشعارات", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C182", "ar", "ربط الإشعارات", {"packages_exact": {"MSG"}, "portfolio": "A2", "role": "D1", "mode": "change", "intent": "change"}),
+    ("C183", "en", "Describe checkout and fix the payment bug", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C184", "en", "Why is checkout failing and fix it", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C185", "en", "Explain checkout, not fix it", {"portfolio": "SUPPORT", "mode": "read", "intent": "explain"}),
+    ("C186", "en", "Review checkout, no change", {"mode": "read"}),
+    ("C187", "en", "Restart kitchen station routing", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C188", "en", "Reactivate kitchen station routing", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C189", "en", "Make kitchen station routing active", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C190", "ar", "خلي محطات المطبخ نشطة", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C191", "en", "Show how to fix checkout", {"portfolio": "SUPPORT", "mode": "read"}),
+    ("C192", "en", "Tell me how to fix checkout", {"portfolio": "SUPPORT", "mode": "read"}),
+    ("C193", "en", "Show me how to fix checkout", {"portfolio": "SUPPORT", "mode": "read"}),
+    ("C194", "en", "Show the store's ID on the receipt", {"packages_exclude": {"ID"}}),
+    ("C195", "en", "Show the transaction's ID", {"packages_exclude": {"ID"}}),
+    ("C196", "en", "Check the shift ID on the receipt", {"packages_exclude": {"ID"}}),
+    ("C197", "en", "Inspect kitchen station routing and activate it", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C198", "ar", "راجع محطات المطبخ وفعلها", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C199", "en", "Review held sale release and activate it", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include": ["G3"]}),
+    ("C200", "ar", "راجع تعليق البيع وشغله", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include": ["G3"]}),
+    ("C201", "en", "Explain checkout and add a discount field", {"mode": "change"}),
+    ("C202", "en", "Review checkout and disable negative stock", {"mode": "change"}),
+    ("C203", "en", "Investigate the checkout fix, read only", {"mode": "read"}),
+    ("C204", "en", "Plan the checkout fix, no edits", {"mode": "read"}),
+    ("C205", "ar", "تقييم تعديل الكاشير، بدون تعديل", {"mode": "read"}),
+    ("C206", "en", "افتح CHECK-018-T077", {"mode": "read", "unresolved_empty": True}),
+    ("C207", "ar", "افتح تقرير المبيعات", {"mode": "read"}),
+    ("C208", "ar", "مشكلة فتح الوردية في الكاشير", {"mode": "read"}),
+    ("C209", "ar", "مشكلة تحدث في الكاشير", {"mode": "read"}),
+    ("C210", "en", "Turn notifications off", {"packages_exact": {"MSG"}, "mode": "change"}),
+    ("C211", "en", "Switch notifications off", {"packages_exact": {"MSG"}, "mode": "change"}),
+    ("C212", "ar", "راجع CAT-DELIVER وCHECK-018-T077", {"packages": {"CAT", "CHECK"}, "units_include": ["CAT-DELIVER", "CHECK-018-T077"]}),
+    ("C213", "ar", "راجع CAT-DELIVER و036", {"portfolio": "PM", "intent": "supplemental", "blockers_nonempty": True, "unresolved_empty": True, "blockers_include_any": ["HOLD", "hold"]}),
+    ("C214", "ar", "نفذ CAT-DELIVER و036:T010", {"portfolio": "PM", "intent": "supplemental", "blockers_nonempty": True, "unresolved_empty": True, "blockers_include_any": ["HOLD", "hold"]}),
 ]
 
 CASE_BY_ID = {case[0]: case for case in CASES}
@@ -371,6 +427,11 @@ def check_result(result, expect):
     for wanted in expect.get("unresolved_include", []):
         if unresolved_ids is None or wanted not in unresolved_ids:
             bad.append(f"unresolved must list {wanted!r} exactly")
+    units = result.get("units")
+    unit_ids = [str(u) for u in units] if isinstance(units, list) else None
+    for wanted in expect.get("units_include", []):
+        if unit_ids is None or wanted not in unit_ids:
+            bad.append(f"units must list {wanted!r} exactly")
     want_exact = expect.get("packages_exact")
     if want_exact is not None and packages is not None and set(packages) != set(want_exact):
         bad.append(f"packages must be exactly {sorted(want_exact)} (got {sorted(set(packages))})")
