@@ -276,6 +276,32 @@ function deleteCallCount(fetchMock: ReturnType<typeof installFetch>): number {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').length
 }
 
+function normalizedText(element: Element | null): string {
+  return (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+function activityDescriptionMatcher(item: ActivityItemFixture) {
+  const expected = item.companyName ? `${item.description} · ${item.companyName}` : item.description
+  return (_content: string, element: Element | null) =>
+    element?.tagName === 'P' && normalizedText(element) === expected
+}
+
+function staleDescriptionMatcher(description: string) {
+  return (_content: string, element: Element | null) => {
+    if (element?.tagName !== 'P') return false
+    const text = normalizedText(element)
+    return text === description || text.startsWith(`${description} · `)
+  }
+}
+
+function expectActivityRow(container: HTMLElement, item: ActivityItemFixture) {
+  const description = within(container).getByText(activityDescriptionMatcher(item))
+  const row = description.closest('li')
+  expect(row).not.toBeNull()
+  if (!row) return
+  expect(within(row).getByText(item.action, { exact: true })).toBeInTheDocument()
+}
+
 describe('Account overview dashboard', () => {
   const originalFetch = global.fetch
   const originalCSS = global.CSS
@@ -768,8 +794,10 @@ describe('Account overview dashboard', () => {
       })
       renderWithIntl(<AccountOverview />)
 
-      expect(await screen.findByText('Recorded a test sale')).toBeInTheDocument()
-      expect(screen.getByText('Updated a test product')).toBeInTheDocument()
+      expect(await screen.findByText(activityDescriptionMatcher(RECENT_ACTIVITIES[0]))).toBeInTheDocument()
+      expect(screen.getByText(activityDescriptionMatcher(RECENT_ACTIVITIES[1]))).toBeInTheDocument()
+      expectActivityRow(document.body, RECENT_ACTIVITIES[0])
+      expectActivityRow(document.body, RECENT_ACTIVITIES[1])
       expect(screen.getByText(RECENT_ACTIVITY)).toBeInTheDocument()
 
       const urls = fetchMock.mock.calls.map(([input]) => String(input))
@@ -834,8 +862,11 @@ describe('Account overview dashboard', () => {
         })
         await user.click(retry)
 
-        expect(await within(panel).findByText(RECENT_ACTIVITIES[0].description)).toBeInTheDocument()
-        expect(within(panel).getByText(RECENT_ACTIVITIES[1].description)).toBeInTheDocument()
+        expect(
+          await within(panel).findByText(activityDescriptionMatcher(RECENT_ACTIVITIES[0])),
+        ).toBeInTheDocument()
+        expectActivityRow(panel, RECENT_ACTIVITIES[0])
+        expectActivityRow(panel, RECENT_ACTIVITIES[1])
         expect(within(panel).queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument()
         expect(within(panel).queryByRole('status')).not.toBeInTheDocument()
         expect(panel.querySelector('.animate-spin')).toBeNull()
@@ -879,10 +910,11 @@ describe('Account overview dashboard', () => {
 
       renderWithIntl(<ActivityPanel />, { reactStrictMode: true })
 
-      expect(await screen.findByText(newerActivity.description)).toBeInTheDocument()
+      expect(await screen.findByText(activityDescriptionMatcher(newerActivity))).toBeInTheDocument()
+      expectActivityRow(document.body, newerActivity)
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(fetchMock).toHaveBeenCalledWith('/api/account/activity?limit=5')
-      expect(screen.queryByText(olderActivity.description)).not.toBeInTheDocument()
+      expect(screen.queryAllByText(staleDescriptionMatcher(olderActivity.description))).toHaveLength(0)
 
       await act(async () => {
         resolveOlder(
@@ -897,8 +929,9 @@ describe('Account overview dashboard', () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
       })
 
-      expect(screen.getByText(newerActivity.description)).toBeInTheDocument()
-      expect(screen.queryByText(olderActivity.description)).not.toBeInTheDocument()
+      expect(within(document.body).getByText(activityDescriptionMatcher(newerActivity))).toBeInTheDocument()
+      expectActivityRow(document.body, newerActivity)
+      expect(screen.queryAllByText(staleDescriptionMatcher(olderActivity.description))).toHaveLength(0)
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
   })
