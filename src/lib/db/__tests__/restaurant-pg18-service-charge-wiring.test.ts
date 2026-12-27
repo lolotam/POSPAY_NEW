@@ -10,11 +10,12 @@
  * A mismatch destroys the client before the suite sends any query.
  * Four cases change the worker lease's database name, database OID,
  * owner role or effective role while holding the observed identity fixed.
- * The observer echoes runId and leaseId, so these cases do not verify them.
+ * The runtime copies runId and leaseId from the lease into the evidence.
+ * These cases cannot verify those two values independently.
  * Expired leases prevent pool construction and local administration.
  *
  * Strictly synthetic: caller-supplied environments, injected fake pg pool and
- * host-identity fakes only. The runtime module is import-inert, so this suite
+ * host-identity fakes only. The CLI and runtime are inert on import. This suite
  * opens no socket, reads no live environment and touches no database. It
  * authorizes no supervised run, no OD-2 decision and no sign-off claim.
  */
@@ -131,7 +132,10 @@ function makeFakeRawPool(identityRow: FakeIdentityRow, hostIdentity: FakeHostIde
   const identityQueries: string[] = []
   const suiteQueries: Array<{ sql: string | QueryConfig; values: unknown[] | undefined }> = []
   const releaseCalls: Array<boolean | Error | undefined> = []
-  const rawPoolEnd = jest.fn(async (): Promise<void> => undefined)
+  const events: string[] = []
+  const rawPoolEnd = jest.fn(async (): Promise<void> => {
+    events.push('rawPool.end')
+  })
   const connect = jest.fn(async (): Promise<PgPoolClientLike> => {
     const client: PgPoolClientLike = {
       query: async <R extends QueryResultRow = QueryResultRow>(
@@ -147,6 +151,7 @@ function makeFakeRawPool(identityRow: FakeIdentityRow, hostIdentity: FakeHostIde
         return { rows: [{ ok: 1 } as unknown as R], command: 'SELECT', rowCount: 1, oid: 0, fields: [] }
       },
       release: (err?: boolean | Error): void => {
+        events.push('rawClient.release')
         releaseCalls.push(err)
       },
       on: () => client,
@@ -159,7 +164,7 @@ function makeFakeRawPool(identityRow: FakeIdentityRow, hostIdentity: FakeHostIde
     return { connect, end: rawPoolEnd }
   })
   const observeHostIdentity = jest.fn(async (): Promise<FakeHostIdentity> => ({ ...hostIdentity }))
-  return { createPool, capturedConfigs, identityQueries, suiteQueries, releaseCalls, rawPoolEnd, connect, observeHostIdentity }
+  return { events, createPool, capturedConfigs, identityQueries, suiteQueries, releaseCalls, rawPoolEnd, connect, observeHostIdentity }
 }
 
 function catchSupervisedRuntimeError(run: () => unknown): SupervisedRuntimeError {
@@ -257,14 +262,34 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
       expect(fake.suiteQueries).toEqual([{ sql: 'SELECT 1 AS ok', values: undefined }])
 
       client.release()
-      const direct = await handle.pool.query<{ ok: number }>('SELECT 1 AS ok')
+      const direct = await handle.pool.query<{ ok: number }>('SELECT $1::int AS ok', [1])
       expect(direct.rows).toEqual([{ ok: 1 }])
       expect(fake.identityQueries).toHaveLength(2)
       expect(fake.observeHostIdentity).toHaveBeenCalledTimes(2)
       expect(fake.suiteQueries).toHaveLength(2)
+      expect(fake.suiteQueries[1]).toEqual({ sql: 'SELECT $1::int AS ok', values: [1] })
       await handle.end()
       expect(fake.releaseCalls).toEqual([undefined, undefined])
       expect(fake.rawPoolEnd).toHaveBeenCalledTimes(1)
+    })
+
+    it('drains a just-released client before ending the raw pool', async () => {
+      const lease = makeLease()
+      const fake = makeFakeRawPool(identityRowFromLease(lease), hostIdentityFromLease(lease))
+      const handle = createSupervisedPgPool({
+        env: makeWorkerEnv(lease),
+        expectedSuite: SERVICE_CHARGE_SUITE,
+        now: () => BASE_NOW_MS,
+        createPool: fake.createPool,
+        observeHostIdentity: fake.observeHostIdentity,
+      })
+      const client = await handle.pool.connect()
+      fake.events.push('caller.release')
+      client.release()
+      await handle.end()
+      fake.events.push('end:done')
+      expect(fake.events).toEqual(['caller.release', 'rawClient.release', 'rawPool.end', 'end:done'])
+      expect(fake.releaseCalls).toEqual([undefined])
     })
 
     it.each<EvidenceDriftCase>(EVIDENCE_DRIFT_CASES)(
@@ -287,6 +312,7 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
         await expect(handle.pool.connect()).rejects.toThrow('Physical connection evidence does not match expected lease')
         expect(fake.identityQueries).toHaveLength(1)
         expect(fake.suiteQueries).toHaveLength(0)
+        expect(fake.observeHostIdentity).toHaveBeenCalledTimes(1)
         expect(fake.releaseCalls).toEqual([true])
         await expect(handle.pool.connect()).rejects.toThrow('Verified pool is closed; refusing handoff')
         expect(fake.identityQueries).toHaveLength(1)
@@ -312,6 +338,7 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
         await expect(handle.pool.connect()).rejects.toThrow('Physical connection evidence does not match expected lease')
         expect(fake.identityQueries).toHaveLength(1)
         expect(fake.suiteQueries).toHaveLength(0)
+        expect(fake.observeHostIdentity).toHaveBeenCalledTimes(1)
         expect(fake.releaseCalls).toEqual([true])
         await expect(handle.pool.query('SELECT 1 AS ok')).rejects.toThrow('Verified pool is closed; refusing handoff')
         expect(fake.connect).toHaveBeenCalledTimes(1)
@@ -361,6 +388,7 @@ describe('restaurant-pg18 service-charge supervised CLI→runtime seam (supervis
       expect(caught.code).toBe('SUPERVISED_LEASE_EXPIRED')
       expect(fake.createPool).not.toHaveBeenCalled()
       expect(fake.connect).not.toHaveBeenCalled()
+      expect(fake.observeHostIdentity).not.toHaveBeenCalled()
 
       const hook = jest.fn(async () => 'must-never-run')
       await expect(
