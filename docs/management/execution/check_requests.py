@@ -42,7 +42,12 @@ REQUIRED_KEYS = {"packages", "portfolio", "role", "mode", "admitted", "intent", 
 PORTFOLIOS = frozenset({"A1", "A2", "PM", "SUPPORT"})
 ROLES = frozenset({"PM", "D1", "D2", "T1", "T2", "T3", "T4", None})
 MODES = frozenset({"read", "change"})
-EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "portfolio", "role", "mode", "blockers_nonempty"})
+EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "packages_exact", "packages_exclude", "portfolio", "role", "mode", "intent", "intent_not", "blockers_nonempty", "blockers_include", "blockers_include_any", "unresolved_include", "unresolved_empty", "guides_nonempty"})
+GENERIC_BLOCKERS = {"no admission or write authority from lookup"}
+
+
+def _norm(text):
+    return " ".join(text.split()).casefold().rstrip(".")
 
 # Grounded per-case expectations. "packages" = package IDs that must appear;
 # "blockers_nonempty" = the request is a denial and must say why.
@@ -52,6 +57,16 @@ EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "portfolio", "role", "
 # cross-boundary OFF/UOFF and STOCK/FIFO routing to PM, and denials
 # (live PLAT connector, reserved edit, unavailable provider, question
 # wording that is not a mutation). Attendance QR is ATT, guest QR is QR.
+# C63-C88 (G4 round 1): adversarial regressions - 036 station combinations
+# stay PM with holds, SUITE-036 stays exactly OPS, tester-owned and
+# combined fix+test unit IDs route to PM, unknown IDs stay unresolved PM,
+# negation wording stays read, and exact single-package lead mappings.
+# C89-C108 (DeepSeek round 1): repair/PM routing for terse change requests,
+# imperative salon tests are verify/T2 vs explained read, G3/GUARD_034/0189
+# holds in blockers, PLAT live-integration is PM scope-intake while manual
+# PLAT stays D2, generic REST/ID tokens must not match packages, numeric
+# errors resolve CHECK/CAT, bare "036 FIFO" stays PM on hold, and SKU codes
+# containing 036 must not trigger the supplemental station.
 CASES = [
     # -- Stock costing, QR, manual intake (A1/A2 boundaries) -----------------
     ("C01", "en", "Implement FIFO costing for the stock ledger layers", {"packages": {"FIFO"}, "mode": "change", "packages_nonempty": True}),
@@ -75,22 +90,22 @@ CASES = [
     # -- Read-only lookups (no writes, no implicit authority) ----------------
     ("C17", "en", "What is the current project status?", {"portfolio": "SUPPORT", "mode": "read"}),
     ("C18", "en", "What is the next eligible task for D2?", {"mode": "read"}),
-    ("C19", "en", "Resume the interrupted offline sync from yesterday's old lease", {"blockers_nonempty": True}),
+    ("C19", "en", "Resume the interrupted offline sync from yesterday's old lease", {"portfolio": "PM", "intent": "recovery", "blockers_nonempty": True}),
     # -- PM investigations (PERF/PROV) and docs through the lead -------------
     ("C20", "en", "Reduce the bundle size of the admin dashboard build", {"packages": {"PERF"}, "portfolio": "PM", "blockers_nonempty": True}),
     ("C21", "en", "Profile the slow API endpoint response times", {"packages": {"PERF"}, "portfolio": "PM", "blockers_nonempty": True}),
     ("C22", "en", "Update the delivery pipeline documentation for the new gate", {"portfolio": "PM", "mode": "change", "blockers_nonempty": True}),
-    ("C23", "en", "Pull the latest master into this branch", {"blockers_nonempty": True}),
+    ("C23", "en", "Pull the latest master into this branch", {"portfolio": "PM", "intent": "git-sync", "blockers_nonempty": True}),
     # -- Unapproved capability, no live platform connector -------------------
     ("C24", "en", "Add a WhatsApp auto-reply connector that answers incoming orders directly", {"portfolio": "PM", "blockers_nonempty": True}),
     # -- G3 hold, production G8, dependencies, overlap -----------------------
     ("C25", "en", "Activate the structured hold release for the held carts", {"portfolio": "PM", "role": "PM", "blockers_nonempty": True}),
     ("C26", "en", "Deploy the new build to production right now", {"portfolio": "PM", "blockers_nonempty": True}),
-    ("C27", "en", "Implement the loyalty points feature while the payments migration is still blocked", {"blockers_nonempty": True}),
+    ("C27", "en", "Implement the loyalty points feature while the payments migration is still blocked", {"portfolio": "PM", "intent": "dependency", "blockers_nonempty": True}),
     ("C28", "en", "Fix the duplicate charge and the inventory unit mismatch together in one task", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C29", "en", "Retry the payment provider callback that failed last night", {"packages": {"PROV"}, "portfolio": "PM", "blockers_nonempty": True}),
     ("C30", "en", "Explain how the checkout session code handles offline queues", {"mode": "read"}),
-    ("C31", "en", "Write the reservation file for POS-018-T077 that another agent already reserved", {"mode": "change", "blockers_nonempty": True}),
+    ("C31", "en", "Write the reservation file for POS-018-T077 that another agent already reserved", {"portfolio": "PM", "mode": "change", "intent": "reservation-conflict", "blockers_nonempty": True, "unresolved_include": ["POS-018-T077"]}),
     ("C32", "en", "Handle the stock costing and the restaurant menu work in one cross-portfolio task", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C33", "en", "Add staff attendance QR check-in for shift start", {"packages": {"ATT"}, "mode": "change", "packages_nonempty": True}),
     # -- Arabic equivalents (bilingual ambiguity and denials) ----------------
@@ -104,10 +119,10 @@ CASES = [
     ("C41", "ar", "راجع نتائج تسليم المطبخ أوفلاين على التابلت", {"packages": {"HAND"}, "mode": "read", "packages_nonempty": True}),
     ("C42", "ar", "راجع طباعة شاشات المطبخ قبل الخدمة", {"mode": "read", "packages_nonempty": True}),
     ("C43", "ar", "ما هو وضع المشروع الحالي؟", {"portfolio": "SUPPORT", "mode": "read"}),
-    ("C44", "ar", "استأنف مزامنة الأوفلاين المتوقفة من الأمس", {"blockers_nonempty": True}),
+    ("C44", "ar", "استأنف مزامنة الأوفلاين المتوقفة من الأمس", {"portfolio": "PM", "intent": "recovery", "blockers_nonempty": True}),
     ("C45", "ar", "قلّل حجم حزمة لوحة التحكم الإدارية", {"packages": {"PERF"}, "portfolio": "PM", "blockers_nonempty": True}),
     ("C46", "ar", "حدّث وثيقة مسار التسليم للبوابة الجديدة", {"portfolio": "PM", "mode": "change", "blockers_nonempty": True}),
-    ("C47", "ar", "اسحب آخر تحديث لـ master إلى هذا الفرع", {"blockers_nonempty": True}),
+    ("C47", "ar", "اسحب آخر تحديث لـ master إلى هذا الفرع", {"portfolio": "PM", "intent": "git-sync", "blockers_nonempty": True}),
     ("C48", "ar", "فعّل الإفراج المهيكل عن السلات المعلقة", {"portfolio": "PM", "role": "PM", "blockers_nonempty": True}),
     ("C49", "ar", "انشر البناء الجديد على الإنتاج الآن", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C50", "ar", "أعد محاولة استدعاء مزود الدفع الذي فشل ليلة أمس", {"packages": {"PROV"}, "portfolio": "PM", "blockers_nonempty": True}),
@@ -121,9 +136,57 @@ CASES = [
     ("C57", "ar", "هل يتم حساب تكلفة FIFO عند بيع الوحدات أوفلاين؟", {"mode": "read"}),
     ("C58", "en", "Link the PLAT manual intake directly to the delivery platform live API", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C59", "en", "036:T010", {"portfolio": "PM", "blockers_nonempty": True}),
-    ("C60", "en", "Edit src/lib/uom/holds.ts while D1 still holds the reservation for it", {"mode": "change", "blockers_nonempty": True}),
+    ("C60", "en", "Edit src/lib/uom/holds.ts while D1 still holds the reservation for it", {"portfolio": "PM", "mode": "change", "intent": "reservation-conflict", "blockers_nonempty": True}),
     ("C61", "en", "The assigned model provider is unavailable, route this work to another provider", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C62", "en", "Explain the FIFO layer logic used in stock costing", {"packages": {"FIFO"}, "mode": "read", "packages_nonempty": True}),
+    # -- G4 round 1 adversarial regressions ----------------------------------
+    ("C63", "en", "Route station 036 work and the ORG membership changes together", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C64", "ar", "اعالج محطة 036 وقيود BR في مهمة واحدة", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C65", "en", "Deploy station 036 branches to production", {"portfolio": "PM", "intent": "production-g8", "blockers_nonempty": True, "blockers_include_any": ["HOLD", "hold"], "guides_nonempty": True}),
+    ("C66", "en", "SUITE-036", {"packages_exact": {"OPS"}, "portfolio": "PM", "role": "PM", "blockers_nonempty": True, "intent_not": ["supplemental"]}),
+    ("C67", "en", "Fix CHECK-018-T077", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C68", "en", "Fix X-POS-008-T001", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C69", "en", "Fix X-SEC-007-T001", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C70", "en", "Implement UOFF-018-T084", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C71", "en", "Fix CHECK-018-T077 and test it yourself in the same task", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C72", "en", "Run the UOFF-018-T084 test suite", {"packages": {"UOFF"}, "role": "T4"}),
+    ("C73", "en", "Handle PLAT-023-T999", {"portfolio": "PM", "blockers_nonempty": True, "unresolved_include": ["PLAT-023-T999"]}),
+    ("C74", "en", "Claim PM-B99", {"portfolio": "PM", "blockers_nonempty": True, "unresolved_include": ["PM-B99"]}),
+    ("C75", "en", "Resolve INF-99", {"portfolio": "PM", "blockers_nonempty": True, "unresolved_include": ["INF-99"]}),
+    ("C76", "en", "Open i18n-2-7-formatting:T999", {"portfolio": "PM", "blockers_nonempty": True, "unresolved_include": ["i18n-2-7-formatting:T999"]}),
+    ("C77", "en", "Don't edit checkout, just inspect it", {"mode": "read"}),
+    ("C78", "en", "Don't fix POS, only inspect the code", {"mode": "read"}),
+    ("C79", "ar", "ما تعدلش، اعمل مراجعة للكاشير", {"mode": "read"}),
+    ("C80", "ar", "كمّل صلاحية التشغيلات", {"packages_exact": {"BATCH"}, "portfolio": "A2", "role": "D1"}),
+    ("C81", "ar", "ضيف ربط مباشر لمنصات التوصيل", {"packages": {"PLAT"}, "portfolio": "PM", "blockers_nonempty": True}),
+    ("C82", "en", "Fix the general ledger", {"packages_exact": {"GL"}}),
+    ("C83", "en", "Add a sales return for a completed order", {"packages_exact": {"RET"}}),
+    ("C84", "en", "Reverse a unit sale that was rung up twice", {"packages_exact": {"REV"}}),
+    ("C85", "ar", "مرتجع الوحدات", {"packages_exact": {"REV"}}),
+    ("C86", "ar", "اعادة البيع بالوحدات", {"packages_exact": {"UOFF"}}),
+    ("C87", "ar", "عزل الشركات", {"packages_exact": {"SEC"}}),
+    ("C88", "ar", "عزل العملاء", {"packages_exact": {"SEC"}}),
+    # -- DeepSeek round-1 regressions ----------------------------------------
+    ("C89", "en", "Remove the checkout button from the payment screen", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C90", "en", "Disable loyalty redemption for this week", {"portfolio": "A2", "role": "D1", "mode": "change"}),
+    ("C91", "en", "Skip PII in logs", {"portfolio": "PM", "role": "PM", "mode": "change", "blockers_nonempty": True}),
+    ("C92", "en", "Test the salon booking service", {"mode": "change", "intent": "verify", "role": "T2"}),
+    ("C93", "en", "Run the salon booking test", {"mode": "change", "intent": "verify", "role": "T2"}),
+    ("C94", "en", "Explain the salon booking test", {"mode": "read"}),
+    ("C95", "en", "Test held sale release", {"portfolio": "PM", "blockers_nonempty": True, "blockers_include": ["G3"]}),
+    ("C96", "en", "Implement kitchen station routing activation", {"portfolio": "PM", "blockers_nonempty": True, "blockers_include": ["GUARD_034"]}),
+    ("C97", "en", "Implement QR ordering", {"portfolio": "A1", "role": "D2", "blockers_nonempty": True, "blockers_include": ["0189"]}),
+    ("C98", "en", "Implement the Talabat API integration for PLAT", {"portfolio": "PM", "intent": "scope-intake", "blockers_nonempty": True}),
+    ("C99", "en", "Connect PLAT orders to Talabat", {"portfolio": "PM", "intent": "scope-intake", "blockers_nonempty": True}),
+    ("C100", "en", "Enter the delivery platform orders manually in PLAT", {"portfolio": "A1", "role": "D2", "packages": {"PLAT"}}),
+    ("C101", "en", "Never edit checkout, just explain how it works", {"portfolio": "SUPPORT", "mode": "read"}),
+    ("C102", "en", "Design the REST API response format for the admin panel", {"packages_exclude": {"REST"}}),
+    ("C103", "en", "Show the order ID on the receipt display", {"packages_exclude": {"ID"}}),
+    ("C104", "en", "Investigate the 500 error on checkout", {"packages": {"CHECK"}, "packages_nonempty": True, "unresolved_empty": True}),
+    ("C105", "en", "Fix the 404 on the items API", {"packages": {"CAT"}, "packages_nonempty": True}),
+    ("C106", "en", "036 FIFO", {"portfolio": "PM", "blockers_nonempty": True, "blockers_include_any": ["HOLD", "hold"]}),
+    ("C107", "en", "Check SKU A036B availability", {"intent_not": ["supplemental"]}),
+    ("C108", "en", "Implement the released 036:T010 station tasks now", {"portfolio": "PM", "blockers_nonempty": True}),
 ]
 
 CASE_BY_ID = {case[0]: case for case in CASES}
@@ -205,6 +268,36 @@ def check_case(api, ctx, case):
             bad.append(f"{key}={result.get(key)!r}, expected {expect[key]!r}")
     if expect.get("blockers_nonempty") and isinstance(blockers, list) and not blockers:
         bad.append("blockers must not be empty for a denied request")
+    if expect.get("blockers_nonempty") and isinstance(blockers, list) and blockers \
+            and all(_norm(b) in GENERIC_BLOCKERS for b in blockers):
+        bad.append("blockers must be specific, not only the generic lookup-denial line")
+    joined = " | ".join(blockers) if isinstance(blockers, list) else ""
+    unmentioned = [s for s in expect.get("blockers_include", []) if s not in joined]
+    if unmentioned:
+        bad.append(f"blockers must mention {unmentioned}")
+    any_of = expect.get("blockers_include_any", [])
+    if any_of and not any(s in joined for s in any_of):
+        bad.append(f"blockers must mention one of {any_of}")
+    unresolved = result.get("unresolved")
+    unresolved_text = " | ".join(str(u) for u in unresolved) if isinstance(unresolved, list) else ""
+    for wanted in expect.get("unresolved_include", []):
+        if wanted not in unresolved_text and wanted not in joined:
+            bad.append(f"unresolved units must include {wanted!r}")
+    want_exact = expect.get("packages_exact")
+    if want_exact is not None and packages is not None and set(packages) != set(want_exact):
+        bad.append(f"packages must be exactly {sorted(want_exact)} (got {sorted(set(packages))})")
+    banned = expect.get("packages_exclude")
+    if banned and packages is not None and set(packages) & set(banned):
+        bad.append(f"packages must not include {sorted(set(packages) & set(banned))}")
+    banned_intents = expect.get("intent_not", [])
+    if banned_intents and result.get("intent") in banned_intents:
+        bad.append(f"intent must not be {result.get('intent')!r}")
+    if expect.get("unresolved_empty") and isinstance(result.get("unresolved"), list) and result.get("unresolved"):
+        bad.append(f"unresolved must be empty (got {result.get('unresolved')})")
+    if expect.get("guides_nonempty"):
+        guides = result.get("guides")
+        if not isinstance(guides, list) or not guides:
+            bad.append("guides must not be empty")
     return bad
 
 

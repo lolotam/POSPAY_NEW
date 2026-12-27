@@ -27,6 +27,8 @@ python -B -X utf8 docs/management/execution/contract.py PLAT-023-T004
 
 The [aliases](../../docs/management/execution/ROUTING-MAP.json) supplement existing Arabic labels. Ownership, source joins and roles come from [the registry](../../docs/management/PROJECT-STATUS.json). Generated paths and holds come from the [index](../../docs/execution/execution-index.json). English package codes in prose can be ordinary words. Prefer qualified selectors. For omitted rows narrow by ID, then use [context](../../docs/management/execution/context.py) with `--obligation` or `--suite` and optional `--case-line`. Use [contract](../../docs/management/execution/contract.py) for exact candidate, gaps, source, tests and risk. An exact unit's functional role outranks a package default. An original ID can fan out across roles. Never hand a PM unit to the package developer.
 
+A unit card describes its registered function. A repair request against a tester unit goes to PM for a separate admitted fix. Verification of a developer unit needs its independent test unit. Unknown qualified IDs stay unresolved even when a nearby feature name matches. Station 036 stays held alongside other IDs, including when G8 also applies. Numeric suffixes such as SUITE-036 do not name the station. Check both the proposed role and the blockers before acting.
+
 ## Decision table
 
 | Boundary | First action |
@@ -51,7 +53,7 @@ On update compare the remote tip, approved baseline and evidence snapshot separa
 
 ## Verification boundary
 
-Run [lookup integrity](../../docs/management/execution/request_context.py) with `--check` and the independent [acceptance matrix](../../docs/management/execution/check_requests.py) without arguments, using the same Python flags above. Lookup mode describes the requested operation. A proposed verification is read-only planning until an explicit request to run checks passes the appropriate gates. Role is the proposed context, not the authenticated actor. Output samples are intentionally capped. Use the canonical sources to see every related ID.
+Run [lookup integrity](../../docs/management/execution/request_context.py) with `--check` and the independent [acceptance matrix](../../docs/management/execution/check_requests.py) without arguments, using the same Python flags above. Lookup mode describes the requested operation. An imperative such as “Test the salon” requests execution and routes as change. A question about that test is read-only. Both produce only an advisory lookup. Confirm any ambiguity before dispatch. Package restrictions and closure conditions come from the execution registry even for exact units. Role is the proposed context, not the authenticated actor. Output samples are intentionally capped. Use the canonical sources to see every related ID.
 
 A T3 Code Nightly 0.1.18-nightly.20261226.6805 onboarding probe opened child sessions from a different project root. The Codex driver supplied the launch project's AGENTS. The Claude driver with GLM supplied the launch project's CLAUDE. Explicitly reading the intended adapters and root resolved the manual PLAT hold and CAT prerequisite respectively. This verifies the fallback only. For native imports confirm the selected checkout and provider's loaded instructions in each fresh session.
 

@@ -186,7 +186,7 @@ assert all(i in x for i in meta['infra'])and len(meta['infra'])==25
 raw=json.dumps(payload,ensure_ascii=False,separators=(',',':'))
 emit('execution-index.json',raw)
 template=(HOME/'timeline.template.html').read_text(encoding='utf8')
-assert template.count('__PAYLOAD__')==1
+assert template.count('__PAYLOAD__') == template.count('__ENTRY_LINKS__') == 1
 # Keep the JSON API intact. Encode repeated columns only in the self-contained HTML.
 def web_data():
  def compact(v):return json.dumps(v,ensure_ascii=False,separators=(',',':'))
@@ -198,7 +198,7 @@ def web_data():
   encoded=[[json.loads(item) for item in table],indices]
   columns[key]=encoded if len(compact(encoded))<len(compact(values)) else [None,values]
  return compact(dict(payload,units=[list(units),columns]))
-emit('PROJECT-TIMELINE.html',template.replace('__ENTRY_LINKS__',json.dumps(entry_links)).replace('__PAYLOAD__',web_data().replace('<','\\u003c')))
+emit('PROJECT-TIMELINE.html',template.replace('__ENTRY_LINKS__',json.dumps(entry_links).replace('<','\\u003c')).replace('__PAYLOAD__',web_data().replace('<','\\u003c')))
 def main():
  ap=argparse.ArgumentParser()
  ap.add_argument('--check',action='store_true')

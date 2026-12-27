@@ -5,7 +5,7 @@ import json
 import re
 import unicodedata
 
-from prepare import ROOT, REG, ROLES, read
+from prepare import ROOT, REG, ROLES, checksum, read
 
 SHARED = "agents/shared/"
 ENGINEERING = "docs/engineering/"
@@ -15,6 +15,7 @@ INDEX = ROOT / "docs/execution/execution-index.json"
 
 def normalize(text):
     text = unicodedata.normalize("NFKC", text).casefold()
+    text = re.sub(r"(?<=\w)['’‘ʼ](?=\w)", "", text)
     text = re.sub("[أإآٱ]", "ا", text.replace("ى", "ي"))
     text = re.sub("[ـً-ْ]", "", text)
     return " ".join(re.findall(r"[^\W_]+", text))
@@ -24,7 +25,8 @@ def load():
     r = read(REG)
     ix = read(INDEX)
     aliases = read(ROOT / EX / "ROUTING-MAP.json")
-    if set(aliases) != set(r["workPackages"]) or ix["candidate"] != r["metadata"]["head"]:
+    if (set(aliases) != set(r["workPackages"]) or ix["candidate"] != r["metadata"]["head"]
+            or ix["sourceHash"] != checksum(r)):
         raise ValueError("Routing inventory drift. Reconcile with PM.")
     phrases, paths, sources = (defaultdict(set) for _ in range(3))
     units = r["execution"]["units"]
@@ -50,9 +52,33 @@ def load():
     return r, ix, phrases, paths, sources, identifiers
 
 
+# A qualified ID that fails resolution must not silently fall back to a word match.
+ID_LIKE = re.compile(
+    r"(?:\d{3}:|[\w-]+:(?:T|FR-|SC-|AC-)\d|T\d{3}|B\d+|"
+    r"(?:X|REQ|PM|INF|SUITE|ADD|AC)-|[a-z]+-(?:[a-z]+-)?\d+|"
+    r"[a-z]+-(?:ACCEPT|DELIVER|ASSESS)\b).*", re.I)
+STATION = re.compile(
+    r"(?:(?<![\w-])(?:spec(?:ification)?|station|المحطة|محطة|مواصفة|المواصفة)[ #:-]*"
+    r"|specs/|(?<![\w:-]))(\d{3})\b(?!-T\d)", re.I)
+
+
+def package_code(token, raw):
+    """Qualified package:CODE selectors are handled separately and always win."""
+    q = normalize(raw)
+    if token == "QR" and re.search(r"attendance|حضور", q):
+        return bool(re.search(r"guest|ضيف", q))
+    if token == "REST" and re.search(r"\brest (?:api|endpoint|client|service)s?\b", q):
+        return False
+    if token == "ID" and re.search(
+            r"\b(?:order|user|customer|tenant|branch|product|task|item|invoice|request|payment|session) id\b", q):
+        return False
+    return True
+
+
 def references(ctx, raw):
     r, _, _, paths, sources, identifiers = ctx
     packages, ids, exact, unknown = set(), set(), [], []
+    supplemental = set()
     for token in re.findall(r"[\w.:/\\\[\]()@-]+", raw):
         token = token.strip("(),.").replace("\\", "/")
         if "/" in token:
@@ -70,10 +96,7 @@ def references(ctx, raw):
                 for field in ("tasks", "requirements", "acceptanceDefinitions"):
                     if ref in r[field]:
                         packages.add(r[field][ref]["package"])
-        elif token in r["workPackages"] and not (
-            token == "QR" and re.search(r"attendance|حضور", raw, re.I)
-            and not re.search(r"guest|ضيف", raw, re.I)
-        ):
+        elif token in r["workPackages"] and package_code(token, raw):
             packages.add(token)
         elif token.lower().startswith(("module:", "package:")):
             kind, key = token.lower().split(":", 1)
@@ -83,16 +106,56 @@ def references(ctx, raw):
                 packages.add(key.upper())
             else:
                 unknown.append(token)
-        elif re.fullmatch(r"(?i)(?:\d{3}:|T\d{3}|[A-Z]+-[A-Z]+-\d).*", token):
+        elif token.partition(":")[0] in r["additionalStations"]:
+            sid = token.partition(":")[0]
+            supplemental.add(sid)
+            station = r["additionalStations"][sid]
+            if token == sid or any(token in station[f] for f in ("tasks", "requirements", "acceptance")):
+                exact.append(token)
+            else:
+                unknown.append(token)
+        elif ID_LIKE.fullmatch(token):
             unknown.append(token)
-    for sid in re.findall(r"(?i)(?:(?<![\w-])(?:spec(?:ification)?|station|مواصفة|المواصفة)[ #:-]*|specs/|^)(\d{3})\b(?!:|-T\d)", raw):
-        if sid in r["specifications"]:
-            packages.update(r["specifications"][sid]["packages"])
-            exact.append(sid)
-        elif sid not in r["additionalStations"]:
-            unknown.append(sid)
+    for match in STATION.finditer(raw):
+        sid = match[1]
+        if sid in r["additionalStations"]:
+            supplemental.add(sid)
+        elif match[0] != sid or raw == sid:
+            if sid in r["specifications"]:
+                packages.update(r["specifications"][sid]["packages"])
+                exact.append(sid)
+            else:
+                unknown.append(sid)
     packages.update(r["execution"]["units"][uid]["packageId"] for uid in ids)
-    return packages, sorted(ids), exact, unknown
+    return packages, sorted(ids), exact, unknown, sorted(supplemental)
+
+
+def phrase_matches(phrases, query):
+    """Keep longest spans, preserving other mentions even if their labels overlap."""
+    words = query.split()
+    bound = max(len(p.split()) for p in phrases)
+    found = set()
+    start = 0
+    while start < len(words):
+        word = words[start]
+        forms = {word}
+        # Common Egyptian conjunctions and prepositions. Only accept dictionary hits.
+        if re.fullmatch(r"[ء-ي]{4,}", word):
+            forms.add(re.sub(r"^و?[بل]", "", word))
+            forms.add(re.sub(r"^و?لل", "ال", word))
+            forms.add(word.removeprefix("و"))
+        for end in range(min(start + bound, len(words)), start, -1):
+            matches = set()
+            for form in forms:
+                phrase = " ".join([form, *words[start+1:end]])
+                matches.update(phrases.get(phrase, ()))
+            if matches:
+                found.update(matches)
+                start = end
+                break
+        else:
+            start += 1
+    return found
 
 
 def leads(ctx, raw, query):
@@ -101,10 +164,7 @@ def leads(ctx, raw, query):
         return set(r["modules"][raw.lower()]["packages"])
     if raw.upper() in r["workPackages"]:
         return {raw.upper()}
-    found = set()
-    for phrase, codes in phrases.items():
-        if " " + phrase + " " in " " + query + " ":
-            found.update(codes)
+    found = phrase_matches(phrases, query)
     if re.search(r"\b(fif[o0]|fifi[o0])\b", query):
         found.add("FIFO")
     if re.search(r"\b(chekout|checkuot|check out|checkot)\b", query):
@@ -116,6 +176,8 @@ def leads(ctx, raw, query):
             found.add("HAND")
     if "OFF" in found and re.search(r"checkout queue|queue recovery", query):
         found.discard("CHECK")
+    if re.search(r"\b(?:talabat|deliveroo|طلبات دوت كوم)\b", query) and CONNECTOR.search(query):
+        found.add("PLAT")
     if "ATT" in found and re.search("qr|حضور", query) and not re.search("guest|ضيف", query):
         found.difference_update({"QR", "POS"})
     for specific, generic in (("QR","REST"), ("SALQA","SALON"), ("RESTQA","REST"), ("PROV","PAY"),
@@ -124,21 +186,42 @@ def leads(ctx, raw, query):
                               ("CHECK","POS")):
         if specific in found and not re.search("رصيد الدفتر|against|مع حركات", query) and not re.search(r"\b(and|vs|versus|or|مع|ولا|او|و)\b", query):
             found.discard(generic)
-    if len(found) > 1:
+    if len(found) > 1 and not re.search(r"\b(and|or|vs|مع|ولا|او|و)\b", query):
         found.discard("PERF")
     return found
+
+
+# A test run needs execution authority. It is distinct from a production edit.
+EDIT = re.compile(
+    r"\b(?:fix|repair|implement|complete|create|add|improve|update|build|edit|modify|change|write|"
+    r"delete|remove|disable|enable|skip|hide|show only|redact|mask|replace|refactor|rename|patch|"
+    r"connect|integrate|link|activate|deactivate|toggle|adjust|migrate|configure|install|upgrade|"
+    r"صلح|اصلح|عدل|نفذ|كمل|اكمل|ضيف|اضف|حسن|حدث|غير|احذف|امسح|عطل|فعل|الغي|شيل|"
+    r"اربط|وصل|اخفي|بدل|استبدل)\b")
+EXECUTE = re.compile(
+    r"\b(?:reverse|retry|recover|reduce|record|deploy|release|pull|push|merge|run|execute|claim|"
+    r"resume|continue|start|قلل|استانف|اعد محاولة|اعمل|شغل|انشر|ارفع|اسحب|ابدا)\b")
+TEST_COMMAND = re.compile(
+    r"^(?:please |can you |could you |ممكن |لو سمحت )?(?:test|verify|retest|اختبر|جرب|تاكد)\b")
+CONNECTOR = re.compile(
+    r"\b(?:live|webhooks?|connectors?|connect|integrate|integration|sync|polling|"
+    r"مباشر[ة]?|تلقائي[ة]?|ربط|اربط|وصل|تكامل|مزامنة)\b")
 
 
 def classify(q, has_package):
     def has(pattern):
         return re.search(r"\b(?:" + pattern + r")\b", q)
 
-    question = re.match(r"^(?:why|how|what|where|can you explain|اشرح|فهمني|ليه|ازاي|ايه|فين|هل|لماذا|كيف)\b", q)
-    question = question or has("read only|without changes|do not|dont|no edits|بدون تعديل|ماتعدلش|من غير تعديل|متعدلش")
-    change = has("activate|retry|recover|reduce|record|فعل|قلل|استانف|اعد محاولة|fix|repair|implement|complete|create|add|improve|update|build|edit|modify|change|write|deploy|release|pull|push|merge|delete|run|execute|claim|resume|continue|start|صلح|اصلح|عدل|نفذ|كمل|اكمل|اعمل|ضيف|اضف|حسن|شغل|حدث|انشر|ارفع|اسحب|غير|ابدا")
+    question = re.match(
+        r"^(?:please |can you |could you |ممكن |لو سمحت )?"
+        r"(?:why|how|what|where|explain|describe|اشرح|اشرحلي|فهمني|ليه|ازاي|ايه|فين|هل|لماذا|كيف)\b", q)
+    question = question or has(
+        r"read only|without (?:changes|edits|modifying)|do not|dont|never|no edits|"
+        r"بدون تعديل|من غير تعديل|ما ?ت\w+ش|مت\w+ش|لا (?:تعدل|تنفذ|تغير|تكتب|تنشر)")
+    change = EDIT.search(q) or EXECUTE.search(q) or TEST_COMMAND.search(q)
     mode = "read" if question or not change else "change"
     rules = [
-        ("production-g8", "production|deploy|production deployment|production server|production database|prod server|go live|برودكشن|البرودكشن|انشر|سيرفر الانتاج"),
+        ("production-g8", r"production(?! orders?\b)|deploy|prod server|go live|برودكشن|البرودكشن|انشر|سيرفر الانتاج"),
         ("reservation-conflict", "reserved|holds the reservation|locked file|concurrent edit|other writer|محجوز|محجوزة|بالتوازي"),
         ("recovery", "provider is unavailable|unavailable model|provider outage|model availability|استانف|provider failure|model unavailable|model failure|quota|rate limit|provider unavailable|interrupted|resume task|continue task|continue my|كمل من|انقطاع|الموديل|انقطع"),
         ("next-eligible", "next task|next eligible|next ready|المهمة التالية|التاسك الجاي|المهمة الجاية|اشتغل علي ايه"),
@@ -146,11 +229,11 @@ def classify(q, has_package):
         ("dependency", "blocked|dependencies|dependency|cross portfolio|اعتماديات|موقوف|محظور"),
         ("release", "release acceptance|approve release|قبول الاصدار"),
         ("git-sync", "git|pull|sync master|update master|master branch|اسحب|حدث الماستر"),
-        ("status", "project status|progress|readiness|حالة المشروع|المشروع فين|وصلنا لفين|حاله المشروع|وضع المشروع"),
+        ("status", "project status|progress|project readiness|حالة المشروع|المشروع فين|وصلنا لفين|حاله المشروع|وضع المشروع"),
         ("documentation", "وثيقة|documentation|docs|readme|agents md|التوثيق|الوثائق"),
-        ("scope-intake", "unapproved|new scope|new unrelated|unsupported feature|live connector|live integration|غير معتمد|غير معتمدة|ربط مباشر"),
-        ("verify", "test|tests|retest|verify|regression|اختبر|اختبار|جرب|تاكد"),
+        ("scope-intake", r"unapproved|new scope|new unrelated|unsupported feature|live(?: \w+){0,3} (?:connector|integration)s?|غير معتمد|غير معتمدة|ربط مباشر"),
         ("explain", "explain|architecture|how does|اشرح|فهمني"),
+        ("verify", "test|tests|retest|verify|regression|اختبر|اختبار|جرب|تاكد"),
         ("investigate", "review|inspect|investigate|debug|trace|bug|error|failed|inconsistency|راجع|افحص|حقق|مشكلة|خطا"),
     ]
     for intent, pattern in rules:
@@ -182,51 +265,65 @@ def route(ctx, text):
     r, ix, *_ = ctx
     raw = text.strip()
     q = normalize(raw)
-    keys, ids, refs, unknown = references(ctx, raw)
+    keys, ids, refs, unknown, supplemental = references(ctx, raw)
     explicit = bool(keys)
     if not explicit:
         keys = leads(ctx, raw, q)
-    elif not ids and not refs and not re.search(r"(?i)(?:package:|module:|/)", raw):
-        other = leads(ctx, raw, q)
-        if re.search(r"\b(and|or|vs|with|مع|ولا|او|و)\b", q) or "UOFF" in other and keys == {"OFF"}:
+    elif not re.search(r"(?:package:|module:|/)", raw, re.I):
+        # Resolve extra context, without treating components of exact IDs as ordinary words.
+        rest = raw
+        for ref in refs:
+            rest = re.sub(r"(?<![\w:-])" + re.escape(ref) + r"(?![\w:-])", " ", rest, flags=re.I)
+        other = leads(ctx, rest, normalize(rest))
+        if (re.search(r"\b(and|or|vs|with|مع|ولا|او|و)\b", q) or "+" in raw
+                or ("UOFF" in other and keys == {"OFF"})):
             keys.update(other)
     intent, mode = ("lookup", "read") if raw.casefold() in {s.casefold() for s in refs} else classify(q, bool(keys))
     alerts = ["No admission or write authority from lookup"]
     if unknown:
         alerts.append("Unresolved ID. Confirm qualified source before selection.")
-    supplemental = re.search(r"(?<!\d)036(?!\d)", raw) and not ids and (
-        not keys or re.search(r"(?i)specs?/|spec |036:|مواصفة", raw))
     if supplemental:
-        intent = "supplemental"
-        alerts.append(r["additionalStations"]["036"]["admission"])
-    if "HOLD" in keys and mode == "change" and intent in {"change","investigate"}:
-        intent = "decision"
-        alerts.append("G3 hold. No activation or inferred approval.")
+        if intent not in {"production-g8", "reservation-conflict"}:
+            intent = "supplemental"
+        for sid in supplemental:
+            alerts.append(r["additionalStations"][sid]["admission"])
     if intent in {"git-sync","documentation","status","next-eligible"} and not explicit:
-        keys.clear()
-    if "PLAT" in keys:
-        alerts.append("Manual intake only. Confirm 023 ownership and 0192 before changes.")
-        if intent not in {"production-g8","supplemental","reservation-conflict"} and re.search(r"\b(live|webhook|connector|connectors|مباشر|تلقائي)\b", q):
+        # Keep any applicable package guard even on support and continuation requests.
+        keys = {key for key in keys if r["execution"]["packages"][key].get("restriction")}
+    if "HOLD" in keys and re.search(r"\bhold button\b", q):
+        # A UI label is not enough to identify a G3 release operation.
+        keys.update(leads(ctx, raw, q))
+    if intent in {"change", "lookup", "verify", "investigate", "explain"}:
+        if "HOLD" in keys and mode == "change" and intent in {"change","verify","investigate"}:
+            intent = "decision"
+        elif "STATION" in keys and mode == "change" and re.search(
+                r"\b(activate|activation|enable|turn on|unfreeze|تفعيل|فعل|شغل|تشغيل)\b", q):
+            intent = "decision"
+        elif "PLAT" in keys and CONNECTOR.search(q):
             intent = "scope-intake"
-    if intent == "change" and not keys:
+    if intent == "change" and not keys and not unknown:
         intent = "investigate" if re.search("fix|repair|صلح|اصلح|dashboard|شاشة", q) else "scope-intake"
     portfolio, role = "PM", "PM"
-    if intent in {"status","explain","documentation"} and mode == "read":
+    if intent in {"status","explain","documentation"} and mode == "read" and not unknown:
         portfolio, role = "SUPPORT", None
     elif intent in {"lookup","verify","investigate","change"} and not unknown:
         if len(keys) == 1:
             key = next(iter(keys))
             roles = r["execution"]["packages"][key]["roles"]
             role = roles[-1] if intent == "verify" else roles[0]
-            if mode == "change" and intent != "verify" and role in ("T1","T2"):
-                role = "D1"
-                alerts.append("Separate PM-admitted repair required. Preserve tester independence.")
+            repair = mode == "change" and (intent != "verify" or bool(EDIT.search(q)))
             if ids:
                 owners = {ix["units"][i]["role"] for i in ids}
                 role = next(iter(owners)) if len(owners) == 1 else "PM"
-                if intent == "verify" and role.startswith("D"):
+                if repair and role.startswith("T"):
+                    alerts.append("Tester unit cannot authorize a product fix. PM must admit a separate repair.")
+                    role = "PM"
+                elif intent == "verify" and role.startswith("D"):
                     alerts.append("Resolve separate independent test unit. No developer self-verification.")
                     role = "PM"
+            elif repair and role.startswith("T"):
+                role = "D2" if "D2" in roles else "D1"
+                alerts.append("Separate PM-admitted repair required. Preserve tester independence.")
             portfolio = next((a.replace("AGENT-", "A") for a, group in r["primaryAgents"].items()
                               if role in group), "PM")
         elif not keys and mode == "read" and intent == "lookup":
@@ -246,16 +343,19 @@ def route(ctx, text):
         alerts.append("Operator or PM resolution required: " + intent)
     if re.search(r"\b(migration|schema|ddl|drizzle|قاعدة البيانات)\b", q):
         alerts.append("PM migration allocation and exclusive reservation required.")
-    if not ids:
-        for key in sorted(keys):
-            if r["workPackages"][key]["blockers"]:
-                alerts.append(key + ": inspect " + ", ".join(r["workPackages"][key]["blockers"]))
+    for key in sorted(keys):
+        plan = r["execution"]["packages"][key]
+        for field in ("restriction", "closure"):
+            if plan.get(field):
+                alerts.append(f"{key} {field}: {plan[field]}")
+        if r["workPackages"][key]["blockers"]:
+            alerts.append(key + ": inspect " + ", ".join(r["workPackages"][key]["blockers"]))
     for i in ids:
         for field in ("holds", "awaiting", "missing"):
             if ix["units"][i][field]:
                 alerts.append(f"{i}: inspect {field} in execution-index.json")
     return dict(intent=intent, mode=mode, portfolio=portfolio, role=role, admitted=False,
-                packages=sorted(keys), units=ids, references=refs, unresolved=unknown,
+                packages=sorted(keys), units=ids, references=refs, unresolved=unknown, supplemental=supplemental,
                 match="identifier/path" if explicit else "investigation leads",
                 guides=guides(q, keys, intent), blockers=alerts)
 
@@ -264,8 +364,8 @@ def packet(ctx, result):
     """Keep the default answer short. Detailed evidence stays in contract.py."""
     r, ix, *_ = ctx
     out = dict(result, matches={}, contracts={})
-    if result["intent"] == "supplemental":
-        out["intake"] = r["additionalStations"]["036"]["spec"]
+    if result["supplemental"]:
+        out["intake"] = r["additionalStations"][result["supplemental"][0]]["spec"]
     if result["intent"] == "status":
         out["snapshot"] = ix["counts"]
         out["evidence"] = "docs/execution/evidence/README.md"
@@ -287,6 +387,8 @@ def packet(ctx, result):
         suggestions = [i for i in view["units"] if ix["units"][i]["role"] == result["role"]]
         out["matches"][key] = dict(module=p["module"], context=p["canonicalDocument"],
             responsibility=p["objective"], roles=roles, specs=specs, leads=leads,
+            restriction=r["execution"]["packages"][key].get("restriction"),
+            closure=r["execution"]["packages"][key].get("closure"),
             phase=view["phase"], plan="docs/execution/" + view["folder"],
             dependencies=p["dependencies"], holds=p["blockers"], issues=p["issueIds"],
             originalIds={field: p[field][:4] for field in ("taskIds","requirementIds","acceptanceIds")},
@@ -306,7 +408,6 @@ def packet(ctx, result):
 
 
 def check(ctx):
-    from prepare import checksum
     r, ix, _, _, sources, _ = ctx
     assert ix["sourceHash"] == checksum(r)
     assert not r["execution"]["activation"]
@@ -331,6 +432,10 @@ def check(ctx):
         assert hit["portfolio"] == ("PM" if key in {"PROV","PERF","AI"} else
                                     "A1" if "D2" in ix["packages"][key]["roles"] else "A2")
         view = packet(ctx, hit)["matches"][key]
+        for field in ("restriction", "closure"):
+            rule = r["execution"]["packages"][key].get(field)
+            assert view[field] == rule
+            assert not rule or any(rule in alert for alert in hit["blockers"]), key
         for path in [view["plan"], view["context"], *view["specs"].values(), *hit["guides"]]:
             assert (ROOT / path).is_file(), path
     for uid, u in r["execution"]["units"].items():
@@ -339,6 +444,13 @@ def check(ctx):
         assert hit["packages"] == [u["packageId"]] and not hit["admitted"], uid
         assert hit["portfolio"] == ix["units"][uid]["primary"].replace("AGENT-", "A"), uid
         assert ix["units"][uid]["allowedWrites"] == [], uid
+        if u["role"].startswith("T"):
+            assert route(ctx, "fix " + uid)["role"] == "PM", uid
+    for sid, station in r["additionalStations"].items():
+        for field in ("tasks", "requirements", "acceptance"):
+            for code in station[field]:
+                hit = route(ctx, f"Implement {code} for ORG")
+                assert sid in hit["supplemental"] and hit["role"] == "PM", code
     for role in ROLES:
         assert (ROOT / f"docs/management/roles/{role}.md").is_file()
     print("Lookup joins OK", len(r["modules"]), len(r["workPackages"]), len(ix["units"]), len(r["tasks"]))
