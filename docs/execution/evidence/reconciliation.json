@@ -1,0 +1,443 @@
+{
+ "product": "9e8c0d11beda7e934698e81ca4ceac25f2a5efc3",
+ "refresh": "2026-12-27T10:51:07+03:00",
+ "matrix": [
+  [
+   "وحدة",
+   "MONEY UNIT FIFO FEE",
+   "محلي، كسور وقيم سالبة وحدود",
+   "T1 T3 T4",
+   "جدول مدخلات ومخرجات يطابق الفلس وباقي القسمة بدقة"
+  ],
+  [
+   "تكامل",
+   "SALE GL STOCK BUY PAY",
+   "قاعدة معزولة وفشل أثناء الترحيل",
+   "T2 T3",
+   "أثر واحد متوازن أو تراجع كامل موثق"
+  ],
+  [
+   "API",
+   "*",
+   "طلبات صالحة وناقصة ومعرفات خارج النطاق",
+   "T2 T3 T4",
+   "رمز ورد منقحان بلا كتابة عند الرفض"
+  ],
+  [
+   "البيانات والترحيل",
+   "LEDGER FIFO BATCH CREDIT PLAT QR",
+   "PostgreSQL جديد ونسخة ترقية اصطناعية",
+   "T3 T4",
+   "تطابق المخطط والقيود والأرصدة مع سجل الترحيل وخطة الرجوع"
+  ],
+  [
+   "رحلة كاملة",
+   "POS SALE RET STOREQA",
+   "متصفح ووردية وصنف وعميل",
+   "T1 T2 T3",
+   "فيديو وإيصال ورد وقيد ورصيد متطابق"
+  ],
+  [
+   "وظيفي",
+   "*",
+   "بيانات كل نشاط وأدوار فعلية",
+   "T1–T4",
+   "قائمة خطوة ونتيجة ومطابقة لشروط القسم 5"
+  ],
+  [
+   "انحدار",
+   "*",
+   "خط أساس ومرشح محددان",
+   "T1–T4",
+   "مقارنة قبل وبعد وتفسير كل فرق وإعادة اختبار الإصلاح"
+  ],
+  [
+   "عزل شركات وفروع",
+   "SEC BR FILE AUDIT",
+   "شركتان وفرعان ومراجع مختلطة",
+   "T3 T2",
+   "رفض جماعي بلا كشف أو تغيير، مع دليل دور اتصال البيئة"
+  ],
+  [
+   "الدخول",
+   "ID ACC",
+   "حساب مجهول ومعطّل ورمز مستهلك",
+   "T2",
+   "لا تسريب للوجود ولا استخدام ثان للرمز"
+  ],
+  [
+   "الأذونات",
+   "ACL ADMIN HR",
+   "جلسة قائمة وإذن مسحوب",
+   "T2",
+   "رفض القراءة والكتابة حتى بعد تحديث الذاكرة المؤقتة"
+  ],
+  [
+   "المال",
+   "PAY RET CREDIT MONEY COMM",
+   "دينار وثلاث منازل ورد جزئي",
+   "T2 T3",
+   "مطابقة مستقلة بأعداد صحيحة، لا تسامح عشري تقريبي"
+  ],
+  [
+   "المحاسبة",
+   "GL PAYROLL FIFO REPORT",
+   "فترة مقفلة وقيد عكسي",
+   "T2 T3 T4",
+   "تساوي المدين والدائن لكل عملة وربط بالمستند"
+  ],
+  [
+   "المخزون",
+   "STOCK WH LEDGER BATCH WASTE PROD",
+   "مخزنان ودفعات منتهية وعجز",
+   "T2 T3 T4",
+   "افتتاح وحركات تساوي الإقفال، لا صرف مكرر"
+  ],
+  [
+   "التزامن",
+   "BOOK CHECK REV SPLIT BUY",
+   "اتصالان مستقلان وآخر كمية أو موعد",
+   "T1 T2 T3",
+   "أثر سباق موثق وفائز صحيح دون تجاوز أو قفل عالق"
+  ],
+  [
+   "دون اتصال",
+   "OFF HAND UOFF",
+   "جهاز مسجل وشبكة متقطعة",
+   "T1 T2 T4",
+   "إعادة فتح تحفظ الطابور ويظهر التعارض بوضوح"
+  ],
+  [
+   "المزامنة",
+   "UOFF OFF STATION",
+   "تغيير معامل ثم اتصالان",
+   "T1 T3 T4",
+   "تحويل تاريخي صحيح أو رفض آمن وسجل تسوية"
+  ],
+  [
+   "عدم تكرار الأثر",
+   "SALE RET PAY PLAT QR",
+   "مفتاح مكرر ومحتوى متغير",
+   "T2 T4",
+   "أثر واحد ورفض اختلاط الطلبين، لا تكرار دفع أو مطبخ"
+  ],
+  [
+   "المزودون",
+   "PROV PAY BILL DEP",
+   "Sandbox للمعتمد من Tap وUPayments وMyFatoorah",
+   "T2 ومشغّل",
+   "إشعار متأخر ومكرر وفشل ورد ونزاع تقابلها مراجع وقيد منقح"
+  ],
+  [
+   "المطعم",
+   "REST KDS STATION QR PLAT DEL RESTQA",
+   "طاولات ومحطتان وطابعة وشاشة",
+   "T1–T4",
+   "أصل واحد لكل محطة وإغلاق صحيح وفصل المرجع الخارجي"
+  ],
+  [
+   "الصالون",
+   "SALON SALQA BOOK DEP ATT PAYROLL",
+   "موظفان وهاتف وعربون وغياب",
+   "T2",
+   "توقيت وحجز وعمولة وراتب وعكس بإيصالات متطابقة"
+  ],
+  [
+   "تجاوب",
+   "POS KDS DISPLAY LANG",
+   "هاتف 390 ولوحي ومكتب",
+   "T2 T3",
+   "لقطات بلا قص أو زر حرج مخفي"
+  ],
+  [
+   "اللغات والاتجاه",
+   "*",
+   "عربي RTL وإنجليزي LTR وتوقيتان",
+   "T1–T4",
+   "لقطات وفواتير بأرقام واتجاه وتاريخ وعملة صحيحة"
+  ],
+  [
+   "الأداء",
+   "PERF CAT REPORT",
+   "حمل وحجم بيانات وعتبات معتمدة مسبقاً",
+   "T2 ومشغّل",
+   "سجل p95 والذاكرة ومقارنة بالحد، لا حكم نجاح دون حد"
+  ],
+  [
+   "الأمان",
+   "SEC FILE ADMIN ID",
+   "بيئة مصرح بها وروابط منتهية ومدخلات غير صالحة",
+   "T2 T3",
+   "منع الوصول والتسرب وتسجيل الحدث دون أسرار"
+  ],
+  [
+   "الطباعة",
+   "PRINT KDS HAND STATION",
+   "طابعة فعلية وعروض الورق المتفق عليها",
+   "T1 T2 T3",
+   "عينات أصل ونسخة بالعربية والإنجليزية بعد فصل وإعادة وصل"
+  ],
+  [
+   "الأجهزة",
+   "DISPLAY PAY POS ATT",
+   "جهاز دفع وشاشة وقارئ وهاتف حسب الاتفاق",
+   "T2",
+   "محضر لكل طراز واقتران وإلغاء واستعادة بعد انقطاع"
+  ],
+  [
+   "جاهزية النشر",
+   "OPS WORK",
+   "مرحلة معزولة وإسقاط اعتماد",
+   "Ops T3",
+   "فشل الجاهزية الصحيح وتنبيه وخطة رجوع مجربة. الإنتاج بإذن منفصل"
+  ],
+  [
+   "النسخ والاستعادة",
+   "OPS FILE GL",
+   "هدف معزول ونسخة مأذونة",
+   "Ops T3",
+   "سجل استعادة ومقارنة أرصدة وملفات وزمن، دون مساس بالإنتاج"
+  ],
+  [
+   "قبول العميل",
+   "*",
+   "مرشح نهائي وبيانات ممثلة للنشاط",
+   "العميل وPM",
+   "محضر موقع بالحزم والنسخة والاستثناءات والنتيجة"
+  ]
+ ],
+ "suites": {
+  "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 6
+   }
+  ],
+  "src/components/restaurant/__tests__/KitchenStationPrintActions.test.tsx": [
+   "passed",
+   {
+    "passed": 189
+   }
+  ],
+  "src/lib/uom/__tests__/commissions.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 30
+   }
+  ],
+  "src/hooks/__tests__/useKitchenStationAutoPrint.test.tsx": [
+   "passed",
+   {
+    "passed": 102
+   }
+  ],
+  "src/lib/uom/__tests__/void.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 10
+   }
+  ],
+  "src/lib/pos/__tests__/offline-station-print.test.ts": [
+   "passed",
+   {
+    "passed": 54
+   }
+  ],
+  "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts": [
+   "passed",
+   {
+    "passed": 26
+   }
+  ],
+  "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts": [
+   "failed",
+   {
+    "passed": 5,
+    "failed": 1
+   }
+  ],
+  "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 3
+   }
+  ],
+  "src/app/api/__tests__/company-only-403.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 500
+   }
+  ],
+  "src/app/account/__tests__/overview-dashboard.test.tsx": [
+   "passed",
+   {
+    "passed": 25
+   }
+  ],
+  "src/lib/print/__tests__/kitchen-station-documents.test.ts": [
+   "passed",
+   {
+    "passed": 10
+   }
+  ],
+  "src/lib/branches/__tests__/scope-rls.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 26
+   }
+  ],
+  "src/app/api/__tests__/kitchen-stations-offline-print.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 6
+   }
+  ],
+  "src/components/restaurant/__tests__/KitchenPrintActions.test.tsx": [
+   "passed",
+   {
+    "passed": 17
+   }
+  ],
+  "src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 4
+   }
+  ],
+  "src/lib/print/__tests__/kitchen-ticket.test.ts": [
+   "passed",
+   {
+    "passed": 14
+   }
+  ],
+  "src/app/account/__tests__/usage-page.test.tsx": [
+   "passed",
+   {
+    "passed": 4
+   }
+  ],
+  "src/lib/db/__tests__/customer-display-migration.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 5
+   }
+  ],
+  "src/lib/db/__tests__/order-to-kitchen-migration.pglite.test.ts": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/account/__tests__/subscription-page.test.tsx": [
+   "passed",
+   {
+    "passed": 3
+   }
+  ],
+  "src/__tests__/no-hardcoded-plan-price.test.ts": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/account/__tests__/notifications-page.test.tsx": [
+   "passed",
+   {
+    "passed": 3
+   }
+  ],
+  "src/app/account/__tests__/conversation-page.test.tsx": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/account/__tests__/support-page.test.tsx": [
+   "passed",
+   {
+    "passed": 4
+   }
+  ],
+  "src/app/account/__tests__/messages-page.test.tsx": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts": [
+   "passed",
+   {
+    "passed": 2
+   }
+  ],
+  "src/lib/uom/__tests__/checkout-concurrency.pg.test.ts": [
+   "passed",
+   {
+    "passed": 8
+   }
+  ],
+  "src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts": [
+   "passed",
+   {
+    "passed": 9
+   }
+  ]
+ },
+ "infra": {
+  "INF-01": "Registry and exact candidate context validated locally. No authorized live board.",
+  "INF-02": "Stable import IDs and graph verified locally. Remote duplicate search pending.",
+  "INF-03": "Project adapter is not authenticated. No read:project permission. No external writes.",
+  "INF-04": "Publishing deferred by owner. Public Issues must not carry the private sample.",
+  "INF-05": "Local outbox recovery only. No external uncertain-write rehearsal.",
+  "INF-06": "Local SQLite, no operational data loaded.",
+  "INF-07": "Local capability checks only. Separate team identities and OS isolation pending.",
+  "INF-08": "Local transactional claim. No live ownership.",
+  "INF-09": "Local conflict prevention. PM still verifies actual writer closure.",
+  "INF-10": "Local lease. 0192 occupied. Next number requires new grant.",
+  "INF-11": "Local selection uses reservations. No live queue enabled.",
+  "INF-12": "Local heartbeat and fencing. No external stale-writer control.",
+  "INF-13": "Local restart and quarantine. Operator recovery drill pending.",
+  "INF-14": "Authenticated local stdio only. Team clients not enrolled.",
+  "INF-15": "Local audit history only. Secure retention and alerts pending.",
+  "INF-16": "Local limits. No external rate envelope proven.",
+  "INF-17": "Local budget guards. No paid service approved.",
+  "INF-18": "Bounded child process only. AI client execution unproven.",
+  "INF-19": "Local pause and cancellation checks only. No remote runner revocation proof.",
+  "INF-20": "Local review transitions. Real independent approvals required.",
+  "INF-21": "Local handoff. Independent acceptance on new head pending.",
+  "INF-22": "Fixture repair and retest. Live defect workflow unproven.",
+  "INF-23": "Evidence adapter only. Real PR, CI and authorized integration pending.",
+  "INF-24": "Local backup and recovery exercise. Live restore not demonstrated.",
+  "INF-25": "CAT-DELIVER held. No admission or product change."
+ },
+ "checks": {
+  "Migration": "PASS static journal through 0192. No SQL executed against a live target.",
+  "Jest": "FAIL 25/26 suites, 1054/1055 tests passed. kitchen-stations-print.pglite.test.ts:472 AC-092/093 +356 ms. Isolated recheck 5/6 passed, same failure +223 ms. Trace ticket, scoped portion and batch timestamps. PM-TEST-003. No defect cause assigned.",
+  "PG": "PASS local disposable PG 18.7. Changed races 19/19 (checkout 8, salon 2, kitchen 9). Migration replay succeeded. Final deadlock counter 0. Container removal confirmed. This is not supervised acceptance. Separate 018 T051 not run.",
+  "types": "PASS tsc --noEmit incremental, exit 0.",
+  "lint": "PASS eslint . exit 0, 153 warnings, 0 errors.",
+  "build": "PASS npm run build exit 0 including postbuild. Middleware deprecation remains.",
+  "management": "Local verify, documentation scan, browser and fake-transport smoke checks only. No GitHub issue or project write. No real AI agent or remote execution proof."
+ },
+ "limits": "042-03 and 042-09 remain partial. 7,122 obligation spans are indexed. Declaration and matcher analysis cannot establish meaningful coverage or full behavior. Read missing source joins, changed guards, helper-only assertions and mocks before credit. Preserve original source and historical evidence. Resolve decisions explicitly.",
+ "receipts": {
+  "migrations": "32f8e439987935a3491a61e72588b046f25e6f7676ba1085f850258c88d1a82d",
+  "targeted": "631b513af63545ef4323fa85eedb4fe142c9de6fa451d4a64a9eaa200d034e59",
+  "station-recheck": "b0367584d4ab61fe0633469e81bf661abf59e8dcc63776c5a89ae5398914c7e9",
+  "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "lint": "84467c8229a3c3b59eca7ea9d2a7fdd4eb3fffcf8ff68a9435d34fa286e15aba",
+  "build": "040dc7804bc25fb1b78867a7543e304e87fdc44a6d2c3fc964080cad0ef6e28a",
+  "pg-salon": "4ff9fa87f0732b908f8b6b17532bf30277104f442186b2ef3aa5dcbe57aac4af",
+  "pg-kitchen": "cdd9333a585be64a0417fc0fd2af22cff3b6dde8f3fedfabd326866e17ce13f7",
+  "pg-checkout": "764b5e336fece1e38209239ec8cc87a1d537e0b4d7c49e417db22b3976514d0a",
+  "pg-replay": "40e84f78a3773047c1310600c04b4bf18f585dc17c5591d36b14e4d569946cca"
+ },
+ "reviewNotes": {
+  "0192": "Validation refusals, accepted-at clone, cross-branch composite keys, forced RLS and tenant deletion were exercised. Nothing in these suites proves end-to-end manual order or fee settlement.",
+  "018": "2S/2T tests cover fraction commission, reversal and void restoration. Checkout races observe waiters and winners on real PG. Do not count these as T051 receipt race proof or offline commercial replay.",
+  "022": "Original print race on real PG passed. Scoped read failed after two withdrawals. Sibling non-disclosure and per-station digests after the failing assertion were not reached. No real printer or activation proof.",
+  "account": "UI tests cover navigation, unread state, conversation close, denied subscription controls and provider error. Mocked UI is not proof of real provider or tenant enforcement.",
+  "033": "The two PG races cover competing usage and commission writers. They cannot replace six missing closure receipts.",
+  "034": "Keep GUARD_034. Require the governed end-to-end route and authorized devices. Local test environment is not the supervised acceptance environment."
+ }
+}

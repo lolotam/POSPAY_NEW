@@ -5,12 +5,12 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-OPS-001 | OPS | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Liveness and readiness.** health/route.ts:3–8 returns constant status and fallback 1.0.0 while package is 1.0.7. R |
-| PM-OPS-003 | OPS | PM | triage | P0 | BACKLOG | None recorded | runtime assurance required — **Target and restoration proof.** DEPLOY_DOKPLOY:9–16,182–245, PG18 runbook:3, ATTACHMENTS_PRIVATE_ROLLOUT:3–10. Actual t |
-| PM-AI-001 | OPS | PM | triage | P1 | BACKLOG | None recorded | source fact or deliberate limit — **Historical routing conflict.** Constitution:102–116,126–132 and MODELS:3–15 contain older routing and bot duties.  |
-| PM-AI-002 | OPS | PM | triage | P1 | BACKLOG | None recorded | source fact or deliberate limit — **Repeated policy tables.** AGENTS:14–20 and CLAUDE:15–21 repeat the binding table. Divergence risk grows with each  |
-| PM-AI-003 | OPS | PM | triage | P1 | BACKLOG | None recorded | risk requiring investigation — **Review scope ambiguity.** Unified policy:17–38,50–53, constitution:58–69. New-station requirements may be applied to  |
-| PM-PERF-002 | OPS | PM | triage | P1 | BACKLOG | None recorded | historical failure — **Typecheck memory history.** CI:70–75 records historical typecheck OOM. Nixpacks:21–26 and tsconfig.build.json use different bud |
+| PM-OPS-001 | OPS | PM | triage | P0 | BACKLOG | None recorded | Unchanged at 5db1a9a1: health/route.ts returns constant status 'ok' with version fallback '1.0.0' while package.json is 1.0.7; railway.json sets healt |
+| PM-OPS-003 | OPS | PM | triage | P0 | BACKLOG | None recorded | Docs exist at 5db1a9a1 (DEPLOY_DOKPLOY.md, PG18_UPGRADE_RUNBOOK.md and ATTACHMENTS_PRIVATE_ROLLOUT references), but the actual target, private deliver |
+| PM-AI-001 | OPS | PM | triage | P1 | BACKLOG | None recorded | Routing precedence is clear in G4. Separate owner-ratified constitution wording alignment remains. |
+| PM-AI-002 | OPS | PM | triage | P1 | BACKLOG | None recorded | The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only. |
+| PM-AI-003 | OPS | PM | triage | P1 | BACKLOG | None recorded | Unified policy exists (docs/delivery-pipeline.md, G4/G8 ratified 2026-12-25, tiers at lines 15-23 and review rules at 35-52) but trigger definitions f |
+| PM-PERF-002 | OPS | PM | triage | P1 | BACKLOG | None recorded | Mitigation has evolved at 5db1a9a1: ci.yml documents the OOM history (default ~4GB OOMed 2026-12-13 PR #191 raised to 6144; 6144 OOMed at 191s on Draf |
 | SUITE-001 | OPS | PM | evidence | P1 | BACKLOG | None recorded | Confirm scope and independent reviewer for submitted tests SUITE-001 |
 | SUITE-006 | OPS | PM | evidence | P1 | BACKLOG | None recorded | Confirm scope and independent reviewer for submitted tests SUITE-006 |
 | SUITE-011 | OPS | PM | evidence | P1 | BACKLOG | None recorded | Confirm scope and independent reviewer for submitted tests SUITE-011 |

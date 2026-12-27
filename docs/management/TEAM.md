@@ -1,6 +1,8 @@
 # Team and shared operational protocol
 
-Local planning only. No READY work, active assignments or live locks. Require approved checkout, role grant, budget and task authority first. Inspect `python -B -X utf8 docs/management/execution/context.py ROLE [ID]` from the root. Include ID to resolve source clauses and mandatory context. Review previousUnitMap before relying on seed flags.
+[Role navigation](../execution/START-HERE.md) tracks the candidate. PLAT is category 03 and remains the D2/T4 exception under milestone B. Refer to the actual task roles for cross-cutting evidence.
+
+The seven local seed checkouts exist. Assignment remains inactive. No READY work, active assignments or live locks. Require approved checkout, role grant, budget and task authority first. Inspect `python -B -X utf8 docs/management/execution/context.py ROLE [ID]` from the root. Include ID to resolve source clauses and mandatory context. Review previousUnitMap before relying on seed flags.
 
 ## Purpose
 
@@ -30,11 +32,11 @@ Queues, unit keys and package context are indexed in [PROJECT-STATUS.json](PROJE
 |---|---|---|---|---|---|
 | [PM](roles/PM.md) | Project Manager / Technical Lead | Prioritize Core, reconcile disputed evidence, triage gates and unclassified packages | All categories plus triage | `coord/pm/<unit>` | PM owns closure; separate lead commits |
 | [D1](roles/D1.md) | Developer 1 | Close proven partial paths | 03 partially implemented | `dev/d1/<unit>` | [T3](roles/T3.md) |
-| [D2](roles/D2.md) | Developer 2 | Build only approved missing capability | 04 not started | `dev/d2/<unit>` | [T4](roles/T4.md) |
+| [D2](roles/D2.md) | Developer 2 | Build only approved missing capability | 04 plus PLAT | `dev/d2/<unit>` | [T4](roles/T4.md) |
 | [T1](roles/T1.md) | Tester 1 | Recheck historical successes | 01 done-tested | `qa/t1/<unit>` | Reports to PM |
 | [T2](roles/T2.md) | Tester 2 | Independently verify existing behavior | 02 done-untested | `qa/t2/<unit>` | Reports to PM |
 | [T3](roles/T3.md) | Tester 3 | Verify partial-path corrections independently | 03 + linked fixes | `qa/t3/<unit>` | Independent of D1 |
-| [T4](roles/T4.md) | Tester 4 | Verify new capabilities independently | 04 | `qa/t4/<unit>` | Independent of D2 |
+| [T4](roles/T4.md) | Tester 4 | Verify new capabilities independently | 04 plus PLAT | `qa/t4/<unit>` | Independent of D2 |
 
 Branch prefixes follow the [branch strategy](DELIVERY.md); worktrees are provisioned only after publication authority exists. The lead integrates scoped changes and commits; the PM merges only within separate authority and numbers migrations.
 
@@ -65,7 +67,7 @@ Stop immediately and escalate with evidence, affected ID, candidate SHA, impact 
 - missing permission, required approval (including `G8`), or an unavailable required environment or family;
 - repeated failure, review-round cap reached, or lease expiry with an uninspectable holder.
 
-Never: implicit commit, push, merge, external data transfer, spend, production SQL, secret handling, or any `G8` operation. Publication stays locked: pushes target only the `pospay` remote once the owner confirms it; never `origin`.
+Never: implicit commit, push, merge, external data transfer, spend, production SQL, secret handling, or any `G8` operation. The published planning baseline has no standing grant for later changes. Obtain authorization for each publication scope and push only to `pospay`. Never push to `origin`.
 
 ## Category pages
 
@@ -87,3 +89,9 @@ Resolve old task IDs through `previousUnitMap`, then check `readinessReview.spli
 - T2 keeps unresolved 033 holds separate by missing evidence. A related passing run cannot replace the named original operator or the armed-device measurement.
 - T3 compares 035 with the source tasks. A verified projection cannot release upstream G3, independent PostgreSQL authorization or shared writer reservations. T1 and T2 rerun the scoped acceptance probes independently under the existing policy.
 - An issue or unit on the board conveys no authority for a new review round, server access, branch publication or release.
+
+## Seed workspaces
+
+Relative to the independent workspace parent, `roles/PM` uses `coord/pm/baseline`, `roles/D1` and `roles/D2` use `dev/d1/baseline` and `dev/d2/baseline`, and `roles/T1` through `roles/T4` use `qa/t1/baseline` through `qa/t4/baseline`. These are clean reference branches at the published planning SHA in [Delivery](DELIVERY.md). They do not contain the later local trial. Check drift before use. Create an authorized task branch and checkout only after admission. Never write product changes into a seed.
+
+Start with your role and one unit. Follow its context to the source clause, amendments, relevant acceptance, code and tests. Resolve indirect joins, holds and shared writers with PM before reserving. Reload mandatory policy on revision changes. Use focused packets as pointers, never a substitute for global or applicable policies. For a failed handoff preserve the candidate SHA, failing reproduction, owner, lease and incident evidence. Pause and reconcile under [Automation](AUTOMATION.md) before resuming.

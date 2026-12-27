@@ -1,5 +1,7 @@
 # Release and dependency sequence
 
+The selected product delta is recorded in the [path ledger](execution/01-BASELINE-SYNC/manifest.json). The PLAT foundation is present, with manual intake still outstanding. Keep the proposed commercial B lane and coordinate its order writer with QR.
+
 [Project](PROJECT.md) · [Queues](management/TEAM.md) · [Gate exits](ISSUES.md) · [Local automation](management/AUTOMATION.md)
 
 G4 covers Salon, Restaurant through 024, Core Store and Inventory, and Ops/go-live with consumed shared prerequisites. AUTO, DEAL, AI and WEB are extended candidates. A shared dependency still needs proof. PM reconciles exceptions against [policy](delivery-pipeline.md). Scope changes require an owner decision.
@@ -16,7 +18,7 @@ G4 covers Salon, Restaurant through 024, Core Store and Inventory, and Ops/go-li
 1. PM reconciles PROV, PERF and AI, unlinked suites, original wording and ambiguous flags. Prove tenant separation and MONEY before dependent integration. Read-only analysis and isolated design can overlap. Hold private data, provider credentials and external acceptance for authorization.
 2. Resolve SEC → ID → ACC → ORG → BR → ACL. Establish CAT and WH → STOCK while MONEY → GL → PAY proceeds separately. POS → SALE → CHECK feeds stock and reversal work. Confirm invoice, credit and GL as one transaction. Keep G3 frozen and 018-2S protected.
 3. After CHECK and STOCK, prepare isolated fixtures in parallel. For integrated 035 acceptance, sequence LEDGER → BATCH → WASTE → FIFO. PROD and VAR each need FIFO, the actual 019 service line and their own owner decisions. Coordinate VAR with 006. PM sequences the PROD merge before VAR without treating PROD as a functional input to VAR. Coordinate BUY with catalog and units. UOFF needs CHECK, UNIT, OFF and SPLIT. Reconcile all writers in STOREQA.
-4. REST feeds KDS, FEE, SPLIT and DISPLAY. OFF and KDS precede STATION activation. Keep GUARD_034. Serialize PLAT manual intake and QR shared-order changes, allocate SQL only after 0192 reconciliation. Design independently. RESTQA needs integrated channels, originals on devices, print and delivery evidence.
+4. REST feeds KDS, FEE, SPLIT and DISPLAY. OFF and KDS precede STATION activation. Keep GUARD_034. Serialize PLAT manual intake and QR shared-order changes, allocate fresh SQL only after PM checks the current journal and reservations. Design independently. RESTQA needs integrated channels, originals on devices, print and delivery evidence.
 5. HR → ATT → LEAVE → PAYROLL proceeds alongside BOOK → DEP and COMM → SALON. SALQA requires the integrated candidate and accepted device records. OPS requires WORK and audited readiness. Release only after every applicable exit and owner decision.
 
 Every package has design or evidence scope, ordered change where needed and an acceptance or assessment checkpoint. Unit edges cover planned phase boundaries and integration gates. PM must confirm explicit source prerequisites and real resource availability before READY. A test design is distinct from a passing retest. Never use acceptance-gate closure as permission to write.

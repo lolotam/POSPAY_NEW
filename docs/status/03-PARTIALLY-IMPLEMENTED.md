@@ -17,3 +17,4 @@ Generated classification, never release approval. Historical runs need independe
 - [STOREQA](../modules/inventory/README.md#storeqa) · Prove opening through sale, refund and close against both inventory and the books. · D1, T3
 - [LANG](../modules/localization/README.md#lang) · Keep amounts, dates, text direction and component layout consistent in Arabic and English. · D1, T3
 - [OPS](../modules/operations/README.md#ops) · Distinguish server availability from actual readiness and coordinate migration and restore evidence. · D1, T3
+- [PLAT](../modules/delivery/README.md#plat) · Identify each external order permanently and settle the branch-specific commission exactly once. · D2, T4

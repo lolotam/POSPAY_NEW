@@ -9,7 +9,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | REQ-VAR-030-FR-010 | VAR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 030:FR-010, 030:FR-011, 030:FR-012, 030:FR-013, 030:FR-014, 030:FR-015 |
 | REQ-VAR-030-FR-016 | VAR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 030:FR-016, 030:FR-017, 030:FR-018, 030:FR-019, 030:FR-020, 030:SC-001 |
 | REQ-VAR-030-SC-002 | VAR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 030:SC-002, 030:SC-003, 030:SC-004, 030:SC-005 |
-| PM-UI-001 | CAT | PM | triage | P2 | BACKLOG | None recorded | source fact or deliberate limit — **Truncated item lookup.** items/route.ts:147–159,383–398 silently caps all=true at 1,000 and omits pagination. `src |
+| PM-UI-001 | CAT | PM | triage | P2 | BACKLOG | None recorded | Confirmed at 5db1a9a1: items/route.ts silently caps all=true at 1000 ('const limit = all ? 1000 : ...') with no pagination metadata, and src/app/c/[sl |
 | CAT-DELIVER | CAT | D1 | delivery | P2 | BACKLOG | BR-ACCEPT | Replace silently truncated all-items consumer path and verify selection beyond cap |
 | S-VAR-030-T045 | VAR | D2 | change | P2 | BACKLOG | VAR-030-T001 | build · Phase 8 — Cross-cutting verification · 030:T045 |
 | X-VAR-030-T005 | VAR | D2 | change | P2 | BACKLOG | VAR-030-T002, VAR-030-T003 +3 | build · Phase 2 — Foundational work · 030:T005, 030:T006 |

@@ -70,17 +70,17 @@ Resolve holds first. Design and isolated evidence may overlap. Change within app
 
 Identify each external order permanently and settle the branch-specific commission exactly once.
 
-**NOT-STARTED** · core or shared dependency · medium confidence. No platform-specific immutable order intake on main
+**PARTIALLY-IMPLEMENTED** · core or shared dependency · medium confidence. 0192 schema, external identity, typed validation, isolation and refusal helpers. Manual channel workflow is incomplete.
 
-Evidence status — ['candidate not verified', 'final acceptance pending', 'current execution unknown', 'dedicated test association missing', 'linked tests are adjacent only']
+Evidence status — ['foundation only', 'no current package acceptance', 'manual integration pending']
 
-Remaining — Coordinate 0192, catalogue, duplicate reference checks, kitchen handoff, commission clearing and cancellation No verified end-to-end suite for new capability. Existing links concern legacy or adjacent paths.
+Remaining — Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector. Focused platform migration, validation and tenant isolation suites only. End-to-end acceptance missing.
 
 Integration inputs — DEL, GL, REST. Coordinate — Sales commit, DDL and journal, Kitchen.
 
 Decisions — G4, G8, Constitution I, Constitution II, Constitution IV, Constitution V, Constitution VI, Lock order, Migration sequence. Check issues — SPEC-001, DB-001. Gates — B1.
 
-Reservations and holds — 023-1, 023-1 — manual intake only. No live connector. Hold shared review after round 3 and preserve reported 0192., Owner disposition after three review rounds
+Reservations and holds — 023-1, Manual only. 0192 committed. Preserve handoff gate for 023-S2 and existing rounds., Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector.
 
 Contract sources — [023](../../../specs/023-delivery-platforms-p1/spec.md)
 
@@ -88,12 +88,12 @@ Registry workPackages.PLAT — 127 requirements, 112 original tasks and 110 crit
 
 Entry leads — `src/app/c/[slug]/restaurant/deliveries/page.tsx`, `src/app/api/restaurant-orders/route.ts`
 
-Tables — restaurant_orders, sales. SQL history — None recorded.
+Tables — restaurant_orders, sales, restaurant_delivery_platforms, restaurant_delivery_platform_branches, restaurant_platform_financials, restaurant_platform_financial_lines. SQL history — 0192_restaurant_delivery_platforms.
 
-Checks — regression, negative cases, API, permissions, tenant isolation, browser journey, Arabic/English, responsive, database integration, rollback, unit, exact money and posting, PG concurrency and idempotency. Missing direct suite. Check candidate-only leads and design coverage.
+Checks — regression, negative cases, API, permissions, tenant isolation, browser journey, Arabic/English, responsive, database integration, rollback, unit, exact money and posting, PG concurrency and idempotency. src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts, src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts, src/lib/validation/schemas/__tests__/delivery-platforms.test.ts
 
 **Proposed verification** — Enter the same external reference from two clients manually. Verify one entitlement, no cash fallback, commercial redaction and explicit refund refusal. No live adapter.
 
-**Acceptance** — Coordinate 0192, catalogue, duplicate reference checks, kitchen handoff, commission clearing and cancellation. Coordinate 0192, catalogue, duplicate reference checks, kitchen handoff, commission clearing and cancellation
+**Acceptance** — Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector.. Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector.
 
 Resolve holds first. Design and isolated evidence may overlap. Change within approved ownership, then integrate inputs and independently retest. Close via [delivery](../../management/DELIVERY.md#completion).

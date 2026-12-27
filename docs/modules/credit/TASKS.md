@@ -9,10 +9,10 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | REQ-CREDIT-031-FR-006 | CREDIT | PM | evidence | P1 | BACKLOG | None recorded | Resolve 031:FR-006, 031:FR-007, 031:FR-010, 031:FR-011, 031:FR-013, 031:FR-014 |
 | REQ-CREDIT-031-FR-016 | CREDIT | PM | evidence | P1 | BACKLOG | None recorded | Resolve 031:FR-016, 031:FR-017, 031:FR-018, 031:FR-019, 031:FR-025, 031:SC-001 |
 | REQ-CREDIT-031-SC-002 | CREDIT | PM | evidence | P1 | BACKLOG | None recorded | Resolve 031:SC-002, 031:SC-003, 031:SC-004 |
-| PM-DB-002 | CREDIT | PM | triage | P2 | BACKLOG | None recorded | source fact or deliberate limit — **Legacy credit limits.** 0188:9 adds customer_limit_range NOT VALID. No later validation identified. Legacy rows ar |
-| PM-TEST-001 | CREDIT | PM | triage | P2 | BACKLOG | None recorded | source fact or deliberate limit — **Credit race fixture cleanup.** `src/__tests__/deadlock/r3-credit-limit-order.pg.test.ts:152–177,287` inserts an it |
+| PM-DB-002 | CREDIT | PM | triage | P2 | BACKLOG | None recorded | drizzle/0188_customer_credit_tags_block.sql:9 at 5db1a9a1 adds customer_limit_range CHECK (credit_limit >= 0 AND credit_limit < 'NaN') NOT VALID; no l |
+| PM-TEST-001 | CREDIT | PM | triage | P2 | BACKLOG | None recorded | Recheck fixture ownership and dependency cleanup in isolated PostgreSQL. A missing direct cleanup string does not prove a foreign-key failure. |
 | X-CREDIT-031-T001 | CREDIT | PM | investigation | P2 | BACKLOG | None recorded | investigate · Phase 1: Setup · 031:T001 |
-| PM-B4 | CREDIT | PM | release-gate | P0 | BLOCKED | BATCH-ACCEPT, BUY-ACCEPT +17 | SPEC-004 · Core stock acceptance |
+| PM-B4 | CREDIT | PM | release-gate | P0 | BLOCKED | BATCH-ACCEPT, BUY-ACCEPT +17 | STOREQA · Stock and costs |
 | CREDIT-031-T034 | CREDIT | PM | clearance | P2 | BLOCKED | CREDIT-031-T033 | hold · Phase 9: Cross-cutting checks · 031:T034 |
 | CREDIT-031-T005 | CREDIT | D1 | change | P2 | BACKLOG | CREDIT-031-T002, CREDIT-031-T003 +2 | gap-review · Phase 2: Foundational prerequisites · 031:T005 |
 | S-CREDIT-031-T006 | CREDIT | D1 | change | P2 | BACKLOG | CREDIT-031-T002, CREDIT-031-T003 +3 | gap-review · Phase 2: Foundational prerequisites · 031:T006 |

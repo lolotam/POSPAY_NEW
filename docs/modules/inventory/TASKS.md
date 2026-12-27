@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-SPEC-004 | LEDGER | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Stock closure gaps.** 025 FR-002, 028 FR-001/002, 029 FR-001, 030 FR-002 and 035 T238. Missing requested running-b |
+| PM-SPEC-004 | LEDGER | PM | triage | P0 | BACKLOG | None recorded | Variance locking landed. Stock ledger, costing, material consumption and integrated 035 evidence are incomplete. |
 | LEDGER-025-T001 | LEDGER | PM | investigation | P1 | BACKLOG | None recorded | investigate · Phase 1 — Setup · 025:T001 |
 | REQ-BATCH-026-FR-001 | BATCH | PM | evidence | P1 | BACKLOG | None recorded | Resolve 026:FR-001, 026:FR-002, 026:FR-003, 026:FR-004, 026:FR-005, 026:FR-006 |
 | REQ-BATCH-026-FR-007 | BATCH | PM | evidence | P1 | BACKLOG | None recorded | Resolve 026:FR-007, 026:FR-008, 026:FR-009, 026:FR-010, 026:FR-011, 026:FR-012 |

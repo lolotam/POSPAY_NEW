@@ -63,11 +63,11 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-DOC-001 | ID | PM | triage | P1 | BACKLOG | None recorded | source fact or deliberate limit — **Login guidance conflict.** CLAUDE:106–108 requires bypass capability on the login. README:143–146 and login-checks |
-| PM-SEC-001 | ID | PM | triage | P1 | BACKLOG | None recorded | risk requiring investigation — **Recovery limit scope.** auth/forgot-password-attempts.ts:8–19 explicitly uses per-process allowance. A scaled deploym |
+| PM-DOC-001 | ID | PM | triage | P1 | BACKLOG | None recorded | Old conflicting login paragraphs are absent from the protected short entry points. Verify current split login instructions against a disposable enviro |
+| PM-SEC-001 | ID | PM | triage | P1 | BACKLOG | None recorded | Confirmed per-process design at 5db1a9a1: forgot-password-attempts.ts header states 'The counter lives in the memory of the process' with FORGOT_PASSW |
 | REQ-ID-005-FR-001 | ID | PM | evidence | P1 | BACKLOG | None recorded | Resolve 005:FR-001, 005:FR-002, 005:FR-003, 005:FR-004, 005:FR-005, 005:FR-006 |
 | REQ-ID-005-FR-007 | ID | PM | evidence | P1 | BACKLOG | None recorded | Resolve 005:FR-007, 005:FR-008, 005:FR-013, 005:FR-014 |
 | REQ-ID-005-FR-009 | ID | PM | evidence | P1 | BACKLOG | None recorded | Resolve 005:FR-009, 005:FR-010, 005:FR-011, 005:FR-012, 005:SC-001, 005:SC-002 |
 | REQ-ID-005-SC-003 | ID | PM | evidence | P1 | BACKLOG | None recorded | Resolve 005:SC-003, 005:SC-004, 005:SC-005, 005:SC-006, 005:SC-007 |
-| PM-B5 | ID | PM | release-gate | P0 | BLOCKED | ACC-ACCEPT, ACL-ACCEPT +12 | TEN-001 · isolation assurance |
+| PM-B5 | ID | PM | release-gate | P0 | BLOCKED | ACC-ACCEPT, ACL-ACCEPT +12 | SEC · Tenant boundary |
 | ID-ACCEPT | ID | T2 | acceptance | P1 | BACKLOG | REQ-ID-005-FR-001, REQ-ID-005-FR-007 +3 | Compare delivery and latency across known and unknown accounts on two instances |

@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-TEST-003 | RESTQA | PM | triage | P0 | BACKLOG | None recorded | runtime assurance required — **Restaurant acceptance evidence.** 021 QA:11–19 and disposition, 022 T091–103, 034 T164. No integrated candidate receipt |
+| PM-TEST-003 | RESTQA | PM | triage | P0 | BACKLOG | None recorded | AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone. |
 | ADD-REST-002-FR-022a | REST | PM | evidence | P1 | BACKLOG | None recorded | Resolve 002:FR-022a, 002:FR-035a, 002:FR-041a |
 | ADD-REST-002-FR-050a | REST | PM | evidence | P1 | BACKLOG | None recorded | Resolve 002:FR-050a, 002:FR-050b |
 | REQ-FEE-019-FR-001 | FEE | PM | evidence | P1 | BACKLOG | None recorded | Resolve 019:FR-001, 019:FR-002 |

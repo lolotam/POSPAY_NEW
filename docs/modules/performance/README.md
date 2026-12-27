@@ -66,4 +66,4 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
 | PERF-ASSESS | PERF | PM | evidence | P1 | BACKLOG | None recorded | Reconcile evidence. Measure present navigation, memory and p95 against a reproducible fixture before deciding fixes |
-| PM-PERF-001 | PERF | PM | triage | P2 | BACKLOG | None recorded | historical failure — **Navigation latency history.** PERFORMANCE_AUDIT:12–22 records repeated navigation delays. Current latency unknown. |
+| PM-PERF-001 | PERF | PM | triage | P2 | BACKLOG | None recorded | PERFORMANCE_AUDIT.md exists at 5db1a9a1 recording repeated navigation delays (audit lines 12-22 per registry); current latency on the 5db1a9a1 tree is |

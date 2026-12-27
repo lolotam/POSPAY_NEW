@@ -251,7 +251,15 @@ def verify_review(r, units):
     assert set(audit["documents"]) == {p for p in read(PM / "migration.json")["files"] if p.endswith(".md")}
     for path, meta in audit["activeMarkdown"].items():
         if "sha256" in meta:
-            assert hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == meta["sha256"], path
+            raw = (ROOT / path).read_bytes()
+            # Windows checkout can consistently translate LF to CRLF. Keep
+            # production, suite, Spec Kit and mixed-ending evidence byte exact.
+            alternatives = [raw]
+            if path.endswith(".md") and b"\r\n" in raw:
+                lf = raw.replace(b"\r\n", b"\n")
+                if b"\r" not in lf and lf.replace(b"\n", b"\r\n") == raw:
+                    alternatives.append(lf)
+            assert any(hashlib.sha256(x).hexdigest() == meta["sha256"] for x in alternatives), path
     for key, src in audit["obligations"].items():
         if "sourceLeads" in src:
             via = src["sourceLeads"]
@@ -335,7 +343,11 @@ def main():
     for k,x in d["packages"].items():
         assert set(x["criteria"]+x["relatedCriteria"])<=set(r["acceptanceDefinitions"])
         assert set(x["suites"]+x["candidateOnly"])<=set(r["testFiles"])
-        assert x["roles"]==LANES[w[k]["category"]]
+        # PLAT remains in its original commercial lane by explicit scheduling exception.
+        expected = ["D2","T4"] if k == "PLAT" and w[k]["category"]=="03" else LANES[w[k]["category"]]
+        assert x["roles"]==expected
+        if k=="PLAT":
+            assert w[k]["originalCategory"]=="04" and w[k]["commercialMilestone"]=="B"
     res=read(HOME/"reservations.json")
     assert all(x["status"]=="BLOCKED" for x in units.values() if set(x["originalTaskIds"])&{t for v in res["taskHolds"].values()for t in v})
     def rs(p):

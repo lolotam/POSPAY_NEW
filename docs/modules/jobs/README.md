@@ -65,6 +65,6 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-OPS-002 | WORK | PM | triage | P2 | BACKLOG | None recorded | risk requiring investigation — **Worker backlog visibility.** server.ts:442–447 and deposits/work.ts:228–245. Ordered bounded tenant scans, serial ten |
-| PM-B9 | WORK | PM | release-gate | P0 | BLOCKED | OPS-ACCEPT, PERF-ASSESS +3 | OPS-001, OPS-003 · release acceptance |
+| PM-OPS-002 | WORK | PM | triage | P2 | BACKLOG | None recorded | Confirmed at 5db1a9a1: server.ts runs a serial 5s deposit sweep with generic '[Server] Deposit worker failed' logging (lines ~442-449); ordered bounde |
+| PM-B9 | WORK | PM | release-gate | P0 | BLOCKED | OPS-ACCEPT, PERF-ASSESS +3 | OPS · Operational acceptance |
 | WORK-ACCEPT | WORK | T2 | acceptance | P2 | BACKLOG | MSG-ACCEPT | Prove restart, backlog drainage, deduplication and failed delivery alerting |

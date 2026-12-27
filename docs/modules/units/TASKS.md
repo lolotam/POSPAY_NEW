@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-SPEC-003 | HOLD | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Hold disposition conflict.** 018 tasks:14,27,203 and 035 spec:8,240 retain G3. Commit 8471f8d3 added parsing, snap |
+| PM-SPEC-003 | HOLD | PM | triage | P0 | BACKLOG | None recorded | G3 is still frozen. Structured hold activation remains excluded pending disposition. |
 | REQ-CHECK-018-FR-035 | CHECK | PM | evidence | P1 | BACKLOG | None recorded | Resolve 018:FR-035, 018:FR-060, 018:FR-068, 018:SC-004, 018:SC-010 |
 | REQ-HOLD-018-FR-014 | HOLD | PM | evidence | P1 | BACKLOG | None recorded | Resolve 018:FR-014, 018:FR-043, 018:FR-044, 018:FR-049, 018:SC-005 |
 | REQ-REV-018-FR-029 | REV | PM | evidence | P1 | BACKLOG | None recorded | Resolve 018:FR-029, 018:FR-047, 018:FR-050, 018:FR-051, 018:FR-052, 018:FR-053 |
@@ -26,7 +26,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | REQ-UNIT-018-SC-012 | UNIT | PM | evidence | P1 | BACKLOG | None recorded | Resolve 018:SC-012, 018:SC-013, 018:SC-015, 018:SC-016, 018:SC-017, 018:SC-018 |
 | REQ-UOFF-018-FR-105 | UOFF | PM | evidence | P1 | BACKLOG | None recorded | Resolve 018:FR-105 |
 | X-UNIT-018-T131 | UNIT | PM | evidence | P1 | BACKLOG | None recorded | investigate · Shared controls · 018:T131 |
-| PM-B3 | HOLD | PM | release-gate | P0 | BLOCKED | HOLD-ACCEPT, PM-SPEC-003 | SPEC-003 · conflicting source and G3 hold |
+| PM-B3 | HOLD | PM | release-gate | P0 | BLOCKED | HOLD-ACCEPT, PM-SPEC-003 | HOLD · G3 |
 | X-UNIT-018-T003 | UNIT | D1 | change | P1 | BACKLOG | X-UNIT-018-T004, X-UNIT-018-T005 +4 | gap-review · Phase 1 — Setup · 018:T003 |
 | UNIT-018-T024 | UNIT | D1 | change | P1 | BACKLOG | X-UNIT-018-T003, X-UNIT-018-T004 +5 | gap-review · Database implementation · 018:T024 |
 | X-UNIT-018-T029 | UNIT | D1 | change | P1 | BACKLOG | X-UNIT-018-T003, X-UNIT-018-T004 +5 | build · Shared conversion implementation · 018:T029 |

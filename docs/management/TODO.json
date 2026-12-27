@@ -167,8 +167,8 @@
   "objectiveAndActions": "Verify target, exclude local data, review and commit authorized baseline",
   "deliverableAndVerification": "reproducible clean baseline with no private artifacts",
   "definitionOfDone": "Verify and retain evidence of reproducible clean baseline with no private artifacts",
-  "status": "IN_PROGRESS",
-  "evidence": "Reviewed the incoming snapshot, archived the 185 nondeleted paths privately, filtered private locations. Local-only pospay remote configured for owner-selected target. No approval inferred for new tooling."
+  "status": "VERIFIED",
+  "evidence": "Lead baseline e6ee3682628fdd7e1646d637f10ced99fa511d3c on b4dd35bf. Private ZIP and inventory outside Git. Management baseline only, excludes later trial."
  },
  {
   "id": "043-03",
@@ -178,8 +178,8 @@
   "objectiveAndActions": "Verify remote collision and deployment rules before ordinary push",
   "deliverableAndVerification": "remote master matching local target without main mutation",
   "definitionOfDone": "Verify and retain evidence of remote master matching local target without main mutation",
-  "status": "PENDING",
-  "evidence": null
+  "status": "VERIFIED",
+  "evidence": "Approved pospay/master matched e6ee3682628fdd7e1646d637f10ced99fa511d3c by ls-remote. main separate 1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439."
  },
  {
   "id": "043-04",
@@ -189,8 +189,8 @@
   "objectiveAndActions": "Provision and inspect seven distinct role branches with the approved root",
   "deliverableAndVerification": "HEAD, role, queue and isolation check in every worktree",
   "definitionOfDone": "Verify and retain evidence of HEAD, role, queue and isolation check in every worktree",
-  "status": "PENDING",
-  "evidence": null
+  "status": "VERIFIED",
+  "evidence": "All seven local seed branches at published SHA. Independent clean status and focused role lookup per seed. See TEAM.md."
  },
  {
   "id": "043-05",
@@ -200,8 +200,8 @@
   "objectiveAndActions": "Bind branch and task creation to admission and reservations",
   "deliverableAndVerification": "wrong base, dirty tree and unauthorized branch refused",
   "definitionOfDone": "Verify and retain evidence of wrong base, dirty tree and unauthorized branch refused",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "dispatch checks role prefix, checkout and SHA, runner checks cleanliness. No authorized task branch or live integration exercise."
  },
  {
   "id": "INF-01",
@@ -213,8 +213,8 @@
   "objectiveAndActions": "Implement and challenge Capture canonical scope using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
   "definitionOfDone": "Verify and retain evidence of All 40 PM references round-trip, including complete 10 exits, 27 corrections, three assessments and 15 corrected gate sets",
-  "status": "PENDING",
-  "evidence": null
+  "status": "VERIFIED",
+  "evidence": "import_plan canonical validates all 40 conditions, issue gate equality and complete exits. Local only."
  },
  {
   "id": "INF-02",
@@ -226,8 +226,8 @@
   "objectiveAndActions": "Implement and challenge Version identity map using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Stable external node and local ID stay bijective across split, rename, conflict and restore",
   "definitionOfDone": "Verify and retain evidence of Stable external node and local ID stay bijective across split, rename, conflict and restore",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "github_sync smoke identity and drift checks with four simulated identities. Need real export across split, rename and recovery."
  },
  {
   "id": "INF-03",
@@ -239,8 +239,8 @@
   "objectiveAndActions": "Implement and challenge Project field adapter using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Private sandbox schema, seven role views and gate fields reconcile to an authorized export",
   "definitionOfDone": "Verify and retain evidence of Private sandbox schema, seven role views and gate fields reconcile to an authorized export",
-  "status": "PENDING",
-  "evidence": null
+  "status": "BLOCKED",
+  "evidence": "No authorized private project credentials or sandbox. Validate fields and all role views against an authenticated private export."
  },
  {
   "id": "INF-04",
@@ -252,8 +252,8 @@
   "objectiveAndActions": "Implement and challenge Issue publisher using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Timeout plus replay yields exactly one redacted issue, unknown outcome quarantined",
   "definitionOfDone": "Verify and retain evidence of Timeout plus replay yields exactly one redacted issue, unknown outcome quarantined",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Isolated transport uncertain write reconciliation passed. Run one approved private redacted sample only."
  },
  {
   "id": "INF-05",
@@ -266,8 +266,8 @@
   "objectiveAndActions": "Implement and challenge Outbox and reconciliation using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Replay a partial remote write without duplicate IDs, detect concurrent edits",
   "definitionOfDone": "Verify and retain evidence of Replay a partial remote write without duplicate IDs, detect concurrent edits",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Smoke partial projection, drift and claim-token checks. Reconcile external node ID and field state after interrupted live write."
  },
  {
   "id": "INF-06",
@@ -279,8 +279,8 @@
   "objectiveAndActions": "Implement and challenge Persistent state using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Atomic transitions survive crashes and restore an ordered version history",
   "definitionOfDone": "Verify and retain evidence of Atomic transitions survive crashes and restore an ordered version history",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "control SQLite WAL, event history, reopen and restore checks. Validate crash timing across commit boundaries."
  },
  {
   "id": "INF-07",
@@ -292,8 +292,8 @@
   "objectiveAndActions": "Implement and challenge Identity and permissions using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Reject foreign role, revoked grant, expired session and unauthorized writes",
   "definitionOfDone": "Verify and retain evidence of Reject foreign role, revoked grant, expired session and unauthorized writes",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Operator, scoped write and read grants, spoof rejection and revocation in local stdio. Verify OS broker isolation and actual client mapping."
  },
  {
   "id": "INF-08",
@@ -306,8 +306,8 @@
   "objectiveAndActions": "Implement and challenge Atomic claim using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Two competing workers produce exactly one lease and one rejection",
   "definitionOfDone": "Verify and retain evidence of Two competing workers produce exactly one lease and one rejection",
-  "status": "PENDING",
-  "evidence": null
+  "status": "VERIFIED",
+  "evidence": "trial_checks cycle, two separate local connections race for one unit and only one wins. Single host."
  },
  {
   "id": "INF-09",
@@ -319,8 +319,8 @@
   "objectiveAndActions": "Implement and challenge File and domain exclusion using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Normalize case, parents, aliases and shared domains and deny conflicting writes atomically",
   "definitionOfDone": "Verify and retain evidence of Normalize case, parents, aliases and shared domains and deny conflicting writes atomically",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Case-equivalent path, retained fence and shared eligibility rejection. Validate junctions, filesystem aliases and OS path custody before writes."
  },
  {
   "id": "INF-10",
@@ -332,8 +332,8 @@
   "objectiveAndActions": "Implement and challenge Migration lease using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "One PM-issued journal, SQL and snapshot family, refuse reserved or applied numbers",
   "definitionOfDone": "Verify and retain evidence of One PM-issued journal, SQL and snapshot family, refuse reserved or applied numbers",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Reserved 0192 refused. Require PM journal refresh and contested full SQL, journal and snapshot allocation proof."
  },
  {
   "id": "INF-11",
@@ -346,8 +346,8 @@
   "objectiveAndActions": "Implement and challenge Conflict-aware selection using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Bridge and claim agree under contention, skip conflicting READY units and recheck atomically",
   "definitionOfDone": "Verify and retain evidence of Bridge and claim agree under contention, skip conflicting READY units and recheck atomically",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Shared control eligibility and claim reject a conflicting candidate, including after expiry. Verify live bridge clients and migration conflicts."
  },
  {
   "id": "INF-12",
@@ -359,8 +359,8 @@
   "objectiveAndActions": "Implement and challenge Renewal and fencing using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Missed heartbeat parks writer, stale token cannot publish after reassignment",
   "definitionOfDone": "Verify and retain evidence of Missed heartbeat parks writer, stale token cannot publish after reassignment",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Stale epoch, heartbeat and post-expiry quarantine checks. Verify process revocation after real worker replacement."
  },
  {
   "id": "INF-13",
@@ -372,8 +372,8 @@
   "objectiveAndActions": "Implement and challenge Recovery using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Restore durable checkpoint with PM reconciliation, preserve dirty tree on interrupted write",
   "definitionOfDone": "Verify and retain evidence of Restore durable checkpoint with PM reconciliation, preserve dirty tree on interrupted write",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Isolated snapshot restore, revoked grants, quarantine and explicit reconciliation. Rehearse interrupted dirty checkout custody."
  },
  {
   "id": "INF-14",
@@ -388,8 +388,8 @@
   "objectiveAndActions": "Implement and challenge Authenticated MCP using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Authorized clients read scoped data, deny unauthorized mutation and audit revoked access",
   "definitionOfDone": "Verify and retain evidence of Authorized clients read scoped data, deny unauthorized mutation and audit revoked access",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Real local stdio handshake, tools and authorized fixture claim. No authenticated external board or installed client proof."
  },
  {
   "id": "INF-15",
@@ -402,8 +402,8 @@
   "objectiveAndActions": "Implement and challenge Audit log using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Record ordered actor, version, correlation, decision and evidence without secrets and detect tampering",
   "definitionOfDone": "Verify and retain evidence of Record ordered actor, version, correlation, decision and evidence without secrets and detect tampering",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "55-entry scenario integrity verified locally. Exercise tamper detection, secret redaction and protected external retention."
  },
  {
   "id": "INF-16",
@@ -416,8 +416,8 @@
   "objectiveAndActions": "Implement and challenge Retry and quotas using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Respect Retry-After, bounded retries and quarantine ambiguous writes under injected faults",
   "definitionOfDone": "Verify and retain evidence of Respect Retry-After, bounded retries and quarantine ambiguous writes under injected faults",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Bounded attempts and operator-only recovery after third uncertain write. Verify provider throttling and backoff in approved sandbox."
  },
  {
   "id": "INF-17",
@@ -430,8 +430,8 @@
   "objectiveAndActions": "Implement and challenge Budget admission using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Refuse excess concurrency, spend, tokens and unapproved provider before invocation",
   "definitionOfDone": "Verify and retain evidence of Refuse excess concurrency, spend, tokens and unapproved provider before invocation",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Local budget and concurrency checks. No approved provider ceiling, account-level spend control or process sandbox."
  },
  {
   "id": "INF-18",
@@ -446,8 +446,8 @@
   "objectiveAndActions": "Implement and challenge Isolated runner using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "One granted unit per worker on a verified checkout, no ambient authority or second writer",
   "definitionOfDone": "Verify and retain evidence of One granted unit per worker on a verified checkout, no ambient authority or second writer",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Pinned interpreter received a real T2 context via stdin, zero provider calls. Require isolated approved AI binary and task grant."
  },
  {
   "id": "INF-19",
@@ -459,8 +459,8 @@
   "objectiveAndActions": "Implement and challenge Pause and cancellation using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Drain safely on cancel, resume explicitly with fencing after a crash",
   "definitionOfDone": "Verify and retain evidence of Drain safely on cancel, resume explicitly with fencing after a crash",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Non-reading child timed out and lease ended. Prove supervisor drain and restart with external agent descendants."
  },
  {
   "id": "INF-20",
@@ -472,8 +472,8 @@
   "objectiveAndActions": "Implement and challenge Independent review using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Refuse self or family collision, carry three rounds across handoff and block a fourth",
   "definitionOfDone": "Verify and retain evidence of Refuse self or family collision, carry three rounds across handoff and block a fourth",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Independent review receipts enforced on local candidates. Validate authenticated family mapping and cross-handoff round limits."
  },
  {
   "id": "INF-21",
@@ -485,8 +485,8 @@
   "objectiveAndActions": "Implement and challenge Test handoff using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Independent author records the scoped failing and passing candidate with exact SHA",
   "definitionOfDone": "Verify and retain evidence of Independent author records the scoped failing and passing candidate with exact SHA",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Synthetic exact-head rejection, failed test and changed candidate recorded. Needs actual separate author and signed source evidence."
  },
  {
   "id": "INF-22",
@@ -498,8 +498,8 @@
   "objectiveAndActions": "Implement and challenge Defect cycle using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Failed test produces reproducible NEEDS FIX and independent retest, no self-closure",
   "definitionOfDone": "Verify and retain evidence of Failed test produces reproducible NEEDS FIX and independent retest, no self-closure",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Temporary NEEDS FIX, defect and retest exercised. Verify external defect deduplication and reassignment."
  },
  {
   "id": "INF-23",
@@ -512,8 +512,8 @@
   "objectiveAndActions": "Implement and challenge PR and CI adapter using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Stale head, missed gate, unresolved finding, wrong remote and production trigger each prevent delivery",
   "definitionOfDone": "Verify and retain evidence of Stale head, missed gate, unresolved finding, wrong remote and production trigger each prevent delivery",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Exact-head PR and CI negative fixture. Live authenticated review, findings, target, CI and merge reconciliation required."
  },
  {
   "id": "INF-24",
@@ -526,8 +526,8 @@
   "objectiveAndActions": "Implement and challenge Recovery rehearsal using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Simulate outage, lease expiry and partial delivery, reconcile state with zero duplicate effects",
   "definitionOfDone": "Verify and retain evidence of Simulate outage, lease expiry and partial delivery, reconcile state with zero duplicate effects",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Recovery checks exercised separately. Require joined private-board outage rehearsal and independent evidence review."
  },
  {
   "id": "INF-25",
@@ -539,8 +539,8 @@
   "objectiveAndActions": "Implement and challenge Controlled pilot using the exact canonical unit and isolated fixtures.",
   "deliverableAndVerification": "Separate approval, one low-risk path through failed verification, fix, retest and audited closure",
   "definitionOfDone": "Verify and retain evidence of Separate approval, one low-risk path through failed verification, fix, retest and audited closure",
-  "status": "PENDING",
-  "evidence": null
+  "status": "BLOCKED",
+  "evidence": "Await explicit 04.5 pilot authority after integration verification. Do not admit or launch."
  },
  {
   "id": "044-VERIFY",
@@ -550,8 +550,8 @@
   "objectiveAndActions": "Review risk, correct findings and recheck offline and authorized integrations separately",
   "deliverableAndVerification": "evidence by capability and remaining gates",
   "definitionOfDone": "Verify and retain evidence of evidence by capability and remaining gates",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "Temporary local controls, isolated transport and supervised process checked. Supplemental review fixes applied. Require independent cross-family review on final revision, external and failure-path validation."
  },
  {
   "id": "045-PREP",
@@ -561,7 +561,7 @@
   "objectiveAndActions": "Select a bounded task with review, testing, recovery and owner checkpoint",
   "deliverableAndVerification": "complete pilot brief without admission or launches",
   "definitionOfDone": "Verify and retain evidence of complete pilot brief without admission or launches",
-  "status": "PENDING",
-  "evidence": null
+  "status": "PARTIAL",
+  "evidence": "CAT-DELIVER pilot brief in DELIVERY.md only. PM-UI-001, BR-ACCEPT, file list, reviewed tooling, role grants, independent reviewers and owner pilot release still required."
  }
 ]

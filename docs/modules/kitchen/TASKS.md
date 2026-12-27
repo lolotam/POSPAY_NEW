@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-SPEC-005 | STATION | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Station activation disabled.** 022 AC-002, T020,T025–028. `src/app/api/branches/[id]/kitchen-stations/route.ts:56– |
+| PM-SPEC-005 | STATION | PM | triage | P0 | BACKLOG | None recorded | Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open. |
 | REQ-KDS-004-FR-002 | KDS | PM | evidence | P1 | BACKLOG | None recorded | Resolve 004:FR-002, 004:FR-003, 004:FR-004, 004:FR-005, 004:FR-006, 004:FR-007 |
 | REQ-KDS-004-FR-008 | KDS | PM | evidence | P1 | BACKLOG | None recorded | Resolve 004:FR-008, 004:FR-009, 004:FR-010, 004:FR-011, 004:FR-012, 004:FR-013 |
 | REQ-KDS-004-FR-014 | KDS | PM | evidence | P1 | BACKLOG | None recorded | Resolve 004:FR-014, 004:FR-016, 004:FR-017, 004:FR-018, 004:FR-019, 004:FR-020 |
@@ -47,8 +47,8 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | X-STATION-022-T001 | STATION | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 1 — Setup and integration boundaries · 022:T001 |
 | X-STATION-022-T004 | STATION | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 1 — Setup and integration boundaries · 022:T004, 022:T005 |
 | X-STATION-022-T125 | STATION | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 12 — Cross-cutting verification and delivery · 022:T125, 022:T126 |
-| PM-UX-001 | KDS | PM | triage | P2 | BACKLOG | None recorded | historical limitation — **Phone kitchen density.** 004 T093 KDS image in §22 shows a dense control stack above orders at 390 px. |
-| PM-B10 | STATION | PM | release-gate | P0 | BLOCKED | HAND-ACCEPT, PM-SPEC-005 +1 | SPEC-005 · configuration cannot enable station routing |
+| PM-UX-001 | KDS | PM | triage | P2 | BACKLOG | None recorded | Design-history item: the cited 004-spec KDS image (T093, dense control stack above orders at 390px) corresponds to the specs/004-kitchen-ticket-printi |
+| PM-B10 | STATION | PM | release-gate | P0 | BLOCKED | HAND-ACCEPT, PM-SPEC-005 +1 | STATION · Activation |
 | X-STATION-022-T104 | STATION | D1 | clearance | P0 | BLOCKED | None recorded | hold · Tests first · 022:T104, 022:T105 |
 | X-STATION-022-T107 | STATION | D1 | clearance | P0 | BLOCKED | None recorded | hold · Tests first · 022:T107, 022:T108 |
 | X-STATION-022-T110 | STATION | D1 | clearance | P0 | BLOCKED | X-STATION-022-T104, X-STATION-022-T106 +2 | hold · Implementation · 022:T110, 022:T111 |

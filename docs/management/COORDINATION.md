@@ -1,8 +1,14 @@
 # Reservations and transaction boundaries
 
-## Later public observations · 2026-12-27
+## Current candidate · 9e8c0d11
 
-[PR #503 (018-2S)](https://github.com/lolotam/POSPAY_NEW/pull/503) and [PR #502 (022-5A)](https://github.com/lolotam/POSPAY_NEW/pull/502) were merged on `main` at the comparison with `1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439`. The `master` product evidence remains pinned to `b4dd35bf`. Reconcile before writing. Do not duplicate or claim local acceptance of the remote work. [PR #504 (023-1)](https://github.com/lolotam/POSPAY_NEW/pull/504) was a draft with failing checks at observation. Retain the 0192 reservation and round limit. No active checkout ownership has been inferred. The earlier records below are historical.
+The [path manifest](../execution/01-BASELINE-SYNC/manifest.json) supersedes the earlier draft and slot observations below for this candidate. PR #503 (018-2S), PR #506 (018-2T), PR #502 (022-5A), PR #517 (022-5B), PR #504 (023-1) and PR #505 (account executive) have selected product changes here. Journal 0192 is committed, never reusable. No inference about live databases. Check prospective slots afresh. Carry G3, GUARD_034, overlap fences and prior review limits forward. Obtain PM acknowledgement before any new writer.
+
+Historical record follows. Do not follow its slot instructions.
+
+## Historical public observations · 2026-12-27
+
+[PR #503 (018-2S)](https://github.com/lolotam/POSPAY_NEW/pull/503) and [PR #502 (022-5A)](https://github.com/lolotam/POSPAY_NEW/pull/502) were merged on `main` at the comparison with `1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439`. The `master` product evidence remains pinned to `b4dd35bf`. Reconcile before writing. Do not duplicate or claim local acceptance of the remote work. [PR #504 (023-1)](https://github.com/lolotam/POSPAY_NEW/pull/504) had an earlier failing observation. At the later read of `1c8aeb226b62272708b8fb8fcca16f01a3de23e5` it was still a draft with ten green checks. This does not authorize merge, extend the review limit or release a migration. Retain the 0192 reservation and round limit. No active checkout ownership has been inferred. The earlier records below are historical.
 
 
 [Project](../PROJECT.md) · [Ownership records](PROJECT-STATUS.json) · [Sequence](../ROADMAP.md)
@@ -15,7 +21,7 @@ The management snapshot is historical. Zero live grants confirmed in this phase.
 | 022-5A | STATION · feat/022-kitchen-stations-s5a | 022:T104, 022:T105, 022:T107, 022:T108, 022:T110, 022:T111, 022:T112 | src/app/api/kitchen-orders/[id] and its print route, src/lib/print/documents.ts, src/lib/pos/offline/documents.ts, src/lib/print/device-print-state.ts, kitchen-stations-print, kitchen-station-documents, offline-station-print, kitchen-stations-offline-print and kitchen-stations-print-concurrency suites · Keep GUARD_034. Verify latest main after 2R, obtain review, real PG duplicate original claims and later 5B UI and physical evidence. |
 | 023-1 | PLAT · feat/023-delivery-platforms-s1 | 023:T004, 023:T005, 023:T006, 023:T007, 023:T008, 023:T009, 023:T010, 023:T011, 023:T013 | drizzle/0192_restaurant_delivery_platforms.sql, ORM schema, replay and scope helpers, fixture and migration/isolation tests, delivery-platforms, restaurant and sales schemas. Expected areas only, no local diff inspected. · Retain branch and 0192 reservation. Obtain owner disposition before extra review. Reconcile the expected fixture population, immutable financial lines, platform marker consistency and explicit null input handling. T029 remains a later intake condition. |
 
-T100 is reported commission-only. Quarantine the whole row until separated. Keep 0192 reserved as reported, never as allocated. The pinned journal ends at 0191. Preserve 0188/0189 and every applied migration. PLAT needs owner disposition after three shared rounds. Preserve G3 and GUARD_034. Confirm exact task, writer, SQL and acceptance boundaries in the receiving record.
+T100 is reported commission-only. Quarantine the whole row until separated. The earlier reservation was superseded by committed 0192. Preserve 0188/0189 and every applied migration. PLAT needs owner disposition after three shared rounds. Preserve G3 and GUARD_034. Confirm exact task, writer, SQL and acceptance boundaries in the receiving record.
 
 ## Exclusive resources
 
@@ -55,3 +61,7 @@ Prospective namespace `src/lib/pos/delivery-platforms/` remains fenced for 023-1
 | 022 → 034 T070/T090 | Maintain activation protection at service, PUT and UI. | T040 and every US7 T075–T084 signed on the candidate. Default-off and permission checks survive any later authorized release. |
 | 031 → 035 T100/T101 | Check 0188 history, final Neon 1 parity before dependent writes, and joint evidence afterwards. Never recreate applied history. | Keep Neon 2 fail-closed and Neon 5 separately tracked under T102. |
 | 025 → 028 → 029/030 | Finish all-writer inventory, physical posting and diagnostics before the cutover. Verify actual 019 lineKind separately from migration numbering. | Existing owner choices, required artifact refresh, preflight and drain. Do not release partial writer coverage. |
+
+## Local trial restrictions
+
+018:T125 and 018:T126 need a split, restaurant and sales writer review even when classified as offline investigation. Additional conservative local fences are not file edit grants. Expand every actual touched path and check current ownership before admission. CAT-DELIVER must include the items route and affected consumer in addition to Presentation. Seed worktrees carry no active claims. Recheck remote revision, PM confirmation and migration journal before releasing any historical hold.

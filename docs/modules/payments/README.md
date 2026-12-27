@@ -99,7 +99,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-FIN-002 | PROV | PM | triage | P0 | BACKLOG | None recorded | runtime assurance required — **Provider reconciliation.** 033 T032–033 and payment sandbox record:7. New link, callback, refund, dispute and payout pr |
+| PM-FIN-002 | PROV | PM | triage | P0 | BACKLOG | None recorded | Payment sandbox journey record exists (docs/pospay/qa/PAYMENT_SANDBOX_JOURNEY_2026-12-12.md) and specs/033 exists at 5db1a9a1, but no link/callback/re |
 | PROV-ASSESS | PROV | PM | evidence | P1 | BACKLOG | None recorded | Reconcile evidence. Obtain enabled-provider inventory and exact callback to refund ledger traces before classification |
 | REQ-PAY-017-FR-A1 | PAY | PM | evidence | P1 | BACKLOG | None recorded | Resolve 017:FR-A1, 017:FR-A2, 017:FR-A3, 017:FR-B1, 017:FR-B2, 017:FR-B4 |
 | REQ-PAY-017-FR-A4 | PAY | PM | evidence | P1 | BACKLOG | None recorded | Resolve 017:FR-A4, 017:FR-A5, 017:FR-A6 |

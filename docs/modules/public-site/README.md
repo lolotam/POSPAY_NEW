@@ -65,5 +65,5 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-DOC-002 | WEB | PM | triage | P3 | BLOCKED | None recorded | source fact or deliberate limit — **Onboarding drift.** README:3,80–91 lists five types and older Node minimum. CONTRIBUTING:39–66 includes manual rol |
+| PM-DOC-002 | WEB | PM | triage | P3 | BLOCKED | None recorded | Protected README refers to the pinned .nvmrc and setup guide. Repeat clean onboarding and role preflight. |
 | WEB-ACCEPT | WEB | T2 | acceptance | P3 | BLOCKED | ID-ACCEPT | Verify localization, form delivery and metadata |

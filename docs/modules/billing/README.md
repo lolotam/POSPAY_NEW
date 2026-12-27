@@ -65,5 +65,5 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-B6 | BILL | PM | release-gate | P0 | BLOCKED | BILL-ACCEPT, GL-ACCEPT +7 | FIN-002 · provider and money assurance |
+| PM-B6 | BILL | PM | release-gate | P0 | BLOCKED | BILL-ACCEPT, GL-ACCEPT +7 | PAY · Money and provider proof |
 | BILL-ACCEPT | BILL | T2 | acceptance | P2 | BACKLOG | ACC-ACCEPT, PAY-ACCEPT | Verify renewal, quota, duplicate callback and ledger under provider sandbox |

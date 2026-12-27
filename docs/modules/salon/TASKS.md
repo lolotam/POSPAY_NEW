@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-TEST-002 | SALQA | PM | triage | P0 | BACKLOG | None recorded | historical limitation — **Salon acceptance evidence.** 033 owner-questions:140–151, T006,T009,T013–014,T068–069,T100,T118. Prior receipts do not satis |
+| PM-TEST-002 | SALQA | PM | triage | P0 | BACKLOG | None recorded | 033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here. |
 | REQ-SALON-003-FR-001 | SALON | PM | evidence | P1 | BACKLOG | None recorded | Resolve 003:FR-001, 003:FR-002, 003:FR-003, 003:FR-004, 003:FR-005, 003:FR-006 |
 | REQ-SALON-003-FR-007 | SALON | PM | evidence | P1 | BACKLOG | None recorded | Resolve 003:FR-007, 003:FR-008, 003:FR-009, 003:FR-010, 003:FR-011, 003:FR-012 |
 | REQ-SALON-003-FR-013 | SALON | PM | evidence | P1 | BACKLOG | None recorded | Resolve 003:FR-013, 003:FR-014, 003:FR-015, 003:FR-016, 003:FR-017, 003:FR-018 |
@@ -26,7 +26,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | X-SALON-003-T054 | SALON | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 8: Polish and Cross-Cutting Concerns · 003:T054, 003:T055 |
 | X-SALON-003-T056 | SALON | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 8: Polish and Cross-Cutting Concerns · 003:T056, 003:T057 |
 | X-SALQA-033-T117 | SALQA | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 8 — Polish and cross-cutting gates · 033:T117 |
-| PM-B7 | SALON | PM | release-gate | P0 | BLOCKED | ATT-ACCEPT, BOOK-ACCEPT +8 | TEST-002 · salon closure |
+| PM-B7 | SALON | PM | release-gate | P0 | BLOCKED | ATT-ACCEPT, BOOK-ACCEPT +8 | SALQA · Salon |
 | SALQA-033-T114 | SALQA | T2 | regression | P1 | BACKLOG | None recorded | verify · Phase 7 — US5 · Integrated acceptance and handover (P3, Track 5) · 033:T114, 033:T115 |
 | X-SALON-003-T020 | SALON | T2 | evidence | P1 | BACKLOG | None recorded | investigate · Implementation · 003:T020 |
 | X-SALON-003-T051 | SALON | T2 | evidence | P1 | BACKLOG | None recorded | investigate · Phase 8: Polish and Cross-Cutting Concerns · 003:T051 |

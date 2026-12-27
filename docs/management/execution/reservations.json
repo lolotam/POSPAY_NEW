@@ -17,7 +17,9 @@
    "drizzle/meta/_journal.json",
    "drizzle/meta/0191_snapshot.json",
    "drizzle/",
-   "src/lib/db/test-support/"
+   "src/lib/db/test-support/",
+   "drizzle/meta/0192_snapshot.json",
+   "drizzle/0192_restaurant_delivery_platforms.sql"
   ],
   "Finance": [
    "src/lib/accounting/",
@@ -88,7 +90,7 @@
   ]
  },
  "reportedSQL": "0192",
- "lastCommitted": "0191",
+ "lastCommitted": "0192",
  "taskHolds": {
   "018-2S": [
    "018:T082",
@@ -118,5 +120,6 @@
  },
  "plannedPaths": {
   "src/lib/pos/delivery-platforms/": "Prospective 023-1 namespace, absent at the pin. Retain the overlap fence until PM reconciliation. No implementation or permission implied."
- }
+ },
+ "journalNote": "0192 is committed. No authority for 0193. Preserve historical holds pending handoff."
 }

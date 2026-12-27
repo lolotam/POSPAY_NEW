@@ -5,8 +5,8 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-DB-001 | PLAT | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Migration slot collisions.** 023 T009 and 024 T015 name 0188 and 0189. The journal assigns them to customer credit |
-| PM-SPEC-001 | PLAT | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Platform intake absent.** 023 T008–013,T020–022. No corresponding platform catalog, settings or permanent external |
+| PM-DB-001 | PLAT | PM | triage | P0 | BACKLOG | None recorded | 0192 committed for PLAT, no live application inferred. 0193 unassigned at pin. Preserve 0188/0189 and use NNNN until PM assignment for QR. |
+| PM-SPEC-001 | PLAT | PM | triage | P0 | BACKLOG | None recorded | 0192 and validation/refusal helpers landed. Branch configuration, manual intake, settlement and the supervised end-to-end path remain incomplete. |
 | REQ-DEL-020-FR-001 | DEL | PM | evidence | P1 | BACKLOG | None recorded | Resolve 020:FR-001, 020:FR-002, 020:FR-003, 020:FR-004, 020:FR-005, 020:FR-006 |
 | REQ-DEL-020-FR-007 | DEL | PM | evidence | P1 | BACKLOG | None recorded | Resolve 020:FR-007, 020:FR-008, 020:FR-009, 020:FR-010, 020:FR-011, 020:FR-012 |
 | REQ-DEL-020-FR-013 | DEL | PM | evidence | P1 | BACKLOG | None recorded | Resolve 020:FR-013, 020:FR-014, 020:FR-015, 020:FR-016, 020:FR-017, 020:FR-018 |
@@ -39,7 +39,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | X-PLAT-023-T003 | PLAT | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 1 — Setup and integration inventory · 023:T003 |
 | X-PLAT-023-T012 | PLAT | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 2 — Foundational schema, contracts and transaction discipline · 023:T012 |
 | X-PLAT-023-T110 | PLAT | PM | clearance | P0 | BLOCKED | None recorded | hold · Phase 11 — Cross-cutting verification and release preparation · 023:T110 |
-| PM-B1 | PLAT | PM | release-gate | P0 | BLOCKED | PLAT-ACCEPT, PM-DB-001 +1 | SPEC-001, DB-001 · 023 intake missing |
+| PM-B1 | PLAT | PM | release-gate | P0 | BLOCKED | PLAT-ACCEPT, PM-DB-001 +1 | PLAT · Manual delivery intake |
 | PLAT-023-T004 | PLAT | D2 | clearance | P0 | BLOCKED | None recorded | hold · Phase 1 — Setup and integration inventory · 023:T004 |
 | PLAT-023-T087 | PLAT | D2 | clearance | P0 | BLOCKED | None recorded | hold · Phase 9 — US7 Corrections, cancellation, refund, void and waste · 023:T087 |
 | PLAT-023-T097 | PLAT | D2 | clearance | P0 | BLOCKED | None recorded | hold · Phase 10 — US8 Online-only operation and recovery · 023:T097 |
@@ -78,7 +78,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | X-PLAT-023-T093 | PLAT | D2 | change | P1 | BLOCKED | X-PLAT-023-T080, X-PLAT-023-T082 +4 | build · Phase 10 — US8 Online-only operation and recovery · 023:T093, 023:T094 |
 | X-PLAT-023-T095 | PLAT | D2 | change | P1 | BLOCKED | X-PLAT-023-T080, X-PLAT-023-T082 +4 | gap-review · Phase 10 — US8 Online-only operation and recovery · 023:T095, 023:T096 |
 | X-PLAT-023-T098 | PLAT | D2 | change | P1 | BLOCKED | X-PLAT-023-T080, X-PLAT-023-T082 +4 | build · Phase 10 — US8 Online-only operation and recovery · 023:T098 |
-| PLAT-DELIVER | PLAT | D2 | delivery | P1 | BLOCKED | DEL-ACCEPT, GL-ACCEPT +73 | Coordinate 0192, catalogue, duplicate reference checks, kitchen handoff, commission clearing and cancellation |
+| PLAT-DELIVER | PLAT | D2 | delivery | P1 | BLOCKED | DEL-ACCEPT, GL-ACCEPT +73 | Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, k |
 | X-DEL-020-T025 | DEL | T2 | evidence | P1 | BACKLOG | None recorded | investigate · Phase 4 — US4, exact commercial calculations · 020:T025 |
 | X-DEL-020-T030 | DEL | T2 | evidence | P1 | BACKLOG | None recorded | investigate · Phase 5 — US5, calendars and 30-minute preparation cutoff · 020:T030 |
 | X-DEL-020-T035 | DEL | T2 | evidence | P1 | BACKLOG | None recorded | investigate · Phase 6 — US2, quotation and acceptance · 020:T035 |
@@ -130,4 +130,4 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | X-PLAT-023-T053 | PLAT | T4 | design | P1 | BACKLOG | X-PLAT-023-T024 | test-design · Phase 7 — US5 Platform collection, invoicing and inventory · 023:T053, 023:T054 |
 | X-PLAT-023-T077 | PLAT | T4 | design | P1 | BACKLOG | X-PLAT-023-T053 | test-design · Phase 9 — US7 Corrections, cancellation, refund, void and waste · 023:T077, 023:T078, 023:T079 |
 | X-PLAT-023-T106 | PLAT | T4 | clearance | P0 | BLOCKED | None recorded | hold · Phase 11 — Cross-cutting verification and release preparation · 023:T106 |
-| PLAT-ACCEPT | PLAT | T4 | acceptance | P1 | BLOCKED | DEL-ACCEPT, GL-ACCEPT +2 | Coordinate 0192, catalogue, duplicate reference checks, kitchen handoff, commission clearing and cancellation |
+| PLAT-ACCEPT | PLAT | T4 | acceptance | P1 | BLOCKED | DEL-ACCEPT, GL-ACCEPT +2 | Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, k |

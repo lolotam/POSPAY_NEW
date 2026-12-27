@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-SPEC-002 | QR | PM | triage | P0 | BACKLOG | None recorded | source fact or deliberate limit — **Guest QR ordering absent.** 024 T014–018, plan:52+. No restaurant-qr context, publication entities or guest admiss |
+| PM-SPEC-002 | QR | PM | triage | P0 | BACKLOG | None recorded | Upstream corrected QR integration boundaries only. Revocable guest publication and order admission remain missing. |
 | REQ-QR-024-FR-003 | QR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 024:FR-003, 024:FR-007, 024:FR-011, 024:FR-012, 024:FR-013, 024:FR-014 |
 | REQ-QR-024-FR-016 | QR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 024:FR-016, 024:FR-017, 024:FR-018, 024:FR-019, 024:FR-020, 024:FR-021 |
 | REQ-QR-024-FR-022 | QR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 024:FR-022, 024:FR-024, 024:FR-025, 024:FR-026, 024:FR-028, 024:FR-030 |
@@ -26,7 +26,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | REQ-QR-024-SC-012 | QR | PM | evidence | P1 | BACKLOG | None recorded | Resolve 024:SC-012, 024:SC-013 |
 | X-QR-024-T001 | QR | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 1 — Setup and integration boundaries · 024:T001, 024:T002 |
 | X-QR-024-T003 | QR | PM | evidence | P1 | BACKLOG | None recorded | investigate · Phase 1 — Setup and integration boundaries · 024:T003, 024:T004 |
-| PM-B2 | QR | PM | release-gate | P0 | BLOCKED | PM-DB-001, PM-SPEC-002 +1 | SPEC-002, DB-001 · 024 publication missing |
+| PM-B2 | QR | PM | release-gate | P0 | BLOCKED | PM-DB-001, PM-SPEC-002 +1 | QR · Guest ordering |
 | S-QR-024-T125 | QR | PM | clearance | P1 | BLOCKED | None recorded | hold · Phase 12 — Cross-cutting verification and delivery · 024:T125 |
 | X-QR-024-T014 | QR | D2 | change | P1 | BACKLOG | QR-024-T016, QR-024-T115 +2 | gap-review · Implementation · 024:T014 |
 | X-QR-024-T015 | QR | D2 | change | P1 | BACKLOG | QR-024-T016, QR-024-T115 +2 | build · Implementation · 024:T015 |

@@ -1,0 +1,25 @@
+# POSPAY · Execution
+
+[Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
+
+Planning snapshot `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+
+## Phases
+
+- [01 · Baseline](01-BASELINE-SYNC/README.md) · 25 units · 25 held
+- [02 · Issue reconciliation](02-ISSUES-RECONCILIATION/README.md) · 27 units · 1 held
+- [03 · Regression](03-DONE-TESTED/README.md) · 8 units · 1 held
+- [04 · Existing workflows](04-DONE-UNTESTED/README.md) · 812 units · 12 held
+- [05 · Complete existing work](05-PARTIALLY-IMPLEMENTED/README.md) · 791 units · 263 held
+- [06 · New development](06-NOT-STARTED/README.md) · 280 units · 97 held
+- [07 · Investigations](07-UNRESOLVED/README.md) · 3 units · 1 held
+- [08 · Integration](08-INTEGRATION-TESTING/README.md) · 219 units · 125 held
+- [09 · Acceptance](09-RELEASE-ACCEPTANCE/README.md) · 10 units · 10 held
+
+## Queues
+
+[PM](roles/PM.md) · [D1](roles/D1.md) · [D2](roles/D2.md) · [T1](roles/T1.md) · [T2](roles/T2.md) · [T3](roles/T3.md) · [T4](roles/T4.md)
+
+## Refresh
+
+Maintain unit and package facts only in the registry. Update the scoped receipts in [reconciliation](evidence/reconciliation.json) with sanitized hashes and dates. From repository root run `python -B -X utf8 docs/management/execution/timeline.py` and repeat with `--check`. Review the diff and run verify.py and check_docs.py. The standalone file embeds its snapshot. Keep the folder structure to open original files. No task-state synchronization or network calls.

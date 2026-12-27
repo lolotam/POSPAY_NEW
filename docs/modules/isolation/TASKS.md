@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-TEN-001 | SEC | PM | triage | P0 | BACKLOG | None recorded | runtime assurance required — **Tenant assurance outstanding.** F8B_ROUTE_AUDIT:1226–1268 and db/pool:3–16. Privileged helpers need explicit scope. Can |
+| PM-TEN-001 | SEC | PM | triage | P0 | BACKLOG | None recorded | Tenant/privileged split is hardened in code at 5db1a9a1: pool.ts documents a non-superuser tenant role, refuses production startup when DATABASE_PRIVI |
 | REQ-SEC-007-FR-001 | SEC | PM | evidence | P1 | BACKLOG | None recorded | Resolve 007:FR-001, 007:FR-002, 007:FR-003, 007:FR-004, 007:FR-005, 007:FR-006 |
 | REQ-SEC-007-FR-007 | SEC | PM | evidence | P1 | BACKLOG | None recorded | Resolve 007:FR-007, 007:FR-008, 007:FR-009, 007:FR-010, 007:FR-011, 007:FR-012 |
 | REQ-SEC-007-FR-013 | SEC | PM | evidence | P1 | BACKLOG | None recorded | Resolve 007:FR-013, 007:FR-014, 007:FR-015, 007:FR-016, 007:FR-017, 007:FR-018 |

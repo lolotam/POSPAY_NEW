@@ -9,7 +9,7 @@ Generated view. PM owns triage and exit evidence. Release dependency sets belong
 
 ## Package holds
 - STATION · Activation guard and original print proof
-- PLAT · Owner disposition after three review rounds
+- PLAT · Foundation landed. Verify 023-S2 overlap, remaining scope and review history before any new edits.
 - HOLD · G3 disposition
 - RESTQA · Missing 023/024 integration and 022 activation
 - STOREQA · Missing stock and UOM chains
@@ -18,215 +18,215 @@ Generated view. PM owns triage and exit evidence. Release dependency sets belong
 ## Release gates
 
 ### PM-B1
-SPEC-001, DB-001 · 023 intake missing
-Engineering + PM can proceed independently of an external platform API. Manual scope, assign a unique slot.
+PLAT · Manual delivery intake
+0192 foundation present. Complete configuration, intake, immutable snapshots, cancellation and refund behavior. Verify duplicate submission, commission clearing and journal totals. No live adapter. Confirm 023-S2 handoff and settle any remaining review holds.
 Scope — PLAT
 
 ### PM-B2
-SPEC-002, DB-001 · 024 publication missing
-Engineering + PM, can design independently of B1. Sequence shared order writes and SQL with B1.
+QR · Guest ordering
+Allocate a fresh slot. Prove revocable publication, table scope, stale quote rejection and single reviewed kitchen submission. Serialize shared order writers with B1. PM migration allocation and approved public test origin.
 Scope — QR
 
 ### PM-B3
-SPEC-003 · conflicting source and G3 hold
-Owner/PM evidence or explicit disposition required. Preserve frozen operations. No guessed authorization.
+HOLD · G3
+Keep 018 T067/T069 and corresponding 035 T028/T030 frozen. Reconcile historic readers and confirm the authorized MVP exclusion or obtain a separate signed change. Owner G3 disposition. No activation inferred.
 Scope — HOLD
 
 ### PM-B4
-SPEC-004 · Core stock acceptance
-Engineering + PM follow 035 and reconcile adopted scope, linked holds depend on B3. Reducing approved scope requires owner action.
+STOREQA · Stock and costs
+Reconcile stock and book from opening through receiving, sales, returns, lots, waste, FIFO, production and variants in 035. Prove replay and deterministic races. 018 T051 container permission, 035 T017 thresholds, T010–013 access and PM sequence.
 Scope — CREDIT, CAT, UNIT, CHECK, REV, UOFF, STOCK, WH, LEDGER, BATCH, WASTE, FIFO, PROD, VAR, BUY, REPORT, STOREQA, LAY
 
 ### PM-B5
-TEN-001 · isolation assurance
-QA can run synthetic isolation later. Operator must separately verify actual target role split.
+SEC · Tenant boundary
+Two companies and branches, separate scoped and privileged identities, files and revoked grants. Prove denied access and unchanged foreign data, including rollback. Operator evidence of effective roles on approved isolated target.
 Scope — ID, ACC, ORG, BR, ACL, ADMIN, SEC, CUS, SUP, MSG, FILE, DATA, AUDIT
 
 ### PM-B6
-FIN-002 · provider and money assurance
-QA can prepare simulated cases locally. Enabled provider readiness needs authorized sandbox/operational access.
+PAY · Money and provider proof
+Reconcile amounts to the minor unit from link to callback, stale or duplicated message, failure, refund, dispute and journal across enabled providers. Provider inventory, sandbox access and scope approval. Simulation alone is insufficient.
 Scope — BILL, SALE, RET, PAY, PROV, LOY, GL, MONEY
 
 ### PM-B7
-TEST-002 · salon closure
-Original operators, QA and physical device access. PM/owner disposition if original receipts cannot be recovered.
+SALQA · Salon
+Reconcile 033 T033, T069, T100, T116–118 against this revision. Recover remaining receipts and validate payroll, deposit and real-device timings. Operator and device access. Owner disposition for missing original receipts.
 Scope — SALON, BOOK, COMM, DEP, HR, ATT, LEAVE, PAYROLL, SALQA
 
 ### PM-B8
-TEST-003 · restaurant closure
-QA requires integrated build, controlled devices, display and printer. Prepare fixtures independently.
+RESTQA · Restaurant
+Prove integrated 021–024 from intake to settlement, customer display, outage, reconnect, printed original and correction. Include routing change during submit and rollback. Controlled display, printer, approved build with B10 resolved.
 Scope — POS, REST, SPLIT, FEE, KDS, PRINT, DISPLAY, OFF, DEL, RESTQA, LANG
 
 ### PM-B9
-OPS-001, OPS-003 · release acceptance
-Engineering readiness check plus Ops infrastructure evidence and explicit G8 authorization for reserved actions.
+OPS · Operational acceptance
+Verify liveness and separate schema/role readiness, version, job lag, private asset denial, restore drill, rollback and new deployment smoke evidence. Authorized target, operator and explicit G8 before production actions.
 Scope — WORK, OPS, PERF
 
 ### PM-B10
-SPEC-005 · configuration cannot enable station routing
-Engineering + QA. Supply station settlement and print proof before changing the guard. B8 integrated sign-off follows enablement on an approved candidate.
+STATION · Activation
+Preserve 409 until scoped original, timestamp, duplicate claim race, offline recovery, correction and settlement pass on approved hardware. GUARD_034 stays active. Authorized separate activation decision before B8 sign-off.
 Scope — STATION, HAND
 
 ### PM-SPEC-001
 HIGH · PLAT · source fact or deliberate limit · Developer 2 + Tester 4
-**Platform intake absent.** 023 T008–013,T020–022. No corresponding platform catalog, settings or permanent external identity in schema or pos libraries. A direct delivery cannot carry the approved settlement terms. Applies only to pinned main. Uncommitted 023 work is reported separately.
-After slot coordination, implement manual platform intake, branch pricing, permanent uniqueness and commission clearing. Test duplicate/cancel, returns and GL in 034.
+PARTIALLY_RESOLVED · 0192 and validation/refusal helpers landed. Branch configuration, manual intake, settlement and the supervised end-to-end path remain incomplete.
+Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector. Verify: Create platform-intake sale, duplicate and cancel it, process a return, and confirm GL postings and commission clearing on a disposable migrated PG database.
 Release dependencies — B1
 
 ### PM-SPEC-002
 HIGH · QR · source fact or deliberate limit · Developer 2 + Tester 4
-**Guest QR ordering absent.** 024 T014–018, plan:52+. No restaurant-qr context, publication entities or guest admission path. Guest table ordering remains missing.
-Build publication/revocation and guest boundaries before submission, then authorized review and single kitchen handoff. Verify concurrent denial and replay.
+CONFIRMED_OPEN · Upstream corrected QR integration boundaries only. Revocable guest publication and order admission remain missing.
+Allocate the 024 migration number after reconfirming the journal head, then implement publication/revocation and guest boundaries per spec before any submission path. Verify: Attempt guest order with revoked publication (expect denial), replay a consumed token, and verify concurrent duplicate submission rejection.
 Release dependencies — B2
 
 ### PM-SPEC-003
 HIGH · HOLD · source fact or deliberate limit · Developer 1 + Tester 3
-**Hold disposition conflict.** 018 tasks:14,27,203 and 035 spec:8,240 retain G3. Commit 8471f8d3 added parsing, snapshots and tests. src/lib/uom/holds.ts:338,458,505 defines parsers and snapshot creation. src/app/api/held-sales/route.ts:287 and [id]/route.ts:71,440 call them. Conflicting release instructions risk unsafe progression or duplicate work. The new sale writer consumes resumed holds at lines 2181,4576,4773. It does not release G3.
-Preserve stop on new activation. Obtain authoritative disposition for existing merged paths, reconcile the two ledgers and verify approved behavior, availability, legacy resume and double consumption.
+DECISION_REQUIRED · G3 is still frozen. Structured hold activation remains excluded pending disposition.
+Owner issues authoritative disposition for existing merged hold paths; reconcile the 018/035 ledgers, then verify approved behavior, availability, legacy resume and double consumption. Verify: On disposable migrated PG: resume a held sale once (succeeds), resume again (rejects as double consumption), and confirm new activation still stops per the owner's disposition.
 Release dependencies — B3
 
 ### PM-SPEC-004
 HIGH · LEDGER · source fact or deliberate limit · Developer 2 + Tester 4
-**Stock closure gaps.** 025 FR-002, 028 FR-001/002, 029 FR-001, 030 FR-002 and 035 T238. Missing requested running-balance, FIFO, production and variant foundation. Existing batch and waste tables cover only part of 026–027.
-Reconcile minimum Core inventory obligations with 035. Complete required ledger and dependent flows or record an explicit scope change. Demonstrate physical and monetary reversals.
+PARTIALLY_RESOLVED · Variance locking landed. Stock ledger, costing, material consumption and integrated 035 evidence are incomplete.
+Reconcile minimum Release-1.0-Core inventory obligations with 035 and either schedule the ledger foundation or record an explicit owner-approved scope change. Verify: Demonstrate a physical and monetary reversal (production consumption then reversal) against the ledger with FIFO layer consumption on disposable migrated PG.
 Release dependencies — B4
 
 ### PM-SPEC-005
 HIGH · STATION · source fact or deliberate limit · Developer 1 + Tester 3
-**Station activation disabled.** 022 AC-002, T020,T025–028. `src/app/api/branches/[id]/kitchen-stations/route.ts:56–58` returns 409 KITCHEN_STATION_ACTIVATION_DISABLED for enabled=true. kitchen-stations.ts:191–194 repeats the guard. KitchenStationSettings.tsx:214–218 disables the control. New branches cannot enable routing through this flow.
-Intentional safety gate. Preserve it through settlement, correction, offline and original print acceptance (022 tasks:442–452). Then review enabling the transition as a coordinated change and verify exactly one General per branch, rollback, independent branches and mixed legacy tickets.
-Release dependencies — B10
+BLOCKED · Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.
+Preserve the gate through settlement/correction/offline/original-print acceptance (022 tasks 442-452), then plan enabling as one coordinated change with the owner. Verify: After enabling: verify exactly one General station per branch, rollback restores disabled state, branches stay independent, and mixed legacy tickets route correctly.
+Release dependencies — B10, B8
 
 ### PM-DB-001
 HIGH · PLAT · source fact or deliberate limit · Developer 2 + Tester 4
-**Migration slot collisions.** 023 T009 and 024 T015 name 0188 and 0189. The journal assigns them to customer credit and GL usage locking. Reusing numbers would collide with history.
-PM assigns unique successors after current head. Rebase both metadata chains in sequence. Verify fresh and upgrade paths. Never renumber applied files. 0192 is reserved for 023 per session. Reconfirm 024 separately before allocation.
+PARTIALLY_RESOLVED · 0192 committed for PLAT, no live application inferred. 0193 unassigned at pin. Preserve 0188/0189 and use NNNN until PM assignment for QR.
+Keep 0192. Confirm journal immediately before allocating a fresh QR migration and snapshot. Verify: Apply all migrations to a fresh database and to a copy migrated at 0189; both must reach 0192+ with matching snapshots and no drift.
 Release dependencies — B1, B2
 
 ### PM-DB-002
 MEDIUM · CREDIT · source fact or deliberate limit · Developer 1 + Tester 3
-**Legacy credit limits.** 0188:9 adds customer_limit_range NOT VALID. No later validation identified. Legacy rows are not established valid by that statement.
-Inventory older rows on an authorized copy before relying on historical limits. Validate via an approved migration if appropriate. Test null, zero, negative and valid boundaries.
+CONFIRMED_OPEN · drizzle/0188_customer_credit_tags_block.sql:9 at 5db1a9a1 adds customer_limit_range CHECK (credit_limit >= 0 AND credit_limit < 'NaN') NOT VALID; no later validation migration exists and no legacy-row inventory is recorded.
+Inventory legacy customer rows on an authorized copy, then validate via an approved NOT VALID->VALIDATE migration if data is clean. Verify: Run boundary tests (null, zero, negative, valid) against the constraint and confirm VALIDATE succeeds on cleaned legacy rows and fails loudly on dirty rows.
 Release dependencies — None recorded
 
 ### PM-TEN-001
 HIGH · SEC · runtime assurance required · Developer 1 + Tester 3
-**Tenant assurance outstanding.** F8B_ROUTE_AUDIT:1226–1268 and db/pool:3–16. Privileged helpers need explicit scope. Candidate login and two-company evidence remains missing.
-Confirm WSR-004 logins, forced-role behavior, branch restrictions, owner paths, files, revoked sessions and pooled reuse under 007. No leak inferred.
+HISTORICAL_REVALIDATION_REQUIRED · Tenant/privileged split is hardened in code at 5db1a9a1: pool.ts documents a non-superuser tenant role, refuses production startup when DATABASE_PRIVILEGED_URL is missing or equals the tenant URL (pool.ts:3-16,35), and F8B_ROUTE_AUDIT.md exists. The registry's outstanding items (WSR-004 logins, forced-role behavior, candidate login and two-company evidence) remain unevidenced.
+Run the 007-era verification matrix (logins, forced role, branch restrictions, owner paths, revoked sessions, pooled reuse) and record the evidence against F8B_ROUTE_AUDIT:1226-1268. Verify: As app_user, attempt cross-tenant reads (expect empty/403), verify revoked sessions fail, and confirm pooled connections never reuse a privileged context across tenants.
 Release dependencies — B5
 
 ### PM-SEC-001
 MEDIUM · ID · risk requiring investigation · Developer 1 + Tester 3
-**Recovery limit scope.** auth/forgot-password-attempts.ts:8–19 explicitly uses per-process allowance. A scaled deployment could have different aggregate limits.
-Establish replica topology and intended allowance. Test across instances before introducing shared state. Keep deferred generic response and no recipient disclosure.
+RISK_ONLY · Confirmed per-process design at 5db1a9a1: forgot-password-attempts.ts header states 'The counter lives in the memory of the process' with FORGOT_PASSWORD_LIMIT=3 per hour; a scaled deployment would get per-instance aggregate limits. Generic-response/no-disclosure behavior is preserved.
+Establish the replica topology and intended allowance; only introduce shared state (with cross-instance tests) if multi-instance deployment is actually planned. Verify: If shared state is added: hit the limit on instance A and confirm enforcement on instance B, plus window expiry and cleanup behavior.
 Release dependencies — None recorded
 
 ### PM-FIN-001
 MEDIUM · SALE · source fact or deliberate limit · Developer 1 + Tester 3
-**Ordinary retry boundary.** src/app/api/sales/route.ts:980,1027,1194–1199 and station-1.10 C4. Eligible unkeyed ordinary sales have no reservation. A client retry may create a new operation. This is an accepted compatibility boundary.
-Inventory real callers, verify key persistence across retries, late collections and different payloads. Preserve C4 unless owner changes contract.
+CONFIRMED_OPEN · Boundary unchanged at 5db1a9a1: sales/route.ts derives idempotencyKey at :1027, reserves only when a key exists (:1303), and branches on !idempotencyKey at :1194; unkeyed ordinary sales have no reservation, so a client retry can create a new operation. Registry marks this an accepted compatibility boundary (station-1.10 C4).
+Inventory real callers and verify key persistence across retries, late collections and differing payloads; keep C4 unless the owner changes the contract. Verify: Replay the same unkeyed sale payload twice from one station and document the second sale creation as accepted behavior in the contract test suite.
 Release dependencies — None recorded
 
 ### PM-FIN-002
 HIGH · PROV · runtime assurance required · Tester 2 + operator
-**Provider reconciliation.** 033 T032–033 and payment sandbox record:7. New link, callback, refund, dispute and payout proof incomplete. User-visible paid state and ledger need reconciliation.
-Confirm approved simulation scope, verify three providers with duplicate, late, mismatched and reversal cases. Confirm enabled vendor setup separately.
+HISTORICAL_REVALIDATION_REQUIRED · Payment sandbox journey record exists (docs/pospay/qa/PAYMENT_SANDBOX_JOURNEY_2026-12-12.md) and specs/033 exists at 5db1a9a1, but no link/callback/refund/dispute/payout reconciliation evidence or three-provider duplicate/mismatch/reversal matrix was found in this pass; enabled-vendor setup remains unverified.
+Execute the 033 T032-T033 reconciliation matrix (duplicate, late, mismatched, reversal) for all three providers on the approved sandbox scope; confirm vendor enablement separately with Ops. Verify: Force a duplicate webhook and a late callback per provider; user-visible paid state and ledger must converge to exactly one settled record with a matching reversal path.
 Release dependencies — B6
 
 ### PM-TEST-001
 MEDIUM · CREDIT · source fact or deliberate limit · Developer 1 + Tester 3
-**Credit race fixture cleanup.** `src/__tests__/deadlock/r3-credit-limit-order.pg.test.ts:152–177,287` inserts an item then deletes a tenant without listing units_of_measure. 0183:432,2038–2042 adds a no-action FK and item base triggers. Cleanup dependency is omitted.
-Check owned fixture rows, remove dependents in order, retain production constraints. Run on disposable migrated PG twice, asserting clean teardown and the original race outcomes.
+HISTORICAL_REVALIDATION_REQUIRED · Recheck fixture ownership and dependency cleanup in isolated PostgreSQL. A missing direct cleanup string does not prove a foreign-key failure.
+Reproduce in the authorized isolated fixture before changing cleanup order. Verify: Test teardown must leave zero orphan rows for the tenant and the original race outcomes must still reproduce across two interleaving runs.
 Release dependencies — None recorded
 
 ### PM-TEST-002
 HIGH · SALQA · historical limitation · Tester 2
-**Salon acceptance evidence.** 033 owner-questions:140–151, T006,T009,T013–014,T068–069,T100,T118. Prior receipts do not satisfy every payroll, recovery or real-device obligation.
-Recover or formally reconcile missing receipts, arm device timing, verify 032 races and salary evidence. Record head and cleanup.
+PARTIALLY_RESOLVED · 033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here.
+Recover or formally reconcile the missing receipts; arm device timing, verify 032 payroll PG races and salary evidence; record tested head and fixture cleanup. Verify: Rerun the 032 payroll race suite (52 interleavings) green and attach device-timing evidence for 033 acceptance tasks with the tested commit recorded.
 Release dependencies — B7
 
 ### PM-TEST-003
 HIGH · RESTQA · runtime assurance required · Developer 1 + Tester 3
-**Restaurant acceptance evidence.** 021 QA:11–19 and disposition, 022 T091–103, 034 T164. No integrated candidate receipt for display, station print, replay and full dinner service established.
-Run authorized multi-station and customer-display matrix, real prints, disconnect and close after B1/B2. Include a control company.
-Release dependencies — B8
+CONFIRMED_OPEN · AC-092/093 timestamp assertion failed twice. Also missing integrated device and channel evidence. Do not infer a production defect from failure alone.
+Compare ticket vs portion vs batch timestamp sources in the scoped read, reproduce AC-092/093 and independently retest before device acceptance. Verify: A dinner-service run must show identical numbers on display, station print and replay after forced disconnect, with zero duplicate ticket numbers across stations.
+Release dependencies — B8, B10
 
 ### PM-OPS-001
 HIGH · OPS · source fact or deliberate limit · Ops + Tester 3
-**Liveness and readiness.** health/route.ts:3–8 returns constant status and fallback 1.0.0 while package is 1.0.7. Railway:10 selects this path. A healthy response cannot establish schema or job readiness.
-Keep cheap liveness. Add bounded schema/role readiness, real version and separate job lag monitoring. Verify missing table, disconnected DB, old schema and healthy case.
+CONFIRMED_OPEN · Unchanged at 5db1a9a1: health/route.ts returns constant status 'ok' with version fallback '1.0.0' while package.json is 1.0.7; railway.json sets healthcheckPath /api/health, so Railway liveness proves neither schema nor job readiness. No readiness probe or job-lag endpoint found.
+Keep cheap liveness; add bounded schema/role readiness, real version reporting and separate job-lag monitoring; verify the missing-table, disconnected-DB, old-schema and healthy cases. Verify: With a dropped table, stopped DB and old schema, readiness must fail fast while liveness stays cheap; healthy case returns the real package version.
 Release dependencies — B9
 
 ### PM-OPS-002
 MEDIUM · WORK · risk requiring investigation · Ops + Tester 3
-**Worker backlog visibility.** server.ts:442–447 and deposits/work.ts:228–245. Ordered bounded tenant scans, serial tenant loop and generic failure logging may obscure backlog or delay other tenants.
-Instrument oldest due, stuck lease, failure reason and throughput without PII. Test persistent backlog and one failing tenant before changing scheduling.
+RISK_ONLY · Confirmed at 5db1a9a1: server.ts runs a serial 5s deposit sweep with generic '[Server] Deposit worker failed' logging (lines ~442-449); ordered bounded tenant scans and generic failure logging can obscure backlog or delay other tenants. No oldest-due/stuck-lease/failure-reason instrumentation found.
+Instrument oldest due, stuck lease, failure reason and throughput without PII; test a persistent backlog and one failing tenant before changing scheduling. Verify: With one poison tenant, other tenants' deposits must still settle within SLA and logs must identify the failing tenant and reason without PII.
 Release dependencies — None recorded
 
 ### PM-OPS-003
 HIGH · OPS · runtime assurance required · Ops + Tester 3
-**Target and restoration proof.** DEPLOY_DOKPLOY:9–16,182–245, PG18 runbook:3, ATTACHMENTS_PRIVATE_ROLLOUT:3–10. Actual target, private delivery, restoration and active jobs outside Git.
-Authorized Ops confirms target, update trigger, credential separation, CDN denial, monitoring, restore and rollback rehearsal before G8.
+HISTORICAL_REVALIDATION_REQUIRED · Docs exist at 5db1a9a1 (DEPLOY_DOKPLOY.md, PG18_UPGRADE_RUNBOOK.md and ATTACHMENTS_PRIVATE_ROLLOUT references), but the actual target, private delivery, restoration rehearsal and active-job evidence live outside Git and remain unconfirmed; G8 owner gate still applies to any production action.
+Authorized Ops confirms target, update trigger, credential separation, CDN denial, monitoring, restore and rollback rehearsal; record findings before requesting G8. Verify: Perform one full restore rehearsal to a staging target from production backup and time it; document rollback trigger thresholds before any G8 request.
 Release dependencies — B9
 
 ### PM-PERF-001
 MEDIUM · PERF · historical failure · Tester 2 + operator
-**Navigation latency history.** PERFORMANCE_AUDIT:12–22 records repeated navigation delays. Current latency unknown.
-Reprofile matching journeys under representative network latency. Remove confirmed duplicate sequential reads without weakening permission freshness.
+HISTORICAL_REVALIDATION_REQUIRED · PERFORMANCE_AUDIT.md exists at 5db1a9a1 recording repeated navigation delays (audit lines 12-22 per registry); current latency on the 5db1a9a1 tree is unknown and no reprofile results were found.
+Reprofile the cited journeys under representative network latency on the current head; remove only confirmed duplicate sequential reads without weakening permission freshness. Verify: Re-measure the same journeys before/after; navigation must improve or stay flat and permission checks must remain enforced (negative test for unauthorized navigation).
 Release dependencies — None recorded
 
 ### PM-PERF-002
 MEDIUM · OPS · historical failure · Developer 1 + Tester 3
-**Typecheck memory history.** CI:70–75 records historical typecheck OOM. Nixpacks:21–26 and tsconfig.build.json use different budgets and scope.
-Compare cold/warm full checks with production build on target-sized worker. Preserve strictness, isolate costly types only after profiling.
+FIX_PRESENT_UNVERIFIED · Mitigation has evolved at 5db1a9a1: ci.yml documents the OOM history (default ~4GB OOMed 2026-12-13 PR #191 raised to 6144; 6144 OOMed at 191s on Draft PR #447) and now typechecks with NODE_OPTIONS --max-old-space-size=8192; nixpacks.toml keeps 6144 for build only. Cross-checked cold/warm comparison on a target-sized worker is still missing.
+Compare cold/warm full checks and the production build on a target-sized worker; keep strictness and only isolate costly types after profiling. Verify: Full tsc and next build must pass under the documented budgets on a spec-representative runner, with peak heap recorded below the limit.
 Release dependencies — None recorded
 
 ### PM-UI-001
 MEDIUM · CAT · source fact or deliberate limit · Developer 1 + Tester 3
-**Truncated item lookup.** items/route.ts:147–159,383–398 silently caps all=true at 1,000 and omits pagination. `src/app/c/[slug]/stock/departments/page.tsx:45` consumes this mode. Large catalog entries can be absent.
-Move affected consumers to paged retrieval with deterministic tie-breaks. Test 1,001 items, equal names and both languages. Preserve existing array callers during transition.
+CONFIRMED_OPEN · Confirmed at 5db1a9a1: items/route.ts silently caps all=true at 1000 ('const limit = all ? 1000 : ...') with no pagination metadata, and src/app/c/[slug]/stock/departments/page.tsx fetches '/api/items?all=true' directly; large catalogs can silently lose entries.
+Move affected consumers to paged retrieval with deterministic tie-breaks; test 1001 items, equal names and both languages while preserving array callers during transition. Verify: Seed 1001 items with duplicate names in both languages; every item must appear in the department stock view with stable ordering across page loads.
 Release dependencies — None recorded
 
 ### PM-UX-001
 LOW · KDS · historical limitation · Tester 2
-**Phone kitchen density.** 004 T093 KDS image in §22 shows a dense control stack above orders at 390 px.
-Recheck current layout with live workload and keyboard. Prioritize order visibility if confirmed.
+HISTORICAL_REVALIDATION_REQUIRED · Design-history item: the cited 004-spec KDS image (T093, dense control stack above orders at 390px) corresponds to the specs/004-kitchen-ticket-printing and restaurant stations journey images that exist at 5db1a9a1; no recheck against the current layout was found.
+Recheck the current KDS layout at 390px under live workload and with a keyboard attached; prioritize order visibility if density is confirmed. Verify: At 390px with 20+ live orders, the newest order card must remain visible without scrolling past controls, and ticket actions must be reachable one-handed.
 Release dependencies — None recorded
 
 ### PM-ARCH-001
 MEDIUM · SALE · source fact or deliberate limit · Developer 1 + Tester 3
-**Concentrated writers.** sales/route.ts:980–end, company POS page and uom/returns.ts combine many branches of sensitive workflows. Multiple stations require the same writer.
-Extract one pure calculation at a time under parity tests. Preserve lock order and a single transaction boundary.
+RISK_ONLY · Sales, POS and returns share transaction ownership. Concentration does not establish a runtime failure.
+Extract one pure calculation at a time under parity tests, preserving lock order and the single transaction boundary. Verify: Each extraction slice must show byte-identical sale/return outcomes on a parity fixture corpus and preserve deadlock-free lock order under the existing concurrency suites.
 Release dependencies — None recorded
 
 ### PM-DOC-001
 HIGH · ID · source fact or deliberate limit · PM + owner
-**Login guidance conflict.** CLAUDE:106–108 requires bypass capability on the login. README:143–146 and login-checks:79–167 require restricted tenant access. README also names a different recount function and says startup stops.
-Fix both references to split logins and update_tenant_storage(uuid), including disabled-recount behavior. Compare 0138 and the production login checks.
+FIX_PRESENT_UNVERIFIED · Old conflicting login paragraphs are absent from the protected short entry points. Verify current split login instructions against a disposable environment.
+Fix both references to separate privileged vs tenant logins, confirm the actual recount function name against migrations, and document disabled-recount behavior; compare migration 0138 with production login checks. Verify: Start server.ts with a non-bypass tenant URL: startup must proceed for the tenant pool and refuse only the invalid privileged pairing, per the documented checks.
 Release dependencies — None recorded
 
 ### PM-DOC-002
 LOW · WEB · source fact or deliberate limit · PM + owner
-**Onboarding drift.** README:3,80–91 lists five types and older Node minimum. CONTRIBUTING:39–66 includes manual role setup. schema.ts:23 and .nvmrc show six types and Node 24 target.
-Align setup, default seed and two-role prerequisites with a single maintained example. Validate on an isolated fresh checkout later.
+FIX_PRESENT_UNVERIFIED · Protected README refers to the pinned .nvmrc and setup guide. Repeat clean onboarding and role preflight.
+Align setup, default seed and two-role prerequisites with a single maintained example; validate on an isolated fresh checkout. Verify: On a fresh isolated checkout, follow only the README: Node 24, seeded default tenant, two roles, and the six business types render consistently.
 Release dependencies — None recorded
 
 ### PM-AI-001
 MEDIUM · OPS · source fact or deliberate limit · PM + owner
-**Historical routing conflict.** Constitution:102–116,126–132 and MODELS:3–15 contain older routing and bot duties. Current policy supersedes them.
-Align references through authorized governance edit. Verify no conflicting live routing and preserve reviewer independence.
+DECISION_REQUIRED · Routing precedence is clear in G4. Separate owner-ratified constitution wording alignment remains.
+Open the authorized governance PR to align constitution Section VII and Development Workflow wording; verify no conflicting live routing and preserve reviewer independence. Verify: After the PR, no document may name superseded routing as binding; a routing-conflict grep across constitution/MODELS/AGENTS/CLAUDE must return only historical, clearly-marked references.
 Release dependencies — None recorded
 
 ### PM-AI-002
 LOW · OPS · source fact or deliberate limit · PM + owner
-**Repeated policy tables.** AGENTS:14–20 and CLAUDE:15–21 repeat the binding table. Divergence risk grows with each update.
-Keep compact role-specific entries with one canonical policy link. Check cross-links and scope.
+VERIFIED_RESOLVED · The protected CLAUDE adapter imports AGENTS. The repeated binding table is absent in both. Documentation scope only.
+Keep one binding table. Recheck after instruction edits. Verify: Confirm adapter import and absence of duplicate tier tables.
 Release dependencies — None recorded
 
 ### PM-AI-003
 MEDIUM · OPS · risk requiring investigation · PM + owner
-**Review scope ambiguity.** Unified policy:17–38,50–53, constitution:58–69. New-station requirements may be applied to routine changes. Repeated gates and staffing can delay work.
-Define triggers and accepted evidence reuse. Measure wait versus review value by tier. Owner approval required for changes to mandatory reviews.
+DECISION_REQUIRED · Unified policy exists (docs/delivery-pipeline.md, G4/G8 ratified 2026-12-25, tiers at lines 15-23 and review rules at 35-52) but trigger definitions for when new-station/full Spec Kit requirements apply to routine changes, and accepted evidence reuse between tiers, remain undefined; registry warns repeated gates can delay work.
+Define tier triggers and accepted evidence reuse; measure wait time versus review value by tier; any change to mandatory reviews needs explicit owner approval. Verify: After the decision, two sampled routine tasks and two new-station tasks must classify unambiguously under the documented triggers with recorded review wait times.
 Release dependencies — None recorded
 
 ## Decisions

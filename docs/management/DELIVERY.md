@@ -1,8 +1,12 @@
 # Delivery and closure
 
+## CAT-DELIVER · candidate hold
+
+Comparison product `9e8c0d11beda7e934698e81ca4ceac25f2a5efc3`. The actual pilot base must be the reviewed, green and approved master successor, still unavailable. No current write grants. Reserve the two paths below plus proposed tests `src/app/api/__tests__/items-department-paging.pglite.test.ts` and `src/app/c/[slug]/stock/departments/__tests__/department-paging.test.tsx` if PM confirms that exact set. Fence catalog readers and item API. D1 and T3 work in sibling task worktrees, never inside seed checkouts. Two independent outside families must review the identical head after the final change. No sample issue publication.
+
 [Policy](../delivery-pipeline.md) · [Coordination](COORDINATION.md) · [Testing](../engineering/TESTING.md) · [Automation](AUTOMATION.md)
 
-A queue entry is a planning proposal. The PM must read the complete clause and its amendments, check unknown or indirect links, confirm actor, permitted files, negative cases, reviewer independence and exact authorization before READY. No team baseline has been published.
+A queue entry is a planning proposal. The PM must read the complete clause and its amendments, check unknown or indirect links, confirm actor, permitted files, negative cases, reviewer independence and exact authorization before READY. The planning baseline `e6ee3682628fdd7e1646d637f10ced99fa511d3c` was published to `pospay/master`. Local trial changes are outside that commit.
 
 ## Remote decision
 
@@ -116,3 +120,9 @@ After approved changes record affected IDs in changeHistory. Use the renderer an
 ## Source exceptions before intake
 
 Use the folder-qualified 017 for payments despite its 016 headings. Reserve 016 for salon waitlists. The actual journal assigns 0181 to restaurant drive-through, 0182 to service deposits and 0191 to kitchen stations. No old plan assigns a fresh slot. Treat 0192 as reserved pending PM reconciliation. For 014 and 017 inspect bespoke money constraints directly. Check constitutional evidence explicitly for 014, 017 and 020–024. Verify any external evidence references against authorized records. Missing checklists or an absent feature selector never waive analysis. See sourceExceptions in [the register](migration.json).
+
+## 04.5 pilot proposal, not admitted
+
+PM must close BR-ACCEPT, reconcile PM-UI-001 and B4, confirm the exact consumer subset, approve a new reviewed tooling revision, verify grants and reserve the complete paths first. CAT-DELIVER is P2, BACKLOG. Scope a single pilot to src/app/c/[slug]/stock/departments/page.tsx and src/app/api/items/route.ts plus explicitly enumerated tests. D1 proposes a bounded paged selector with deterministic name and ID ordering. T3 independently authors the failing case and retest. Use separate proposed sibling checkouts tasks/D1/CAT-DELIVER (dev/d1/CAT-DELIVER) and tasks/T3/CAT-DELIVER (qa/t3/CAT-DELIVER) only after approval. Preserve array callers. No migrations, payment, sales or stock writes. Other affected consumers remain open until demonstrated separately.
+
+Use two tenants, restricted permissions, inactive items, equal names and at least 1,001 matching items. Prove last-item selection, correct paging, zero cross-tenant exposure, permission denial, no duplicates, empty/error states, Arabic RTL and English LTR. Record failing and passing evidence, exact commits, independently reviewed diff, PR to master and required CI on the reviewed head, integration regression and PM disposition. Both independent reviewers must meet the binding family policy. A failure returns to NEEDS FIX with reproduction. Preserve review round count. On stale head, lease loss, collision or uncertain sync, stop, retain the checkout, quarantine claims and reconcile before retest. No pilot or package closure from a partial consumer result.

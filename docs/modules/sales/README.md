@@ -99,8 +99,8 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-ARCH-001 | SALE | PM | triage | P1 | BACKLOG | None recorded | source fact or deliberate limit — **Concentrated writers.** sales/route.ts:980–end, company POS page and uom/returns.ts combine many branches of sensi |
-| PM-FIN-001 | SALE | PM | triage | P1 | BACKLOG | None recorded | source fact or deliberate limit — **Ordinary retry boundary.** src/app/api/sales/route.ts:980,1027,1194–1199 and station-1.10 C4. Eligible unkeyed ord |
+| PM-ARCH-001 | SALE | PM | triage | P1 | BACKLOG | None recorded | Sales, POS and returns share transaction ownership. Concentration does not establish a runtime failure. |
+| PM-FIN-001 | SALE | PM | triage | P1 | BACKLOG | None recorded | Boundary unchanged at 5db1a9a1: sales/route.ts derives idempotencyKey at :1027, reserves only when a key exists (:1303), and branches on !idempotencyK |
 | REQ-RET-014-R1 | RET | PM | evidence | P1 | BACKLOG | None recorded | Resolve 014:R1, 014:R3 |
 | SALE-ACCEPT | SALE | T2 | acceptance | P1 | BACKLOG | MONEY-ACCEPT, POS-ACCEPT | Prove one posted invoice on keyed retries and document unkeyed compatibility |
 | RET-ACCEPT | RET | T2 | acceptance | P2 | BACKLOG | PAY-ACCEPT, REQ-RET-014-R1 +1 | Verify partial returns, cumulative tender cap and final residual under concurrency |
