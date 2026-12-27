@@ -1,11 +1,11 @@
 /** @jest-environment node */
 /**
- * Station 6.8 — 031 T015 / 035 T060 API contract suite (RED first; no route exists yet).
+ * Station 6.8 — 031 T015 / 035 T060 API contract suite.
  *
  * Binding plan: specs/031-customer-credit-tags-block/customer-policy-integration.md v2
  * at 6bf995fca9317bad34cb55818300c77b91e1ec51 (PM-adjudicated 2026-12-27).
  *
- * Deferred RED, documented here and deliberately not authored:
+ * Deferred coverage, documented here and deliberately not authored:
  * - AC-09c concurrent confirmed-order vs delete race (order-writer customer lock; T013/T019)
  * - AC-14b online source progression / automatic resume across every online kind (T019/T025/T088)
  * - real-contention same-key collision without 25P02 (T008/T063 family)
@@ -26,6 +26,7 @@ import { NextRequest } from 'next/server'
 import { sql } from 'drizzle-orm'
 import { login, origin } from '@/lib/db/test-support/offline-fixture'
 import { authWithCompany } from '@/lib/auth'
+import { registerPermissionOverrides, resetPermissionOverrides } from '@/lib/auth/roles'
 import { asActor, policyFixture } from '@/lib/db/test-support/customer-credit'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { companyExposure, creditCapacity, guardReservedInvoice } from '@/lib/customers/credit-limit'
@@ -131,6 +132,44 @@ async function rawPatch(id: string, body: unknown, key: string | null) {
   let parsed: JsonObject | null = null
   try { parsed = JSON.parse(text) as JsonObject } catch { parsed = null }
   return { res, status: res.status, text, body: parsed } satisfies RouteResult
+}
+
+async function rawPatchText(
+  id: string,
+  bodyText: string,
+  key: string | null,
+  contentType: string | null,
+): Promise<RouteResult> {
+  const headers: Record<string, string> = { ...errorContractHeaders() }
+  if (contentType !== null) headers['Content-Type'] = contentType
+  if (key !== null) headers['Idempotency-Key'] = key
+  const res = await patchPolicy(
+    new NextRequest(`${origin}/api/customers/${id}/credit-policy`, {
+      method: 'PATCH',
+      headers,
+      body: contentType === null ? new Blob([bodyText]) : bodyText,
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  const text = await res.clone().text()
+  let parsed: JsonObject | null = null
+  try { parsed = JSON.parse(text) as JsonObject } catch { parsed = null }
+  return { res, status: res.status, text, body: parsed } satisfies RouteResult
+}
+
+async function runRawPatch(
+  f: Fixture,
+  id: string,
+  bodyText: string,
+  options: { key?: string | null; contentType?: string | null } = {},
+): Promise<RouteResult> {
+  const key = options.key === undefined ? crypto.randomUUID() : options.key
+  const contentType = options.contentType === undefined ? 'application/json' : options.contentType
+  const result = await rawPatchText(id, bodyText, key, contentType)
+  expect(result.res.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(result.text).not.toContain('CUSTOMER_BLOCK_REVIEW')
+  await assertDormant(f)
+  return result
 }
 
 async function runPatch(
@@ -278,6 +317,13 @@ it('AC-09a: enforces auth, company screen, fresh manageCustomerCredit, revocatio
     ;(authWithCompany as jest.Mock).mockResolvedValueOnce(null)
     const unauth = await rawPatch(f.policyCustomerId, validBody, crypto.randomUUID())
     expect(unauth.status).toBe(401)
+    expect(unauth.res.headers.get('Cache-Control')).toBe('private, no-store')
+    ;(authWithCompany as jest.Mock).mockResolvedValueOnce(null)
+    const unauthHistory = await historyOf(f, f.policyCustomerId)
+    expect(unauthHistory.status).toBe(401)
+    ;(authWithCompany as jest.Mock).mockResolvedValueOnce(null)
+    const unauthSummary = await summaryOf(f, f.policyCustomerId)
+    expect(unauthSummary.status).toBe(401)
     await assertDormant(f)
 
     // Cashier (manageCustomers, no fresh manageCustomerCredit) gets 403 before lookup/validation/replay.
@@ -289,7 +335,9 @@ it('AC-09a: enforces auth, company screen, fresh manageCustomerCredit, revocatio
     )
     expectRefusal(cashierMissingKeyGarbageBody, 403, 'CUSTOMER_CREDIT_FORBIDDEN')
     expectRefusal(await runPatch(f, crypto.randomUUID(), validBody, 'not-a-uuid'), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expectRefusal(await runPatch(f, 'not-a-uuid', validBody, crypto.randomUUID()), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
     expectRefusal(await historyOf(f, f.policyCustomerId), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expectRefusal(await historyOf(f, 'not-a-uuid'), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
     expect(await f.effects()).toEqual(before)
 
     // Grant a policy event, then have the cashier attempt to replay its key: still 403 before retry lookup.
@@ -343,9 +391,25 @@ it('AC-09a: enforces auth, company screen, fresh manageCustomerCredit, revocatio
     const scopedPatch = await runPatch(f, f.policyCustomerId, validBody, crypto.randomUUID())
     expect(scopedPatch.status).toBe(403)
     expect(scopedPatch.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const scopedMalformedPatch = await runPatch(f, 'not-a-uuid', validBody, crypto.randomUUID())
+    expect(scopedMalformedPatch.status).toBe(403)
+    expect(scopedMalformedPatch.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     const scopedHistory = await historyOf(f, f.policyCustomerId)
     expect(scopedHistory.status).toBe(403)
     expect(scopedHistory.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const scopedMalformedHistory = await historyOf(f, 'not-a-uuid')
+    expect(scopedMalformedHistory.status).toBe(403)
+    expect(scopedMalformedHistory.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    expect(await f.effects()).toEqual(afterSecondGrant)
+
+    // With permission and scope, a malformed id is refused as invalid path parameters (still no-store).
+    login(f.policyManager, f.tenantId, 'manager')
+    const malformedPatch = await runPatch(f, 'not-a-uuid', validBody, crypto.randomUUID())
+    expect(malformedPatch.status).toBe(400)
+    expect(malformedPatch.body?.issue).toMatchObject({ code: 'INVALID_PATH_PARAMETERS' })
+    const malformedHistory = await historyOf(f, 'not-a-uuid')
+    expect(malformedHistory.status).toBe(400)
+    expect(malformedHistory.body?.issue).toMatchObject({ code: 'INVALID_PATH_PARAMETERS' })
     expect(await f.effects()).toEqual(afterSecondGrant)
 
     // Foreign tenant actor cannot see or mutate tenant A's customer on PATCH/history/summary.
@@ -418,11 +482,50 @@ it('AC-09a/§6: enforces mandatory Idempotency-Key, strict PATCH body validation
     for (const payload of invalidPolicies) {
       expectRefusal(await runPatch(f, f.policyCustomerId, payload), 400, 'INVALID_CUSTOMER_POLICY')
     }
-    // Non-object JSON is refused as invalid input (both required schema issues are 400).
+    // Non-object JSON is refused with the stable invalid-policy code, not as a missing reason.
     const nonObject = await runPatch(f, f.policyCustomerId, [], crypto.randomUUID())
-    expect(nonObject.status).toBe(400)
-    expect([400]).toContain(nonObject.status)
-    expect(['CREDIT_REASON_REQUIRED', 'INVALID_CUSTOMER_POLICY']).toContain(nonObject.body?.code)
+    expectRefusal(nonObject, 400, 'INVALID_CUSTOMER_POLICY')
+    const nullBody = await runRawPatch(f, f.policyCustomerId, 'null')
+    expectRefusal(nullBody, 400, 'INVALID_CUSTOMER_POLICY')
+
+    // Gate order: permission and mandatory key precede JSON media-type and parse checks.
+    login(f.policyCashier, f.tenantId, 'cashier')
+    expectRefusal(
+      await runRawPatch(
+        f, f.policyCustomerId,
+        JSON.stringify({ expectedVersion: '0', reason: 'ok', creditLimit: '90.000' }),
+        { contentType: 'text/plain' },
+      ),
+      403, 'CUSTOMER_CREDIT_FORBIDDEN',
+    )
+    expectRefusal(
+      await runRawPatch(f, f.policyCustomerId, '{', { contentType: 'application/json' }),
+      403, 'CUSTOMER_CREDIT_FORBIDDEN',
+    )
+    login(f.policyManager, f.tenantId, 'manager')
+    expectRefusal(
+      await runRawPatch(
+        f, f.policyCustomerId,
+        JSON.stringify({ expectedVersion: '0', reason: 'ok', creditLimit: '90.000' }),
+        { key: null, contentType: 'text/plain' },
+      ),
+      400, 'INVALID_CUSTOMER_OPERATION',
+    )
+    // Non-JSON Content-Type (or missing type) is 415 after authorization and key validation.
+    for (const contentType of ['text/plain', 'application/x-www-form-urlencoded', 'application/jsonx', null] as const) {
+      const typed = await runRawPatch(
+        f, f.policyCustomerId,
+        JSON.stringify({ expectedVersion: '0', reason: 'ok', creditLimit: '90.000' }),
+        { contentType },
+      )
+      expect(typed.status).toBe(415)
+      expect(typed.text).not.toContain('Private')
+    }
+    // Malformed JSON is 400 INVALID_CUSTOMER_POLICY.
+    for (const malformed of ['{', 'not json', '{"expectedVersion":"0","reason":"ok","creditLimit":']) {
+      const parsed = await runRawPatch(f, f.policyCustomerId, malformed, { contentType: 'application/json' })
+      expectRefusal(parsed, 400, 'INVALID_CUSTOMER_POLICY')
+    }
 
     expect(await f.effects()).toEqual(before)
     expect(await policyEvents(f, f.policyCustomerId)).toEqual([])
@@ -846,6 +949,168 @@ it('AC-10b: warning is reduction-only, normalized/exact replay keeps original wa
   }
 })
 
+it('PATCH exposure gate: reductions fail closed on incompatible/consumed exposure, blocking/raising stay allowed and legacy limits compare exactly', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const exposure = () => asActor(db => companyExposure(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+    }))
+    const generationId = (await f.pg.query<{ id: string }>(
+      `with d as (
+         update pos_offline_devices set active_generation_id=gen_random_uuid(), active_device_cap=10
+         where tenant_id=$1 and id=$2 returning active_generation_id
+       ) select active_generation_id::text as id from d`,
+      [f.tenantId, f.deviceId],
+    )).rows[0].id
+    const allocationId = crypto.randomUUID()
+    await f.pg.query(
+      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
+         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+       values($1,$2,$3,$4,$5,$6,$7,0,'SAR',10,10,5,$8)`,
+      [
+        allocationId, f.tenantId, f.scope.branchId, f.deviceId, generationId,
+        f.grantId, f.policyCustomerId, f.policyManager,
+      ],
+    )
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '5.000', holds: '0.000', offlineConsumed: false, incompatible: true,
+    })
+
+    // Blocking and raising do not query exposure for a reduction and stay allowed under invalid exposure.
+    const nonReduction: RouteResult[] = []
+    let nonReductionQueries: string[] = []
+    const querySpy = jest.spyOn(f.pg, 'query')
+    try {
+      nonReduction.push(await runPatch(f, f.policyCustomerId, {
+        expectedVersion: '0', reason: 'Private block under bad exposure',
+        blockStatus: 'full', displayReason: 'payment_review',
+      }, crypto.randomUUID()))
+      nonReduction.push(await runPatch(f, f.policyCustomerId, {
+        expectedVersion: '1', reason: 'Private raise under bad exposure', creditLimit: '120.000',
+      }, crypto.randomUUID()))
+      nonReduction.push(await runPatch(f, f.policyCustomerId, {
+        expectedVersion: '2', reason: 'Private unblock under bad exposure',
+        blockStatus: 'active', displayReason: null,
+      }, crypto.randomUUID()))
+    } finally {
+      nonReductionQueries = querySpy.mock.calls.map(call => {
+        const first = call[0] as unknown
+        return typeof first === 'string' ? first : String((first as { text?: string } | null)?.text ?? '')
+      })
+      querySpy.mockRestore()
+    }
+    expect(nonReduction[0].status).toBe(200)
+    expect(nonReduction[0].body).toEqual({
+      creditLimit: '100.000', blockStatus: 'full', displayReason: 'payment_review', policyVersion: '1',
+    })
+    expect(nonReduction[1].status).toBe(200)
+    expect(nonReduction[1].body).toEqual({
+      creditLimit: '120.000', blockStatus: 'full', displayReason: 'payment_review', policyVersion: '2',
+    })
+    expect(nonReduction[2].status).toBe(200)
+    expect(nonReduction[2].body).toEqual({
+      creditLimit: '120.000', blockStatus: 'active', displayReason: null, policyVersion: '3',
+    })
+    expect(nonReductionQueries.filter(text => /pos_offline_credit_allocations/i.test(text))).toEqual([])
+
+    const beforeFiniteReduction = await f.effects()
+    const refusedFinite = await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '3', reason: 'Private cut under incompatible exposure', creditLimit: '50.000',
+    }, crypto.randomUUID())
+    expectRefusal(refusedFinite, 409, 'CREDIT_LIMIT_EXCEEDED')
+    expect(refusedFinite.text).not.toContain('Private cut under incompatible exposure')
+    expect(await f.effects()).toEqual(beforeFiniteReduction)
+
+    // Clearing a finite limit to unlimited is not a reduction: allowed under incompatible exposure.
+    let clearQueries: string[] = []
+    let cleared: RouteResult | undefined
+    const clearSpy = jest.spyOn(f.pg, 'query')
+    try {
+      cleared = await runPatch(f, f.policyCustomerId, {
+        expectedVersion: '3', reason: 'Private clear under bad exposure', creditLimit: null,
+      }, crypto.randomUUID())
+    } finally {
+      clearQueries = clearSpy.mock.calls.map(call => {
+        const first = call[0] as unknown
+        return typeof first === 'string' ? first : String((first as { text?: string } | null)?.text ?? '')
+      })
+      clearSpy.mockRestore()
+    }
+    expect(cleared?.status).toBe(200)
+    expect(cleared?.body).toEqual({
+      creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '4',
+    })
+    expect(clearQueries.filter(text => /pos_offline_credit_allocations/i.test(text))).toEqual([])
+    const afterClear = await f.effects()
+
+    // Unlimited -> finite is a reduction: fails closed under incompatible exposure.
+    const refusedFromUnlimited = await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '4', reason: 'Private finite from unlimited incompatible', creditLimit: '50.000',
+    }, crypto.randomUUID())
+    expectRefusal(refusedFromUnlimited, 409, 'CREDIT_LIMIT_EXCEEDED')
+    expect(await f.effects()).toEqual(afterClear)
+
+    // Consumed unreconciled offline credit is invalid exposure for reductions too.
+    await f.pg.query(
+      `update pos_offline_credit_allocations set currency='KWD', consumed_amount=1
+       where tenant_id=$1 and id=$2`,
+      [f.tenantId, allocationId],
+    )
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '4.000', holds: '0.000', offlineConsumed: true, incompatible: false,
+    })
+    const refusedConsumed = await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '4', reason: 'Private finite from unlimited consumed', creditLimit: '50.000',
+    }, crypto.randomUUID())
+    expectRefusal(refusedConsumed, 409, 'CREDIT_LIMIT_EXCEEDED')
+    expect(await f.effects()).toEqual(afterClear)
+
+    // Valid exposure: unlimited -> finite reduction succeeds and warns above exposure 80.000.
+    await f.pg.query(
+      `update pos_offline_credit_allocations set consumed_amount=0 where tenant_id=$1 and id=$2`,
+      [f.tenantId, allocationId],
+    )
+    const validReduction = await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '4', reason: 'Private finite from unlimited valid', creditLimit: '50.000',
+    }, crypto.randomUUID())
+    expect(validReduction.status).toBe(200)
+    expect(validReduction.body).toEqual({
+      creditLimit: '50.000', blockStatus: 'active', displayReason: null, policyVersion: '5',
+      warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
+    })
+
+    // Legacy limit with a third decimal under SAR (2-decimal currency): exact comparison treats
+    // 50.001 -> 50.000 as a real reduction and warns above exposure 80.000 instead of rounding.
+    const legacyCustomer = crypto.randomUUID()
+    await f.pg.query(
+      `insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Legacy SAR Buyer',50.001)`,
+      [f.tenantId, legacyCustomer],
+    )
+    await f.pg.query(
+      `insert into sales(tenant_id,id,branch_id,invoice_no,customer_id,subtotal,total,paid_amount,status)
+       values($1,$2,$3,'LEGACY-SAR-80',$4,80,80,0,'pending')`,
+      [f.tenantId, crypto.randomUUID(), f.branchA1, legacyCustomer],
+    )
+    await f.pg.query(`update tenants set currency='SAR' where id=$1`, [f.tenantId])
+    try {
+      const exactLegacy = await runPatch(f, legacyCustomer, {
+        expectedVersion: '0', reason: 'Private legacy exact reduction', creditLimit: '50.000',
+      }, crypto.randomUUID())
+      expect(exactLegacy.status).toBe(200)
+      expect(exactLegacy.body).toEqual({
+        creditLimit: '50.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+        warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
+      })
+    } finally {
+      await f.pg.query(`update tenants set currency='KWD' where id=$1`, [f.tenantId])
+    }
+  } finally {
+    await f.pg.close()
+  }
+})
+
 it('AC-10c: audit insert failure rolls back and returns safe 500 CUSTOMER_COMMIT_FAILED, then retries once', async () => {
   const f = await policyFixture()
   try {
@@ -1195,6 +1460,24 @@ it('History: company manager reads strict allowlisted events newest-first with p
       expect(invalid.text).not.toContain(reasonA)
     }
 
+    // Scope and fresh permission are checked before query pagination or path-id validation.
+    login(f.policyCashier, f.tenantId, 'cashier')
+    expectRefusal(await historyOf(f, f.policyCustomerId, '?pageSize=201'), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expectRefusal(await historyOf(f, 'not-a-uuid'), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    login(f.revokedManager, f.tenantId, 'manager')
+    expectRefusal(await historyOf(f, f.policyCustomerId, '?page=0'), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    login(f.waiter, f.tenantId, 'manager')
+    const scopedBadQuery = await historyOf(f, f.policyCustomerId, '?pageSize=201')
+    expect(scopedBadQuery.status).toBe(403)
+    expect(scopedBadQuery.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const scopedMalformedId = await historyOf(f, 'not-a-uuid')
+    expect(scopedMalformedId.status).toBe(403)
+    expect(scopedMalformedId.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    login(f.policyManager, f.tenantId, 'manager')
+    const malformedId = await historyOf(f, 'not-a-uuid')
+    expect(malformedId.status).toBe(400)
+    expect(malformedId.body?.issue).toMatchObject({ code: 'INVALID_PATH_PARAMETERS' })
+
     // Cashier and revoked manager never see private reasons; scoped manager is refused by company screen.
     login(f.policyCashier, f.tenantId, 'cashier')
     expectRefusal(await historyOf(f, f.policyCustomerId), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
@@ -1228,6 +1511,21 @@ it('Summary: returns exact Q5 projection, scoped cashier access without company 
     expect(initial.text).not.toContain('POL-80')
     expect(initial.text).not.toContain('Policy Buyer')
     expect(initial.text).not.toContain(f.policyInvoiceId)
+
+    // Two-decimal company currencies still serialize summary amounts at scale three.
+    for (const currency of ['SAR', 'AED', 'QAR']) {
+      await f.pg.query(`update tenants set currency=$2 where id=$1`, [f.tenantId, currency])
+      try {
+        const twoDecimal = await summaryOf(f, f.policyCustomerId)
+        expect(twoDecimal.status).toBe(200)
+        expect(twoDecimal.body).toEqual({
+          status: 'active', creditLimit: '100.000', totalOutstanding: '80.000',
+          availableAmount: '20.000', displayReason: null, currency,
+        })
+      } finally {
+        await f.pg.query(`update tenants set currency='KWD' where id=$1`, [f.tenantId])
+      }
+    }
 
     // Other-branch invoice and hold affect only the company aggregate; no branch/invoice detail leaks.
     await f.pg.query(
@@ -1308,6 +1606,190 @@ it('Summary: returns exact Q5 projection, scoped cashier access without company 
       status: 'full', creditLimit: null, totalOutstanding: '0.000',
       availableAmount: '0.000', displayReason: 'payment_review', currency: 'KWD',
     })
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('Summary access: fresh actor, membership, live grant, nonempty scope, malformed ids and 503 fail closed', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const expectSummaryDenied = (result: RouteResult | undefined) => {
+      expect(result?.status).toBe(403)
+      expect(result?.body?.error ?? result?.body?.code).toBeTruthy()
+      expect(result?.text).not.toContain('Policy Buyer')
+      expect(result?.text).not.toContain('80.000')
+      expect(result?.text).not.toContain('100.000')
+    }
+
+    // Valid scoped cashier with a branch grant remains allowed without a company screen.
+    login(f.scopedCashier, f.tenantId, 'cashier')
+    expect((await summaryOf(f, f.policyCustomerId)).status).toBe(200)
+
+    // Scoped actor with no branch grant is denied before any exposure elevation.
+    const scopeless = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode)
+       values($1,$2,'Scopeless Cashier',$3,'fixture','cashier','scoped')`,
+      [f.tenantId, scopeless, `scopeless-${scopeless.slice(0, 8)}@policy.test`],
+    )
+    login(scopeless, f.tenantId, 'cashier')
+    let noScope: RouteResult | undefined
+    let noScopeQueries: string[] = []
+    const noScopeSpy = jest.spyOn(f.pg, 'query')
+    try {
+      noScope = await summaryOf(f, f.policyCustomerId)
+    } finally {
+      noScopeQueries = noScopeSpy.mock.calls.map(call => {
+        const first = call[0] as unknown
+        return typeof first === 'string' ? first : String((first as { text?: string } | null)?.text ?? '')
+      })
+      noScopeSpy.mockRestore()
+    }
+    expectSummaryDenied(noScope)
+    expect(noScopeQueries.filter(text => /pos_offline_credit_allocations/i.test(text))).toEqual([])
+    // Malformed id is denied at the access gate, not exposed as a validation 400.
+    expectSummaryDenied(await summaryOf(f, 'not-a-uuid'))
+
+    // Session says cashier while the current actor row is a technician with neither permission.
+    const staleRole = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode)
+       values($1,$2,'Stale Cashier',$3,'fixture','technician','company')`,
+      [f.tenantId, staleRole, `stale-${staleRole.slice(0, 8)}@policy.test`],
+    )
+    login(staleRole, f.tenantId, 'cashier')
+    expectSummaryDenied(await summaryOf(f, f.policyCustomerId))
+
+    // Deactivated current actor is denied even with a cashier session role.
+    const inactive = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,is_active)
+       values($1,$2,'Inactive Cashier',$3,'fixture','cashier','company',false)`,
+      [f.tenantId, inactive, `inactive-${inactive.slice(0, 8)}@policy.test`],
+    )
+    login(inactive, f.tenantId, 'cashier')
+    expectSummaryDenied(await summaryOf(f, f.policyCustomerId))
+
+    // Current membership: active passes; inactive or missing membership fails closed.
+    const accountId = crypto.randomUUID()
+    await f.pg.query(
+      `insert into accounts(id,email,password_hash,full_name)
+       values($1,$2,'fixture','Membership Cashier')`,
+      [accountId, `member-${accountId.slice(0, 8)}@policy.test`],
+    )
+    const member = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,account_id)
+       values($1,$2,'Membership Cashier',$3,'fixture','cashier','scoped',$4)`,
+      [f.tenantId, member, `member-user-${member.slice(0, 8)}@policy.test`, accountId],
+    )
+    await f.pg.query(`insert into user_scopes(tenant_id,user_id,branch_id) values($1,$2,$3)`,
+      [f.tenantId, member, f.branchA1])
+    await f.pg.query(
+      `insert into account_tenants(account_id,tenant_id,role,is_active) values($1,$2,'cashier',true)`,
+      [accountId, f.tenantId],
+    )
+    login(member, f.tenantId, 'cashier', { accountId })
+    expect((await summaryOf(f, f.policyCustomerId)).status).toBe(200)
+    await f.pg.query(
+      `update account_tenants set is_active=false where tenant_id=$1 and account_id=$2`,
+      [f.tenantId, accountId],
+    )
+    expectSummaryDenied(await summaryOf(f, f.policyCustomerId))
+    login(member, f.tenantId, 'cashier', { accountId: crypto.randomUUID() })
+    expectSummaryDenied(await summaryOf(f, f.policyCustomerId))
+
+    // Live grant: fresh custom-role deny of both permissions is refused despite a cashier session.
+    const deniedRoleId = crypto.randomUUID()
+    await f.pg.query(
+      `insert into custom_roles(id,tenant_id,name,slug,base_role,is_active)
+       values($1,$2,'No Summary Access',$3,'cashier',true)`,
+      [deniedRoleId, f.tenantId, `nosummary-${deniedRoleId.slice(0, 8)}`],
+    )
+    await f.pg.query(
+      `insert into role_permission_overrides(tenant_id,custom_role_id,permission_key,is_granted,updated_by)
+       values($1,$2,'manageCustomers',false,$3),($1,$2,'createSales',false,$3)`,
+      [f.tenantId, deniedRoleId, f.policyManager],
+    )
+    const deniedActor = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,custom_role_id)
+       values($1,$2,'Denied Cashier',$3,'fixture','cashier','scoped',$4)`,
+      [f.tenantId, deniedActor, `denied-${deniedActor.slice(0, 8)}@policy.test`, deniedRoleId],
+    )
+    await f.pg.query(`insert into user_scopes(tenant_id,user_id,branch_id) values($1,$2,$3)`,
+      [f.tenantId, deniedActor, f.branchA1])
+    login(deniedActor, f.tenantId, 'cashier')
+    expectSummaryDenied(await summaryOf(f, f.policyCustomerId))
+
+    // OR paths: createSales alone (pos_user) and manageCustomers alone (custom role) are allowed.
+    const posUser = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode)
+       values($1,$2,'POS Sales User',$3,'fixture','pos_user','company')`,
+      [f.tenantId, posUser, `posuser-${posUser.slice(0, 8)}@policy.test`],
+    )
+    login(posUser, f.tenantId, 'pos_user')
+    expect((await summaryOf(f, f.policyCustomerId)).status).toBe(200)
+
+    const managerOnlyRoleId = crypto.randomUUID()
+    await f.pg.query(
+      `insert into custom_roles(id,tenant_id,name,slug,base_role,is_active)
+       values($1,$2,'Customers Only',$3,'technician',true)`,
+      [managerOnlyRoleId, f.tenantId, `customers-only-${managerOnlyRoleId.slice(0, 8)}`],
+    )
+    await f.pg.query(
+      `insert into role_permission_overrides(tenant_id,custom_role_id,permission_key,is_granted,updated_by)
+       values($1,$2,'manageCustomers',true,$3)`,
+      [f.tenantId, managerOnlyRoleId, f.policyManager],
+    )
+    const managerOnly = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode,custom_role_id)
+       values($1,$2,'Customers Only User',$3,'fixture','technician','company',$4)`,
+      [f.tenantId, managerOnly, `customersonly-${managerOnly.slice(0, 8)}@policy.test`, managerOnlyRoleId],
+    )
+    registerPermissionOverrides({
+      getPermissionOverride: () => undefined,
+      getCustomRolePermission: (_tenantId, customRoleId, permission) =>
+        customRoleId === managerOnlyRoleId && permission === 'manageCustomers' ? true : undefined,
+      getCustomRoleBaseRole: (_tenantId, customRoleId) =>
+        customRoleId === managerOnlyRoleId ? 'technician' : undefined,
+      arePermissionOverridesUnknown: () => false,
+    })
+    try {
+      login(managerOnly, f.tenantId, 'technician', { customRoleId: managerOnlyRoleId })
+      expect((await summaryOf(f, f.policyCustomerId)).status).toBe(200)
+    } finally {
+      resetPermissionOverrides()
+    }
+
+    // Permissions temporarily unavailable stays 503 fail-closed (never rewritten to 403).
+    registerPermissionOverrides({
+      getPermissionOverride: () => undefined,
+      getCustomRolePermission: () => undefined,
+      getCustomRoleBaseRole: () => undefined,
+      arePermissionOverridesUnknown: () => true,
+    })
+    try {
+      login(f.scopedCashier, f.tenantId, 'cashier')
+      const unavailable = await summaryOf(f, f.policyCustomerId)
+      expect(unavailable.status).toBe(503)
+      expect(unavailable.body).toMatchObject({ error: 'Permissions are temporarily unavailable' })
+      expect(unavailable.text).not.toContain('Policy Buyer')
+      expect(unavailable.text).not.toContain('80.000')
+    } finally {
+      resetPermissionOverrides()
+    }
+
+    // With valid access, malformed id still refuses 400 INVALID_PATH_PARAMETERS (private, no-store).
+    login(f.policyManager, f.tenantId, 'manager')
+    const malformedId = await summaryOf(f, 'not-a-uuid')
+    expect(malformedId.status).toBe(400)
+    expect(malformedId.body?.issue).toMatchObject({ code: 'INVALID_PATH_PARAMETERS' })
   } finally {
     await f.pg.close()
   }
@@ -1404,6 +1886,37 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
       expect(await f.effects()).toEqual(before)
     }
 
+    // DELETE validation and permission refusals are private no-store too.
+    const malformedDelete = await deleteCustomer(
+      new NextRequest(`${origin}/api/customers/not-a-uuid`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id: 'not-a-uuid' }) },
+    )
+    expect(malformedDelete.status).toBe(400)
+    expect(malformedDelete.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await malformedDelete.json()).toMatchObject({ issue: { code: 'INVALID_PATH_PARAMETERS' } })
+    const noManageUser = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode)
+       values($1,$2,'No Manage Customers',$3,'fixture','technician','company')`,
+      [f.tenantId, noManageUser, `nomanage-${noManageUser.slice(0, 8)}@policy.test`],
+    )
+    login(noManageUser, f.tenantId, 'technician')
+    const forbiddenDelete = await del(f.archiveCustomerId)
+    expect(forbiddenDelete.status).toBe(403)
+    expect(forbiddenDelete.headers.get('Cache-Control')).toBe('private, no-store')
+    login(f.policyManager, f.tenantId, 'manager')
+
+    // Physical delete of a dependency-free, history-free customer is private no-store too.
+    const cleanCustomer = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Clean Delete Customer')`,
+      [f.tenantId, cleanCustomer])
+    const cleanDelete = await del(cleanCustomer)
+    expect(cleanDelete.status).toBe(200)
+    expect(cleanDelete.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await cleanDelete.json()).toMatchObject({ success: true })
+
     // Blocked at zero debt: denied before dependency/tag changes.
     const blockReason = 'Private delete block reason'
     expect((await runPatch(f, f.archiveCustomerId, {
@@ -1451,6 +1964,47 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     await expectDeleteRefusal(heldCustomer, 'CUSTOMER_OPEN_ORDER')
     expect((await customerRow(f, heldCustomer)).archived_at).toBeNull()
 
+    // Generic dependency 400 is private no-store.
+    const dependencyCustomer = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Vehicle Dependency Customer')`,
+      [f.tenantId, dependencyCustomer])
+    await f.pg.query(`insert into vehicles(tenant_id,customer_id,make,model) values($1,$2,'Test','Buyer')`,
+      [f.tenantId, dependencyCustomer])
+    const dependencyRes = await del(dependencyCustomer)
+    expect(dependencyRes.status).toBe(400)
+    expect(dependencyRes.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await dependencyRes.json()).toMatchObject({
+      issue: { code: 'CUSTOMER_HAS_DEPENDENCIES' },
+    })
+
+    // Existing POS-default and restaurant refusals keep precedence and are private no-store.
+    const retainedCustomer = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Retained Conflict Customer')`,
+      [f.tenantId, retainedCustomer])
+    await f.pg.query(`insert into customer_tag_links(tenant_id,customer_id,tag_id) values($1,$2,$3)`,
+      [f.tenantId, retainedCustomer, f.policyTagId])
+    const profileSql = 'update pos_profiles set default_customer_id=$3 where tenant_id=$1 and id=$2'
+    await f.pg.query(profileSql, [f.tenantId, f.openings[2].posProfileId, retainedCustomer])
+    const posDefaultRes = await del(retainedCustomer)
+    expect(posDefaultRes.status).toBe(409)
+    expect(posDefaultRes.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await posDefaultRes.json()).toMatchObject({
+      code: 'CUSTOMER_POS_DEFAULT', issue: { code: 'CUSTOMER_POS_DEFAULT' },
+    })
+    await f.pg.query(profileSql, [f.tenantId, f.openings[2].posProfileId, null])
+    await f.pg.query(
+      'update restaurant_orders set customer_id=$3,status=$4 where tenant_id=$1 and id=$2',
+      [f.tenantId, f.a2.order.id, retainedCustomer, 'open'],
+    )
+    const restaurantRes = await del(retainedCustomer)
+    expect(restaurantRes.status).toBe(409)
+    expect(restaurantRes.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await restaurantRes.json()).toMatchObject({
+      code: 'CUSTOMER_OPEN_ORDER', issue: { code: 'CUSTOMER_OPEN_ORDER' },
+    })
+    await f.pg.query('update restaurant_orders set customer_id=null where tenant_id=$1 and id=$2',
+      [f.tenantId, f.a2.order.id])
+
     // Active offline allocation exposure also blocks DELETE with CUSTOMER_OPEN_ORDER.
     const allocatedCustomer = crypto.randomUUID()
     await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Offline Exposure Customer')`,
@@ -1490,6 +2044,11 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
       { params: Promise.resolve({ id }) },
     )
 
+    // Isolate archival based on retained policy events alone: remove the fixture tag link first.
+    await f.pg.query(`delete from customer_tag_links where tenant_id=$1 and customer_id=$2`,
+      [f.tenantId, f.archiveCustomerId])
+    expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(0)
+
     const archiveReason = 'Private archive reason-iota'
     const created = await runPatch(f, f.archiveCustomerId, {
       expectedVersion: '0', reason: archiveReason, creditLimit: '12.000',
@@ -1498,7 +2057,7 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
     expect(created.body).toEqual({
       creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
     })
-    expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(1)
+    expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(0)
     expect(await policyEvents(f, f.archiveCustomerId)).toHaveLength(1)
     expect((await f.pg.query<{ count: number }>(
       `select count(*)::int as count from pos_offline_credit_allocations
@@ -1508,6 +2067,7 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
 
     const archiveRes = await del(f.archiveCustomerId)
     expect(archiveRes.status).toBe(200)
+    expect(archiveRes.headers.get('Cache-Control')).toBe('private, no-store')
     const archiveBody = await archiveRes.json() as JsonObject
     expect(archiveBody).toMatchObject({ success: true, archived: true })
     expect(JSON.stringify(archiveBody)).not.toContain('CUSTOMER_BLOCK_REVIEW')
@@ -1518,7 +2078,7 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
     expect(archivedRow).toMatchObject({
       credit_limit: '12.000', block_status: 'active', display_reason: null, policy_version: '1',
     })
-    // Events retained verbatim; tag link removed atomically; tag vocabulary preserved.
+    // Events retained verbatim; archival is isolated to policy events (no tag link or offline allocation).
     const retainedEvents = await policyEvents(f, f.archiveCustomerId)
     expect(retainedEvents).toHaveLength(1)
     expect(retainedEvents[0]).toMatchObject({
@@ -1532,11 +2092,18 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
     )).rows[0].count).toBe(1)
     await assertDormant(f)
 
-    // DELETE retry after archive keeps the existing 404 CUSTOMER_NOT_FOUND.
+    // DELETE retry after archive keeps the existing 404 CUSTOMER_NOT_FOUND and no-store.
     const retryDelete = await del(f.archiveCustomerId)
     expect(retryDelete.status).toBe(404)
+    expect(retryDelete.headers.get('Cache-Control')).toBe('private, no-store')
     const retryBody = await retryDelete.json() as JsonObject
     expect((retryBody.issue as JsonObject | undefined)?.code ?? retryBody.code).toBe('CUSTOMER_NOT_FOUND')
+
+    // Missing customer 404 is private no-store too.
+    const missingDelete = await del(crypto.randomUUID())
+    expect(missingDelete.status).toBe(404)
+    expect(missingDelete.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await missingDelete.json() as JsonObject).issue).toMatchObject({ code: 'CUSTOMER_NOT_FOUND' })
 
     // Archived customer is hidden on PATCH/history/summary with CUSTOMER_REFERENCE_NOT_FOUND and no-store.
     const archivedPatchReason = 'Private archived reason-kappa'
@@ -1549,14 +2116,16 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
     expectRefusal(await summaryOf(f, f.archiveCustomerId), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
     expect(await policyEvents(f, f.archiveCustomerId)).toEqual(retainedEvents)
 
-    // Retained tag-link evidence alone also archives (never physical delete) and removes the link.
+    // Retained tag-link evidence alone also archives (never physical delete) and removes the link atomically.
     const tagOnly = crypto.randomUUID()
     await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Tag Only Customer')`,
       [f.tenantId, tagOnly])
     await f.pg.query(`insert into customer_tag_links(tenant_id,customer_id,tag_id) values($1,$2,$3)`,
       [f.tenantId, tagOnly, f.policyTagId])
+    expect(await tagLinkCount(f, tagOnly)).toBe(1)
     const tagOnlyRes = await del(tagOnly)
     expect(tagOnlyRes.status).toBe(200)
+    expect(tagOnlyRes.headers.get('Cache-Control')).toBe('private, no-store')
     expect(await tagOnlyRes.json()).toMatchObject({ success: true, archived: true })
     expect((await customerRow(f, tagOnly)).archived_at).not.toBeNull()
     expect(await tagLinkCount(f, tagOnly)).toBe(0)

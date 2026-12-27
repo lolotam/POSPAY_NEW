@@ -4,7 +4,9 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { isUomError } from '@/lib/uom/errors'
 import { errorResponse } from '@/lib/errors/response'
 import { isErrorCode } from '@/lib/errors/catalogue'
-import { compareMoney, compareMoneyExact } from '@/lib/money'
+import type { CompanySession } from '@/lib/auth'
+import { resolveActiveActor } from '@/lib/auth/actor'
+import { compareMoneyExact } from '@/lib/money'
 
 const decisions = {
   ON_ACCOUNT_NEEDS_CUSTOMER:400, CREDIT_REASON_REQUIRED:400, INVALID_CUSTOMER_POLICY:400,
@@ -91,6 +93,15 @@ export function protectedPolicyFields(raw:unknown, mapping:Record<string,string>
 export async function refuseProfilePolicy(request:Request) {
   const raw:unknown = await request.clone().json().catch(() => null)
   if (protectedPolicyFields(raw)) return customerRefusal(request,new CustomerError('CUSTOMER_CREDIT_FORBIDDEN'))
+}
+
+/** Only legacy account-id sessions need a lookup. Never provision a user
+ * during a read or silently switch from an inactive local identity. */
+export async function policyActorId(db: TenantDb, session: CompanySession): Promise<string> {
+  if (session.user.id !== session.user.accountId) return session.user.id
+  const actor = await resolveActiveActor(db, session)
+  if (!actor) throw new CustomerError('CUSTOMER_CREDIT_FORBIDDEN')
+  return actor.id
 }
 
 export async function requireCustomerAuthority(db:TenantDb, actor:Omit<FreshPermissionRequest,'permission'>,
@@ -218,22 +229,14 @@ export function policyRequestMatchesEvent(
     (after.displayReason ?? null) === (input.displayReason ?? null)
 }
 
-/** Reduction-only warning (api.md "Customer maintenance and quote"): only a
- * successful limit REDUCTION below the current exposure warns once. A raise
- * below exposure never warns and a clear to unlimited never warns. The
- * application enforces this narrower predicate; the database allows the
- * warning on any committed event, so replay stays exact without recomputing. */
-export function policyReductionWarns(
-  before: PolicySnapshot,
-  after: PolicySnapshot,
-  exposure: string,
-  currency: string,
-): boolean {
-  if (after.creditLimit === null) return false
-  const reduced = before.creditLimit === null ||
-    compareMoney(after.creditLimit, before.creditLimit, currency) < 0
-  if (!reduced) return false
-  return compareMoney(exposure, after.creditLimit, currency) > 0
+/** Return the reduced limit, preserving exact legacy storage precision.
+ * Unlimited to finite counts as a reduction. Clearing or raising never does. */
+export function reducedCreditLimit(before: PolicySnapshot, after: PolicySnapshot): string | null {
+  const limit = after.creditLimit
+  if (limit === null) return null
+  return before.creditLimit === null || compareMoneyExact(limit, before.creditLimit) < 0
+    ? limit
+    : null
 }
 
 /** The immutable stored 200 body of one event: the resulting policy plus the

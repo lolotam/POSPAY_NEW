@@ -154,21 +154,25 @@ type Buyer = { tenantId: string; customerId: string; currency: string }
 async function readCompanyExposureTotals(db: TenantDb, tenantId: string, customerId: string, currency: string): Promise<{
   posted: string
   held: string
-  reserved: { amount: string; consumed: boolean | null; incompatible: boolean }
+  reserved: { amount: string; consumed: boolean; incompatible: boolean }
 }> {
   return withScopeElevated(db as unknown as ScopeElevationClient, async () => {
+    // `bool_or` answers NULL over zero rows, so both diagnostics are
+    // coalesced to false here: an empty allocation set is valid, and the
+    // callers (`creditCapacity` falsy checks and `companyExposure`'s boolean
+    // contract) never see a null flag.
     const [row] = await db.select({
       amount: sql<string>`coalesce(sum(${assignments.assignedAmount} - ${assignments.consumedAmount}
         - ${assignments.releasedAmount}), 0)::text`,
-      consumed: sql<boolean>`bool_or(${assignments.consumedAmount} > 0)`,
-      incompatible: sql<boolean>`bool_or(${assignments.currency} <> ${currency} or
-        ${assignments.assignedAmount} < ${assignments.consumedAmount} + ${assignments.releasedAmount})`,
+      consumed: sql<boolean>`coalesce(bool_or(${assignments.consumedAmount} > 0), false)`,
+      incompatible: sql<boolean>`coalesce(bool_or(${assignments.currency} <> ${currency} or
+        ${assignments.assignedAmount} < ${assignments.consumedAmount} + ${assignments.releasedAmount}), false)`,
     }).from(assignments).where(and(eq(assignments.tenantId, tenantId),
       eq(assignments.customerId, customerId), isNull(assignments.reconciledAt)))
     async function commitments(t: typeof salesOrders | typeof workOrders) {
       const [sum] = await db.select({
         amount: sql<string>`coalesce(sum(${t.creditHeld}),0)::text`,
-        invalid: sql<boolean>`bool_or(${t.creditCurrency} is distinct from ${currency})`,
+        invalid: sql<boolean>`coalesce(bool_or(${t.creditCurrency} is distinct from ${currency}), false)`,
       }).from(t).where(and(eq(t.tenantId, tenantId), eq(t.customerId, customerId), sql`${t.creditHeld} > 0`))
       return sum
     }
@@ -177,7 +181,11 @@ async function readCompanyExposureTotals(db: TenantDb, tenantId: string, custome
     return {
       posted: await postedDebt(db, tenantId, customerId, currency),
       held: addMoney(orders.amount, work.amount, currency),
-      reserved: { ...row, incompatible: row.incompatible || orders.invalid || work.invalid },
+      reserved: {
+        amount: row.amount,
+        consumed: row.consumed,
+        incompatible: row.incompatible || orders.invalid || work.invalid,
+      },
     }
   })
 }
@@ -234,7 +242,7 @@ export async function companyExposure(db: TenantDb, {
     debt: posted,
     offline: roundMoney(reserved.amount, currency),
     holds: held,
-    offlineConsumed: reserved.consumed ?? false,
+    offlineConsumed: reserved.consumed,
     incompatible: reserved.incompatible,
   }
 }

@@ -2,16 +2,16 @@ import { NextRequest, NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import { authWithCompany } from '@/lib/auth'
 import { requireAnyPermission } from '@/lib/auth/roles'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { withTenant } from '@/lib/db'
 import { customers, tenants } from '@/lib/db/schema'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { errorResponse } from '@/lib/errors/response'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
-import { compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { compareMoney, DEFAULT_CURRENCY_CODE, toDbAmount, subMoney, sumMoney } from '@/lib/money'
 import { companyExposure } from '@/lib/customers/credit-limit'
-import { CustomerError, customerRefusal, withNoStore } from '@/lib/customers/policy'
+import { CustomerError, customerRefusal, policyActorId, withNoStore } from '@/lib/customers/policy'
 
 function noStoreJson(body: Record<string, unknown>, status: number): NextResponse {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -41,27 +41,43 @@ export async function GET(
   try {
     const session = await authWithCompany()
     if (!session) return noStoreJson({ error: 'Unauthorized' }, 401)
-
-    const paramsParsed = validateParams(await params, idParamSchema, request)
-    if (!paramsParsed.success) return withNoStore(paramsParsed.response)
-    const { id } = paramsParsed.data
     const tenantId = session.user.tenantId
 
-    // R6: the two existing access paths of the contract. The refusal keeps the
-    // conventional "Insufficient permissions" body and is marked private.
+    // R6 first wall: the static role answer keeps the 503 fail-closed of the
+    // permission cache and the conventional refusal body; its response is
+    // passed through untouched (status, body and contract header) and only
+    // marked private, no-store.
     const accessError = requireAnyPermission(session, ['manageCustomers', 'createSales'])
-    if (accessError) {
-      return errorResponse(
-        request,
-        { error: 'Insufficient permissions' },
-        { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
-      )
-    }
+    if (accessError) return withNoStore(accessError)
 
     return await withTenant(session, async (db) => {
+      // Reject an empty scope before reading company-wide exposure.
+      const scope = scopeOf(session)
+      if (scope.mode === 'scoped' && scope.branchIds.length === 0) {
+        throw new CustomerError('CUSTOMER_CREDIT_FORBIDDEN')
+      }
+      const actorId = await policyActorId(db, session)
+      let freshGranted = false
+      for (const permission of ['manageCustomers', 'createSales'] as const) {
+        const decision = await requireFreshPermission(db, {
+          permission,
+          userId: actorId,
+          accountId: session.user.accountId ?? null,
+        })
+        if (decision.kind === 'granted') {
+          freshGranted = true
+          break
+        }
+      }
+      if (!freshGranted) throw new CustomerError('CUSTOMER_CREDIT_FORBIDDEN')
+
+      const paramsParsed = validateParams(await params, idParamSchema, request)
+      if (!paramsParsed.success) return withNoStore(paramsParsed.response)
+      const { id } = paramsParsed.data
+
       const [tenant] = await db.select({ currency: tenants.currency })
         .from(tenants).where(eq(tenants.id, tenantId))
-      const currency = tenant?.currency ?? 'KWD'
+      const currency = tenant?.currency || DEFAULT_CURRENCY_CODE
 
       const [customer] = await db.select({
         creditLimit: customers.creditLimit,
@@ -92,11 +108,12 @@ export async function GET(
           : '0.000'
       }
 
+      // Company arithmetic uses local precision. The API stores three decimals.
       return NextResponse.json({
         status: customer.blockStatus,
         creditLimit: customer.creditLimit,
-        totalOutstanding: exposure.debt,
-        availableAmount,
+        totalOutstanding: toDbAmount(exposure.debt, currency),
+        availableAmount: availableAmount === null ? null : toDbAmount(availableAmount, currency),
         displayReason: customer.displayReason ?? null,
         currency,
       }, { headers: { 'Cache-Control': 'private, no-store' } })

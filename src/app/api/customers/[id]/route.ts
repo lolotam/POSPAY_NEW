@@ -11,7 +11,7 @@ import { errorResponse } from '@/lib/errors/response'
 import type { ErrorDependency } from '@/lib/errors/catalogue'
 import { updateCustomerSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { refuseProfilePolicy } from '@/lib/customers/policy'
+import { refuseProfilePolicy, withNoStore } from '@/lib/customers/policy'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { serviceAppointments } from '@/lib/db/schema'
@@ -208,11 +208,13 @@ export async function DELETE(
 ) {
   try {
     const session = await authWithCompany()
+    // R1: every DELETE response is financial-surface traffic (retained
+    // evidence, exposure, archival state) and is marked private, no-store.
     const permError = requirePermission(session, 'manageCustomers')
-    if (permError) return permError
+    if (permError) return withNoStore(permError)
 
     const paramsParsed = validateParams(await params, idParamSchema, request)
-    if (!paramsParsed.success) return paramsParsed.response
+    if (!paramsParsed.success) return withNoStore(paramsParsed.response)
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
@@ -243,11 +245,20 @@ export async function DELETE(
         // An absent or archived row is answered before any dependency read and
         // before any link removal: a retry after an archive keeps the existing
         // 404 CUSTOMER_NOT_FOUND and never touches the retained evidence.
-        return errorResponse(
+        return withNoStore(errorResponse(
           request,
           { error: 'Customer not found' },
           { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' } }
-        )
+        ))
+      }
+      // Station 6.8 (031 T018): a blocked customer refuses the deletion at
+      // any debt level, ahead of the dependency counts and every commitment
+      // check — the cheapest refusal never reads the five count tables.
+      if (current.blockStatus && current.blockStatus !== 'active') {
+        return errorResponse(request,
+          { code: 'CUSTOMER_POLICY_ACTIVE', error: 'Lift the customer credit block before deleting this customer.' },
+          { status: 409, issue: { code: 'CUSTOMER_POLICY_ACTIVE' },
+            headers: { 'Cache-Control': 'private, no-store' } })
       }
       // Station 1.9b dependency counts, now under the customer FOR UPDATE so
       // the refusal evidence and the archive decision read one stable row.
@@ -318,14 +329,6 @@ export async function DELETE(
         dependencies.push(`${customerSales.count} sale record(s)`)
         dependencyKinds.push({ kind: 'sale', count: customerSales.count })
       }
-      if (current.blockStatus && current.blockStatus !== 'active') {
-        // Station 6.8 (031 T018): a blocked customer refuses the deletion at
-        // any debt level, ahead of every commitment and dependency check.
-        return errorResponse(request,
-          { code: 'CUSTOMER_POLICY_ACTIVE', error: 'Lift the customer credit block before deleting this customer.' },
-          { status: 409, issue: { code: 'CUSTOMER_POLICY_ACTIVE' },
-            headers: { 'Cache-Control': 'private, no-store' } })
-      }
       const [openOrder] = await db.select({ id: salesOrders.id }).from(salesOrders)
         .where(and(eq(salesOrders.tenantId, tenantId), eq(salesOrders.customerId, id),
           or(inArray(salesOrders.status, ['confirmed', 'partially_fulfilled']),
@@ -380,17 +383,17 @@ export async function DELETE(
         const [profile] = await db.select({ id: posProfiles.id }).from(posProfiles)
           .where(and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.defaultCustomerId, id))).limit(1)
         if (profile) {
-          return errorResponse(request,
+          return withNoStore(errorResponse(request,
             { code: 'CUSTOMER_POS_DEFAULT', error: 'Change the default customer on the POS profile before archiving this customer.' },
-            { status: 409, issue: { code: 'CUSTOMER_POS_DEFAULT' } })
+            { status: 409, issue: { code: 'CUSTOMER_POS_DEFAULT' } }))
         }
         const [order] = await db.select({ id: restaurantOrders.id }).from(restaurantOrders)
           .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.customerId, id),
             inArray(restaurantOrders.status, ['open', 'closed']))).limit(1)
         if (order) {
-          return errorResponse(request,
+          return withNoStore(errorResponse(request,
             { code: 'CUSTOMER_OPEN_ORDER', error: 'Complete or cancel the restaurant order before archiving this customer.' },
-            { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' } })
+            { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' } }))
         }
       }
 
@@ -407,7 +410,7 @@ export async function DELETE(
 
       // If there are dependencies, prevent deletion
       if (dependencies.length > 0) {
-        return errorResponse(
+        return withNoStore(errorResponse(
           request,
           {
             error: `Cannot delete customer. Customer has: ${dependencies.join(', ')}. Please reassign or remove these records first.`,
@@ -417,48 +420,45 @@ export async function DELETE(
             status: 400,
             issue: { code: 'CUSTOMER_HAS_DEPENDENCIES', params: { dependencies: dependencyKinds } }
           }
-        )
+        ))
       }
 
       if (hasRetained) {
         const locked = new Set(devices.map(device => device.id))
         const live = await db.select({ id: allocations.deviceId }).from(allocations).where(active)
         if (live.some(device => !locked.has(device.id))) {
-          return NextResponse.json({ error: 'CREDIT_ASSIGNMENT_CHANGED' }, { status: 409 })
+          return withNoStore(NextResponse.json({ error: 'CREDIT_ASSIGNMENT_CHANGED' }, { status: 409 }))
         }
         // Tag links are evidence on the customer, not on the vocabulary: they
         // are removed atomically here while the tag rows themselves survive.
         await unlinkTags()
         await db.update(customers).set({ archivedAt: new Date(), archivedBy: session!.user.id }).where(customer)
         logAndBroadcast(tenantId, 'customer', 'deleted', id)
-        return NextResponse.json({ success: true, archived: true })
+        return withNoStore(NextResponse.json({ success: true, archived: true }))
       }
       await unlinkTags()
-      const [deleted] = await db.delete(customers).where(customer).returning()
-
+      const [deleted] = await db.delete(customers).where(customer).returning({ id: customers.id })
       if (!deleted) {
-        return errorResponse(
-          request,
-          { error: 'Customer not found' },
-          { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' } }
-        )
+        return withNoStore(errorResponse(request, { error: 'Customer not found' }, {
+          status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' },
+        }))
       }
 
       // Broadcast the change to connected clients
       logAndBroadcast(tenantId, 'customer', 'deleted', id)
 
-      return NextResponse.json({ success: true })
+      return withNoStore(NextResponse.json({ success: true }))
     })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)
-    if (refusal) return refusal
+    if (refusal) return withNoStore(refusal)
     if (hasBookingConstraint(error, '23503', ['service_appointments_customer_fk'])) {
-      return errorResponse(request, { error: 'Customer has booking dependencies' }, {
+      return withNoStore(errorResponse(request, { error: 'Customer has booking dependencies' }, {
         status: 409, issue: { code: 'CUSTOMER_HAS_DEPENDENCIES' },
-      })
+      }))
     }
     logError('api/customers/[id]', error)
-    return NextResponse.json({ error: 'Failed to delete customer' }, { status: 500 })
+    return withNoStore(NextResponse.json({ error: 'Failed to delete customer' }, { status: 500 }))
   }
 }

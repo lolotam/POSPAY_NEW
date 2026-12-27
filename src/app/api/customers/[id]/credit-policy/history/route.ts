@@ -11,6 +11,7 @@ import { logError } from '@/lib/ai/error-logger'
 import {
   CustomerError,
   customerRefusal,
+  policyActorId,
   requireCustomerAuthority,
   withNoStore,
 } from '@/lib/customers/policy'
@@ -39,22 +40,23 @@ export async function GET(
   try {
     const session = await authWithCompany()
     if (!session) return noStoreJson({ error: 'Unauthorized' }, 401)
-
-    const paramsParsed = validateParams(await params, idParamSchema, request)
-    if (!paramsParsed.success) return withNoStore(paramsParsed.response)
-    const { id } = paramsParsed.data
     const tenantId = session.user.tenantId
-
-    const queryParsed = validateSearchParams(request, paginationSchema)
-    if (!queryParsed.success) return withNoStore(queryParsed.response)
-    const { page, pageSize } = queryParsed.data
 
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
+      const actorId = await policyActorId(db, session)
       await requireCustomerAuthority(db, {
-        userId: session.user.id,
+        userId: actorId,
         accountId: session.user.accountId ?? null,
       }, 'policy')
+
+      const paramsParsed = validateParams(await params, idParamSchema, request)
+      if (!paramsParsed.success) return withNoStore(paramsParsed.response)
+      const { id } = paramsParsed.data
+
+      const queryParsed = validateSearchParams(request, paginationSchema)
+      if (!queryParsed.success) return withNoStore(queryParsed.response)
+      const { page, pageSize } = queryParsed.data
 
       const [customer] = await db.select({ id: customers.id }).from(customers)
         .where(and(

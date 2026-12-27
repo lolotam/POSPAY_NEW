@@ -10,7 +10,8 @@ import { parseIdempotencyKey } from '@/lib/idempotency/server'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
-import { sumMoney } from '@/lib/money'
+import { errorResponse } from '@/lib/errors/response'
+import { compareMoneyExact, DEFAULT_CURRENCY_CODE, sumMoney } from '@/lib/money'
 import { companyExposure } from '@/lib/customers/credit-limit'
 import {
   CustomerError,
@@ -18,10 +19,11 @@ import {
   nextPolicySnapshot,
   policyChangeIsNoOp,
   policyEventResponse,
-  policyReductionWarns,
+  reducedCreditLimit,
   policyRequestMatchesEvent,
   policySnapshotFrom,
   POLICY_LIMIT_PATTERN,
+  policyActorId,
   requireCustomerAuthority,
   withNoStore,
   type PolicyPatchInput,
@@ -82,18 +84,21 @@ export async function PATCH(
   try {
     const session = await authWithCompany()
     if (!session) return noStoreJson({ error: 'Unauthorized' }, 401)
-
-    const paramsParsed = validateParams(await params, idParamSchema, request)
-    if (!paramsParsed.success) return withNoStore(paramsParsed.response)
-    const { id } = paramsParsed.data
     const tenantId = session.user.tenantId
 
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
+      const actorId = await policyActorId(db, session)
       await requireCustomerAuthority(db, {
-        userId: session.user.id,
+        userId: actorId,
         accountId: session.user.accountId ?? null,
       }, 'policy')
+
+      // R1: the path parameters are validated AFTER the authority gates, so a
+      // malformed id never outranks a permission or scope refusal.
+      const paramsParsed = validateParams(await params, idParamSchema, request)
+      if (!paramsParsed.success) return withNoStore(paramsParsed.response)
+      const { id } = paramsParsed.data
 
       // R5: the station request key is mandatory and UUID-shaped. Absence and
       // malformed values are refused with the station refusal code before any
@@ -106,13 +111,34 @@ export async function PATCH(
 
       const [tenant] = await db.select({ currency: tenants.currency })
         .from(tenants).where(eq(tenants.id, tenantId))
-      const currency = tenant?.currency ?? 'KWD'
+      const currency = tenant?.currency || DEFAULT_CURRENCY_CODE
 
-      // P0-3: strict body handling. `validateBody` would strip explicit null
-      // (limit clear, unblock) and empty strings before the schema sees them
-      // and answer with VALIDATION_FAILED, so the raw body goes straight into
-      // the schema and the Zod issue params carry the 031 refusal codes.
-      const raw: unknown = await request.json().catch(() => undefined)
+      // Preserve explicit null fields and reject invalid JSON before schema validation.
+      const contentType = request.headers.get('content-type')
+      if (!contentType ||
+          contentType.split(';')[0].trim().toLowerCase() !== 'application/json') {
+        return withNoStore(errorResponse(
+          request,
+          { error: 'Content-Type must be application/json' },
+          { status: 415, issue: { code: 'UNSUPPORTED_MEDIA_TYPE' } },
+        ))
+      }
+      let raw: unknown
+      try {
+        raw = await request.json()
+      } catch {
+        throw new CustomerError('INVALID_CUSTOMER_POLICY')
+      }
+      // A body that is not a JSON object (null, array, string, number) is not
+      // a policy request at all: it answers INVALID_CUSTOMER_POLICY, and the
+      // CREDIT_REASON_REQUIRED code stays reserved for an object whose reason
+      // is missing or blank (P3-2).
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new CustomerError('INVALID_CUSTOMER_POLICY')
+      }
+      // The raw object goes straight into the schema — explicit `null` (limit
+      // clear, unblock) and empty strings are preserved, and the Zod issue
+      // params carry the 031 refusal codes instead of VALIDATION_FAILED.
       const parsedBody = customerPolicySchema(currency).safeParse(raw)
       if (!parsedBody.success) {
         const first = parsedBody.error.issues[0]
@@ -150,7 +176,7 @@ export async function PATCH(
           .from(customerPolicyEvents)
           .where(and(
             eq(customerPolicyEvents.tenantId, tenantId),
-            eq(customerPolicyEvents.actorId, session.user.id),
+            eq(customerPolicyEvents.actorId, actorId),
             eq(customerPolicyEvents.requestKey, requestKey),
           ))
           .limit(1)
@@ -167,12 +193,19 @@ export async function PATCH(
           throw new CustomerError('CUSTOMER_POLICY_STALE')
         }
         const after: PolicySnapshot = nextPolicySnapshot(before, input)
-        const exposure = await companyExposure(tx, { tenantId, customerId: id, currency })
-        const totalExposure = sumMoney([exposure.debt, exposure.offline, exposure.holds], currency)
-        const response = policyEventResponse(
-          after,
-          policyReductionWarns(before, after, totalExposure, currency),
-        )
+        // Read exposure only for a reduction. Invalid reservations must
+        // never prevent a block, an unblock or a credit increase.
+        const limit = reducedCreditLimit(before, after)
+        let warning = false
+        if (limit !== null) {
+          const exposure = await companyExposure(tx, { tenantId, customerId: id, currency })
+          if (exposure.offlineConsumed || exposure.incompatible) {
+            throw new CustomerError('CREDIT_LIMIT_EXCEEDED')
+          }
+          const total = sumMoney([exposure.debt, exposure.offline, exposure.holds], currency)
+          warning = compareMoneyExact(total, limit) > 0
+        }
+        const response = policyEventResponse(after, warning)
 
         try {
           // The customer row and the audit event commit or roll back together.
@@ -191,7 +224,7 @@ export async function PATCH(
               tenantId,
               customerId: id,
               version: after.policyVersion,
-              actorId: session.user.id,
+              actorId,
               requestKey,
               reason: input.reason,
               before,
@@ -205,7 +238,7 @@ export async function PATCH(
               .from(customerPolicyEvents)
               .where(and(
                 eq(customerPolicyEvents.tenantId, tenantId),
-                eq(customerPolicyEvents.actorId, session.user.id),
+                eq(customerPolicyEvents.actorId, actorId),
                 eq(customerPolicyEvents.requestKey, requestKey),
               ))
               .limit(1)
