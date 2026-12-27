@@ -5,7 +5,7 @@
 **Date** 2026-12-19  
 **Specification** `specs/024-qr-menu-table-ordering/spec.md`  
 **Tier** Heavy  
-**Migration** `0189_qr_menu_table_ordering.sql`, number assigned by PM in merge order.  
+**Migration** Pending PM allocation in merge order. See [the integration record](integration-boundaries.md).
 **Status** Proposed technical design following owner answers 5.9-Q1 through 5.9-Q8.
 
 ## 1. Summary
@@ -121,7 +121,7 @@ Avoid an independent application, service, message broker, guest customer model 
 | I | Every tenant operation uses a restricted transaction and explicit ownership checks. Public bootstrap must not use unrestricted tenant-row queries. | Two-tenant PGlite and public-boundary review |
 | II | Reuse canonical exact pricing, tax, service and settlement. | Monetary parity and reversal tests |
 | III | Write failing acceptance and persistence tests before behavior. | Full project gates and targeted race proofs |
-| IV | PM assigns `0189`. Follow the prior journal timestamp and transactional migration rules. | Migration replay, rollback and parity checks |
+| IV | PM assigns the slot at T005. Follow the prior journal timestamp and transactional migration rules. | Migration replay, rollback and parity checks |
 | V | Touched screens use the required ui-sdk workflow and both language directions. | Eight combinations per changed surface |
 | VI | No production action or actual secret is needed for development fixtures. | Synthetic references and isolated test data |
 | VII | Heavy-tier independent review, debate and bot review. | Coordinator and PM delivery process |
@@ -188,21 +188,17 @@ The keys in `ROLE_PERMISSIONS` determine the permission vocabulary. `getEffectiv
 
 **Decision.** Add no QR queue operation. Only accepted restaurant bills can enter ordinary confirmed offline snapshots.
 
-### R8. Commercial dependencies are independently developed
+### R8. Integrated service and delivery policies
 
-The inspected `priceBill` implementation does not establish the complete station 5.2 service-charge contract.
+At `7910d5f23`, [restaurant billing](../../src/lib/pos/restaurant-bill.ts) already calls `hasServiceSnapshot` and `calculateServiceCharge`. Use the existing `acceptedLine` and `priceBill` interfaces for accepted lines and bill pricing. Preserve the accepted service policy and authorized removal when updating an existing order. Section 8.4 defines the parity checks.
 
-Station 5.2 specifies accepted service snapshots, proportional reversal and typed posting in the existing revenue account. Station 5.10 concerns delivery eligibility and delivery fees.
-
-**Decision.** Integrate with the actual station 5.2 implementation at integration time. Do not duplicate its schema or introduce delivery restrictions into dine-in QR ordering.
+The [delivery policy](../../src/lib/pos/delivery/locks.ts) applies to delivery. A dine-in QR approval does not select a delivery area, change delivery fees or acquire a delivery policy lock. The [integration record](integration-boundaries.md) lists the remaining checks.
 
 ### R9. Payment protection requires more than an unpaid-order check
 
-`lockBill` checks `pendingOfflineActionId`. `assertUnpaid` protects splits and existing sales.
+`lockBill` checks `pendingOfflineActionId`. `assertUnpaid` protects splits and existing sales. Neither establishes the absence of protected payment attempts.
 
-`posPaymentAttempts` currently contains JSON `terms` and the existing payment attempt route supports protected sale snapshots. A dedicated restaurant-order association is not evident in the inspected schema.
-
-**Decision.** Establish a reliable, server-validated association with the bill and synchronize attempt creation with QR approval. Reuse the integration delivered by station 5.2 if available. Otherwise include the minimal association in the PM-numbered migration.
+[Migration 0185](../../drizzle/0185_restaurant_service_charge.sql) introduced `posPaymentAttempts.restaurantOrderId` with a tenant and branch scoped foreign key. Reuse the column and its index. Do not create a second association in the QR migration. Section 8.5 covers version validation and serialization.
 
 ### R10. Public tenant resolution needs an explicit restricted context
 
@@ -217,7 +213,7 @@ Station 5.2 specifies accepted service snapshots, proportional reversal and type
 Update:
 
 - `src/lib/db/schema.ts`
-- `drizzle/0189_qr_menu_table_ordering.sql`
+- `drizzle/NNNN_qr_menu_table_ordering.sql` (replace `NNNN` with the slot assigned at `T005` before generation)
 - `drizzle/meta/_journal.json`
 - The matching schema snapshot and repository migration test support.
 
@@ -686,7 +682,7 @@ Integrate with the actual implementation of:
 
 Do not copy the station 5.2 calculation into a QR-specific function.
 
-If station 5.2 has not integrated when implementation begins, ordinary non-service work can proceed independently. Final commercial parity verification must run against the integrated implementation.
+Verify commercial parity against the integrated station 5.2 implementation before enabling QR approval.
 
 ### 8.5 Payment protection
 
@@ -703,7 +699,9 @@ Inspect and integrate:
 
 Require a reliable persisted association of active protected attempts with the exact restaurant bill and accepted version.
 
-When the existing terms guarantee such an association, derive and index it using a validated server-side representation. Otherwise add a nullable tenant and branch-scoped restaurant order reference and supporting index to the independently coordinated migration.
+The [attempt writer](../../src/app/api/pos/payment-attempts/route.ts) validates the order ID against the sale snapshot, locks the branch bill set and the scoped order, then checks any supplied version against `updatedAt`. For QR, require the accepted version and revalidate it under this order lock. An order ID alone does not establish version parity.
+
+Under the same lock, read attempts using `OPEN_PAYMENT_ATTEMPT_STATES` from [payment-attempts.ts](../../src/lib/pos/payment-attempts.ts). Match tenant, branch and order. Include legacy rows with a null association and a matching `terms.sale.restaurantOrderId`. Reuse the predicate from `assertNoDeliveryAttempt`, which is itself delivery-specific. Do not take an attempt row lock after locking the order. A concurrent sale may already hold that attempt while waiting for the order.
 
 The protection boundary includes pending, review and approved-but-unsettled physical payment attempts, applicable split attempts and unresolved offline verification.
 
@@ -739,7 +737,10 @@ Preserve invoice identity, `autoPostSales`, payment recovery, tender caps, servi
 |---|---|---|
 | 1 | `pos_opening_entries` | Use existing shift checks before bill-set locks |
 | 2 | POS branch-bills advisory lock | `lockBranchTableBills` for the confirmed branch |
+| 2b / 2c | Delivery policy and planned delivery platform locks | Neither applies to dine-in approval |
 | 3 | Existing booking and deposit keys | Preserve when inherited by an existing commercial path |
+| 3a | Kitchen routing | Acquire shared `lockKitchenRouting` keys for affected branches in UUID order before a kitchen write |
+| 3b | Planned QR table coordination | Acquire all physical table keys in table ID order before any order row |
 | 4 | `restaurant_orders`, `sales_orders` | Lock the eligible existing restaurant order before later commercial resources |
 | 5 | `work_orders` | No new QR acquisition |
 | 6 | `sales` | Existing settlement, return and void paths |
@@ -755,9 +756,9 @@ Every new lock must be documented relative to this chain.
 
 ### 9.2 QR-specific serialization
 
-Introduce a deterministic per-tenant, per-physical-table advisory key for QR lifecycle operations.
+Use the planned slot 3b in [LOCK_ORDER.md](../../docs/pospay/LOCK_ORDER.md). Key it by `(tenant_id, physical_table_id)` only so branch reassignment cannot change the key.
 
-Acquire it after the applicable shift and branch-bills locks and before acquiring the existing restaurant order row.
+Acquire slot 3b after all applicable shift, branch-bills and kitchen routing locks. Before any order mutation, compare the locked order’s branch and physical table with the scoped lookup. On mismatch roll back and rediscover both. Never upgrade the routing lock or acquire an earlier key under the order lock.
 
 For a mutation involving several tables or branches, acquire affected branch keys in sorted branch ID order and table keys in sorted table ID order.
 
@@ -769,7 +770,7 @@ Use one consistent order for:
 - Period invalidation.
 - Ordinary table lifecycle integration.
 
-A transaction that already holds a restaurant order must never subsequently acquire an earlier QR advisory lock. Existing order-first paths must pre-acquire the necessary QR coordination key or use a compatible conditional invalidation strategy.
+A transaction that already holds a restaurant order must never subsequently acquire an earlier QR advisory lock. For merges, reassignments and every `releaseTable` path, including offline replay, pre-acquire all affected table keys before slot 4.
 
 Public submission and withdrawal require no shift mutation. Their serialization must never subsequently request an earlier shift or branch-bills lock.
 
@@ -785,13 +786,13 @@ Implement in `src/lib/restaurant-qr/acceptance.ts`.
 4. Establish current membership, review permission, restaurant eligibility and branch scope.
 5. Recover an authorized identical committed operation where applicable.
 6. Use `lockTableBillWrites` and `canChangeTableBillAmount` from `src/lib/pos/open-table-bills.ts`.
-7. Acquire the ordered QR table coordination key.
-8. Lock an existing candidate bill through `lockBill`, or verify the explicit expectation that no running order exists.
+7. Acquire all shared kitchen routing keys (3a) for dispatch, then the ordered QR table keys (3b).
+8. Lock an existing candidate bill through `lockBill` and reject a pending offline action, or verify the explicit expectation that no running order exists.
 9. Lock the physical table, publication, ordering period and request using the documented consistent order.
 10. Recheck that every relationship matches the original tenant, branch and physical table.
 11. Evaluate the authoritative database clock and original expiry.
 12. Recheck publication state, opening state, request revision and confirmed quote.
-13. Enforce `assertUnpaid`, editable status, active split, payment protection and current bill version.
+13. Enforce `assertUnpaid`, editable status, active split protection, the open-attempt checks in section 8.5 and the current bill version.
 14. Recheck server eligibility, applicable profile rules, storage quota and referenced staff.
 15. Recalculate the authorized prices.
 16. Commit a non-commercial reconfirmation transition and return the safe refusal when an increase is detected.
@@ -801,7 +802,7 @@ Implement in `src/lib/restaurant-qr/acceptance.ts`.
 20. Create or update the existing restaurant order using the current branch.
 21. Insert dedicated accepted restaurant lines and retain their returned identities.
 22. Recalculate the bill through canonical pricing.
-23. Dispatch exactly those accepted quantities through the selected kitchen operation.
+23. Dispatch exactly those accepted quantities using the routing keys held since step 7. Preserve the kitchen child order of `kitchen_orders`, `kitchen_station_portions`, then `kitchen_order_items`, with stable ID ordering within each set.
 24. Persist accepted request state, line associations, batch identity, audit event and operation outcome.
 25. Return the updated bill version and safe review outcome.
 26. Flush branch-scoped notifications only after commit.
@@ -1255,7 +1256,7 @@ The implementation coordinator follows `docs/pospay/PIPELINE.md` and constitutio
 | Selected kitchen dispatch | Existing `submitHeld` sends unrelated held portions | Existing manual and settlement behavior preserved |
 | Mandatory shared admission controls | Anonymous mutations require consistent protection across instances | No broad change to unrelated public-read behavior |
 | Scoped public tenant context | Existing system scope is company-wide | Restrict to verified tenant and one branch |
-| Protected-attempt association | Ordinary unpaid checks cannot establish all protected payment conditions | Reuse independently delivered association where available |
+| Protected-attempt association | Ordinary unpaid checks cannot establish all protected payment conditions | Reuse the 0185 association and verify the accepted bill version under lock |
 
 ## 18. Post-design constitution review
 
