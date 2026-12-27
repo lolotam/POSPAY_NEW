@@ -207,6 +207,21 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="glass
   --pp-ring: #818cf8;
   --pp-accent-soft: rgb(129 140 248 / 0.16);
   --pp-accent-soft-fg: #c7d2fe;
+  --pp-success: #34d399;
+  --pp-success-soft: rgb(52 211 153 / 0.15);
+  --pp-warning: #fbbf24;
+  --pp-warning-soft: rgb(251 191 36 / 0.15);
+  --pp-info: #60a5fa;
+  --pp-info-soft: rgb(96 165 250 / 0.15);
+  --pp-danger: #fb7185;
+  --pp-danger-soft: rgb(251 113 133 / 0.15);
+  /* The light design's white inset highlight turns into a hard line on the
+     dark surfaces; keep the frost with a soft one. */
+  --pp-shadow-xs: 0 10px 30px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --pp-shadow-sm: 0 12px 32px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --pp-shadow-md: 0 16px 40px rgb(0 0 0 / 0.45);
+  --pp-shadow-lg: 0 24px 56px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
 }
 
 html[lang="ar"] .account-executive[data-account-design="glass"] {
@@ -318,6 +333,16 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"
   --pp-border: #fdf4e3;
   --pp-border-strong: #fdf4e3;
   --pp-danger-soft: rgb(248 113 113 / 0.16);
+  --pp-danger: #fb7185;
+  --pp-success: #34d399;
+  --pp-success-soft: rgb(52 211 153 / 0.16);
+  --pp-warning: #fbbf24;
+  --pp-warning-soft: rgb(251 191 36 / 0.16);
+  --pp-info: #60a5fa;
+  --pp-info-soft: rgb(96 165 250 / 0.16);
+  --pp-accent-soft: rgb(58 134 255 / 0.18);
+  --pp-accent-soft-fg: #93c5fd;
+  color-scheme: dark;
   --pp-ring: #fdf4e3;
   --pp-shadow-xs: 3px 3px 0 #fdf4e3;
   --pp-shadow-sm: 3px 3px 0 #fdf4e3;
@@ -413,6 +438,11 @@ html:has(.account-executive[data-account-design="zest"]) .account-hero-card {
   border: 2px solid #18181b;
 }
 
+/* On the dark ink the hero keeps the tactile look with the cream edge. */
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"]) .account-hero-card {
+  border-color: #fdf4e3;
+}
+
 html:has(.account-executive[data-account-design="zest"]) .account-hero-card .account-hero-muted {
   color: #c7d2fe;
 }
@@ -483,6 +513,13 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledge
   --pp-accent-soft: rgb(20 184 166 / 0.14);
   --pp-accent-soft-fg: #5eead4;
   --pp-danger-soft: rgb(248 113 113 / 0.14);
+  --pp-danger: #fb7185;
+  --pp-success: #34d399;
+  --pp-success-soft: rgb(52 211 153 / 0.14);
+  --pp-warning: #fbbf24;
+  --pp-warning-soft: rgb(251 191 36 / 0.14);
+  --pp-info: #60a5fa;
+  --pp-info-soft: rgb(96 165 250 / 0.14);
   --pp-ring: #14b8a6;
 }
 
@@ -512,11 +549,15 @@ html:has(.account-executive[data-account-design="ledger"]) .account-sidebar-pane
 html:has(.account-executive[data-account-design="ledger"]) .account-hero-card {
   background: #0f766e;
   color: #ffffff;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledger"]) .account-hero-card {
   background: #134e4a;
   color: #e5e7eb;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 html:has(.account-executive[data-account-design="ledger"]) .account-hero-card .account-hero-muted {
@@ -525,15 +566,26 @@ html:has(.account-executive[data-account-design="ledger"]) .account-hero-card .a
 
 /* ═══ Account settings layout ══════════════════════════════════════════ */
 
-/* The frosted wrapper is the decoration: inner surfaces clear their own
-   opaque background so the blur shows through. The panel itself keeps its
-   frosted coat — the rule only reaches descendants. */
-html:has(.account-executive[data-account-design="glass"]) .account-sidebar-panel :where(.bg-pp-surface, .bg-pp-surface-2) {
+/* The frosted wrapper is the decoration: the opaque surface container inside
+   clears its own background so the blur shows through. The active row keeps
+   its surface-2 fill — only the container is cleared. The panel itself keeps
+   its frosted coat: the rule only reaches descendants. */
+html:has(.account-executive[data-account-design="glass"]) .account-sidebar-panel :where(.bg-pp-surface) {
   background: transparent;
 }
 
-/* A collapsed sidebar is a sliver: it keeps no border of its own. */
-.account-sidebar-panel[aria-hidden] {
+/* The active link of the glass rail follows the reference: the soft accent
+   fill with its own readable foreground. */
+html:has(.account-executive[data-account-design="glass"]) .account-sidebar-panel a[aria-current="page"] {
+  background: var(--pp-accent-soft);
+  color: var(--pp-accent-soft-fg);
+}
+
+/* A collapsed sidebar is a sliver: it keeps no border of its own. The second
+   selector matches the per-design blocks' specificity, so a collapsed Zest
+   panel loses its 2px edge too. */
+.account-sidebar-panel[aria-hidden],
+html:has(.account-executive[data-account-design]) .account-sidebar-panel[aria-hidden] {
   border-inline-end-width: 0;
 }
 

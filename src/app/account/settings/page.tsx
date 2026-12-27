@@ -171,7 +171,7 @@ export default function SettingsPage() {
             tab keeps its aria-controls target and the keyboard model of the
             group never points at a missing panel. */}
         {tabs.map((tab) => (
-          <TabsPanel key={tab.id} value={tab.id} className="min-w-0">
+          <TabsPanel key={tab.id} value={tab.id} keepMounted className="min-w-0">
             {activeTab === tab.id ? (
               <Card className="p-0 overflow-hidden">
                 {activeTab === 'profile' && <ProfileTab profile={profile} onProfileChange={setProfile} />}
