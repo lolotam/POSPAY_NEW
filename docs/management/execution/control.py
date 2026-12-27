@@ -74,7 +74,7 @@ Control(db_path, *, clock=time.time, busy_timeout_ms=2000,
 
 bootstrap() -> dict
     Create schema and seed immutable holds (0192, G3, 018-2S, 022-5A,
-    023-1, planned fence) and migration pins (0188, 0189, 0191 applied,
+    023-1, planned fence) and migration pins (0188, 0189, 0190, 0191 in journal,
     0192 committed, journal end 0192). Re-running with changed seeds is
     refused; identical re-runs are no-ops.
 
@@ -439,12 +439,14 @@ class Store:
         try:
             yield self.conn
             self.conn.execute("COMMIT")
-        except Refused:
-            self.conn.execute("ROLLBACK")
-            raise
-        except sqlite3.Error as e:
-            self.conn.execute("ROLLBACK")
-            raise Refused(f"database fault; fail closed: {e}") from e
+        except BaseException as error:
+            if self.conn.in_transaction:
+                self.conn.rollback()
+            if isinstance(error, Refused) or not isinstance(error, Exception):
+                raise
+            # Neither private file names nor subprocess diagnostics go into
+            # the audit log. _run records DENY in a separate transaction.
+            raise Refused("state operation failed: " + type(error).__name__) from error
 
     @contextmanager
     def read(self):
@@ -1407,6 +1409,7 @@ class Control:
             require(g["op_role"] == "PM", "PM only: PM assigns journal numbers")
             now = self._now()
             end = int(self._meta(cur, "journal_end", "0"))
+            require(int(number) == end + 1, "only the next unallocated number is eligible")
             # A PM must supply the exact clean integration tree. A script
             # checkout alone is not evidence of the approved journal.
             import subprocess
@@ -1429,9 +1432,6 @@ class Control:
                     not list((root / "drizzle").glob(number + "_*.sql")) and
                     not (root / "drizzle/meta" / (number + "_snapshot.json")).exists(),
                     "journal drift: freeze allocations and reconcile")
-            require(int(number) == end + 1, "only the next unallocated number is eligible")
-            require(int(number) > end,
-                    f"refused: at or before applied journal end {end:04d}")
             row = cur.execute("SELECT * FROM migrations WHERE number=?",
                               (number,)).fetchone()
             require(row is None, f"refused: {number} is "
@@ -1471,10 +1471,12 @@ class Control:
         def fn(cur):
             g = self._auth(cur, bearer, "write")
             marker = None
-            if unit_id:
+            if unit_id is not None:
                 u = self._unit(cur, unit_id)
+                require(g["op_role"] == u["role"], "wrong projection role")
                 marker = u["marker"] or f"unit:{unit_id}"
             else:
+                require(g["op_role"] == "PM", "global projections are PM only")
                 m = scrub(payload).get("marker") if isinstance(payload, dict) else None
                 require(isinstance(m, str) and m, "marker required without unit")
                 marker = m
@@ -1484,6 +1486,7 @@ class Control:
             oid = checksum([kind, marker])[:32]
             row = cur.execute("SELECT * FROM outbox WHERE id=?", (oid,)).fetchone()
             if row is not None:
+                require(row["unit_id"] == unit_id, "projection target mismatch")
                 require(row["payload_digest"] == pdigest,
                         "marker reuse with changed payload; audit drift")
                 return {"id": oid, "status": row["status"], "existing": True}
@@ -1505,8 +1508,11 @@ class Control:
             g = self._auth(cur, bearer, "write")
             now = self._now()
             row = cur.execute(
-                "SELECT * FROM outbox WHERE status='PENDING' AND attempts < ?"
-                " ORDER BY created_at, id LIMIT 1", (self.MAX_ATTEMPTS,)).fetchone()
+                "SELECT q.* FROM outbox q LEFT JOIN units u ON q.unit_id=u.id"
+                " WHERE q.status='PENDING' AND q.attempts < ?"
+                " AND ((q.unit_id IS NULL AND ?='PM') OR u.role=?)"
+                " ORDER BY q.created_at, q.id LIMIT 1",
+                (self.MAX_ATTEMPTS, g["op_role"], g["op_role"])).fetchone()
             if row is None:
                 return {"id": None}
             fence = secrets.token_urlsafe(16)
@@ -1531,6 +1537,8 @@ class Control:
         require(row["fence"] and hmac.compare_digest(row["fence"], str(fence)),
                 "outbox fence mismatch")
         require(row["claimant"] == g["operator_id"], "other claimant")
+        role = "PM" if row["unit_id"] is None else self._unit(cur, row["unit_id"])["role"]
+        require(g["op_role"] == role, "wrong projection role")
         return g, row
 
     def outbox_complete(self, bearer, oid, fence, result):
@@ -1573,6 +1581,7 @@ class Control:
 
         def fn(cur):
             g = self._auth(cur, bearer, "operator")
+            require(g["op_role"] == "PM", "PM only")
             row = cur.execute("SELECT * FROM outbox WHERE id=?", (oid,)).fetchone()
             require(row is not None, "unknown outbox row")
             require(row["status"] == "UNCERTAIN",

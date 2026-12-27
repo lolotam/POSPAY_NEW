@@ -477015,24 +477015,24 @@
  "capacity": {
   "optimistic": {
    "factor": 0.65,
-   "developerDays": 89.05,
-   "testerDays": 99.78,
+   "developerDays": 86.45,
+   "testerDays": 101.4,
    "minDev": 9,
-   "minTest": 10
+   "minTest": 11
   },
   "planning": {
    "factor": 1,
-   "developerDays": 137.0,
-   "testerDays": 153.5,
+   "developerDays": 133.0,
+   "testerDays": 156.0,
    "minDev": 14,
    "minTest": 16
   },
   "adverse": {
    "factor": 1.55,
-   "developerDays": 212.35,
-   "testerDays": 237.93,
-   "minDev": 22,
-   "minTest": 24
+   "developerDays": 206.15,
+   "testerDays": 241.8,
+   "minDev": 21,
+   "minTest": 25
   }
  },
  "totals": {

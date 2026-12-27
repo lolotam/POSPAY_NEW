@@ -67,3 +67,5 @@ A catalog hold is deliberately distinct from an operational block. Use the trust
 The DDL family is frozen by policy. The operator migration command requires the approved clean master checkout and head, matching journal and catalog, active writer and free next number. The PLAT overlap and 0192 fence remain hard stops. No administrative shortcut releases them. Require a separately approved, reviewed replacement of the freeze after handover. The reservation is not production history.
 
 GitHub validation uses the published GraphQL schema and isolated transport fixtures only. Read permissions remain insufficient for Projects. Do not publish any issue. Absence of evidence for a required CI check must fail closed. The browser and MCP fixtures never stand in for real team credentials.
+
+Projection queues are partitioned by the authenticated role of the target unit at enqueue, claim and completion. Only PM may handle unscoped messages or resolve uncertain delivery. A role reservation does not confer GitHub credentials. Recheck the remote marker after an interrupted request before allowing a retry.

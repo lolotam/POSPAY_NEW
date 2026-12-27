@@ -70,7 +70,10 @@ def scenario(case):
     c.pause(False,token=pmkey,reason='isolated temporary control validation')
     key='X-ATT-011-T002'
     if case == 'fence':
+        deny(lambda:c.enqueue(qa,'fixture',key,{'data':'sample'}))
+        deny(lambda:c.enqueue(user,'fixture',None,{'marker':'global'}))
         oid=c.enqueue(user,'fixture',key,{'data':'sample'})['id']
+        assert c.outbox_claim(qa)['id'] is None
         for attempt in range(4):
             claim=c.outbox_claim(user)
             assert claim['id']==oid
@@ -86,8 +89,18 @@ def scenario(case):
     c.admit(key,token=pmkey,evidence='Temporary fixture only. No change to planning catalog.')
     deny(lambda:c.claim(qa,key))
     assert str(c.snapshot()['journal_end']) == '0192'
-    deny(lambda:c.issue_migration('0192',key,token=pmkey))
-    deny(lambda:c.issue_migration('0194',key,token=pmkey))
+    if case == 'fence':
+        for number, reason in (('0192','next unallocated'),('0194','next unallocated'),
+                               ('0193','FileNotFoundError')):
+            try:
+                c.issue_migration(number,key,token=pmkey,
+                                  approved_root=root/'absent',approved_head='0'*40)
+            except Refused as exc:
+                assert reason in str(exc), str(exc)
+                assert not c.store.conn.in_transaction
+            else:
+                raise AssertionError('allocation must fail closed')
+        assert c.verify_audit()['ok']
     assert c.next_eligible(bearer=user)['eligible'][0]['id'] == key
 
     if case == 'fence':

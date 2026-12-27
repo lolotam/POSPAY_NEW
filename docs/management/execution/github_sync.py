@@ -386,7 +386,6 @@ def arm_live(operator,transport):
     require(repo.get("private")is True,"target repository is not private")
     require(repo.get("full_name")==operator.repo,"confirmed repository mismatch")
     require((repo.get("permissions")or{}).get("push")is True,"push permission required")
-    owner=operator.repo.split("/")[0]
     owner,name=operator.repo.split("/")
     data=transport.graphql(PROJECT_QUERY,dict(owner=owner,name=name,number=operator.project_number),safe=True)
     node=data["repository"]["projectV2"]

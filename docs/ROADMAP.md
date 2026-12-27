@@ -25,25 +25,27 @@ Every package has design or evidence scope, ordered change where needed and an a
 
 ## Capacity
 
-**Full delivery and Core sign-off are unsupported in 14 days.** Estimates are inherited package-level person-days. A queue unit is not a day. Triage, closure and overlapping source rows are not additional additive estimates.
+**Full delivery and Core sign-off are unsupported in 14 days.** Estimates are candidate package-level person-days. A queue unit is not a day. Triage, closure and overlapping source rows are not additional additive estimates.
 
 | Lane|Package count|Developer days|Tester days |
 |---|---|---|---|
 | T1 | 2 | 0.0 | 2.0 |
-| T2 | 44 | 0.0 | 72.5 |
-| D1 | 15 | 60.0 | 43.0 |
-| D2 | 7 | 74.0 | 31.0 |
+| T2 | 44 | 0.0 | 73.0 |
+| D1 | 15 | 58.0 | 45.0 |
+| D2 | 7 | 72.0 | 31.0 |
 | PM | 3 | 3.0 | 5.0 |
 
-D1 includes T3 and D2 includes T4 in the table. PM estimates are provisional discovery allowances for PROV, PERF and AI, not a new product assignment. The total is 137 developer and 153.5 tester days. Excluding only the prior extended candidates AUTO, DEAL, AI and WEB leaves a screening estimate of 136 and 148 days. It preserves shared prerequisites and unresolved Core evidence. It is not an owner-approved scope reduction.
+PLAT is partial but stays with D2 and T4. D1 includes T3 and D2 includes T4 in the table. PM estimates are provisional discovery allowances for PROV, PERF and AI, not a new product assignment. The total is 133 developer and 156 tester days. Excluding only the prior extended candidates AUTO, DEAL, AI and WEB leaves a screening estimate of 132 and 150.5 days. It preserves shared prerequisites and unresolved Core evidence. It is not an owner-approved scope reduction.
+
+The registry normalizes minimum staffing to ten productive days across scenarios. This table uses the productive days stated on each row.
 
 | Scenario | Dev and QA demand | Two developers and four testers supply | Consequence |
 |---|---|---|---|
-| Optimistic, 65% of full estimates, all 14 days productive | 89.05 / 99.78 | 28 / 56 | Arithmetic minimum 7 developers and 8 testers before sequencing. |
-| Planning, 10 productive days | 137 / 153.5 | 20 / 40 | Arithmetic minimum 14 developers and 16 testers. Developer shortfall 117 days. |
-| Adverse, 155% demand, 8 productive days | 212.35 / 237.93 | 16 / 32 | At least 27 developers and 30 testers by throughput alone. Shared transactions limit scaling. |
+| Optimistic, 65% of full estimates, all 14 days productive | 86.45 / 101.40 | 28 / 56 | Arithmetic minimum 7 developers and 8 testers before sequencing. |
+| Planning, 10 productive days | 133 / 156 | 20 / 40 | Arithmetic minimum 14 developers and 16 testers. Developer shortfall 113 days. |
+| Adverse, 155% demand, 8 productive days | 206.15 / 241.80 | 16 / 32 | At least 26 developers and 31 testers by throughput alone. Shared transactions limit scaling. |
 
-Even if broader inputs were available, LEDGER → FIFO → PROD represents 24 development days at inherited rates before downstream store acceptance. D2 alone has 74 days. T2 has 72.5 days versus 2 for T1. After bounded regression, PM may cross-train T1 on independent Core regression without changing package accountability or mixing author and reviewer families. Reassign only after a new approved claim.
+Even if broader inputs were available, LEDGER → FIFO → PROD represents 24 development days at inherited rates before downstream store acceptance. D2 alone has 72 days. T2 has 73.0 days versus 2 for T1. After bounded regression, PM may cross-train T1 on independent Core regression without changing package accountability or mixing author and reviewer families. Reassign only after a new approved claim.
 
 No measured agent throughput, live paid capacity, tester devices, reviewer availability or provider grants were established. Authorized active workers in this phase are zero. Distinguish human-equivalent estimates from model iterations. Baseline the first three representative completed candidates per lane, recording actual blocked time, review time, test slots and rework. Reforecast with observed throughput. The PM must choose more capacity, more time or an explicitly revised release scope. No release promise.
 
