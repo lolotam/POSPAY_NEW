@@ -6,24 +6,27 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 export const PrintBoundary=createContext<number|undefined>(undefined)
 
 // Manual COPY evidence belongs to this screen instance, even with automation off.
-export function KitchenPrintBaseline({children,register=false,mayRead=true}:{children:ReactNode,register?:boolean,mayRead?:boolean}) {
+export function KitchenPrintBaseline({children,register=false,mayRead=true,branchId,stationId}:{children:ReactNode,register?:boolean,mayRead?:boolean,branchId?:string,stationId?:string}) {
   const company=useCompanyOptional()
-  const identity=JSON.stringify([company?.tenantId,company?.userId,company?.role])
   const eligible=!!company?.tenantId && (!register || company.businessType==='restaurant') && mayRead
-  return <ScreenBoundary key={identity} eligible={eligible}>{children}</ScreenBoundary>
+  const identity=JSON.stringify([company?.tenantId,company?.userId,company?.role,branchId??null,stationId??null,eligible])
+  return <ScreenBoundary key={identity} eligible={eligible} branchId={branchId} stationId={stationId}>{children}</ScreenBoundary>
 }
 
-function ScreenBoundary({eligible,children}:{eligible:boolean,children:ReactNode}) {
+function ScreenBoundary({eligible,children,branchId,stationId}:{eligible:boolean,children:ReactNode,branchId?:string,stationId?:string}) {
   const [time,setTime]=useState<number>()
   useEffect(()=>{
     if (!eligible) return
     let current=true
-    void fetch('/api/kitchen-orders?activeOnly=true&sortOrder=asc',{cache:'no-store'}).then(response=>{
+    const url='/api/kitchen-orders?activeOnly=true&sortOrder=asc'+(branchId
+      ? '&branchId='+encodeURIComponent(branchId)+(stationId?'&stationId='+encodeURIComponent(stationId):'')
+      : '')
+    void fetch(url,{cache:'no-store'}).then(response=>{
       const stamp=Date.parse(response.headers?.get('X-Server-Time')??'')
       if (current && response.ok && Number.isFinite(stamp)) setTime(stamp)
     }).catch(()=>{ /* Missing evidence conservatively marks manual tickets COPY. */ })
     return ()=>{current=false}
-  },[eligible])
+  },[eligible,branchId,stationId])
   return <PrintBoundary.Provider value={eligible?time:undefined}>
     {children}
   </PrintBoundary.Provider>

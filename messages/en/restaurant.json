@@ -168,6 +168,9 @@
   },
   "confirmedOnly": "Confirmed bills only. Check the register for local changes.",
   "autoPrint": {
+    "stationScope": "Station: {station}",
+    "allStations": "All stations",
+    "partialFailed": "One or more station tickets failed to print automatically. Print missed stations manually.",
     "readFailed": "Could not refresh kitchen tickets. Retrying automatically.",
     "toggle": "Auto-print on this screen",
     "pos": "Cashier POS",
@@ -183,6 +186,10 @@
     "failed": "Check the printer and use manual printing for a missed ticket. Reset this branch if local history is full."
   },
   "printing": {
+    "printAllStations": "Print all stations",
+    "partialFailed": "Printed {succeeded} of {total} stations. Check the printer and retry failed stations manually.",
+    "stationFailed": "Could not print {station}. Check the printer before retrying.",
+    "selectStation": "Select a station to print",
     "batches": "Print batches",
     "copy": "COPY",
     "legacy": "Legacy batch",
