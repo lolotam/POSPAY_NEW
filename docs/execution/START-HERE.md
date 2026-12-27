@@ -5,6 +5,8 @@
 [Interactive workflow](../../agents/shared/WORKFLOW.md) · Current T3 checkpoints
 - `QR-COVER` · Agent 1 / T4 · REVIEW · T4 designed AC-001, AC-003 and AC-068. Menu endpoint and executable cases remain open. Next: Review the case design. Map remaining QR coverage before package closure. Keep B2 open.
 - `X-LEAVE-013-T012a` · Agent 2 / T2 · REVIEW · T2 verified 48/48 preset measurements at 44 × 44 CSS px. Focused Jest 6/6. Five conflicting-size mutations detected. Next: Review the regression guard. T060 screen journeys and B7 remain open.
+- `PLAT-023-T014` · Agent 1 / T4 · NEEDS FIX · T4 PGlite: 2 new red cases reproduce inactive branches in successful PUT payloads. 26 prior cases passed. Assertions after the initial failures still need a rerun. Next: Check B1 and current shared writers before the payload correction. Retest visibility, durability, reactivation and write denial.
+- `CREDIT-031-T007` · Agent 2 / T3 · TESTING · T3 PGlite: 5 targeted checks passed including AC-01b. The new regression isolates four post-commit analytics calls. No real PG concurrency claim. Next: Review fixture isolation and AC-04a writer coverage. Preserve PM-B4 and T008. No full T007 acceptance.
 
 [Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
 
