@@ -111,15 +111,38 @@ export async function seedSplitFixture(
 
   async function bill(name: string, total: string, rows: [typeof burger, number][]) {
     const [table] = await db.insert(s.restaurantTables).values({ tenantId, name }).returning()
-    const [order] = await db.insert(s.restaurantOrders).values({
-      tenantId, branchId, tableId: table.id, orderNo: 'SPLIT-' + name, subtotal: total, total,
-    }).returning()
-    await db.update(s.restaurantTables).set({ currentOrderId: order.id, status: 'occupied' })
+    const inserted = (
+      await pg.query<{
+        id: string
+        tenantId: string
+        branchId: string | null
+        tableId: string | null
+        orderNo: string
+        orderType: (typeof s.restaurantOrders.$inferSelect)['orderType']
+        status: (typeof s.restaurantOrders.$inferSelect)['status']
+        subtotal: string
+        total: string
+      }>(
+        `insert into restaurant_orders (tenant_id, branch_id, table_id, order_no, subtotal, total)
+         values ($1, $2, $3, $4, $5, $6)
+         returning id,
+                   tenant_id as "tenantId",
+                   branch_id as "branchId",
+                   table_id as "tableId",
+                   order_no as "orderNo",
+                   order_type as "orderType",
+                   status,
+                   subtotal::text as "subtotal",
+                   total::text as "total"`,
+        [tenantId, branchId, table.id, 'SPLIT-' + name, total, total],
+      )
+    ).rows[0]
+    await db.update(s.restaurantTables).set({ currentOrderId: inserted.id, status: 'occupied' })
       .where(and(eq(s.restaurantTables.tenantId, tenantId), eq(s.restaurantTables.id, table.id)))
     const sources = await db.insert(s.restaurantOrderItems).values(rows.map(([item, quantity]) => ({
-      tenantId, orderId: order.id, itemId: item.id, itemName: item.name, unitPrice: item.sellingPrice, quantity,
+      tenantId, orderId: inserted.id, itemId: item.id, itemName: item.name, unitPrice: item.sellingPrice, quantity,
     }))).returning()
-    order.updatedAt = await storedOrderVersion(pg, order.id)
+    const order = { ...inserted, updatedAt: await storedOrderVersion(pg, inserted.id) }
     return { order, sources }
   }
   const small = await bill('T7', '5.250', [[burger, 1], [salad, 1], [tea, 3]])
