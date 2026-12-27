@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { renderWithIntl } from '@/test-utils/intl'
+import enAccount from '../../../../messages/en/account.json'
+import { ActivityPanel } from '../_components/OverviewSummary'
 import AccountOverview from '../page'
 
 // Behavioral acceptance tests of the /account overview refresh. Roles and
@@ -21,6 +23,12 @@ const SETTLE_PAYMENT = 'Settle the payment to restore access'
 const ACCESS_LOCKED = 'Company access is locked'
 const PASSWORD_LABEL = 'Enter your password to confirm'
 const TRY_AGAIN = 'Try Again'
+
+/** The localized copy of a failed recent-activity read. */
+function activityLoadErrorCopy(): string {
+  const activity = (enAccount as { activity?: { loadError?: unknown } }).activity
+  return typeof activity?.loadError === 'string' ? activity.loadError : ''
+}
 
 // The stand-in of the realtime hook does the mount read and keeps the latest
 // read reachable, so a test can trigger the later reads of a live update. It
@@ -112,6 +120,33 @@ const GAMMA = makeCompany({
 })
 
 type DeleteOutcome = { ok: true } | { ok: false; body: { error: string } }
+type AuxiliaryOutcome = 'http-error' | 'network-error'
+
+interface TeamMemberFixture {
+  id: string
+  accountId: string
+  fullName: string
+  email: string
+  isOwner: boolean
+  sites: { id: string; name: string; role: string }[]
+  joinedAt: string | null
+}
+
+interface ActivityItemFixture {
+  id: string
+  type: string
+  action: string
+  description: string
+  companyName: string | null
+  createdAt: string
+}
+
+interface ActivityFixture {
+  activities: ActivityItemFixture[]
+  total?: number
+  limit?: number
+  offset?: number
+}
 
 function jsonResponse(body: unknown, ok = true, status = 200): Response {
   return {
@@ -131,9 +166,20 @@ function installFetch(options: {
   deleteOutcome?: DeleteOutcome
   deleteResponse?: Promise<Response>
   transferToken?: string | null
+  team?: TeamMemberFixture[] | AuxiliaryOutcome
+  activity?: ActivityFixture | AuxiliaryOutcome
 } = {}) {
   let deleted = false
-  const { companies, wallet = { balance: 125.5, currency: 'KWD' }, plan, deleteOutcome, deleteResponse, transferToken } = options
+  const {
+    companies,
+    wallet = { balance: 125.5, currency: 'KWD' },
+    plan,
+    deleteOutcome,
+    deleteResponse,
+    transferToken,
+    team = [],
+    activity,
+  } = options
   const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
     async (input, init) => {
       const url = String(input)
@@ -155,6 +201,22 @@ function installFetch(options: {
           : jsonResponse(deleted ? options.afterDelete ?? companies : companies)
       }
       if (url === '/api/account/wallet') return jsonResponse(wallet)
+      if (url === '/api/account/team') {
+        if (team === 'network-error') throw new Error('team unreachable')
+        if (team === 'http-error') return jsonResponse({ error: 'Failed to fetch team' }, false, 500)
+        return jsonResponse({ members: team })
+      }
+      if (url === '/api/account/activity?limit=5') {
+        if (activity === 'network-error') throw new Error('activity unreachable')
+        if (activity === 'http-error') return jsonResponse({ error: 'Failed to fetch activity' }, false, 500)
+        const activities = activity?.activities ?? []
+        return jsonResponse({
+          activities,
+          total: activity?.total ?? activities.length,
+          limit: activity?.limit ?? 5,
+          offset: activity?.offset ?? 0,
+        })
+      }
       if (url === '/api/plan') {
         return jsonResponse(plan ?? { priceYearly: '149.000', currency: 'KWD', fileStorageCapBytes: 5 * GIB })
       }
@@ -212,6 +274,32 @@ async function openMenuFromKeyboard(user: ReturnType<typeof userEvent.setup>, co
 
 function deleteCallCount(fetchMock: ReturnType<typeof installFetch>): number {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').length
+}
+
+function normalizedText(element: Element | null): string {
+  return (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+function activityDescriptionMatcher(item: ActivityItemFixture) {
+  const expected = item.companyName ? `${item.description} · ${item.companyName}` : item.description
+  return (_content: string, element: Element | null) =>
+    element?.tagName === 'P' && normalizedText(element) === expected
+}
+
+function staleDescriptionMatcher(description: string) {
+  return (_content: string, element: Element | null) => {
+    if (element?.tagName !== 'P') return false
+    const text = normalizedText(element)
+    return text === description || text.startsWith(`${description} · `)
+  }
+}
+
+function expectActivityRow(container: HTMLElement, item: ActivityItemFixture) {
+  const description = within(container).getByText(activityDescriptionMatcher(item))
+  const row = description.closest('li')
+  expect(row).not.toBeNull()
+  if (!row) return
+  expect(within(row).getByText(item.action, { exact: true })).toBeInTheDocument()
 }
 
 describe('Account overview dashboard', () => {
@@ -654,6 +742,197 @@ describe('Account overview dashboard', () => {
         expect(result.error).toBeUndefined()
       })
       expect(await screen.findByRole('menu')).toBeInTheDocument()
+    })
+  })
+
+  describe('the recent activity and team summary', () => {
+    const RECENT_ACTIVITY = 'Recent Activity'
+    const TEAM_MEMBERS: TeamMemberFixture[] = [
+      {
+        id: 'tm-1',
+        accountId: 'acc-test-1',
+        fullName: 'Test Owner',
+        email: 'owner@example.test',
+        isOwner: true,
+        sites: [{ id: ALPHA_ID, name: ALPHA.name, role: 'owner' }],
+        joinedAt: '2026-01-15T00:00:00.000Z',
+      },
+      {
+        id: 'tm-2',
+        accountId: 'acc-test-2',
+        fullName: 'Test Manager',
+        email: 'manager@example.test',
+        isOwner: false,
+        sites: [{ id: ALPHA_ID, name: ALPHA.name, role: 'manager' }],
+        joinedAt: '2026-02-01T00:00:00.000Z',
+      },
+    ]
+    const RECENT_ACTIVITIES: ActivityItemFixture[] = [
+      {
+        id: 'act-1',
+        type: 'sale',
+        action: 'create',
+        description: 'Recorded a test sale',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-20T10:00:00.000Z',
+      },
+      {
+        id: 'act-2',
+        type: 'product',
+        action: 'update',
+        description: 'Updated a test product',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-19T09:00:00.000Z',
+      },
+    ]
+
+    it('shows the real recent activity from the activity route', async () => {
+      const fetchMock = installFetch({
+        companies: [ALPHA],
+        team: TEAM_MEMBERS,
+        activity: { activities: RECENT_ACTIVITIES, total: 2, limit: 5, offset: 0 },
+      })
+      renderWithIntl(<AccountOverview />)
+
+      expect(await screen.findByText(activityDescriptionMatcher(RECENT_ACTIVITIES[0]))).toBeInTheDocument()
+      expect(screen.getByText(activityDescriptionMatcher(RECENT_ACTIVITIES[1]))).toBeInTheDocument()
+      expectActivityRow(document.body, RECENT_ACTIVITIES[0])
+      expectActivityRow(document.body, RECENT_ACTIVITIES[1])
+      expect(screen.getByText(RECENT_ACTIVITY)).toBeInTheDocument()
+
+      const urls = fetchMock.mock.calls.map(([input]) => String(input))
+      expect(urls).toContain('/api/account/team')
+      expect(urls).toContain('/api/account/activity?limit=5')
+    })
+
+    it.each(['http-error', 'network-error'] as const)(
+      'keeps company actions, storage and wallet when the auxiliary reads fail (%s)',
+      async (failure) => {
+        installFetch({ companies: [ALPHA], team: failure, activity: failure })
+        renderWithIntl(<AccountOverview />)
+
+        expect(await screen.findByRole('heading', { name: YOUR_COMPANIES })).toBeInTheDocument()
+        const sites = namedSitesContainer()
+        expect(sites).not.toBeNull()
+        if (sites) {
+          expect(within(sites).getByText('Alpha Market')).toBeInTheDocument()
+          expect(within(sites).getByText('48 MB')).toBeInTheDocument()
+          expect(within(sites).getByText(/2 GB/)).toBeInTheDocument()
+          const open = within(sites).getByRole('button', { name: nameRe(OPEN_DASHBOARD) })
+          expect(open).toBeEnabled()
+          expect(open).toHaveAccessibleName(new RegExp(escapeRegExp('Alpha Market')))
+        }
+        expect(screen.getAllByText(/125\.500/).length).toBeGreaterThan(0)
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument()
+      },
+    )
+
+    it.each(['network-error', 'http-error'] as const)(
+      'ends the activity spinner with the localized error and retries into restored entries when the activity read fails (%s)',
+      async (failure) => {
+        const loadError = activityLoadErrorCopy()
+        expect(loadError).toBe('Could not load recent activity')
+        const user = userEvent.setup({ delay: null })
+        installFetch({ companies: [ALPHA], team: [], activity: failure })
+        renderWithIntl(<AccountOverview />)
+
+        const heading = await screen.findByRole('heading', { name: RECENT_ACTIVITY })
+        const link = screen.getByRole('link', { name: 'Activity Log' })
+        expect(link).toHaveAttribute('href', '/account/activity')
+        const panel = heading.closest('div')?.parentElement ?? heading.parentElement
+        expect(panel).not.toBeNull()
+        if (!panel) return
+
+        await waitFor(() => expect(panel.querySelector('.animate-spin')).toBeNull())
+
+        expect(within(panel).getByRole('heading', { name: RECENT_ACTIVITY })).toBeInTheDocument()
+        expect(within(panel).getByRole('link', { name: 'Activity Log' })).toHaveAttribute(
+          'href',
+          '/account/activity',
+        )
+        const status = within(panel).getByRole('status')
+        expect(status).toHaveTextContent(loadError)
+        const retry = within(panel).getByRole('button', { name: TRY_AGAIN })
+        expect(retry).toBeInTheDocument()
+
+        installFetch({
+          companies: [ALPHA],
+          team: [],
+          activity: { activities: RECENT_ACTIVITIES, total: 2, limit: 5, offset: 0 },
+        })
+        await user.click(retry)
+
+        expect(
+          await within(panel).findByText(activityDescriptionMatcher(RECENT_ACTIVITIES[0])),
+        ).toBeInTheDocument()
+        expectActivityRow(panel, RECENT_ACTIVITIES[0])
+        expectActivityRow(panel, RECENT_ACTIVITIES[1])
+        expect(within(panel).queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument()
+        expect(within(panel).queryByRole('status')).not.toBeInTheDocument()
+        expect(panel.querySelector('.animate-spin')).toBeNull()
+      },
+    )
+
+    it('keeps the newer activity when a stale StrictMode request resolves last', async () => {
+      const newerActivity: ActivityItemFixture = {
+        id: 'act-new',
+        type: 'sale',
+        action: 'create',
+        description: 'Newer activity after the rerun',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-21T10:00:00.000Z',
+      }
+      const olderActivity: ActivityItemFixture = {
+        id: 'act-old',
+        type: 'sale',
+        action: 'create',
+        description: 'Stale activity from the first request',
+        companyName: ALPHA.name,
+        createdAt: '2026-12-18T10:00:00.000Z',
+      }
+
+      let resolveOlder!: (response: Response) => void
+      const olderResponse = new Promise<Response>((resolve) => {
+        resolveOlder = resolve
+      })
+      let calls = 0
+      const fetchMock = jest.fn(async () => {
+        calls += 1
+        if (calls === 1) return olderResponse
+        return jsonResponse({
+          activities: [newerActivity],
+          total: 1,
+          limit: 5,
+          offset: 0,
+        })
+      })
+      global.fetch = fetchMock as unknown as typeof fetch
+
+      renderWithIntl(<ActivityPanel />, { reactStrictMode: true })
+
+      expect(await screen.findByText(activityDescriptionMatcher(newerActivity))).toBeInTheDocument()
+      expectActivityRow(document.body, newerActivity)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(fetchMock).toHaveBeenCalledWith('/api/account/activity?limit=5')
+      expect(screen.queryAllByText(staleDescriptionMatcher(olderActivity.description))).toHaveLength(0)
+
+      await act(async () => {
+        resolveOlder(
+          jsonResponse({
+            activities: [olderActivity],
+            total: 1,
+            limit: 5,
+            offset: 0,
+          }),
+        )
+        await olderResponse
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(within(document.body).getByText(activityDescriptionMatcher(newerActivity))).toBeInTheDocument()
+      expectActivityRow(document.body, newerActivity)
+      expect(screen.queryAllByText(staleDescriptionMatcher(olderActivity.description))).toHaveLength(0)
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
   })
 

@@ -120,7 +120,7 @@ export function SessionsTab() {
         </Button>
       </div>
 
-      <div className="p-6 space-y-4">
+      <div className="p-6 sm:p-8 space-y-4">
         {loading && sessions.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />

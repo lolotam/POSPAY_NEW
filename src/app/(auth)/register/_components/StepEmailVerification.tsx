@@ -157,17 +157,17 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
   return (
     <div>
       <div className="text-center mb-6">
-        <div className="w-14 h-14 rounded-full bg-gradient-to-br from-emerald-500/20 to-violet-500/20 flex items-center justify-center mx-auto mb-4">
-          <Mail size={28} className="text-emerald-400" />
+        <div className="w-14 h-14 rounded-full bg-amber-400/15 border border-white/15 flex items-center justify-center mx-auto mb-4">
+          <Mail size={28} className="text-amber-300" />
         </div>
         <h2 className="text-2xl font-extrabold text-white">{t('register.verification.title')}</h2>
-        <p className="text-zinc-500 mt-1">
+        <p className="text-slate-200/80 mt-1">
           {t('register.verification.sentTo')}
         </p>
-        <p className="text-emerald-400 font-semibold"><bdi dir="ltr">{email}</bdi></p>
+        <p className="text-amber-300 font-semibold"><bdi dir="ltr">{email}</bdi></p>
         {sent && (
-          <div className="mt-3 px-4 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-md">
-            <p className="text-amber-300 text-xs leading-relaxed">
+          <div className="mt-3 px-4 py-2.5 bg-amber-400/10 border border-amber-300/30 rounded-xl">
+            <p className="text-amber-200 text-xs leading-relaxed">
               {t('register.verification.spamHint')}
             </p>
           </div>
@@ -175,8 +175,8 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
       </div>
 
       {errorText && (
-        <div role="alert" className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-md">
-          <p className="text-red-400 text-sm text-center">{errorText}</p>
+        <div role="alert" className="mb-4 rounded-xl border border-rose-400/35 bg-rose-500/15 p-3.5">
+          <p className="text-rose-200 text-sm text-center">{errorText}</p>
         </div>
       )}
 
@@ -189,17 +189,17 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
       </div>
 
       {verifying && (
-        <div className="flex items-center justify-center gap-2 text-emerald-400 mb-4">
+        <div className="flex items-center justify-center gap-2 text-amber-300 mb-4">
           <Loader2 size={18} className="animate-spin" />
           <span className="text-sm font-medium">{t('register.verification.verifying')}</span>
         </div>
       )}
 
       <div className="text-center mb-6">
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-slate-200/80">
           {t('register.verification.didNotReceive')}{' '}
           {cooldown > 0 ? (
-            <span className="text-zinc-500">
+            <span className="text-slate-200/80">
               {t('register.verification.resendIn', { seconds: cooldown })}
             </span>
           ) : (
@@ -207,7 +207,7 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
               type="button"
               onClick={sendOtp}
               disabled={sending}
-              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-emerald-400 hover:underline font-semibold disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-amber-300 hover:text-amber-200 hover:underline font-semibold disabled:opacity-50"
             >
               {sending ? t('register.verification.sending') : t('register.verification.resend')}
             </button>
@@ -216,7 +216,7 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
       </div>
 
       {!sent && sending && (
-        <div className="flex items-center justify-center gap-2 text-zinc-500 mb-4">
+        <div className="flex items-center justify-center gap-2 text-slate-200/80 mb-4">
           <Loader2 size={18} className="animate-spin" />
           <span className="text-sm">{t('register.verification.sendingCode')}</span>
         </div>
@@ -225,7 +225,7 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
       <Button
         type="button"
         onClick={onBack}
-        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
+        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-4 rounded-xl border border-white/25 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 transition-colors flex items-center justify-center gap-2"
       >
         <ArrowLeft size={18} className="rtl:-scale-x-100" />
         {t('register.verification.back')}

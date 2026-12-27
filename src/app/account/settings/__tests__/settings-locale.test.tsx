@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
+import { AccountDesignProvider } from '@/app/account/AccountDesignProvider'
 import enMessages from '../../../../../messages/en/account.json'
 import arMessages from '../../../../../messages/ar/account.json'
 
@@ -202,5 +203,87 @@ describe('the account settings page in its language', () => {
         await screen.findByRole('heading', { name: SECTION_HEADINGS.ar[section] }),
       ).toBeInTheDocument()
     }
+  })
+
+  it('navigates all five tabs from the actual page and selects a preference dashboard design', async () => {
+    mockApi({ language: 'en' })
+    const user = userEvent.setup({ delay: null })
+    const accountId = 'acc-settings-navigation'
+    const designKey = `pospay:account-design:${accountId}`
+    window.localStorage.removeItem(designKey)
+
+    const { container } = renderWithIntl(
+      <AccountDesignProvider accountId={accountId}>
+        <SettingsPage />
+      </AccountDesignProvider>,
+      { locale: 'en' },
+    )
+
+    const tabControl = (tab: (typeof TABS)[number]['tab']) =>
+      screen.getByRole('tab', { name: enMessages.settings.tabs[tab] })
+    const connectedPanel = (control: HTMLElement): HTMLElement => {
+      const controls = control.getAttribute('aria-controls')
+      expect(controls).toBeTruthy()
+      const panel = controls ? document.getElementById(controls) : null
+      expect(panel).not.toBeNull()
+      const target = panel as HTMLElement
+      expect(target).toHaveAttribute('role', 'tabpanel')
+      return target
+    }
+
+    await screen.findByRole('tab', { name: enMessages.settings.tabs.profile })
+    const mountedPanels = TABS.map(({ tab }) => connectedPanel(tabControl(tab)))
+    expect(new Set(mountedPanels.map((panel) => panel.id)).size).toBe(TABS.length)
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(TABS.length)
+
+    for (const { tab, section } of TABS) {
+      const control = tabControl(tab)
+      await user.click(control)
+      expect(control).toHaveAttribute('aria-selected', 'true')
+      const activePanel = connectedPanel(control)
+      expect(
+        await within(activePanel).findByRole('heading', { name: SECTION_HEADINGS.en[section] }),
+      ).toBeInTheDocument()
+
+      for (const { tab: otherTab } of TABS) {
+        const otherPanel = connectedPanel(tabControl(otherTab))
+        expect(otherPanel).toBeInTheDocument()
+        if (otherPanel !== activePanel) {
+          expect(otherPanel.textContent?.trim()).toBe('')
+          expect(within(otherPanel).queryByRole('heading')).not.toBeInTheDocument()
+        }
+      }
+      expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(TABS.length)
+    }
+
+    const designSection = enMessages.settings.preferences.dashboardDesign
+    const designGroup = await screen.findByRole('radiogroup', { name: designSection.title })
+    const designNames = [
+      designSection.options.executive.name,
+      designSection.options.obsidian.name,
+      designSection.options.glass.name,
+      designSection.options.zest.name,
+      designSection.options.ledger.name,
+    ]
+    expect(within(designGroup).getAllByRole('radio')).toHaveLength(designNames.length)
+    for (const name of designNames) {
+      expect(within(designGroup).getByRole('radio', { name: new RegExp(name) })).toBeInTheDocument()
+    }
+    expect(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.executive.name) }),
+    ).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.ledger.name) }),
+    )
+    expect(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.ledger.name) }),
+    ).toHaveAttribute('aria-checked', 'true')
+    expect(
+      within(designGroup).getByRole('radio', { name: new RegExp(designSection.options.executive.name) }),
+    ).toHaveAttribute('aria-checked', 'false')
+    expect(container.querySelector('[data-account-design]')).toHaveAttribute('data-account-design', 'ledger')
+    expect(window.localStorage.getItem(designKey)).toBe('ledger')
+    window.localStorage.removeItem(designKey)
   })
 })

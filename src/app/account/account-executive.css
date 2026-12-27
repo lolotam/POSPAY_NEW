@@ -156,18 +156,21 @@ html[data-theme="pospay"].dark:has(.account-executive) {
     color: #34d399;
   }
 
-  html[data-theme="pospay"].dark .account-executive .account-hero-card {
+  /* The executive dark hero stays on the executive design (and on the
+     legacy renders that set no design attribute): the other designs paint
+     their own hero and must not inherit the amber glow and label. */
+  html[data-theme="pospay"].dark .account-executive:is([data-account-design="executive"], :not([data-account-design])) .account-hero-card {
     background: linear-gradient(135deg, #172554 0%, #0f172a 56%, #1e1b4b 100%);
     color: #f8fafc;
     border-color: rgb(245 158 11 / 0.35);
     box-shadow: 0 12px 34px rgb(245 158 11 / 0.12);
   }
 
-  html[data-theme="pospay"].dark .account-executive .account-hero-muted {
+  html[data-theme="pospay"].dark .account-executive:is([data-account-design="executive"], :not([data-account-design])) .account-hero-muted {
     color: #cbd5e1;
   }
 
-  html[data-theme="pospay"].dark .account-executive .account-hero-label {
+  html[data-theme="pospay"].dark .account-executive:is([data-account-design="executive"], :not([data-account-design])) .account-hero-label {
     color: #fcd34d;
   }
 

@@ -45,6 +45,7 @@ import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { toast } from '@/components/ui/toast'
 import { BUSINESS_TYPES, getBusinessTypeLabel, getBusinessTypeEmoji } from '@/lib/constants/business-types'
 import { PageSkeleton } from '@/components/ui/skeleton'
+import { ActivityPanel, TeamTile } from './_components/OverviewSummary'
 
 interface Company {
   id: string
@@ -786,14 +787,31 @@ export default function AccountDashboard() {
         </Button>
       </header>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+      {/* Leading tiles: the sites, the wallet and the team. The wallet reads
+          as the hero card; the team tile reads its own endpoint and fails
+          quietly to a safe link. */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
         <StatCard
           icon={Building2}
           label={t('overview.totalSites')}
           value={stats.totalSites.toString()}
           subValue={`${t('overview.activeSites', { count: stats.activeSites, countText: String(stats.activeSites) })}${t('overview.listSeparator')}${t('overview.freeSites', { count: stats.freeSites, countText: String(stats.freeSites) })}`}
         />
+        <Card className="account-hero-card min-w-0 p-3 sm:p-4">
+          <span className="flex items-center gap-2 text-pp-xs font-medium account-hero-label">
+            <CreditCard className="size-4 shrink-0" aria-hidden="true" />
+            {t('overview.walletBalance')}
+          </span>
+          <p className="mt-2 text-xl sm:text-pp-2xl font-semibold tracking-tight account-ledger-num wrap-anywhere">
+            <bdi>{formatCurrencyWithSymbol(stats.credits, stats.currency, moneyLocale)}</bdi>
+          </p>
+          <p className="mt-1 text-pp-xs account-hero-muted">{t('overview.viewInvoicesPayments')}</p>
+        </Card>
+        <TeamTile />
+      </div>
+
+      {/* The two storage metrics stay visible as the secondary information. */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
         <StatCard
           icon={Database}
           label={t('overview.databaseUsage')}
@@ -804,16 +822,13 @@ export default function AccountDashboard() {
           label={t('overview.fileStorage')}
           value={formatBytes(stats.totalFileStorageBytes)}
         />
-        <StatCard
-          icon={CreditCard}
-          label={t('overview.walletBalance')}
-          value={formatCurrencyWithSymbol(stats.credits, stats.currency, moneyLocale)}
-        />
       </div>
 
-      {/* Companies Section */}
-      <section aria-labelledby="overview-sites-heading">
-        <Card className="p-0">
+      {/* The sites and the recent activity sit side by side on the wide
+          screens and stack on the narrow ones. */}
+      <div className="grid items-start gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <section aria-labelledby="overview-sites-heading" className="min-w-0">
+          <Card className="p-0">
           <div className="account-card-header flex-wrap">
             <h2 id="overview-sites-heading" className="text-pp-lg font-semibold">{t('overview.yourCompanies')}</h2>
             <Button
@@ -840,7 +855,12 @@ export default function AccountDashboard() {
             ))}
           </ul>
         </Card>
-      </section>
+        </section>
+
+        <div className="min-w-0">
+          <ActivityPanel />
+        </div>
+      </div>
 
       {/* Plan Section */}
       {plan && (

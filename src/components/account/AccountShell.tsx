@@ -22,6 +22,7 @@ import {
   DrawerTrigger,
 } from '@ui-sdk/react/drawer'
 import { Menu as MenuIcon, PanelLeft, X } from 'lucide-react'
+import { AccountTopNav } from '@/components/account/AccountTopNav'
 import { AccountUserMenu } from '@/components/account/AccountUserMenu'
 import { AccountWalletBalance } from '@/components/account/AccountWalletBalance'
 import { MessageDropdown } from '@/components/account/MessageDropdown'
@@ -33,7 +34,9 @@ import {
 } from '@/components/pospay/shell/AppSidebar'
 import { IconRail, railIconClass } from '@/components/pospay/shell/IconRail'
 import { TopBar, type TopBarCrumb } from '@/components/pospay/shell/TopBar'
+import { Logo } from '@/components/ui/logo'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
+import { useAccountDesign } from '@/app/account/AccountDesignProvider'
 import { useBreakpoint } from '@/hooks/useResponsive'
 import {
   ACCOUNT_NAV_GROUPS,
@@ -65,9 +68,14 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
   const pathname = usePathname()
   const tNav = useTranslations('nav')
   const tAccount = useTranslations('account')
+  const { design } = useAccountDesign()
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
-  const isTablet = isMdUp && !isXlUp
+  const isTablet = isMdUp && !isXlUp && design !== 'executive'
+
+  // The executive design replaces the desktop sidebar with the horizontal
+  // strip of every account page; the phone keeps the drawer.
+  const isExecutive = design === 'executive'
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -97,6 +105,11 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
 
   /** Only the pages of the active group, for the desktop and tablet sidebar. */
   const activeSections: NavSection[] = [toSection(activeGroup)]
+
+  /** Every page of every group, for the executive top strip. */
+  const topNavItems = ACCOUNT_NAV_GROUPS.flatMap((group) =>
+    group.items.map((item) => ({ href: item.href, label: itemLabel(item.labelKey), icon: item.icon })),
+  )
 
   const isSidebarHrefActive = useCallback(
     (href: string) => {
@@ -212,7 +225,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
 
   // The overlay is a modal, so the background leaves the focus while it is open.
   const backgroundInert = isTablet && tabletOverlayOpen ? true : undefined
-  const hasSidebar = true
+  const hasSidebar = !isExecutive
 
   // ── Top bar ──────────────────────────────────────────────────────────────
   const startSlot = (
@@ -260,6 +273,21 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
         >
           <PanelLeft aria-hidden="true" className="size-[18px] rtl:-scale-x-100" />
         </Button>
+      ) : null}
+
+      {/* The executive shell has no sidebar, so the brand sits in the top bar
+          ahead of the breadcrumb, the way the reference lays it out. */}
+      {isExecutive ? (
+        <>
+          <Link
+            href="/account"
+            aria-label={tNav('account')}
+            className="hidden md:inline-flex min-h-[36px] items-center no-underline"
+          >
+            <Logo variant="full" size={28} />
+          </Link>
+          <span aria-hidden="true" className="hidden text-pp-border-strong md:inline">/</span>
+        </>
       ) : null}
     </>
   )
@@ -329,33 +357,35 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
   return (
     <Drawer open={drawerOpen} onOpenChange={(open) => setDrawerOpen(open)} side="start">
       <DrawerBackdrop className="bg-[color:var(--pp-overlay)]" />
-      <DrawerContent className="h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
+      <DrawerContent className="account-sidebar-panel h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
         <DrawerTitle className="sr-only">{tNav('account')}</DrawerTitle>
         {drawerContent}
       </DrawerContent>
 
       {announcement ? <div inert={backgroundInert}>{announcement}</div> : null}
       <div className="flex min-h-dvh bg-pp-bg">
-        <div
-          className="sticky top-0 z-20 hidden h-dvh shrink-0 md:block"
-          inert={backgroundInert}
-        >
-          <IconRail
-            modules={ACCOUNT_NAV_GROUPS.map((group) => ({
-              id: group.id,
-              label: groupTitle(group),
-              icon: group.icon,
-              href: group.items[0].href,
-            }))}
-            activeId={activeGroup.id}
-            onSelect={handleRailSelect}
-            logoHref="/account"
-            logoLabel={tNav('account')}
-          />
-        </div>
+        {!isExecutive ? (
+          <div
+            className="sticky top-0 z-20 hidden h-dvh shrink-0 md:block"
+            inert={backgroundInert}
+          >
+            <IconRail
+              modules={ACCOUNT_NAV_GROUPS.map((group) => ({
+                id: group.id,
+                label: groupTitle(group),
+                icon: group.icon,
+                href: group.items[0].href,
+              }))}
+              activeId={activeGroup.id}
+              onSelect={handleRailSelect}
+              logoHref="/account"
+              logoLabel={tNav('account')}
+            />
+          </div>
+        ) : null}
 
         {hasSidebar && isXlUp ? (
-          <div className="sticky top-0 z-20 hidden h-dvh shrink-0 xl:block" aria-hidden={sidebarCollapsed || undefined}>
+          <div className="account-sidebar-panel sticky top-0 z-20 hidden h-dvh shrink-0 xl:block" aria-hidden={sidebarCollapsed || undefined}>
             <AppSidebar
               id="account-sidebar"
               title={tNav('account')}
@@ -372,7 +402,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
           </div>
         ) : null}
 
-        {isTablet && tabletOverlayOpen ? (
+        {isTablet && tabletOverlayOpen && hasSidebar ? (
           <>
             <div
               className="fixed inset-y-0 end-0 start-[var(--pp-rail-width)] z-[45] bg-[color:var(--pp-overlay)]"
@@ -385,7 +415,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
               aria-modal="true"
               aria-label={tNav('account')}
               onKeyDown={handleOverlayKeyDown}
-              className="fixed inset-y-0 start-[var(--pp-rail-width)] z-[46] w-[var(--pp-sidebar-width)] shadow-pp-lg"
+              className="account-sidebar-panel fixed inset-y-0 start-[var(--pp-rail-width)] z-[46] w-[var(--pp-sidebar-width)] shadow-pp-lg"
             >
               <AppSidebar
                 title={tNav('account')}
@@ -403,7 +433,9 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
 
         <div className="flex min-w-0 flex-1 flex-col" inert={backgroundInert}>
           {topBar}
-          {isTablet || (isXlUp && sidebarCollapsed) ? (
+          {isExecutive && isMdUp ? (
+            <AccountTopNav label={tNav('account')} items={topNavItems} isActive={isSidebarHrefActive} />
+          ) : !isExecutive && (isTablet || (isXlUp && sidebarCollapsed)) ? (
             <nav
               aria-label={groupTitle(activeGroup)}
               className="account-executive-topnav flex items-center gap-1 overflow-x-auto px-5"
