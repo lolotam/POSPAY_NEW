@@ -70,7 +70,7 @@ Resolve holds first. Design and isolated evidence may overlap. Change within app
 
 Identify each external order permanently and settle the branch-specific commission exactly once.
 
-**PARTIALLY-IMPLEMENTED** · core or shared dependency · medium confidence. 0192 schema, external identity, typed validation, isolation and refusal helpers. Manual channel workflow is incomplete.
+**PARTIALLY-IMPLEMENTED** · core or shared dependency · medium confidence. 0192 foundation and 023-S2 settings, branch permissions and clearing configuration. Manual order workflow incomplete.
 
 Evidence status — ['foundation only', 'no current package acceptance', 'manual integration pending']
 
@@ -86,7 +86,7 @@ Contract sources — [023](../../../specs/023-delivery-platforms-p1/spec.md)
 
 Registry workPackages.PLAT — 127 requirements, 112 original tasks and 110 criteria. Follow cross-links and source supplements in context.
 
-Entry leads — `src/app/c/[slug]/restaurant/deliveries/page.tsx`, `src/app/api/restaurant-orders/route.ts`
+Entry leads — `src/app/c/[slug]/restaurant/deliveries/page.tsx`, `src/app/api/restaurant-orders/route.ts`, `src/app/api/accounting/settings/route.ts`, `src/app/api/activity-logs/route.ts`
 
 Tables — restaurant_orders, sales, restaurant_delivery_platforms, restaurant_delivery_platform_branches, restaurant_platform_financials, restaurant_platform_financial_lines. SQL history — 0192_restaurant_delivery_platforms.
 

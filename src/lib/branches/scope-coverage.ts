@@ -434,6 +434,11 @@ export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   // Station 022: kitchen station configuration and board readers verify the
   // branch of the caller's scope and filter the station rows by it.
   '@/lib/pos/kitchen-station-access',
+  // Station 023 slice 2: the delivery platform settings service takes the
+  // scope of the request, filters the owner catalogue by it (branchFilter on
+  // the branches and on restaurant_delivery_platform_branches) and checks
+  // every submitted branch with requireBranchAccess.
+  '@/lib/pos/delivery-platform-settings',
 ]
 
 /**
@@ -902,6 +907,17 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/restaurant-orders/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-tables/merge/[id]/route.ts#PUT': { d: 'C' },
   'src/app/api/restaurant-tables/merge/route.ts#POST': { d: 'C' },
+  // Station 5.8 (023 slice 2): the owner settings of the delivery platforms
+  // and the restricted cashier discovery. The three owner handlers gate on
+  // the fresh platform authority before any scope read, so a non-owner is
+  // answered `PLATFORM_SETTINGS_FORBIDDEN` whatever their branch scope is
+  // (AC-003); `/available` checks the branch with `requireBranchAccess` and
+  // exposes only the id and the name of the enabled platforms of one scoped
+  // branch — no commercial term reaches a cashier.
+  'src/app/api/restaurant/delivery-platforms/[id]/route.ts#PUT': { d: 'B', reason: 'Station 5.8: requireBranchAccess on every submitted branchId after the fresh owner gate refuses any non-owner.' },
+  'src/app/api/restaurant/delivery-platforms/available/route.ts#GET': { d: 'B', reason: 'Station 5.8: requireBranchAccess plus the branch eligibility read; the answer carries the id and the name of the enabled platforms only.' },
+  'src/app/api/restaurant/delivery-platforms/route.ts#GET': { d: 'F', reason: 'Station 5.8: the owner catalogue is branch-filtered on restaurant_delivery_platform_branches and reads no commercial field beyond the terms the owner manages.' },
+  'src/app/api/restaurant/delivery-platforms/route.ts#POST': { d: 'B', reason: 'Station 5.8: requireBranchAccess on every submitted branchId after the fresh owner gate refuses any non-owner.' },
   'src/app/api/sales-orders/[id]/create-invoice/route.ts#POST': { d: 'B' },
   'src/app/api/sales-orders/[id]/route.ts#DELETE': { d: 'W' },
   'src/app/api/sales-orders/[id]/route.ts#GET': { d: 'W' },
@@ -1219,6 +1235,9 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   // No staff session exists on this route either, so there is no employee
   // branch scope to check.
   "src/app/api/customer-display/snapshot/route.ts#GET": { d: 'T', reason: "A guest read with no staff session (station 021, plan 7.5): the sealed browser credential in the display cookie alone names the tenant, the one branch and the display, and withCustomerDisplay runs the read under the restricted display app role with that single branch in scope and forced RLS, in one read-only repeatable-read transaction that exposes only select, after displayScope has re-judged the enabled policy, the authorization generation, the revocation, the pairing state and the credential window against the server-side rows; no employee branch check applies because there is no employee session whose scope could be checked." },
+  "src/app/api/customers/[id]/credit-policy/route.ts#PATCH": { d: 'C', reason: 'Changing credit limits and blocks affects all branches.' },
+  "src/app/api/customers/[id]/credit-policy/history/route.ts#GET": { d: 'C', reason: 'The policy audit history belongs to the whole company.' },
+  "src/app/api/customers/[id]/credit-summary/route.ts#GET": { d: 'T', reason: '031 T018 (R6) permits the shared customer summary for an authorized seller or customer reader with a nonempty scope. It exposes aggregate credit availability without branch documents, allocations or audit notes.' },
   "src/app/api/customers/[id]/credit/route.ts#GET": { d: 'C', reason: "Codex final review P0 #5: the snapshots of the credit of a customer are the balance of the company, and the difference of two visible snapshots tells the net of the hidden movements." },
   "src/app/api/customers/[id]/credit/route.ts#POST": { d: 'C', reason: "The write changes the credit of a customer and posts a ledger entry for the company as a whole, so it is a company-only write." },
   "src/app/api/customers/[id]/route.ts#GET": { d: 'T', reason: "The customers are master data every branch shares; a document of a customer is filtered by the branch of the document." },

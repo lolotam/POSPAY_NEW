@@ -8,7 +8,7 @@
 
 [Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
 
-Planning snapshot `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. The embedded master is the historical comparison base. Verify the remote and approved SHA separately. The tables below show planning data only. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+Planning snapshot `79e1156edabf22529011ac90d6edc89c2636fe99`. The embedded master is the historical comparison base. Verify the remote and approved SHA separately. The tables below show planning data only. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
 
 ## Portfolio and contract review
 

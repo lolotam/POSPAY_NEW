@@ -5,7 +5,7 @@
 **Date** 2026-12-19  
 **Specification** `specs/023-delivery-platforms-p1/spec.md`  
 **Tier** Heavy  
-**Migration** `0188_restaurant_delivery_platforms.sql`, number assigned by PM  
+**Migration** `0192_restaurant_delivery_platforms.sql` — official PM slot, merged in PR `#504` (2026-12-27); the earlier `0188` label was provisional and `0188` is `0188_customer_credit_tags_block` (PR `#413`).
 **Constitution** 1.1.1
 
 ## 1. Summary
@@ -69,7 +69,7 @@ The plan distinguishes existing paths from proposed additions. All `delivery-pla
 | I. Tenant isolation | Explicit tenant filters, tenant transaction context, composite references, forced RLS, branch policies and two-tenant tests | Required throughout |
 | II. Money correctness | Exact minor-unit calculations, scale-3 storage, original financial allocations, zero drawer impact | Designed |
 | III. Test-backed delivery | Failing tests first, PGlite persistence, isolated race proofs, fault injection and four gates | Tasks specified |
-| IV. Migration discipline | Contiguous PM-assigned SQL, journal and snapshot, no standalone transaction | `0188` intentionally reserved |
+| IV. Migration discipline | Contiguous PM-assigned SQL, journal and snapshot, no standalone transaction | `0192` assigned and merged (PR `#504`); `0188` belongs to customer-credit-tags-block (PR `#413`) |
 | V. Arabic-first UI | Translations, responsive eight-case matrix, supported print widths and touched-component migration | Included |
 | VI. Production safety | No production writes, secrets or external platform calls | Within scope |
 | VII. Spec-driven delivery | Eight dated owner answers, heavy-tier review, implementation separated from orchestration | Required |
@@ -442,11 +442,11 @@ Do not place commission details in unrestricted activity descriptions, notificat
 
 Create:
 
-- `drizzle/0188_restaurant_delivery_platforms.sql`
-- `drizzle/meta/0188_snapshot.json`
+- `drizzle/0192_restaurant_delivery_platforms.sql`
+- `drizzle/meta/0192_snapshot.json`
 - `drizzle/meta/_journal.json` entry
 
-The PM assigns the actual contiguous number in merge order.
+The PM assigns the actual contiguous number in merge order. Assigned and merged: `0192_restaurant_delivery_platforms` (PR `#504`, 2026-12-27); the `0188` labels above were provisional and are corrected here on 2026-12-27 under PM authorization.
 
 Use `drizzle/0180_pos_payment_attempts.sql` as a local example of forced tenant RLS, restrictive branch policy and minimized `app_user` grants.
 
@@ -1715,3 +1715,45 @@ No connector framework, synchronization queue, payout subsystem, platform-specif
 
 The design is suitable for implementation task breakdown. Lock-order publication, actual migration numbering and integration-head verification remain PM-coordinated implementation prerequisites.
 
+## 18. Slice 2 setup evidence and consumer inventory (T001–T003, 2026-12-27)
+
+Slice 2 setup evidence (2026-12-27) against integration head `b7fbcb6394852c4725aee098daa472b3a4cb0d78` (PR `#504`, merged 2026-12-27). Full integration, rollout and recovery detail: [upstream setup brief](https://github.com/lolotam/POSPAY_NEW/blob/cef373a130db6e1e61bd5dc1730d0397d45a8db6/specs/023-delivery-platforms-p1/slice-2-integration.md). `T002`'s assigned write target is this plan.
+
+### 18.1 T001 — integration head, owner decisions and boundaries
+
+- Integration head verified: `b7fbcb639` was the upstream setup HEAD; migration `0192_restaurant_delivery_platforms.sql`, `drizzle/meta/0192_snapshot.json` and the journal entry are in the tree. Replay evidence belongs to the upstream setup only. No production verification is implied.
+- Owner decisions Q1–Q8 verified answered (Option 1 each, `spec.md` Clarifications, 2026-12-19); no additional owner decision required for Phase 1 (`analyze.md` §13.1).
+- Station 019 boundary: service-charge eligibility and amounts live in `priceBill` / `acceptedSettlement` / `verifyCheckout` (`src/lib/pos/restaurant-bill.ts`) with `serviceBase` / `serviceEligibleBase` evidence from migration `0179_restaurant_delivery_split.sql`. A platform source is always delivery and never service-charge eligible.
+- Station 020 boundary: implemented on migration `0187_restaurant_delivery_zones_hours.sql` (official slot after `0186_salon_payroll`); its plan pins the delivery-policy lock at slot 2b of `docs/pospay/LOCK_ORDER.md` (branch delivery-policy row, or parent `branches` row while no policy exists) and forbids configuration publication from taking order, customer, counter or GL locks. Station 023 uses the recorded slot 2c beside it (slice-2 brief §3).
+
+### 18.2 T002 — consumer inventory (restaurant identity, payment defaults, return fallbacks, stock, reporting, print, offline)
+
+Line evidence is from head `b7fbcb639`. Every point below is a consumer a platform-sourced document can reach; platform classification must precede each ordinary default (plan §4 R4–R5).
+
+| Consumer point | Verified behavior at `b7fbcb639` | Platform requirement |
+|---|---|---|
+| `src/app/api/sales/route.ts:1048` | `effectivePaymentMethod = paymentMethod ?? 'cash'`. | Classify the platform sale before this default; it must never become cash (FR-046–050). |
+| `src/app/api/sales/route.ts:1157` | `effectiveRefundMethod = refundMethod ?? 'cash'`. | Resolve original platform evidence before this fallback; ordinary refund methods stay refused (FR-078). |
+| `src/app/api/sales/route.ts:1037, 1228-1233, 1687-1692` | Restaurant identity read by joining `restaurantOrders.id = restaurantOrderId`. | Identity reads must recognize stored immutable platform source (`T028`/`T030`, later slices). |
+| `src/app/api/sales/route.ts:1367-1381, 2024-2041` | Restaurant checkout classification and protected-attempt intent binding carry `restaurantOrderId`/part into attempt evidence. | Platform confirmation needs its own operation scope; attempt evidence must not substitute for it. |
+| `src/app/api/sales/route.ts:2736, 2783-2788` | Cash-card amount, change and overpayment display conditioned on `effectivePaymentMethod === 'cash'`. | Platform completion produces zero cash/change/overpayment display effects (AC-041, FR-050). |
+| `src/app/api/sales/route.ts:409-902` | `pageReturns` builds `refundMethodsByReturnId`; `credit` refunds attributed separately. | Platform returns are their own classification, not a new ordinary refund method (FR-049). |
+| `src/app/api/restaurant-orders/[id]/route.ts:66-70` | Status workflow `open → closed → completed|cancelled`; completed is terminal. | Platform identity survives every transition; no physical delete (AC-015, AC-085). |
+| `src/app/api/restaurant-orders/[id]/route.ts:377-386` | `status === 'completed' && !skipSaleCreation` creates the sale; a `skipSaleCreation` legacy completion path exists. | Generic linked-sale completion must not bypass platform confirmation (plan §7.3). |
+| `src/app/api/restaurant-orders/[id]/route.ts:533-540, 790-806` | Orders settle takes `bodyPayments` tenders (empty list takes no money) and plans through `planTenders`. | Platform settle enters its explicit branch before ordinary tender planning (`T056`, later slice). |
+| `src/lib/pos/restaurant-kitchen.ts:26, 212` | `omitInternalDeliveryEvidence` (from `./delivery/acceptance`) strips `deliveryDraftConfirmation` in the projected order. | Whole-row spreads would leak `platformCommissionBps` and other commercial fields; `T029` (Slice 3) is the mandatory strip and live routes keep `createRestaurantOrderSchema` until then. |
+| `src/lib/pos/offline/store.ts:5` | IndexedDB stores: `installation, authority, snapshots, bills, actions, receipts, allowances, deliveryDrafts`. | Platform commands must enter none of these stores (Q8, FR-097–102). |
+| `src/lib/pos/offline/delivery-drafts.ts` with `queue.ts:397-402` and `sync.ts:1` | Direct-delivery draft store, `delivery-drafts/confirm` POST, `deliveryDraftConfirmationRequestSchema` (`restaurant-delivery` schema). | Platform-sourced drafts refused at creation and at confirm replay; zero fee does not qualify (FR-098). Later-slice work (`T095`–`T097`). |
+| `src/lib/reports/sales.ts:77-78` | Refund money split by `method <> 'credit'` vs `= 'credit'`. | Platform refund evidence stays separate; no synthetic method row. |
+| `src/lib/reports/sales.ts:158, 184` | Net delivery fees from `sales.deliveryFeeCharged`. | Already compatible: platform invoices carry `deliveryFeeCharged = 0.000` (plan §5.6). |
+| `src/lib/reports/sales.ts:243-293` | `payment_method` grouping reads payment-row methods, not the sale header; returns attributed to their refund method. | Platform invoices have no payment rows and `paymentMethod = NULL`; platform claims need distinct classification without synthetic cash (`T070`, later slice). |
+
+Print consumers (`src/lib/print/documents.ts`, `src/lib/print/saved-receipt.ts` and the kitchen projections) carry no platform branch at `b7fbcb639` and are designed in plan §10; their work belongs to US4 (`T041`–`T048`). Stock restoration consumers (sale finalisation, void stock paths) are inventoried for US5/US7 (`T049`–`T060`, `T073`–`T087`) and unchanged by slice 2.
+
+### 18.3 T003 — required reading status
+
+- `AGENTS.md` — read (current working-tree version).
+- `.agents/skills/ui-sdk/SKILL.md` — read in full. Binding rules for slice-2 UI: import from per-component entries (`@ui-sdk/react/<component>`), read `node_modules/@ui-sdk/react/docs/llms.txt` first and only needed pages, style through `@ui-sdk/core/web.css`, name every control through label parts, never hand-roll ARIA roles a shipped component covers, declare `@layer ui-sdk;`, RTL needs no provider, and `references/build-interface.md` is the settings-page path.
+- `node_modules/@ui-sdk/react/docs/` at the locked `0.1.0-beta.23` (read-only from the upstream QA checkout; versions verified in `package.json`, `@ui-sdk/core` the same): `llms.txt` read in full — per-entry imports, parts composition and the `render` prop, `onValueChange` with `details.cancel()`, `data-slot`/state-attribute styling, the `@layer ui-sdk;` rule, `Field`/`FieldError` with the `invalid` server-rejection pattern, `ListData` items, controllers, top-layer popups, server-rendering boundaries and hydration ID rules; `components/number-input.md` read — commit parses, clamps, snaps to step and formats (risk UR-1 in the slice-2 brief).
+- `node_modules/next/dist/docs/` at the locked `16.4.6`: `01-app/01-getting-started/15-route-handlers.md` read — `route.ts` is app-dir-only, cannot sit beside `page.js` at the same segment, supports GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS with `405` otherwise, and route handlers are **not cached by default** (GET opt-in via `dynamic = 'force-static'`; under Cache Components, request-time default and no `use cache` in the handler body).
+- Implementation-time reads remaining (named, same paths): `components/field.md`, `components/select.md`, `components/switch.md`, `components/dialog.md`, `components/table.md`, plus the route file-convention API reference for dynamic `[id]` params.

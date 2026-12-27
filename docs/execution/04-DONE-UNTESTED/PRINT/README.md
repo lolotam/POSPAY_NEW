@@ -4,7 +4,7 @@
 
 [Module](../../../modules/printing/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
+Candidate `79e1156edabf22529011ac90d6edc89c2636fe99` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -38,7 +38,7 @@ Data · kitchen_order_items, kitchen_orders, label_templates, letter_heads, prin
 
 Coordination · POS shell, Kitchen, Presentation. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
-Candidate receipts · src/app/api/__tests__/kitchen-stations-print.pglite.test.ts ('passed', {'passed': 6})
+Candidate receipts · No direct candidate receipt linked.
 
 ## Independent testing
 

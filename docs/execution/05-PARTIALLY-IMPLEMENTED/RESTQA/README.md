@@ -4,7 +4,7 @@
 
 [Module](../../../modules/restaurant/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
+Candidate `79e1156edabf22529011ac90d6edc89c2636fe99` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -12,7 +12,7 @@ Close a restaurant shift with all ordering channels and verify print and settlem
 
 Supervision harness and prior journeys
 
-034 T008 pins PG paths and refusal boundaries. TEST-003 corrects a fixture only.
+034 T008 synthetic service charge identity coverage only. No live supervised run, OD-2, Ops approval or T034.
 
 Historical evidence only · No scoped pass credited here.
 
@@ -51,13 +51,13 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Complete missing fixtures and integrated journeys after platform, menu and activation delivery
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts ('passed', {'passed': 57}) · src/app/api/__tests__/kitchen-stations-print.pglite.test.ts ('passed', {'passed': 6}) · src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts ('passed', {'passed': 4})
+Candidate receipts · src/lib/db/__tests__/restaurant-pg18-cli.test.ts ('passed', {'passed': 165}) · src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts ('passed', {'passed': 57}) · src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts ('passed', {'passed': 20})
 
 ## Independent testing
 
 Disposable two-company, two-branch dataset, granted and denied identities, synthetic data only. desktop and narrow viewport, Arabic RTL and English LTR, keyboard and touch. isolated DB, capture before/after and rollback. Approved PG 18.7 required for real locks. paired device, disconnect/reconnect and physical evidence where applicable.
 
-Existing or adjacent suite leads · [src/lib/db/__tests__/restaurant-pg18-cli.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-cli.test.ts) · [src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts) · [src/app/api/__tests__/kitchen-stations-print.pglite.test.ts](../../../../src/app/api/__tests__/kitchen-stations-print.pglite.test.ts) · [src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts](../../../../src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts)
+Existing or adjacent suite leads · [src/lib/db/__tests__/restaurant-pg18-cli.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-cli.test.ts) · [src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts) · [src/app/api/__tests__/kitchen-stations-print.pglite.test.ts](../../../../src/app/api/__tests__/kitchen-stations-print.pglite.test.ts) · [src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts](../../../../src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts) · [src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts](../../../../src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts)
 
 Missing proof · Inspect linked assertions and supplement missing journey coverage before execution. Candidate execution results in evidence apply only to the named cases.
 

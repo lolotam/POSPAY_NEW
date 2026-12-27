@@ -1,11 +1,13 @@
 'use client'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useDeliveryPlatformAccess } from '@/hooks/usePermission'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { Check, Save, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, Save, Loader2 } from 'lucide-react'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useRealtimeData, useUnsavedChangesWarning } from '@/hooks'
 import { toast } from '@/components/ui/toast'
@@ -50,6 +52,7 @@ interface AccountingSettings {
   defaultPayableAccountId: string | null
   defaultIncomeAccountId: string | null
   deliveryRevenueAccountId: string | null
+  platformClearingAccountId: string | null
   defaultExpenseAccountId: string | null
   defaultCashAccountId: string | null
   defaultBankAccountId: string | null
@@ -81,6 +84,7 @@ const defaultSettings: AccountingSettings = {
   defaultPayableAccountId: null,
   defaultIncomeAccountId: null,
   deliveryRevenueAccountId: null,
+  platformClearingAccountId: null,
   defaultExpenseAccountId: null,
   defaultCashAccountId: null,
   defaultBankAccountId: null,
@@ -110,6 +114,10 @@ const defaultSettings: AccountingSettings = {
 function AccountingSettingsPageInner() {
   const t = useTranslations('accounting')
   const formatting = useFormatting()
+  // 023 T023: the platform clearing mapping answers only to the genuine
+  // restaurant owner; the section and its field fail closed with the
+  // capability, never with a role default.
+  const platform = useDeliveryPlatformAccess()
   const [settings, setSettings] = useState<AccountingSettings>(defaultSettings)
   const [savedSettings, setSavedSettings] = useState<AccountingSettings>(defaultSettings)
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -183,6 +191,12 @@ function AccountingSettingsPageInner() {
           ...settings,
           deliveryRevenueAccountId: settings.deliveryRevenueAccountId === savedSettings.deliveryRevenueAccountId
             ? undefined : settings.deliveryRevenueAccountId,
+          // 023 T023: sent only by the genuine owner and only when the
+          // mapping changed. `''` is the explicit clear and travels as null.
+          platformClearingAccountId: platform.configure
+            && settings.platformClearingAccountId !== savedSettings.platformClearingAccountId
+            ? settings.platformClearingAccountId ?? null
+            : undefined,
         }),
       })
 
@@ -195,7 +209,9 @@ function AccountingSettingsPageInner() {
         const data = await res.json()
         toast.error(data.code === 'INVALID_DELIVERY_REVENUE_ACCOUNT'
           ? t('settings.invalidDeliveryRevenueAccount')
-          : data.error || t('settings.saveFailed'))
+          : data.code === 'INVALID_PLATFORM_CLEARING_ACCOUNT'
+            ? t('settings.invalidPlatformClearingAccount')
+            : data.error || t('settings.saveFailed'))
       }
     } catch {
       toast.error(t('settings.saveError'))
@@ -215,6 +231,36 @@ function AccountingSettingsPageInner() {
       return true
     })
   }
+
+  /**
+   * 023 T023: the options of the platform clearing select. Eligibility
+   * mirrors the server — an active, non-group asset account of the types
+   * current asset, receivable or temporary — and an ineligible account stays
+   * visible but disabled, with the unavailable label. A stale mapping whose
+   * account no longer exists keeps a disabled option carrying the current
+   * value, so the trigger shows what is mapped instead of a raw id.
+   */
+  const platformClearingItems: Array<{ value: string; label: string; disabled?: boolean }> = [
+    { value: '', label: t('settings.notSet') },
+    ...(settings.platformClearingAccountId
+      && !accounts.some((account) => account.id === settings.platformClearingAccountId)
+      ? [{
+          value: settings.platformClearingAccountId,
+          label: t('settings.platformClearingUnavailable'),
+          disabled: true,
+        }]
+      : []),
+    ...accounts.map((account) => {
+      const eligible = account.rootType === 'asset'
+        && ['current_asset', 'receivable', 'temporary'].includes(account.accountType)
+        && account.isActive
+      return {
+        value: account.id,
+        label: `${account.accountNumber} - ${account.name}${eligible ? '' : ` (${t('settings.platformClearingUnavailable')})`}`,
+        disabled: !eligible,
+      }
+    }),
+  ]
 
   if (loading) {
     return <PageLoading text={t('settings.loading')} />
@@ -368,6 +414,61 @@ function AccountingSettingsPageInner() {
             )}
           </div>
         </div>
+
+        {/* 023 T023: Delivery Platform Clearing Section — the gross claim of
+            the delivery platforms posts to this account. The section belongs
+            to the genuine restaurant owner: it renders only when the server
+            capability says configure, and an ineligible account stays
+            visible but disabled. */}
+        {platform.configure && (
+          <div className="bg-pp-surface rounded border border-pp-border p-5">
+            <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
+              {t('settings.platformClearingSection')}
+            </h3>
+            <p className="text-xs text-pp-fg-muted mb-4">
+              {t('settings.platformClearingSectionHint')}
+            </p>
+            <div className="max-w-md">
+              {/* 023 T023: the selection is the mandatory SDK Select (see
+                  accounting/general-ledger). The value '' is the explicit
+                  "not set" choice and travels to the API as null; an
+                  ineligible account stays visible but disabled — including
+                  the stale account the mapping currently points at, which
+                  shows the unavailable label. Eligibility mirrors the server:
+                  an active, non-group asset account of the types current
+                  asset, receivable or temporary. */}
+              <Select
+                value={settings.platformClearingAccountId || ''}
+                onValueChange={(next) => {
+                  if (typeof next === 'string') {
+                    updateSetting('platformClearingAccountId', next || null)
+                  }
+                }}
+                items={platformClearingItems}
+              >
+                <SelectLabel className="block text-sm font-medium text-pp-fg-soft mb-1">
+                  {t('settings.platformClearingAccount')}
+                </SelectLabel>
+                <SelectTrigger className="w-full inline-flex items-center justify-between gap-2 rounded border border-pp-border px-3 py-2 text-sm bg-pp-surface text-pp-fg min-h-[44px] xl:min-h-0">
+                  <SelectValue placeholder={t('settings.notSet')} />
+                  <ChevronDown size={16} className="shrink-0 opacity-60" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className="z-50 max-h-64 overflow-auto rounded border border-pp-border bg-pp-surface shadow-lg">
+                  {platformClearingItems.map((item) => (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      disabled={item.disabled}
+                      className="flex items-center px-3 py-1.5 text-sm data-highlighted:bg-pp-surface-2 min-h-[44px] xl:min-h-0"
+                    >
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        )}
 
         {/* Default Tax Template Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">

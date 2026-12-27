@@ -33,33 +33,33 @@ Independent reviews, CI, approved integration, seed verification and rollback re
 
 [Commit and blob ledger](manifest.json) · [Controls](../../management/AUTOMATION.md) · [Pilot](../../management/DELIVERY.md)
 
-Upstream `238c0866865690aed68d24f20f3791f04876434a` → local product `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. No merge or role refresh. Excluded records are evidence only. Never copy a whole tree over management. For the next sync use actual accepted target and compare each path. Restore local recovery into a separate checkout only. Revert reviewed deltas in reverse order after approval. Never reverse an applied migration by rewriting history.
+Upstream `cef373a130db6e1e61bd5dc1730d0397d45a8db6` → local product `79e1156edabf22529011ac90d6edc89c2636fe99`. No merge or role refresh. Excluded records are evidence only. Never copy a whole tree over management. For the next sync use actual accepted target and compare each path. Restore local recovery into a separate checkout only. Revert reviewed deltas in reverse order after approval. Never reverse an applied migration by rewriting history.
 
-- [ ] INF-01 · Registry and exact candidate context validated locally. No authorized live board.
-- [ ] INF-02 · Stable import IDs and graph verified locally. Remote duplicate search pending.
-- [ ] INF-06 · Local SQLite, no operational data loaded.
-- [ ] INF-03 · Project adapter is not authenticated. No read:project permission. No external writes.
-- [ ] INF-04 · Publishing deferred by owner. Public Issues must not carry the private sample.
-- [ ] INF-07 · Local capability checks only. Separate team identities and OS isolation pending.
-- [ ] INF-05 · Local outbox recovery only. No external uncertain-write rehearsal.
-- [ ] INF-08 · Local transactional claim. No live ownership.
-- [ ] INF-15 · Local audit history only. Secure retention and alerts pending.
-- [ ] INF-09 · Local conflict prevention. PM still verifies actual writer closure.
-- [ ] INF-12 · Local heartbeat and fencing. No external stale-writer control.
-- [ ] INF-16 · Local limits. No external rate envelope proven.
-- [ ] INF-17 · Local budget guards. No paid service approved.
-- [ ] INF-10 · Local lease. 0192 occupied. Next number requires new grant.
-- [ ] INF-13 · Local restart and quarantine. Operator recovery drill pending.
-- [ ] INF-11 · Local selection uses reservations. No live queue enabled.
-- [ ] INF-14 · 11 local stdio tools. Role-scoped status and spoof refusals verified on disposable grants. No live client credentials.
-- [ ] INF-18 · Supervised child process fixture and separate T3 instruction trials. No automatic T3 dispatch or continuous admission.
-- [ ] INF-19 · Local pause and cancellation checks only. No remote runner revocation proof.
-- [ ] INF-20 · Local review transitions. Real independent approvals required.
-- [ ] INF-21 · Local handoff. Independent acceptance on new head pending.
-- [ ] INF-22 · Fixture repair and retest. Live defect workflow unproven.
-- [ ] INF-23 · Evidence adapter only. Real PR, CI and authorized integration pending.
-- [ ] INF-24 · Local backup and recovery exercise. Live restore not demonstrated.
-- [ ] INF-25 · CAT-DELIVER held. No admission or product change.
+- [ ] INF-01 · Historical only · Registry and exact candidate context validated locally. No authorized live board.
+- [ ] INF-02 · Historical only · Stable import IDs and graph verified locally. Remote duplicate search pending.
+- [ ] INF-06 · Historical only · Local SQLite, no operational data loaded.
+- [ ] INF-03 · Historical only · Project adapter is not authenticated. No read:project permission. No external writes.
+- [ ] INF-04 · Historical only · Publishing deferred by owner. Public Issues must not carry the private sample.
+- [ ] INF-07 · Historical only · Local capability checks only. Separate team identities and OS isolation pending.
+- [ ] INF-05 · Historical only · Local outbox recovery only. No external uncertain-write rehearsal.
+- [ ] INF-08 · Historical only · Local transactional claim. No live ownership.
+- [ ] INF-15 · Historical only · Local audit history only. Secure retention and alerts pending.
+- [ ] INF-09 · Historical only · Local conflict prevention. PM still verifies actual writer closure.
+- [ ] INF-12 · Historical only · Local heartbeat and fencing. No external stale-writer control.
+- [ ] INF-16 · Historical only · Local limits. No external rate envelope proven.
+- [ ] INF-17 · Historical only · Local budget guards. No paid service approved.
+- [ ] INF-10 · Historical only · Local lease. 0192 occupied. Next number requires new grant.
+- [ ] INF-13 · Historical only · Local restart and quarantine. Operator recovery drill pending.
+- [ ] INF-11 · Historical only · Local selection uses reservations. No live queue enabled.
+- [ ] INF-14 · Historical only · 11 local stdio tools. Role-scoped status and spoof refusals verified on disposable grants. No live client credentials.
+- [ ] INF-18 · Historical only · Supervised child process fixture and separate T3 instruction trials. No automatic T3 dispatch or continuous admission.
+- [ ] INF-19 · Historical only · Local pause and cancellation checks only. No remote runner revocation proof.
+- [ ] INF-20 · Historical only · Local review transitions. Real independent approvals required.
+- [ ] INF-21 · Historical only · Local handoff. Independent acceptance on new head pending.
+- [ ] INF-22 · Historical only · Fixture repair and retest. Live defect workflow unproven.
+- [ ] INF-23 · Historical only · Evidence adapter only. Real PR, CI and authorized integration pending.
+- [ ] INF-24 · Historical only · Local backup and recovery exercise. Live restore not demonstrated.
+- [ ] INF-25 · Historical only · CAT-DELIVER held. No admission or product change.
 
 ## Routing
 
