@@ -1623,6 +1623,74 @@ it('Summary: returns exact Q5 projection, scoped cashier access without company 
   }
 })
 
+it('Summary: pins the tenant customer row FOR SHARE before exposure reads in one transaction', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const before = await f.effects()
+    const querySpy = jest.spyOn(f.pg, 'query')
+    let result: RouteResult | undefined
+    let queries: Array<{ text: string; values: unknown[] }> = []
+    try {
+      result = await summaryOf(f, f.policyCustomerId)
+    } finally {
+      queries = querySpy.mock.calls.map(call => {
+        const first = call[0] as unknown
+        const text = typeof first === 'string'
+          ? first
+          : String((first as { text?: string } | null)?.text ?? '')
+        const values = Array.isArray(call[1]) ? call[1] as unknown[] : []
+        return { text, values }
+      })
+      querySpy.mockRestore()
+    }
+
+    expect(result?.status).toBe(200)
+    expect(result?.body).toEqual({
+      status: 'active', creditLimit: '100.000', totalOutstanding: '80.000',
+      availableAmount: '20.000', displayReason: null, currency: 'KWD',
+    })
+    expect(await f.effects()).toEqual(before)
+    expect(queries.filter(query => /^\s*(?:insert|update|delete)\b/i.test(query.text))).toEqual([])
+
+    const indexed = queries.map((query, index) => ({ ...query, index }))
+    const customerLocks = indexed.filter(query =>
+      /from\s+"customers"/i.test(query.text) && /\bfor\s+share\b/i.test(query.text),
+    )
+    expect(customerLocks).toHaveLength(1)
+    const [customerLock] = customerLocks
+    expect(customerLock.text).toMatch(/"tenant_id"\s*=\s*\$\d+/i)
+    expect(customerLock.text).toMatch(/"id"\s*=\s*\$\d+/i)
+    expect(customerLock.text).toMatch(/"archived_at"\s+is\s+null/i)
+    expect(customerLock.values).toEqual(expect.arrayContaining([f.tenantId, f.policyCustomerId]))
+
+    const offline = indexed.filter(query => /from\s+"pos_offline_credit_allocations"/i.test(query.text))
+    const heldOrders = indexed.filter(query => /from\s+"sales_orders"/i.test(query.text))
+    const heldWork = indexed.filter(query => /from\s+"work_orders"/i.test(query.text))
+    const postedSales = indexed.filter(query => /from\s+"sales"/i.test(query.text))
+    expect(offline.length).toBeGreaterThan(0)
+    expect(heldOrders.length).toBeGreaterThan(0)
+    expect(heldWork.length).toBeGreaterThan(0)
+    expect(postedSales.length).toBeGreaterThan(0)
+    const exposureQueries = [...offline, ...heldOrders, ...heldWork, ...postedSales]
+    expect(exposureQueries.every(query => query.index > customerLock.index)).toBe(true)
+
+    // The PGlite adapter forwards Drizzle's transaction statements to the spy.
+    const boundaries = indexed.filter(query =>
+      /^\s*(?:begin|start\s+transaction|commit|rollback|end)\b/i.test(query.text),
+    )
+    const lastExposure = Math.max(...exposureQueries.map(query => query.index))
+    const begin = boundaries.filter(query => query.index < customerLock.index).at(-1)
+    const finish = boundaries.find(query => query.index > customerLock.index)
+    expect(begin?.text).toMatch(/^\s*(?:begin|start\s+transaction)\b/i)
+    expect(finish?.text).toMatch(/^\s*commit\b/i)
+    expect(finish?.index).toBeGreaterThan(lastExposure)
+  } finally {
+    await f.pg.close()
+  }
+})
+
 it('Summary access: fresh actor, membership, live grant, nonempty scope, malformed ids and 503 fail closed', async () => {
   const f = await policyFixture()
   try {

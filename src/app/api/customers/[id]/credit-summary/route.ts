@@ -80,6 +80,8 @@ export async function GET(
         .from(tenants).where(eq(tenants.id, tenantId))
       const currency = tenant?.currency || DEFAULT_CURRENCY_CODE
 
+      // Hold the same customer row that invoice writers lock FOR NO KEY UPDATE.
+      // Otherwise a conversion can commit between the order hold and debt reads.
       const [customer] = await db.select({
         creditLimit: customers.creditLimit,
         blockStatus: customers.blockStatus,
@@ -90,6 +92,7 @@ export async function GET(
           eq(customers.id, id),
           isNull(customers.archivedAt),
         ))
+        .for('share')
       if (!customer) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
 
       const exposure = await companyExposure(db, { tenantId, customerId: id, currency })
