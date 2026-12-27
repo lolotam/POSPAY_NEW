@@ -234,14 +234,14 @@ export default function SupportPage() {
               <p className="text-sm mt-1">{t('support.faq.emptyHint')}</p>
             </div>
           ) : (
-            <div className="account-ledger-list">
+            <div className="account-ledger-list overflow-clip rounded-b-pp-lg">
               {filteredFAQs.map((faq, index) => (
                 <div key={index}>
                   <Button
                     onClick={() => setExpandedFAQ(expandedFAQ === index ? null : index)}
                     aria-expanded={expandedFAQ === index}
                     data-variant="ghost"
-                    className="flex h-auto w-full min-h-[44px] items-center justify-between gap-3 px-4 py-2 text-start whitespace-normal sm:px-5"
+                    className="flex h-auto w-full min-h-[44px] items-center justify-between gap-3 px-4 py-2 text-start whitespace-normal focus-visible:-outline-offset-2 sm:px-5"
                   >
                     <span className="font-medium text-pp-fg">{faq.question}</span>
                     <div className={`w-8 h-8 rounded flex items-center justify-center flex-shrink-0 transition-colors ${

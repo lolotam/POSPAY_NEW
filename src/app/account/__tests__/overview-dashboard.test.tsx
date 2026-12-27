@@ -117,20 +117,32 @@ function installFetch(options: {
   companies?: CompanyFixture[]
   wallet?: { balance: number; currency: string }
   plan?: { priceYearly: string; currency: string; fileStorageCapBytes: number }
+  afterDelete?: CompanyFixture[]
   deleteOutcome?: DeleteOutcome
+  deleteResponse?: Promise<Response>
+  transferToken?: string | null
 } = {}) {
-  const { companies, wallet = { balance: 125.5, currency: 'KWD' }, plan, deleteOutcome } = options
+  let deleted = false
+  const { companies, wallet = { balance: 125.5, currency: 'KWD' }, plan, deleteOutcome, deleteResponse, transferToken } = options
   const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
     async (input, init) => {
       const url = String(input)
       if (url === '/api/account/companies' && init?.method === 'DELETE') {
-        if (deleteOutcome?.ok) return jsonResponse({ success: true })
+        if (deleteResponse) return deleteResponse
+        if (deleteOutcome?.ok) {
+          deleted = true
+          return jsonResponse({ success: true })
+        }
         return jsonResponse(deleteOutcome?.body ?? { error: 'Failed to delete site' }, false, 403)
+      }
+      if (url === '/api/account-auth/transfer' && init?.method === 'POST') {
+        if (transferToken === null) return jsonResponse({}, false, 503)
+        return jsonResponse({ transferToken: transferToken ?? 'unused' })
       }
       if (url === '/api/account/companies') {
         return companies === undefined
           ? jsonResponse({}, false, 500)
-          : jsonResponse(companies)
+          : jsonResponse(deleted ? options.afterDelete ?? companies : companies)
       }
       if (url === '/api/account/wallet') return jsonResponse(wallet)
       if (url === '/api/plan') {
@@ -211,6 +223,7 @@ describe('Account overview dashboard', () => {
 
   afterEach(() => {
     global.fetch = originalFetch
+    jest.restoreAllMocks()
   })
 
   beforeEach(() => {
@@ -372,6 +385,187 @@ describe('Account overview dashboard', () => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
       expect(mockToastSuccess).not.toHaveBeenCalled()
       expect(deleteCallCount(fetchMock)).toBe(1)
+    })
+  })
+
+  describe('the delete dialog guardrails', () => {
+    it('keeps the dialog open while the delete request is pending', async () => {
+      const user = userEvent.setup()
+      let resolveDelete!: (response: Response) => void
+      const held = new Promise<Response>((resolve) => {
+        resolveDelete = resolve
+      })
+      installFetch({ companies: [ALPHA], deleteResponse: held })
+      renderWithIntl(<AccountOverview />)
+
+      const menu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(menu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText(PASSWORD_LABEL), 'correct horse')
+      await user.click(within(dialog).getByRole('button', { name: nameRe(DELETE_SITE) }))
+
+      // While the request is in flight no dismissal path may close the dialog.
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+      resolveDelete(jsonResponse({ success: true }))
+      await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Site deleted successfully'))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('starts with the password field focused and stays open on an outside press', async () => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA] })
+      renderWithIntl(<AccountOverview />)
+
+      const menu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(menu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      const dialog = await screen.findByRole('dialog')
+
+      await waitFor(() => expect(within(dialog).getByLabelText(PASSWORD_LABEL)).toHaveFocus())
+
+      await user.click(document.body)
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+
+    it.each(['Escape', 'Cancel'])('returns focus to the site menu after %s while idle', async (action) => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA] })
+      renderWithIntl(<AccountOverview />)
+
+      const menu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(menu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      const dialog = await screen.findByRole('dialog')
+      if (action === 'Escape') await user.keyboard('{Escape}')
+      else await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(siteMenuTrigger('Alpha Market')).toHaveFocus())
+    })
+
+    it('keeps the site deletable again after a failed password check', async () => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA], deleteOutcome: { ok: false, body: { error: 'Incorrect password' } } })
+      renderWithIntl(<AccountOverview />)
+
+      const menu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(menu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText(PASSWORD_LABEL), 'wrong horse')
+      await user.click(within(dialog).getByRole('button', { name: nameRe(DELETE_SITE) }))
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Incorrect password'))
+
+      const retryMock = installFetch({ companies: [ALPHA], deleteOutcome: { ok: true } })
+      const retry = within(screen.getByRole('dialog'))
+      await user.clear(retry.getByLabelText(PASSWORD_LABEL))
+      await user.type(retry.getByLabelText(PASSWORD_LABEL), 'correct horse')
+      await user.click(retry.getByRole('button', { name: nameRe(DELETE_SITE) }))
+      await waitFor(() => expect(deleteCallCount(retryMock)).toBe(1))
+      await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Site deleted successfully'))
+    })
+
+    it('lands the focus on the stable account main after the last site is deleted', async () => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA], deleteOutcome: { ok: true }, afterDelete: [] })
+      renderWithIntl(
+        <main id="account-main" tabIndex={-1}>
+          <AccountOverview />
+        </main>,
+      )
+
+      const menu = await openMenuFromKeyboard(user, 'Alpha Market')
+      await user.click(within(menu).getByRole('menuitem', { name: nameRe(DELETE_SITE) }))
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText(PASSWORD_LABEL), 'correct horse')
+      await user.click(within(dialog).getByRole('button', { name: nameRe(DELETE_SITE) }))
+
+      // The refetch comes back empty, so the onboarding view replaces the list.
+      expect(await screen.findByRole('heading', { name: 'Welcome, Waleed!' })).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+    })
+  })
+
+  describe('opening a site', () => {
+    const TRANSFER_TOKEN = 'token-123'
+    const originalDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN
+
+    beforeEach(() => {
+      delete process.env.NEXT_PUBLIC_BASE_DOMAIN
+    })
+
+    afterEach(() => {
+      if (originalDomain === undefined) delete process.env.NEXT_PUBLIC_BASE_DOMAIN
+      else process.env.NEXT_PUBLIC_BASE_DOMAIN = originalDomain
+    })
+
+    function fakeTab(): { location: { href: string } } {
+      return { location: { href: '' } }
+    }
+
+    it('requests a transfer token for the site slug and follows the safe local link', async () => {
+      const user = userEvent.setup()
+      const fetchMock = installFetch({ companies: [ALPHA], transferToken: TRANSFER_TOKEN })
+      const tab = fakeTab()
+      jest.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+      renderWithIntl(<AccountOverview />)
+
+      await user.click(await screen.findByRole('button', { name: nameRe(OPEN_DASHBOARD) }))
+
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith('/api/account-auth/transfer', expect.objectContaining({ method: 'POST' })),
+      )
+      const [, request] = fetchMock.mock.calls.find(([url]) => String(url) === '/api/account-auth/transfer') ?? []
+      expect(JSON.parse(String(request?.body))).toEqual({ tenantSlug: 'alpha-market' })
+      await waitFor(() => expect(tab.location.href).toBe(`/c/alpha-market/login#transfer=${TRANSFER_TOKEN}`))
+    })
+
+    it('falls back to the direct site link without a token when the transfer fails', async () => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA], transferToken: null })
+      const tab = fakeTab()
+      jest.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+      renderWithIntl(<AccountOverview />)
+
+      await user.click(await screen.findByRole('button', { name: nameRe(OPEN_DASHBOARD) }))
+
+      await waitFor(() => expect(tab.location.href).toBe('/c/alpha-market/dashboard'))
+      expect(mockToastSuccess).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the FAQ accordion', () => {
+    const PLAN_COST_QUESTION = 'What does the plan cost?'
+    const PLAN_COST_ANSWER =
+      'There is one yearly plan. Its price and your file storage limit are shown on the subscription page of each company.'
+
+    it('expands an answer and collapses it again', async () => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA] })
+      renderWithIntl(<AccountOverview />)
+
+      const trigger = await screen.findByRole('button', { name: PLAN_COST_QUESTION })
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      await user.click(trigger)
+      expect(screen.getByText(PLAN_COST_ANSWER)).toBeInTheDocument()
+      expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      await user.click(trigger)
+      expect(screen.queryByText(PLAN_COST_ANSWER)).not.toBeInTheDocument()
+    })
+
+    it('answers in Arabic when the locale is Arabic', async () => {
+      const user = userEvent.setup()
+      installFetch({ companies: [ALPHA] })
+      renderWithIntl(<AccountOverview />, { locale: 'ar' })
+
+      const trigger = await screen.findByRole('button', { name: 'كم تكلفة الخطة؟' })
+      await user.click(trigger)
+      expect(
+        screen.getByText('توجد خطة سنوية واحدة. يظهر سعرها وحد مساحة تخزين الملفات في صفحة الاشتراك الخاصة بكل شركة.'),
+      ).toBeInTheDocument()
     })
   })
 

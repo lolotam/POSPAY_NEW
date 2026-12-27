@@ -164,7 +164,7 @@ export default function MessagesPage() {
                 <Link
                   key={conv.id}
                   href={`/account/messages/${conv.id}`}
-                  className={`account-ledger-row block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pp-ring ${
+                  className={`account-card-link account-ledger-row block first:rounded-t-pp-lg last:rounded-b-pp-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pp-ring ${
                     conv.unreadByAccount ? 'bg-pp-info-soft' : ''
                   }`}
                 >

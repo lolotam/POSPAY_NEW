@@ -534,10 +534,10 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
           <div className="px-4 py-3 sm:px-5">
             <h4 className="text-pp-sm font-medium text-pp-fg-soft">{t('usage.largestFiles')}</h4>
           </div>
-          <div className="max-h-[320px] overflow-y-auto">
-            <table className="w-full table-fixed text-pp-xs sm:text-pp-sm">
-              <thead>
-                <tr className="sticky top-0 border-b border-pp-border bg-pp-surface text-pp-fg-muted">
+          <div className="max-h-[320px] overflow-auto">
+            <table className="w-full table-fixed text-pp-xs sm:text-pp-sm [&_td]:whitespace-normal [&_th]:whitespace-normal">
+              <thead className="sticky top-0 z-10 bg-pp-surface">
+                <tr className="border-b border-pp-border text-pp-fg-muted">
                   <th className="w-[34%] px-2 py-2 text-start font-medium wrap-anywhere sm:px-4">{t('usage.table.file')}</th>
                   <th className="w-[20%] px-2 py-2 text-start font-medium wrap-anywhere">{t('usage.table.type')}</th>
                   <th className="w-[20%] px-2 py-2 text-end font-medium wrap-anywhere">{t('usage.table.size')}</th>
@@ -549,7 +549,7 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
                   const FIcon = fileIcon(f.fileType)
                   return (
                     <tr key={f.id} className="border-b border-pp-border hover:bg-pp-surface-2">
-                      <td className="px-2 py-2 sm:px-4">
+                      <td className="px-2 py-2 wrap-anywhere sm:px-4">
                         <div className="flex min-w-0 items-center gap-2">
                           <FIcon className="hidden size-3.5 shrink-0 text-pp-fg-muted sm:block" />
                           <span className="min-w-0 text-pp-fg-soft wrap-anywhere" title={f.fileName}>

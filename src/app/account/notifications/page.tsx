@@ -3,7 +3,6 @@
 import { useState, useCallback } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import Link from 'next/link'
-import { button, touchTarget } from '@/components/attendance/presentation'
 import { Badge } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
 import { useRealtimeData } from '@/hooks'
@@ -52,6 +51,8 @@ const notificationColors: Record<string, string> = {
   team: 'bg-pp-info-soft text-pp-info',
   security: 'bg-pp-danger-soft text-pp-danger',
 }
+
+const notificationButtonSize = 'h-auto min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-[36px]'
 
 export default function NotificationsPage() {
   const t = useTranslations('account')
@@ -180,13 +181,13 @@ export default function NotificationsPage() {
               onClick={markAllAsRead}
               data-variant="secondary"
               pendingAnnouncement=""
-              className={button}
+              className={notificationButtonSize}
             >
               <CheckCheck className="w-4 h-4" />
               {t('notifications.list.markAllAsRead')}
             </Button>
           )}
-          <Button className={button} data-variant="ghost">
+          <Button className={notificationButtonSize} data-variant="ghost">
             <Settings className="w-4 h-4" />
             {t('header.settings')}
           </Button>
@@ -199,7 +200,7 @@ export default function NotificationsPage() {
           onClick={() => setFilter('all')}
           aria-pressed={filter === 'all'}
           data-variant={filter === 'all' ? 'primary' : 'secondary'}
-          className={button}
+          className={notificationButtonSize}
         >
           {t('notifications.list.filters.all')}
         </Button>
@@ -207,7 +208,7 @@ export default function NotificationsPage() {
           onClick={() => setFilter('unread')}
           aria-pressed={filter === 'unread'}
           data-variant={filter === 'unread' ? 'primary' : 'secondary'}
-          className={button}
+          className={notificationButtonSize}
         >
           {t('notifications.list.filters.unread')} {unreadCount > 0 && `(${unreadCount})`}
         </Button>
@@ -243,7 +244,7 @@ export default function NotificationsPage() {
               return (
                 <div
                   key={notification.id}
-                  className={`account-ledger-row flex items-start gap-3 ${!notification.isRead ? 'bg-pp-info-soft' : ''}`}
+                  className={`account-ledger-row flex items-start gap-3 last:rounded-b-pp-lg ${!notification.isRead ? 'bg-pp-info-soft' : ''}`}
                 >
                   <div className={`account-icon-box ${colors}`}>
                     <Icon className="size-5" />
@@ -255,7 +256,7 @@ export default function NotificationsPage() {
                           <p className={`min-w-0 wrap-anywhere ${!notification.isRead ? 'font-semibold text-pp-fg' : 'font-medium text-pp-fg-soft'}`}>
                             {notification.type === 'salon_leave_decision' && notification.link &&
                               /^\/c\/[a-z0-9-]+\/leave$/i.test(notification.link)
-                              ? <Link className={touchTarget + ' inline-flex items-center underline'} href={notification.link}>
+                              ? <Link className={`inline-flex items-center underline ${notificationButtonSize}`} href={notification.link}>
                                 {notification.title}
                               </Link> : notification.title}
                           </p>
@@ -273,7 +274,7 @@ export default function NotificationsPage() {
                               onClick={() => markAsRead(notification.id)}
                               data-variant="ghost"
                               pendingAnnouncement=""
-                              className={touchTarget + ' h-auto w-auto p-2'}
+                              className={`${notificationButtonSize} w-auto p-2`}
                               title={t('notifications.list.markAsReadTitle')}
                               aria-label={t('notifications.list.markAsReadTitle')}
                             >
@@ -284,7 +285,7 @@ export default function NotificationsPage() {
                             onClick={() => deleteNotification(notification.id)}
                             data-variant="ghost"
                             pendingAnnouncement=""
-                            className={touchTarget + ' h-auto w-auto p-2 text-pp-danger hover:bg-pp-danger-soft'}
+                            className={`${notificationButtonSize} w-auto p-2 text-pp-danger hover:bg-pp-danger-soft`}
                             title={tCommon('delete')}
                             aria-label={tCommon('delete')}
                           >

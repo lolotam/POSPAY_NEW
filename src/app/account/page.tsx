@@ -1,7 +1,7 @@
 'use client'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks'
 import { useSession } from 'next-auth/react'
@@ -245,7 +245,7 @@ function CompanyRow({
   }
 
   return (
-    <li className="account-ledger-row grid min-w-0 items-center gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,.7fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+    <li className="account-ledger-row grid min-w-0 items-center gap-x-4 gap-y-3 last:rounded-b-pp-lg sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,.7fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* Header */}
       <div className="flex min-w-0 items-center gap-3">
         <div className="account-icon-box overflow-hidden text-lg">
@@ -509,7 +509,8 @@ export default function AccountDashboard() {
   })
   const [deletePassword, setDeletePassword] = useState('')
   const [deleting, setDeleting] = useState(false)
-  const deleteTriggerId = useRef('')
+  const deleteFocusTargetId = useRef('')
+  const deleteInFlight = useRef(false)
 
   const fetchData = useCallback(async () => {
     setError(null)
@@ -613,14 +614,24 @@ export default function AccountDashboard() {
   // Real-time updates via WebSocket
   useRealtimeData(fetchData, { entityType: ['account-site', 'account-wallet'] })
 
+  useEffect(() => {
+    // A realtime update can remove the last site before the dialog closes.
+    if (!deleteModal.open && deleteModal.company && (loading || error || companies.length === 0) && deleteFocusTargetId.current === 'account-main') {
+      document.getElementById('account-main')?.focus()
+      deleteFocusTargetId.current = ''
+    }
+  }, [deleteModal.open, deleteModal.company, loading, error, companies.length])
+
   const closeDeleteModal = () => {
-    setDeleteModal({ open: false, company: null })
+    // Keep the focused control mounted until the dialog returns focus.
+    setDeleteModal((modal) => ({ ...modal, open: false }))
     setDeletePassword('')
   }
 
   const handleDelete = async () => {
-    if (!deleteModal.company || !deletePassword) return
+    if (!deleteModal.open || !deleteModal.company || !deletePassword || deleteInFlight.current) return
 
+    deleteInFlight.current = true
     setDeleting(true)
 
     try {
@@ -645,6 +656,7 @@ export default function AccountDashboard() {
 
       if (res.ok) {
         toast.success(t('common.toast.siteDeleted'))
+        deleteFocusTargetId.current = 'account-main'
         closeDeleteModal()
 
         fetchData()
@@ -656,6 +668,7 @@ export default function AccountDashboard() {
       console.error('Failed to delete:', err)
       toast.error(t('common.toast.networkError'))
     } finally {
+      deleteInFlight.current = false
       setDeleting(false)
     }
   }
@@ -806,7 +819,7 @@ export default function AccountDashboard() {
                 key={company.id}
                 company={company}
                 onDelete={(site) => {
-                  deleteTriggerId.current = `overview-site-menu-${site.id}`
+                  deleteFocusTargetId.current = `overview-site-menu-${site.id}`
                   setDeleteModal({ open: true, company: site })
                 }}
               />
@@ -883,7 +896,7 @@ export default function AccountDashboard() {
       {/* FAQ Section */}
       <Card className="p-0">
         <h2 className="account-card-header text-pp-lg font-semibold">{t('overview.faqTitle')}</h2>
-        <Accordion className="account-overview-faq w-full max-w-none">
+        <Accordion className="account-overview-faq w-full max-w-none overflow-clip rounded-b-pp-lg">
           {faqs.map((faq) => <FAQItem key={faq.id} faq={faq} />)}
         </Accordion>
       </Card>
@@ -893,17 +906,24 @@ export default function AccountDashboard() {
         open={deleteModal.open}
         onOpenChange={(open, details) => {
           if (open) return
-          if (details.reason === 'outside-press') {
+          if (deleteInFlight.current || details.reason === 'outside-press') {
             details.cancel()
             return
           }
           closeDeleteModal()
         }}
+        onOpenChangeComplete={(open) => {
+          if (open) return
+          if (deleteFocusTargetId.current === 'account-main') {
+            document.getElementById('account-main')?.focus()
+          }
+          setDeleteModal({ open: false, company: null })
+        }}
       >
         <DialogBackdrop className="bg-[color:var(--pp-overlay)]" />
         <DialogContent
           initialFocus="#overview-delete-password"
-          finalFocus={() => document.getElementById(deleteTriggerId.current) ?? document.getElementById('overview-create-site')}
+          finalFocus={() => document.getElementById(deleteFocusTargetId.current) ?? document.getElementById('overview-create-site')}
           className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-pp-xl border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-pp-lg sm:p-6"
         >
           {deleteModal.company && (
@@ -920,6 +940,7 @@ export default function AccountDashboard() {
                   render={<Button type="button" />}
                   aria-label={tCommon('close')}
                   data-variant="ghost"
+                  disabled={deleting}
                   className="h-auto w-auto min-h-[44px] min-w-[44px] shrink-0 p-2 xl:min-h-[36px] xl:min-w-[36px]"
                 >
                   <X className="size-5" aria-hidden="true" />
@@ -963,6 +984,7 @@ export default function AccountDashboard() {
                 <DialogClose
                   render={<Button type="button" />}
                   data-variant="secondary"
+                  disabled={deleting}
                   className="h-auto min-h-[44px] flex-1 xl:min-h-[36px]"
                 >
                   {tCommon('cancel')}
@@ -973,6 +995,7 @@ export default function AccountDashboard() {
                   pendingAnnouncement=""
                   onClick={handleDelete}
                   disabled={!deletePassword || deleting}
+                  focusableWhenDisabled={deleting || !deleteModal.open}
                   className="h-auto min-h-[44px] flex-1 xl:min-h-[36px]"
                 >
                   {deleting ? (
