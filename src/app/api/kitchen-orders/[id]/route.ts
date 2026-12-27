@@ -40,6 +40,7 @@ export async function GET(request:NextRequest,{params}:Context) {
       const scope=scopeOf(session)
       const filter={branchId:query.data.branchId,stationId:query.data.stationId}
       const [ticket]=await kitchenTickets(db,session.user.tenantId,scope,resource.data.id,false,false,filter)
+      const scopedPortion = ticket?.routingVersion === 1 && query.data.stationId ? ticket.portions[0] : undefined
       let documents = {}
       if(ticket && ticket.branchId){
         const [parent]=await db.select({branchId:restaurantOrders.branchId,branchTimeZone:branches.timezone}).from(restaurantOrders)
@@ -50,7 +51,27 @@ export async function GET(request:NextRequest,{params}:Context) {
         if (branch) {
           const rows = await recordedWithdrawals(db,session.user.tenantId,ticket.restaurantOrderId,branch.id)
           const itemIds = new Set(((ticket.printItems ?? ticket.items) as Array<{id:string}>).map(item=>item.id))
-          documents = {branchTimeZone:parent.branchTimeZone,outputMode:branch.outputMode, withdrawals:rows.filter(row=>row.kitchenOrderId===ticket.id && itemIds.has(row.kitchenOrderItemId))}
+          documents = {
+            branchTimeZone: parent.branchTimeZone,
+            outputMode: branch.outputMode,
+            withdrawals: rows.filter(row => row.kitchenOrderId === ticket.id && itemIds.has(row.kitchenOrderItemId) &&
+              (!scopedPortion || row.stationPortionId === scopedPortion.id)),
+          }
+        }
+        if (scopedPortion) {
+          const effectiveUpdatedAt = scopedPortion.updatedAt.getTime() > ticket.updatedAt.getTime()
+            ? scopedPortion.updatedAt
+            : ticket.updatedAt
+          documents = {
+            ...documents,
+            stationPortionId: scopedPortion.id,
+            stationId: scopedPortion.stationId,
+            stationName: scopedPortion.stationName,
+            stationNameAr: scopedPortion.stationNameAr,
+            printedAt: scopedPortion.printedAt,
+            printOrigin: scopedPortion.printOrigin,
+            updatedAt: effectiveUpdatedAt,
+          }
         }
       }
       return ticket ? NextResponse.json({...ticket,...documents},{headers:{'X-Kitchen-Scope':kitchenReadScope(session.user.tenantId,session.user.id,scope,filter)}}) : NextResponse.json({error:'Ticket not found'},{status:404})

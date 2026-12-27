@@ -81,8 +81,10 @@ html[data-theme="pospay"].dark:has(.account-executive) {
   }
 
   .account-executive a[data-slot="button"],
+  .account-executive a.account-card-link,
   html:has(.account-executive) a[data-slot="menu-item"],
   .account-executive a[data-slot="button"]:is(:hover, :focus-visible),
+  .account-executive a.account-card-link:is(:hover, :focus-visible),
   html:has(.account-executive) a[data-slot="menu-item"]:is(:hover, :focus-visible) {
     text-decoration-line: none;
   }
@@ -171,6 +173,16 @@ html[data-theme="pospay"].dark:has(.account-executive) {
 
   .account-ledger-list > * + * {
     border-top: 1px solid var(--pp-border);
+  }
+
+  .account-overview-faq[data-slot="accordion"] {
+    inline-size: 100%;
+    max-inline-size: none;
+    border-block-start: 0;
+  }
+
+  .account-overview-faq > [data-slot="accordion-item"]:last-child {
+    border-block-end: 0;
   }
 
   .account-ledger-row {

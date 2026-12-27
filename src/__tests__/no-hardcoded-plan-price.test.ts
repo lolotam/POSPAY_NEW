@@ -41,6 +41,10 @@ const ALLOWED_PRICE_ASSIGNMENT_PATHS = new Set([
   'src/lib/db/test-support/accepted-delivery.ts',
   'src/lib/db/test-support/offline-draft.ts',
   'src/lib/db/test-support/restaurant-delivery-fixture.ts',
+  // Test-only delivery platform fixture helper shared by the 023 delivery platform suites (burgerPrice / friesPrice)
+  'src/lib/db/test-support/delivery-platform-fixture.ts',
+  // Delivery platform HTTP status map (PLATFORM_PRICE_OVERRIDE_FORBIDDEN: 403)
+  'src/lib/validation/schemas/delivery-platforms.ts',
   // New line-item row initializers (unitPrice: 0)
   'src/app/(dashboard)/purchase-orders/[id]/page.tsx',
   'src/app/(dashboard)/purchases/[id]/page.tsx',

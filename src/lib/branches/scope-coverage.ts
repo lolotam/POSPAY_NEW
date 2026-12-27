@@ -68,6 +68,11 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'restaurantCustomerDisplayReadiness',
   'restaurantCustomerCollections',
   'restaurantCustomerCollectionItems',
+  // Station 5.8 (023): the terms of a delivery platform and its financial
+  // statements belong to a branch. The platform itself belongs to the tenant.
+  'restaurantDeliveryPlatformBranches',
+  'restaurantPlatformFinancials',
+  'restaurantPlatformFinancialLines',
   'posOfflineCreditAllocations',
   'posOfflineCreditDecisions',
   'posOfflineDevices',
@@ -126,6 +131,10 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'posOfflineActionEvents',
   'posOfflineReviews',
   'posOfflineActions',
+  // Station 5.8 (023): the three branch tables of the delivery platforms.
+  'restaurantDeliveryPlatformBranches',
+  'restaurantPlatformFinancials',
+  'restaurantPlatformFinancialLines',
   'sales',
   'salonCommissionEntries',
   'stockTransfers',

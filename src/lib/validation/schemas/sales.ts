@@ -12,6 +12,17 @@ import {
   DELIVERY_SCHEDULING_REFUSAL_CODE,
   findScheduledServiceInput,
 } from '@/lib/pos/delivery/scheduling'
+// Station 5.8 (023 T011): the explicit platform collection and platform refund
+// of a sale. Their readers are pure, so this schema stays usable where it was.
+import {
+  isExactPlatformAmountText,
+  platformCollectionInputSchema,
+  platformRefundInputSchema,
+  platformReturnDispositionSchema,
+  type DeliveryPlatformRefusalCode,
+  type PlatformRefundInput,
+  type PlatformReturnDisposition,
+} from './delivery-platforms'
 // Station 6.1 (018 T087): the pure readers of the unit evidence of a sale.
 // They reach no database, no session and no server module, so this schema
 // stays usable where the cart itself is.
@@ -348,6 +359,339 @@ function refuseUomSale(
   message: string,
 ): void {
   ctx.issues.push({ code: 'custom', path, message, params: { code }, input: undefined })
+}
+
+// ==================== SALES: platform collection and refund (station 5.8, 023 T011) ====================
+
+/**
+ * A sale request that is a platform collection or a platform refund. The two
+ * are explicit: a request that sends neither is an ordinary sale and keeps the
+ * path it always had.
+ *
+ * `refundAmount` of a refund is required, and is the exact text the client
+ * sent. The retail schema reads the same key as a number, and the money of a
+ * platform is never a number a float rounded.
+ */
+type PlatformSaleRequest =
+  | { kind: 'collection' }
+  | { kind: 'refund'; refund: PlatformRefundInput; dispositions: PlatformReturnDisposition[]; refundAmount: string }
+
+/** The keys a client sends to choose the platform, its rate or its clearing account itself. The server saves them. */
+const PLATFORM_SERVER_OWNED_SALE_KEYS = [
+  'platformId', 'deliveryPlatformId', 'platformReference', 'externalReference', 'platformName', 'platformNameSnapshot',
+  'platformOrigin', 'origin', 'platformCommissionBps', 'platformCommissionPercent', 'commissionBps',
+  'commissionPercent', 'estimatedCommission', 'platformPolicyRevision', 'platformCurrency',
+  'platformClearingAccountId', 'clearingAccountId',
+] as const
+
+/** The keys that name a part of a split bill. */
+const PLATFORM_SPLIT_SALE_KEYS = ['restaurantBillPartId', 'allocationDigest', 'intentDigest'] as const
+
+/**
+ * The keys that pay a sale the ordinary way. A platform invoice is paid by the
+ * platform: it is never tendered, and nothing of it is put on the account of a
+ * customer, so the amount paid and the overpayment are refused as well.
+ */
+const PLATFORM_TENDER_SALE_KEYS = [
+  'paymentMethod', 'payments', 'cashTendered', 'change', 'attemptKey', 'customerId',
+  'giftCardId', 'heldSaleId', 'workOrderId', 'amountPaid', 'addOverpaymentToCredit',
+] as const
+
+/** The charges of a restaurant order that the restaurant bills itself. A platform order carries none of them. */
+const PLATFORM_CHARGE_SALE_KEYS = ['tipAmount', 'additionalTipAmount', 'deliveryFee', 'serviceAmount'] as const
+
+/** The keys that refund a sale the ordinary way. A platform invoice is refunded by the platform. */
+const PLATFORM_REFUND_METHOD_SALE_KEYS = ['refundMethod', 'refundTenders', 'paymentMethod', 'payments', 'giftCardId'] as const
+
+/** The keys that only a refund sends. A platform collection is not a refund and never sends them. */
+const PLATFORM_REFUND_ONLY_SALE_KEYS = ['refundMethod', 'refundTenders', 'refundAmount'] as const
+
+/**
+ * The keys that pay or settle an ordinary sale the way a platform never does.
+ * A platform refund names no customer, pays and puts nothing on an account,
+ * hands over no cash, and is no command of a tender, a held sale or a work order.
+ */
+const PLATFORM_REFUND_TENDER_SALE_KEYS = [
+  'customerId', 'amountPaid', 'addOverpaymentToCredit', 'cashTendered', 'change', 'attemptKey', 'heldSaleId', 'workOrderId',
+] as const
+
+/** The totals of a collection. The client sends them as exact decimal text. */
+const PLATFORM_COLLECTION_AMOUNT_KEYS = ['subtotal', 'discount', 'tax', 'total'] as const
+
+/** The revision of the order a platform collection settles, the way the restaurant evidence of a sale reads it. */
+const platformExpectedUpdatedAtInput = z.string().datetime()
+
+/** True when the record sends the key with a value: an omitted key and an explicit null are not sent. */
+function isSentKey(record: Record<string, unknown>, key: string): boolean {
+  return record[key] !== undefined && record[key] !== null
+}
+
+/** An explicit zero amount: the number zero, or the exact decimal text of a zero. */
+const ZERO_AMOUNT_TEXT = /^0(?:\.0{1,3})?$/
+
+/** True when the key sends no amount: it is absent or null, or it is an explicit zero. */
+function isAllowedZeroAmount(value: unknown): boolean {
+  return value === undefined || value === null || value === 0
+    || (typeof value === 'string' && ZERO_AMOUNT_TEXT.test(value.trim()))
+}
+
+/**
+ * True when the record sends the key with anything other than an explicit zero
+ * amount (station 5.8, review round 5). Only a zero says that nothing is put
+ * on the account of a customer and that no charge is added. Every other value
+ * is refused here, whatever its type: the retail schema coerces the key to a
+ * number, and would read a boolean as 1 and a list as the number it holds.
+ */
+function sendsPositiveAmount(record: Record<string, unknown>, key: string): boolean {
+  return !isAllowedZeroAmount(record[key])
+}
+
+/** Refuses a platform collection or a platform refund the way the unit evidence refuses a sale. */
+function refusePlatformSale(
+  ctx: UomSaleIssueContext,
+  path: (string | number)[],
+  code: DeliveryPlatformRefusalCode,
+  message: string,
+): void {
+  ctx.issues.push({ code: 'custom', path, message, params: { code }, input: undefined })
+}
+
+/** Keeps the issues a schema of the station wrote, under the path of the field it read. */
+function forwardPlatformIssues<T>(
+  ctx: UomSaleIssueContext,
+  path: (string | number)[],
+  parsed: z.ZodSafeParseResult<T>,
+): void {
+  if (parsed.success) return
+  for (const issue of parsed.error.issues) {
+    ctx.issues.push({ ...issue, path: [...path, ...issue.path], input: undefined })
+  }
+}
+
+/**
+ * The key of a request that makes it a split: a key of a part of a split bill
+ * at its root, or `cartItems` when one of its lines names its part or its
+ * share. The answer is undefined when the request sends none of them.
+ */
+function splitKeyOf(request: Record<string, unknown>): string | undefined {
+  const rootKey = PLATFORM_SPLIT_SALE_KEYS.find((key) => isSentKey(request, key))
+  if (rootKey) return rootKey
+  const splitLine = Array.isArray(request.cartItems) && request.cartItems.some((line) => {
+    const record = saleRecord(line)
+    return record !== null && (isSentKey(record, 'restaurantBillPartLineId') || isSentKey(record, 'quantityShare'))
+  })
+  return splitLine ? 'cartItems' : undefined
+}
+
+/**
+ * Reads the platform collection or the platform refund of a sale request.
+ *
+ * The answer is null for a request that sends neither, and `refused` when the
+ * request was refused: the issue is already written. Each rule writes one
+ * issue, the first one it meets, and the reader stops there.
+ */
+function readPlatformSaleRequest(
+  request: Record<string, unknown>,
+  ctx: UomSaleIssueContext,
+): PlatformSaleRequest | 'refused' | null {
+  // A command is the key itself, whatever its value (review round 4): an
+  // explicit null and an empty string are commands too. They are refused by
+  // the reader of the command, never read as an absent command that would make
+  // the request an ordinary sale.
+  const collection = hasOwnKey(request, 'platformCollection') && request.platformCollection !== undefined
+  const refund = hasOwnKey(request, 'platformRefund') && request.platformRefund !== undefined
+  if (!collection && !refund) return null
+  if (collection && refund) {
+    refusePlatformSale(ctx, ['platformRefund'], 'PLATFORM_PAYMENT_INELIGIBLE',
+      'A sale is a platform collection or a platform refund, never both')
+    return 'refused'
+  }
+  return collection ? readPlatformCollection(request, ctx) : readPlatformRefund(request, ctx)
+}
+
+/**
+ * Reads the platform collection of a restaurant order: the confirmation of the
+ * cashier, the order it settles at the revision the cashier read, and nothing a
+ * platform invoice never carries. The amounts are read again as exact decimal
+ * text: the retail schema reads a number, and the evidence of a platform is
+ * never a number a float rounded.
+ */
+function readPlatformCollection(
+  request: Record<string, unknown>,
+  ctx: UomSaleIssueContext,
+): PlatformSaleRequest | 'refused' {
+  const confirmation = platformCollectionInputSchema.safeParse(request.platformCollection)
+  if (!confirmation.success) {
+    forwardPlatformIssues(ctx, ['platformCollection'], confirmation)
+    return 'refused'
+  }
+  // A collection pays an order the platform brought. It is not a return.
+  if (request.isReturn !== undefined && request.isReturn !== null && request.isReturn !== false) {
+    refusePlatformSale(ctx, ['isReturn'], 'PLATFORM_PAYMENT_INELIGIBLE', 'A platform collection is not a return')
+    return 'refused'
+  }
+  if (isSentKey(request, 'returnAgainst')) {
+    refusePlatformSale(ctx, ['returnAgainst'], 'PLATFORM_PAYMENT_INELIGIBLE', 'A platform collection is not a return')
+    return 'refused'
+  }
+  if (!isValidUuid(request.restaurantOrderId)) {
+    refusePlatformSale(ctx, ['restaurantOrderId'], 'PLATFORM_PAYMENT_INELIGIBLE',
+      'A platform collection settles a restaurant order of a platform')
+    return 'refused'
+  }
+  // The order a collection settles is a delivery the platform brought, and no
+  // other type of order (station 5.8, review round 2).
+  if (request.orderType !== 'delivery') {
+    refusePlatformSale(ctx, ['orderType'], 'PLATFORM_INELIGIBLE',
+      'A platform collection settles a delivery order of a platform')
+    return 'refused'
+  }
+  // The collection settles the order at the revision the cashier read. The
+  // revision is required, the way the restaurant evidence of a sale requires it.
+  if (!platformExpectedUpdatedAtInput.safeParse(request.expectedUpdatedAt).success) {
+    refusePlatformSale(ctx, ['expectedUpdatedAt'], 'PLATFORM_PAYMENT_INELIGIBLE',
+      'A platform collection names the revision of the order it settles')
+    return 'refused'
+  }
+  const splitKey = splitKeyOf(request)
+  if (splitKey) {
+    refusePlatformSale(ctx, [splitKey], 'PLATFORM_SPLIT_NOT_ALLOWED', 'A platform invoice is never split')
+    return 'refused'
+  }
+  const tenderKey = PLATFORM_TENDER_SALE_KEYS.find((key) => isSentKey(request, key))
+    ?? (sendsPositiveAmount(request, 'creditAmount') ? 'creditAmount' : undefined)
+    ?? (sendsPositiveAmount(request, 'loyaltyPointsRedeemed') ? 'loyaltyPointsRedeemed' : undefined)
+  if (tenderKey) {
+    refusePlatformSale(ctx, [tenderKey], 'PLATFORM_TENDER_NOT_ALLOWED',
+      'A platform invoice is paid by the platform, never with a tender of the restaurant')
+    return 'refused'
+  }
+  // A collection is not a refund: the keys that say how a refund is paid have no place on it.
+  const refundKey = PLATFORM_REFUND_ONLY_SALE_KEYS.find((key) => isSentKey(request, key))
+  if (refundKey) {
+    refusePlatformSale(ctx, [refundKey], 'PLATFORM_PAYMENT_INELIGIBLE', 'A platform collection is not a refund')
+    return 'refused'
+  }
+  const chargeKey = PLATFORM_CHARGE_SALE_KEYS.find((key) => sendsPositiveAmount(request, key))
+  if (chargeKey) {
+    refusePlatformSale(ctx, [chargeKey], 'PLATFORM_CHARGE_NOT_ALLOWED',
+      'A platform order carries no tip, delivery fee or service charge of the restaurant')
+    return 'refused'
+  }
+  const ownedKey = PLATFORM_SERVER_OWNED_SALE_KEYS.find((key) => isSentKey(request, key))
+  if (ownedKey) {
+    refusePlatformSale(ctx, [ownedKey], 'PLATFORM_INELIGIBLE',
+      'The platform, its rate and its clearing account are saved by the server')
+    return 'refused'
+  }
+  const amountKey = PLATFORM_COLLECTION_AMOUNT_KEYS.find((key) =>
+    request[key] !== undefined && !isExactPlatformAmountText(request[key]))
+  if (amountKey) {
+    refusePlatformSale(ctx, [amountKey], 'PLATFORM_AMOUNT_INVALID',
+      'The amounts of a platform collection are exact decimal text')
+    return 'refused'
+  }
+  return { kind: 'collection' }
+}
+
+/**
+ * Reads the platform refund of a platform invoice: the confirmation and the
+ * reason, the original invoice, and where the units of every returned line go.
+ * The disposition is read once here and travels on its line, and so does the
+ * refund amount, as the exact text the client sent.
+ */
+function readPlatformRefund(
+  request: Record<string, unknown>,
+  ctx: UomSaleIssueContext,
+): PlatformSaleRequest | 'refused' {
+  // The confirmation is read first (review round 5), the way a collection
+  // reads it: a command that is not a confirmation answers with the code of
+  // the confirmation, before a rule that reads another key of the request.
+  const confirmation = platformRefundInputSchema.safeParse(request.platformRefund)
+  if (!confirmation.success) {
+    forwardPlatformIssues(ctx, ['platformRefund'], confirmation)
+    return 'refused'
+  }
+  if (request.isReturn !== true) {
+    refusePlatformSale(ctx, ['isReturn'], 'PLATFORM_PAYMENT_INELIGIBLE', 'A platform refund is a return of a platform invoice')
+    return 'refused'
+  }
+  if (!isValidUuid(request.returnAgainst)) {
+    refusePlatformSale(ctx, ['returnAgainst'], 'PLATFORM_PAYMENT_INELIGIBLE',
+      'A platform refund names the platform invoice it returns')
+    return 'refused'
+  }
+  // A platform invoice is never split, so neither is its refund. The rule is
+  // read here, with the code of the station, before the split of the ordinary
+  // path is read.
+  const splitKey = splitKeyOf(request)
+  if (splitKey) {
+    refusePlatformSale(ctx, [splitKey], 'PLATFORM_SPLIT_NOT_ALLOWED', 'A platform invoice is never split')
+    return 'refused'
+  }
+  const methodKey = PLATFORM_REFUND_METHOD_SALE_KEYS.find((key) => isSentKey(request, key))
+    ?? (sendsPositiveAmount(request, 'creditAmount') ? 'creditAmount' : undefined)
+    ?? (sendsPositiveAmount(request, 'loyaltyPointsRedeemed') ? 'loyaltyPointsRedeemed' : undefined)
+  if (methodKey) {
+    refusePlatformSale(ctx, [methodKey], 'PLATFORM_REFUND_METHOD_NOT_ALLOWED',
+      'A platform invoice is refunded by the platform, never with a tender of the restaurant')
+    return 'refused'
+  }
+  // Nothing of the way an ordinary sale is paid or settled travels with a
+  // platform refund (station 5.8, review round 2).
+  const tenderKey = PLATFORM_REFUND_TENDER_SALE_KEYS.find((key) => isSentKey(request, key))
+  if (tenderKey) {
+    refusePlatformSale(ctx, [tenderKey], 'PLATFORM_TENDER_NOT_ALLOWED',
+      'A platform invoice is refunded by the platform, never with a tender of the restaurant')
+    return 'refused'
+  }
+  // The charges the restaurant bills itself have no place on a platform refund.
+  const chargeKey = PLATFORM_CHARGE_SALE_KEYS.find((key) => sendsPositiveAmount(request, key))
+  if (chargeKey) {
+    refusePlatformSale(ctx, [chargeKey], 'PLATFORM_CHARGE_NOT_ALLOWED',
+      'A platform refund carries no tip, delivery fee or service charge of the restaurant')
+    return 'refused'
+  }
+  if (!Array.isArray(request.cartItems)) {
+    refusePlatformSale(ctx, ['cartItems'], 'PLATFORM_DISPOSITION_REQUIRED',
+      'A platform refund names the returned lines and where their units go')
+    return 'refused'
+  }
+  const dispositions: PlatformReturnDisposition[] = []
+  for (const [index, line] of request.cartItems.entries()) {
+    const record = saleRecord(line)
+    if (!record || !isValidUuid(record.originalSaleItemId)) {
+      refusePlatformSale(ctx, ['cartItems', index, 'originalSaleItemId'], 'PLATFORM_DISPOSITION_REQUIRED',
+        'Every returned line names the line of the original invoice it returns')
+      return 'refused'
+    }
+    const disposition = platformReturnDispositionSchema.safeParse(record.disposition)
+    if (!disposition.success) {
+      forwardPlatformIssues(ctx, ['cartItems', index, 'disposition'], disposition)
+      return 'refused'
+    }
+    dispositions.push(disposition.data)
+  }
+  // The refund amount is required, and is kept as the exact text the client
+  // sent (review round 4). The retail schema reads the same key as a number;
+  // the money of a platform refund is never a number a float rounded.
+  if (!isExactPlatformAmountText(request.refundAmount)) {
+    refusePlatformSale(ctx, ['refundAmount'], 'PLATFORM_AMOUNT_INVALID', 'The refund amount is exact decimal text')
+    return 'refused'
+  }
+  const refundAmount: string = request.refundAmount
+  const ownedKey = PLATFORM_SERVER_OWNED_SALE_KEYS.find((key) => isSentKey(request, key))
+  if (ownedKey) {
+    refusePlatformSale(ctx, [ownedKey], 'PLATFORM_INELIGIBLE',
+      'The platform, its rate and its clearing account are saved by the server')
+    return 'refused'
+  }
+  return {
+    kind: 'refund',
+    refund: confirmation.data,
+    dispositions,
+    refundAmount,
+  }
 }
 
 /** True when the reader accepts the value it is given. */
@@ -716,13 +1060,30 @@ const v1GenericSaleSchema = genericSaleSchema.safeExtend({
   cartItems: z.array(saleCartItemSchema.extend({ quantity: z.coerce.number() })).min(1, 'Cart cannot be empty').max(200, 'Maximum 200 items'),
 })
 
-export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
+/**
+ * Reads the request of POST /api/sales: its unit evidence, the retail schema,
+ * the restaurant evidence, and the platform collection or the platform refund
+ * it sends. It is the body of `createPlatformAwareSaleSchema`, and the body the
+ * live `createSaleSchema` delegates to, so a request that sends no platform
+ * command is read by one code only.
+ *
+ * Every refusal writes its issues into `ctx`: the schema that delegates to
+ * this reader loses none of them.
+ */
+function readSaleRequest(raw:unknown,ctx:UomSaleIssueContext){
   const scheduled=findScheduledServiceInput(raw)
   if(scheduled){
     ctx.issues.push({code:'custom',path:scheduled.path,message:DELIVERY_SCHEDULING_MESSAGE,
       params:{code:DELIVERY_SCHEDULING_REFUSAL_CODE},input:undefined})
     return z.NEVER
   }
+  // Station 5.8 (023 T011): a platform collection or a platform refund is read
+  // from the original keys before anything else. It is refused here, with the
+  // code of the station, or it is carried into the result at the end. A
+  // request that sends neither keeps the path it always had.
+  const platformRecord=saleRecord(raw)
+  const platformRequest=platformRecord ? readPlatformSaleRequest(platformRecord,ctx) : null
+  if(platformRequest==='refused') return z.NEVER
   if(raw && typeof raw==='object' && ('restaurantBillPartId' in raw || 'allocationDigest' in raw ||
     ('cartItems' in raw && Array.isArray(raw.cartItems) && raw.cartItems.some(line=>line && typeof line==='object' && 'restaurantBillPartLineId' in line)))){
     const part=restaurantEvidence.required({restaurantBillPartId:true,allocationDigest:true}).safeParse(raw)
@@ -778,7 +1139,11 @@ export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
     return z.NEVER
   }
   let restaurant: z.infer<typeof restaurantEvidence> | undefined
-  if (raw && typeof raw==='object' && 'expectedUpdatedAt' in raw && sale.data.restaurantOrderId && !sale.data.isReturn) {
+  // The evidence is read when the request carries the revision of its order,
+  // and always for a platform collection: its revision is required, so its
+  // evidence is read in full.
+  if (raw && typeof raw==='object' && ('expectedUpdatedAt' in raw || platformRequest?.kind==='collection')
+    && sale.data.restaurantOrderId && !sale.data.isReturn) {
     const parsed=restaurantEvidence.safeParse(raw)
     if(!parsed.success) {
       for (const issue of parsed.error.issues) ctx.issues.push({...issue,input:undefined})
@@ -787,7 +1152,127 @@ export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
     restaurant=parsed.data
   }
   const { attemptKey, ...legacySale } = sale.data
-  return {...legacySale, ...(!restaurant?.restaurantBillPartId && attemptKey && {attemptKey}), ...(restaurant && {restaurant}), ...(uom && { uom })}
+  const saleRequest={...legacySale, ...(!restaurant?.restaurantBillPartId && attemptKey && {attemptKey}), ...(restaurant && {restaurant}), ...(uom && { uom })}
+  // Station 5.8 (023 T011): the platform request travels with the sale. The
+  // confirmation is the explicit one, and the disposition of a returned line,
+  // read once above, travels on its line. The refund amount travels as the
+  // exact text the client sent, at the root and on the refund: the number the
+  // retail schema coerced the same key to is left out (review round 4).
+  if(platformRequest?.kind==='collection') return {...saleRequest, platformCollection:{confirmed:true as const}}
+  if(platformRequest?.kind==='refund') {
+    const { refundAmount: _coercedRefundAmount, ...restSaleRequest } = saleRequest
+    return {
+      ...restSaleRequest,
+      refundAmount: platformRequest.refundAmount,
+      platformRefund: { ...platformRequest.refund, refundAmount: platformRequest.refundAmount },
+      cartItems: sale.data.cartItems.map((line, index) => ({ ...line, disposition: platformRequest.dispositions[index] })),
+    }
+  }
+  return saleRequest
+}
+
+/**
+ * The key `validateBody` reads on a schema: a function that refuses the raw
+ * body of a request, or answers null.
+ *
+ * The body is read before anything is stripped, so an explicit null and an
+ * empty string are refused with the code of the station and are never removed
+ * as empty values on the way to the schema, where the request would be read as
+ * an ordinary sale.
+ *
+ * The symbol is well known on purpose: this module reaches the client bundle,
+ * and the guard of `validateBody` lives in a server module, so the two name the
+ * key the same way instead of sharing an import.
+ */
+const RAW_BODY_GUARD: unique symbol = Symbol.for('pospay.validation.checkRaw')
+
+/** The refusal a live schema of the station writes for a raw body. */
+type RawBodyRefusal = { status: number; code: DeliveryPlatformRefusalCode; error: string }
+type RawBodyGuard = (body: unknown) => RawBodyRefusal | null
+
+/**
+ * Gives a guarded schema its raw-body guard. The schema itself is returned,
+ * with the type it had.
+ */
+function withRawBodyGuard<S extends z.ZodTypeAny>(schema: S, guard: RawBodyGuard): S {
+  Object.assign(schema, { [RAW_BODY_GUARD]: guard })
+  return schema
+}
+
+/**
+ * The schema of POST /api/sales with the platform collection and the platform
+ * refund of station 5.8. The route reads it when it settles and refunds
+ * platform invoices itself (the slices after the first). A request that sends
+ * no platform command is read exactly as the live schema reads it.
+ *
+ * Its raw-body guard (review round 4) reads the body before anything is
+ * stripped, as the guard of the live schema below does. A platform command that
+ * is not an object is refused there with the code of its confirmation: an
+ * explicit null, an empty string, a boolean or a number is a command too, and
+ * is never removed on the way to the schema, where the request would be read as
+ * an ordinary sale. Two commands in one request are refused as such. A command
+ * that is an object passes to the reader above, which confirms it or refuses
+ * it. A direct `safeParse` is refused by that reader with the same codes.
+ */
+export const createPlatformAwareSaleSchema = withRawBodyGuard(z.unknown().transform(readSaleRequest), (raw) => {
+  const record = saleRecord(raw)
+  if (!record) return null
+  const hasCol = hasOwnKey(record, 'platformCollection') && record.platformCollection !== undefined
+  const hasRef = hasOwnKey(record, 'platformRefund') && record.platformRefund !== undefined
+  if (hasCol && hasRef) {
+    return { status: 400, code: 'PLATFORM_PAYMENT_INELIGIBLE',
+      error: 'A sale is a platform collection or a platform refund, never both' }
+  }
+  if (hasCol && !saleRecord(record.platformCollection)) {
+    return { status: 400, code: 'PLATFORM_COLLECTION_CONFIRMATION_REQUIRED',
+      error: 'Confirm that the delivery platform collected payment for this order' }
+  }
+  if (hasRef && !saleRecord(record.platformRefund)) {
+    return { status: 400, code: 'PLATFORM_REFUND_CONFIRMATION_REQUIRED',
+      error: 'Confirm that the delivery platform refunded this invoice' }
+  }
+  return null
+})
+
+/**
+ * The schema POST /api/sales reads. It fails closed on the platform commands of
+ * station 5.8 until the route settles and refunds platform invoices itself: a
+ * request that sends a platform collection or a platform refund is refused
+ * with the code of the station before anything is read, so the route can never
+ * settle or refund one the way it answers an ordinary sale paid with cash. A
+ * request that sends neither is delegated to the reader of
+ * `createPlatformAwareSaleSchema`, so it keeps the path it always had.
+ *
+ * A command is refused whatever its value: an explicit null and an empty
+ * string are commands too, where the preprocessing of a route would remove
+ * them. A direct `safeParse`, the one the offline replay makes, reads the
+ * refusal here.
+ */
+const createSaleClosedSchema = z.unknown().transform((raw,ctx)=>{
+  const record=saleRecord(raw)
+  const platformKey=record?(hasOwnKey(record,'platformCollection')?'platformCollection'
+    :hasOwnKey(record,'platformRefund')?'platformRefund':undefined):undefined
+  if(platformKey){
+    refusePlatformSale(ctx,[platformKey],'PLATFORM_PAYMENT_INELIGIBLE',
+      'Delivery platform settlement is not enabled on this endpoint yet')
+    return z.NEVER
+  }
+  return readSaleRequest(raw,ctx)
+})
+
+/**
+ * The schema POST /api/sales reads: the closed schema above, with its raw-body
+ * guard (station 5.8, review round 2). `validateBody` reads the guard before
+ * the preprocessing of the route touches the body, so a request that carries
+ * `platformCollection` or `platformRefund`, even as an explicit null or an
+ * empty string, never reaches the schema as an ordinary sale.
+ */
+export const createSaleSchema = withRawBodyGuard(createSaleClosedSchema, (raw) => {
+  if (saleRecord(raw) && (hasOwnKey(raw, 'platformCollection') || hasOwnKey(raw, 'platformRefund'))) {
+    return { status: 400, code: 'PLATFORM_PAYMENT_INELIGIBLE',
+      error: 'Delivery platform settlement and refunds are not enabled on this endpoint yet' }
+  }
+  return null
 })
 
 export const salesByStaffQuerySchema = z.object({

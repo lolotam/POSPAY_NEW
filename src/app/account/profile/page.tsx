@@ -296,8 +296,8 @@ export default function ProfilePage() {
     return (
       <div className="max-w-2xl space-y-8">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('profile.title')}</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('profile.loadingSubtitle')}</p>
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('profile.title')}</h1>
+          <p className="mt-1 text-pp-sm text-pp-fg-muted">{t('profile.loadingSubtitle')}</p>
         </div>
         <PageSkeleton layout="form" />
       </div>
@@ -305,27 +305,27 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="max-w-2xl space-y-8">
+    <div className="max-w-3xl space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('profile.title')}</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">
+        <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('profile.title')}</h1>
+        <p className="mt-1 text-pp-sm text-pp-fg-muted">
           {t('profile.subtitle')}
         </p>
       </div>
 
       {/* Avatar Section */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-900/30 rounded-md flex items-center justify-center">
-            <Camera className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface text-pp-fg shadow-pp-xs">
+        <div className="account-card-header justify-start">
+          <div className="account-icon-box account-icon-box-accent">
+            <Camera className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('profile.picture.title')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('profile.picture.subtitle')}</p>
+            <h2 className="text-pp-lg font-semibold">{t('profile.picture.title')}</h2>
+            <p className="text-pp-sm text-pp-fg-muted">{t('profile.picture.subtitle')}</p>
           </div>
         </div>
-        <div className="p-6">
+        <div className="p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
             {/* Avatar preview */}
             <div className="relative">
@@ -334,11 +334,11 @@ export default function ProfilePage() {
                 <img
                   src={profile.avatarUrl}
                   alt={profile.fullName}
-                  className="w-24 h-24 rounded-full object-cover border-2 border-gray-200 dark:border-gray-700"
+                  className="size-20 rounded-full border border-pp-border object-cover"
                 />
               ) : (
-                <div className="w-24 h-24 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center border-2 border-gray-200 dark:border-gray-700">
-                  <span className="text-2xl font-semibold text-gray-400">{userInitials}</span>
+                <div className="flex size-20 items-center justify-center rounded-full border border-pp-border bg-pp-surface-2">
+                  <span className="text-pp-2xl font-semibold text-pp-fg-muted">{userInitials}</span>
                 </div>
               )}
               {uploadingAvatar && (
@@ -360,7 +360,8 @@ export default function ProfilePage() {
               <Button
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={uploadingAvatar}
-                className="inline-flex h-auto items-center justify-center gap-2 border-0 px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded hover:bg-gray-800 dark:hover:bg-gray-300 transition-colors text-sm font-medium disabled:opacity-50 w-full sm:w-auto min-h-[44px] xl:min-h-0"
+                data-variant="secondary"
+                className="h-auto w-full min-h-[44px] sm:w-auto xl:min-h-[36px]"
               >
                 <Camera className="w-4 h-4" />
                 {profile?.avatarUrl ? t('profile.picture.changePhoto') : t('profile.picture.uploadPhoto')}
@@ -369,72 +370,73 @@ export default function ProfilePage() {
                 <Button
                   onClick={handleRemoveAvatar}
                   disabled={uploadingAvatar}
-                  className="inline-flex h-auto items-center justify-center gap-2 border border-red-200 dark:border-red-800 px-4 py-2 text-red-600 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors text-sm font-medium disabled:opacity-50 w-full sm:w-auto min-h-[44px] xl:min-h-0"
+                  data-variant="ghost"
+                  className="h-auto w-full min-h-[44px] text-pp-danger hover:bg-pp-danger-soft sm:w-auto xl:min-h-[36px]"
                 >
                   <Trash2 className="w-4 h-4" />
                   {tUi('badge.remove')}
                 </Button>
               )}
-              <p className="text-xs text-gray-400 mt-1">{t('profile.picture.hint')}</p>
+              <p className="mt-1 text-pp-xs text-pp-fg-muted">{t('profile.picture.hint')}</p>
             </div>
           </div>
         </div>
       </div>
 
       {/* Profile Information */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
-            <User className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface text-pp-fg shadow-pp-xs">
+        <div className="account-card-header justify-start">
+          <div className="account-icon-box">
+            <User className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('common.profileInformation')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('profile.information.subtitle')}</p>
+            <h2 className="text-pp-lg font-semibold">{t('common.profileInformation')}</h2>
+            <p className="text-pp-sm text-pp-fg-muted">{t('profile.information.subtitle')}</p>
           </div>
         </div>
-        <div className="p-6 space-y-5">
+        <div className="space-y-4 p-4 sm:p-5">
           <div>
-            <Label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label htmlFor="email" className="mb-2 block text-pp-sm font-medium">
               {t('common.emailAddress')}
             </Label>
             <div className="relative">
-              <Mail className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Mail className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
               <Input
                 id="email"
                 value={profile?.email || ''}
                 disabled
                 dir="ltr"
-                className="w-full h-auto ps-12 pe-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed disabled:opacity-100"
+                className="account-input ps-10 disabled:opacity-100"
               />
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+            <p className="mt-2 text-pp-xs text-pp-fg-muted">
               {t('common.emailCannotBeChanged')}
             </p>
           </div>
 
           <div>
-            <Label htmlFor="fullName" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label htmlFor="fullName" className="mb-2 block text-pp-sm font-medium">
               {t('common.fullName')}
             </Label>
             <div className="relative">
-              <User className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <User className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
               <Input
                 id="fullName"
                 value={formData.fullName}
                 onChange={(e) => setFormData((prev) => ({ ...prev, fullName: e.target.value }))}
                 autoComplete="name"
-                className="w-full h-auto ps-12 pe-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:ring-2 focus:ring-gray-900 focus:border-gray-900 transition-all dark:placeholder-gray-400"
+                className="account-input ps-10"
                 placeholder={t('profile.information.fullNamePlaceholder')}
               />
             </div>
           </div>
 
           <div>
-            <Label htmlFor="phone" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label htmlFor="phone" className="mb-2 block text-pp-sm font-medium">
               {t('common.phoneNumber')}
             </Label>
             <div className="relative">
-              <Phone className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Phone className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
               <Input
                 id="phone"
                 value={formData.phone}
@@ -442,7 +444,7 @@ export default function ProfilePage() {
                 placeholder="+1 234 567 8900"
                 autoComplete="tel"
                 dir="ltr"
-                className="w-full h-auto ps-12 pe-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:ring-2 focus:ring-gray-900 focus:border-gray-900 transition-all dark:placeholder-gray-400"
+                className="account-input ps-10"
               />
             </div>
           </div>
@@ -452,7 +454,8 @@ export default function ProfilePage() {
               onClick={handleSaveProfile}
               disabled={saving}
               pendingAnnouncement=""
-              className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-300 transition-colors font-medium disabled:opacity-50 min-h-[44px] xl:min-h-0"
+              data-variant="primary"
+              className="h-auto min-h-[44px] xl:min-h-[36px]"
             >
               {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -466,30 +469,30 @@ export default function ProfilePage() {
       </div>
 
       {/* Change Password */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-amber-100 dark:bg-amber-900/30 rounded-md flex items-center justify-center">
-            <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface text-pp-fg shadow-pp-xs">
+        <div className="account-card-header justify-start">
+          <div className="account-icon-box">
+            <Lock className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('profile.password.title')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('profile.password.subtitle')}</p>
+            <h2 className="text-pp-lg font-semibold">{t('profile.password.title')}</h2>
+            <p className="text-pp-sm text-pp-fg-muted">{t('profile.password.subtitle')}</p>
           </div>
         </div>
-        <div className="p-6 space-y-5">
+        <div className="space-y-4 p-4 sm:p-5">
           {passwordError && (
-            <div className="p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 rounded-md text-sm flex items-center gap-2">
-              <Shield className="w-4 h-4" />
+            <div className="flex items-center gap-2 rounded-pp-md bg-pp-danger-soft p-3 text-pp-sm text-pp-danger">
+              <Shield className="size-4 shrink-0" />
               {passwordError}
             </div>
           )}
 
           <div>
-            <Label htmlFor="currentPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label htmlFor="currentPassword" className="mb-2 block text-pp-sm font-medium">
               {t('common.currentPassword')}
             </Label>
             <div className="relative">
-              <Lock className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Lock className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
               <Input
                 id="currentPassword"
                 type={showPasswords.current ? 'text' : 'password'}
@@ -499,14 +502,15 @@ export default function ProfilePage() {
                 }
                 autoComplete="current-password"
                 dir="ltr"
-                className="w-full h-auto ps-12 pe-12 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:ring-2 focus:ring-gray-900 focus:border-gray-900 transition-all dark:placeholder-gray-400"
+                className="account-input ps-10 pe-12"
                 placeholder={t('profile.password.currentPlaceholder')}
               />
               <Button
                 type="button"
                 onClick={() => setShowPasswords((prev) => ({ ...prev, current: !prev.current }))}
                 aria-label={showPasswords.current ? t('common.hidePassword') : t('common.showPassword')}
-                className="absolute end-4 top-1/2 -translate-y-1/2 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 border-0 bg-transparent p-0 text-gray-400 shadow-none hover:bg-transparent hover:text-gray-600 dark:hover:text-gray-300"
+                data-variant="ghost"
+                className="absolute end-0 top-1/2 h-auto w-auto min-h-[44px] min-w-[44px] -translate-y-1/2 p-0 text-pp-fg-muted xl:min-h-[38px]"
               >
                 {showPasswords.current ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
               </Button>
@@ -514,11 +518,11 @@ export default function ProfilePage() {
           </div>
 
           <div>
-            <Label htmlFor="newPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label htmlFor="newPassword" className="mb-2 block text-pp-sm font-medium">
               {t('common.newPassword')}
             </Label>
             <div className="relative">
-              <Lock className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Lock className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
               <Input
                 id="newPassword"
                 type={showPasswords.new ? 'text' : 'password'}
@@ -528,29 +532,30 @@ export default function ProfilePage() {
                 }
                 autoComplete="new-password"
                 dir="ltr"
-                className="w-full h-auto ps-12 pe-12 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:ring-2 focus:ring-gray-900 focus:border-gray-900 transition-all dark:placeholder-gray-400"
+                className="account-input ps-10 pe-12"
                 placeholder={t('profile.password.newPlaceholder')}
               />
               <Button
                 type="button"
                 onClick={() => setShowPasswords((prev) => ({ ...prev, new: !prev.new }))}
                 aria-label={showPasswords.new ? t('common.hidePassword') : t('common.showPassword')}
-                className="absolute end-4 top-1/2 -translate-y-1/2 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 border-0 bg-transparent p-0 text-gray-400 shadow-none hover:bg-transparent hover:text-gray-600 dark:hover:text-gray-300"
+                data-variant="ghost"
+                className="absolute end-0 top-1/2 h-auto w-auto min-h-[44px] min-w-[44px] -translate-y-1/2 p-0 text-pp-fg-muted xl:min-h-[38px]"
               >
                 {showPasswords.new ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
               </Button>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+            <p className="mt-2 text-pp-xs text-pp-fg-muted">
               {t('profile.password.minimumHint')}
             </p>
           </div>
 
           <div>
-            <Label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label htmlFor="confirmPassword" className="mb-2 block text-pp-sm font-medium">
               {t('common.confirmNewPassword')}
             </Label>
             <div className="relative">
-              <Lock className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Lock className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
               <Input
                 id="confirmPassword"
                 type={showPasswords.confirm ? 'text' : 'password'}
@@ -560,14 +565,15 @@ export default function ProfilePage() {
                 }
                 autoComplete="new-password"
                 dir="ltr"
-                className="w-full h-auto ps-12 pe-12 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:ring-2 focus:ring-gray-900 focus:border-gray-900 transition-all dark:placeholder-gray-400"
+                className="account-input ps-10 pe-12"
                 placeholder={t('profile.password.confirmPlaceholder')}
               />
               <Button
                 type="button"
                 onClick={() => setShowPasswords((prev) => ({ ...prev, confirm: !prev.confirm }))}
                 aria-label={showPasswords.confirm ? t('common.hidePassword') : t('common.showPassword')}
-                className="absolute end-4 top-1/2 -translate-y-1/2 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 border-0 bg-transparent p-0 text-gray-400 shadow-none hover:bg-transparent hover:text-gray-600 dark:hover:text-gray-300"
+                data-variant="ghost"
+                className="absolute end-0 top-1/2 h-auto w-auto min-h-[44px] min-w-[44px] -translate-y-1/2 p-0 text-pp-fg-muted xl:min-h-[38px]"
               >
                 {showPasswords.confirm ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
               </Button>
@@ -584,7 +590,8 @@ export default function ProfilePage() {
                 !passwordData.confirmPassword
               }
               pendingAnnouncement=""
-              className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-300 transition-colors font-medium disabled:opacity-50 min-h-[44px] xl:min-h-0"
+              data-variant="secondary"
+              className="h-auto min-h-[44px] xl:min-h-[36px]"
             >
               {savingPassword ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -598,33 +605,33 @@ export default function ProfilePage() {
       </div>
 
       {/* Account Info */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center">
-            <Shield className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface text-pp-fg shadow-pp-xs">
+        <div className="account-card-header justify-start">
+          <div className="account-icon-box">
+            <Shield className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('profile.account.title')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('profile.account.subtitle')}</p>
+            <h2 className="text-pp-lg font-semibold">{t('profile.account.title')}</h2>
+            <p className="text-pp-sm text-pp-fg-muted">{t('profile.account.subtitle')}</p>
           </div>
         </div>
-        <div className="p-6">
-          <div className="grid gap-4">
-            <div className="flex items-center justify-between py-3 border-b border-gray-100 dark:border-gray-700">
+        <div>
+          <div className="account-ledger-list">
+            <div className="account-ledger-row flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <Shield className="w-5 h-5 text-gray-400" />
-                <span className="text-gray-600 dark:text-gray-400">{t('profile.account.id')}</span>
+                <Shield className="size-4 text-pp-fg-muted" />
+                <span className="text-pp-fg-muted">{t('profile.account.id')}</span>
               </div>
-              <span className="font-mono text-sm text-gray-900 dark:text-white bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">
+              <span className="min-w-0 rounded-pp-sm bg-pp-surface-2 px-2 py-1 font-mono text-pp-xs wrap-anywhere">
                 <bdi dir="ltr">{profile?.id?.slice(0, 8)}...</bdi>
               </span>
             </div>
-            <div className="flex items-center justify-between py-3 border-b border-gray-100 dark:border-gray-700">
+            <div className="account-ledger-row flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <Calendar className="w-5 h-5 text-gray-400" />
-                <span className="text-gray-600 dark:text-gray-400">{t('profile.account.memberSince')}</span>
+                <Calendar className="size-4 text-pp-fg-muted" />
+                <span className="text-pp-fg-muted">{t('profile.account.memberSince')}</span>
               </div>
-              <span className="text-gray-900 dark:text-white font-medium">
+              <span className="font-medium account-ledger-num">
                 <bdi dir="ltr">
                   {profile?.createdAt
                     ? new Date(profile.createdAt).toLocaleDateString(intlLocaleOf(locale), {
@@ -636,18 +643,18 @@ export default function ProfilePage() {
                 </bdi>
               </span>
             </div>
-            <div className="flex items-center justify-between py-3">
+            <div className="account-ledger-row flex flex-wrap items-center justify-between gap-2 rounded-b-pp-lg">
               <div className="flex items-center gap-3">
-                <Mail className="w-5 h-5 text-gray-400" />
-                <span className="text-gray-600 dark:text-gray-400">{t('profile.account.emailVerified')}</span>
+                <Mail className="size-4 text-pp-fg-muted" />
+                <span className="text-pp-fg-muted">{t('profile.account.emailVerified')}</span>
               </div>
               {profile?.emailVerified ? (
-                <span className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-sm font-medium rounded-full">
+                <span className="inline-flex items-center gap-1 rounded-full bg-pp-success-soft px-2 py-1 text-pp-xs font-medium text-pp-success">
                   <Check className="w-4 h-4" />
                   {t('profile.account.verified')}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium rounded-full">
+                <span className="inline-flex items-center gap-1 rounded-full bg-pp-warning-soft px-2 py-1 text-pp-xs font-medium text-pp-warning">
                   {t('profile.account.pending')}
                 </span>
               )}

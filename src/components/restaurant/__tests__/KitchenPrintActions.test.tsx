@@ -7,7 +7,7 @@ jest.mock('@/lib/print/browser-document',()=>({printPrepared:jest.fn()}))
 const props={branchId:'a',mode:'cashier' as const,screen:'cashier' as const,batch:{id:'id',batchNo:1}}
 test('one pending request, no output after a mode change',async()=>{
   const old=global.fetch
-  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({id:'id',branchId:'a',outputMode:{kitchen:'kds'}})})
+  global.fetch=jest.fn().mockResolvedValue({ok:true,headers:new Headers(),json:async()=>({id:'id',branchId:'a',outputMode:{kitchen:'kds'}})})
   try {
     const {rerender}=renderWithIntl(<KitchenPrintActions {...props}/>)
     const button=screen.getByRole('button')
@@ -25,7 +25,7 @@ test('refreshed ticket uses the selected cashier roll and never prints on mount'
   const old=global.fetch
   const source={id:'id',branchId:'a',outputMode:{kitchen:'cashier'},orderType:'delivery',orderNo:'ORD1',
     status:'ready',createdAt:'2026-12-12T09:00:00Z',printItems:[{itemName:'Soup',remainingQuantity:1,voidedQuantity:0}]}
-  global.fetch=jest.fn().mockImplementation(async url=>({ok:true,json:async()=>url.includes('settings')?{receipt:{paperSize:'thermal_80mm'}}:url.endsWith('/print')?{copy:false}:source}))
+  global.fetch=jest.fn().mockImplementation(async url=>({ok:true,headers:new Headers(),json:async()=>url.includes('settings')?{receipt:{paperSize:'thermal_80mm'}}:url.endsWith('/print')?{copy:false}:source}))
   jest.mocked(printPrepared).mockResolvedValue(true)
   try{
     renderWithIntl(<KitchenPrintActions {...props} cashierPaper="58mm"/>)
@@ -39,7 +39,7 @@ test('refreshed ticket uses the selected cashier roll and never prints on mount'
 test('the kitchen PC can keep a selected record after the board removes a card',async()=>{
   const {KitchenHistory}=await import('../KitchenPrintActions')
   const old=global.fetch
-  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({id:'record',branchId:'a',
+  global.fetch=jest.fn().mockResolvedValue({ok:true,headers:new Headers(),json:async()=>({id:'record',branchId:'a',
     outputMode:{kitchen:'kitchen_pc'},printItems:[{}],withdrawals:[{id:'abcd',quantity:1,itemName:'Soup'}]})})
   try{
     renderWithIntl(<KitchenHistory branchId="a" records={[{id:'record',orderNo:'ORD-9',batchNo:2}]}/>)
@@ -57,7 +57,7 @@ test('manual reload uses server COPY, branch time and 80mm on settings failure',
   const source={id,branchId,branchTimeZone:'Asia/Tokyo',outputMode:{kitchen:'cashier'},orderType:'delivery',orderNo:'ORD1',
     status:'ready',createdAt:'2026-12-12T09:00:00Z',printItems:[{itemName:'Soup',remainingQuantity:1,voidedQuantity:0}]}
   global.fetch=jest.fn().mockImplementation(async url=>({
-    ok:!url.includes('settings'),json:async()=>url.endsWith('/print')?{copy:claims++>0}:source}))
+    ok:!url.includes('settings'),headers:new Headers(),json:async()=>url.endsWith('/print')?{copy:claims++>0}:source}))
   jest.mocked(printPrepared).mockClear().mockResolvedValue(true)
   try{
     for(const count of [1,2]){
@@ -91,7 +91,7 @@ test('manual printing with automation off and no baseline records the batch and 
   const old=global.fetch
   const source={id,branchId,batchNo:1,outputMode:{kitchen:'cashier'},orderType:'delivery',orderNo:'ORD1',
     status:'ready',createdAt:'2026-12-12T09:00:00Z',printItems:[{itemName:'Soup',remainingQuantity:1,voidedQuantity:0}]}
-  global.fetch=jest.fn().mockImplementation(async url=>({ok:true,json:async()=>url.endsWith('/print')?{copy:false}:source}))
+  global.fetch=jest.fn().mockImplementation(async url=>({ok:true,headers:new Headers(),json:async()=>url.endsWith('/print')?{copy:false}:source}))
   jest.mocked(printPrepared).mockClear().mockResolvedValue(true)
   try{
     renderWithIntl(<CompanyContextProvider value={{tenantId,tenantName:'Test',tenantSlug:'test',role:'owner',
@@ -109,7 +109,7 @@ test('missing company context cannot certify an original',async()=>{
   const old=global.fetch
   const source={id:'id',branchId:'a',outputMode:{kitchen:'cashier'},orderType:'delivery',orderNo:'ORD1',
     status:'ready',createdAt:'2026-12-12T09:00:00Z',printItems:[{itemName:'Soup',remainingQuantity:1,voidedQuantity:0}]}
-  global.fetch=jest.fn().mockImplementation(async url=>({ok:true,json:async()=>url.endsWith('/print')?{copy:false}:source}))
+  global.fetch=jest.fn().mockImplementation(async url=>({ok:true,headers:new Headers(),json:async()=>url.endsWith('/print')?{copy:false}:source}))
   jest.mocked(printPrepared).mockClear().mockResolvedValue(true)
   try{
     renderWithIntl(<KitchenPrintActions {...props}/>)
@@ -127,7 +127,7 @@ test.each([17,null])('history and action labels expose only public numbers for b
   const {KitchenHistory}=await import('../KitchenPrintActions')
   const old=global.fetch
   const record={id:batchId,orderNo:'ORD-42',batchNo}
-  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({...record,branchId:'a',outputMode:{kitchen:'kitchen_pc'},
+  global.fetch=jest.fn().mockResolvedValue({ok:true,headers:new Headers(),json:async()=>({...record,branchId:'a',outputMode:{kitchen:'kitchen_pc'},
     printItems:[{}],withdrawals:[{id:noticeId,quantity:1,itemName:'Soup'}]})})
   try{
     renderWithIntl(<KitchenHistory branchId="a" records={[record]}/>)
@@ -149,7 +149,7 @@ test.each(['RO-000042','ro-٠٠٠٠٤٢','ro-۰۰۰۰۴۲'])('finds departed bat
   const {KitchenHistory}=await import('../KitchenPrintActions')
   const old=global.fetch
   const order={orderNo:'RO-000042',branchId:'a',kitchenOrders:[{id:batchId,batchNo:17}]}
-  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({data:[order,
+  global.fetch=jest.fn().mockResolvedValue({ok:true,headers:new Headers(),json:async()=>({data:[order,
     {...order,branchId:'b',kitchenOrders:[{id:noticeId,batchNo:99}]}]})})
   try{
     renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
@@ -176,7 +176,7 @@ describe('batch lookup outcomes and the fold on small screens',()=>{
   ])('says the order was not found for %s, not that printing failed',async(_case,body)=>{
     const {KitchenHistory}=await import('../KitchenPrintActions')
     const old=global.fetch
-    global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>body})
+    global.fetch=jest.fn().mockResolvedValue({ok:true,headers:new Headers(),json:async()=>body})
     try{
       renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
       fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
@@ -188,7 +188,7 @@ describe('batch lookup outcomes and the fold on small screens',()=>{
   it('says printing failed when the lookup request breaks',async()=>{
     const {KitchenHistory}=await import('../KitchenPrintActions')
     const old=global.fetch
-    global.fetch=jest.fn().mockResolvedValue({ok:false,json:async()=>({})})
+    global.fetch=jest.fn().mockResolvedValue({ok:false,headers:new Headers(),json:async()=>({})})
     try{
       renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
       fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
@@ -218,7 +218,7 @@ describe('batch lookup outcomes and the fold on small screens',()=>{
   it('says the order has no batches yet when it is in this branch without one',async()=>{
     const {KitchenHistory}=await import('../KitchenPrintActions')
     const old=global.fetch
-    global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({data:[{orderNo:'RO-000099',branchId:'a',kitchenOrders:[]}]})})
+    global.fetch=jest.fn().mockResolvedValue({ok:true,headers:new Headers(),json:async()=>({data:[{orderNo:'RO-000099',branchId:'a',kitchenOrders:[]}]})})
     try{
       renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
       fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})

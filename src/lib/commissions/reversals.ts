@@ -6,7 +6,13 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 
 type SourceSale = Pick<typeof sales.$inferSelect, 'id' | 'tenantId' | 'branchId' | 'salonCommissionOwner' | 'salonPostingEpoch'>
 type SourceLine = Pick<typeof saleItems.$inferSelect,
-  'id' | 'itemId' | 'quantity' | 'salonCommissionExpectedCount' | 'salonCommissionExpectedStaff'>
+  'id' | 'itemId' | 'quantity' | 'salonCommissionExpectedCount' | 'salonCommissionExpectedStaff'> & {
+  readonly baseQuantity?: string | null
+}
+
+function lineEffectiveQuantity(line: { readonly quantity: string; readonly baseQuantity?: string | null }): bigint {
+  return parseMoney(line.baseQuantity != null ? line.baseQuantity : line.quantity)
+}
 
 type ReversalCode =
   | 'SALON_SOURCE_LINK_REQUIRED'
@@ -73,7 +79,7 @@ async function readParents(tx: TenantDb, sale: SourceSale, lines: readonly Sourc
     if (line.salonCommissionExpectedCount !== posted.length ||
         !Array.isArray(staff) || staff.length !== posted.length ||
         posted.some((row) => !staff.some((person) => person?.userId === row.userId && person?.shareBps === row.shareBps) ||
-          row.itemId !== line.itemId || parseMoney(row.quantityDelta) !== parseMoney(line.quantity))) {
+          row.itemId !== line.itemId || parseMoney(row.quantityDelta) !== lineEffectiveQuantity(line))) {
       throw new SalonReversalError('SALON_INTEGRITY', 'The earnings do not match the original invoice line')
     }
   }
@@ -99,6 +105,7 @@ async function readHistory(tx: TenantDb, sale: SourceSale, parents: readonly Ear
       sourceLineId: saleItems.originalSaleItemId,
       itemId: saleItems.itemId,
       quantity: saleItems.quantity,
+      baseQuantity: saleItems.baseQuantity,
     }).from(saleItems).innerJoin(sales, and(
       eq(sales.id, saleItems.saleId),
       eq(sales.tenantId, sale.tenantId),
@@ -149,7 +156,7 @@ function reconcileHistory(
   const sourceById = new Map(originals.map((line) => [line.id, line]))
   const documentsBySource = Map.groupBy(documents, (document) => {
     const source = document.sourceLineId && sourceById.get(document.sourceLineId)
-    if (!source || source.itemId !== document.itemId || parseMoney(document.quantity) >= BigInt(0)) {
+    if (!source || source.itemId !== document.itemId) {
       throw historyError()
     }
     return source.id
@@ -162,10 +169,12 @@ function reconcileHistory(
     const remaining = new Map((documentsBySource.get(parent.sourceLineId) ?? []).map((row) => [row.lineId, row]))
     for (const row of reversalsByParent.get(parent.id) ?? []) {
       const document = remaining.get(row.eventLineId)
-      if (row.kind !== 'return' || !document || row.eventSaleId !== document.saleId ||
-          parseMoney(row.quantity) !== parseMoney(document.quantity)) throw historyError()
+      if (row.kind !== 'return' || !document || row.eventSaleId !== document.saleId) throw historyError()
+      const docQty = lineEffectiveQuantity(document)
+      if (parseMoney(document.quantity) >= BigInt(0) || docQty >= BigInt(0)) throw historyError()
+      if (parseMoney(row.quantity) !== docQty) throw historyError()
       remaining.delete(row.eventLineId)
-      const after = before - parseMoney(row.quantity)
+      const after = before - docQty
       if (after <= before || after > parent.quantity ||
           parseMoney(row.commission) !== cumulativeDelta(parent.commission, parent.quantity, before, after) ||
           parseMoney(row.base) !== cumulativeDelta(parent.base, parent.quantity, before, after) ||
@@ -216,12 +225,12 @@ interface PreparedReversals {
   rows: PendingReversal[]
 }
 
-/** Resolve immutable parent pricing and complete history before the return writes any business rows. */
+/** Resolve immutable parent pricing and complete history before the return writes business rows. */
 export async function prepareSalonReturnReversals(
   tx: TenantDb,
   sale: SourceSale,
   originals: readonly SourceLine[],
-  returns: readonly (ReturnSourceRequest & { quantity: string })[],
+  returns: readonly (ReturnSourceRequest & { quantity: string; baseQuantity?: string | null })[],
   currency: string,
   instant: string,
 ): Promise<PreparedReversals> {
@@ -233,9 +242,25 @@ export async function prepareSalonReturnReversals(
   }
   const returned = reconcileHistory(parents, originals, await readHistory(tx, sale, parents))
   const byLine = Map.groupBy(parents, (parent) => parent.sourceLineId)
+  const originalById = new Map(originals.map((line) => [line.id, line]))
   const rows: PendingReversal[] = []
   for (const [ordinal, line] of returns.entries()) {
-    const quantity = -parseMoney(line.quantity)
+    if (parseMoney(line.quantity) >= BigInt(0)) {
+      throw new SalonReversalError('SALON_SOURCE_LINK_INVALID', 'A return line must reduce quantity')
+    }
+    const source = originalById.get(sourceIds[ordinal])
+    if (
+      line.baseQuantity == null &&
+      source?.baseQuantity != null &&
+      parseMoney(source.baseQuantity) !== parseMoney(source.quantity)
+    ) {
+      throw new SalonReversalError(
+        'SALON_SOURCE_LINK_INVALID',
+        'A return of a unit-converted sale line must specify baseQuantity',
+      )
+    }
+    const rawQty = line.baseQuantity != null ? line.baseQuantity : line.quantity
+    const quantity = -parseMoney(rawQty)
     if (quantity <= BigInt(0)) throw new SalonReversalError('SALON_SOURCE_LINK_INVALID', 'A return line must reduce quantity')
     for (const parent of byLine.get(sourceIds[ordinal]) ?? []) {
       const before = returned.get(parent.id) ?? BigInt(0)

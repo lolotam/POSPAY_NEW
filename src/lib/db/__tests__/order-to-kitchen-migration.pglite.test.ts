@@ -63,7 +63,8 @@ it('links provable tables and preserves edited legacy quantities and duplicate h
     expect(await history()).toHaveLength(4)
     expect((await pg.query('select id from kitchen_order_items where tenant_id=$1', [f.a.tenantId])).rows).toEqual([])
     expect((await pg.query(`select condeferrable,condeferred from pg_constraint
-      where confrelid='restaurant_orders'::regclass and conrelid='sales'::regclass`)).rows)
+      where confrelid='restaurant_orders'::regclass and conrelid='sales'::regclass
+        and conname='sales_restaurant_order_id_fkey'`)).rows)
       .toEqual([{ condeferrable: true, condeferred: true }])
   } finally {
     await pg.close()

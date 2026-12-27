@@ -29,14 +29,14 @@
  * earlier returns already paid. The sum of the returns of a sale is therefore
  * exactly what the customer paid, and no rounding fil is ever created or lost.
  * The points follow the same rule (reversalTargetPoints, which the route reads
- * with the same cumulative amounts).
+ * with the same cumulative amounts). Where a historical physical fraction is
+ * available, it can replace the line-value ratio for both money and points.
  *
- * Every amount is an exact decimal text at the decimals of the currency of
- * the company, and every operation is one of the operations of
- * `@/lib/money`. No amount is ever carried as a JS float.
+ * Monetary amounts use exact decimal text or integer minor units, never JS floats.
  */
 
 import { absMoney, addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountFromMinor, minorFromAmount, roundHalfUpRatio } from '@/lib/uom/money'
 import { moneyText } from '@/lib/utils/money-values'
 
 /** A row of a sale or of a return, as far as the total of its lines goes. */
@@ -231,6 +231,12 @@ export interface LoyaltyReturnShare {
   money: string
 }
 
+function validateHistoricalFraction(cumulativeBaseMills: bigint, originalBaseMills: bigint): void {
+  if (originalBaseMills <= BigInt(0) || cumulativeBaseMills < BigInt(0)) {
+    throw new RangeError('Invalid historical return fraction')
+  }
+}
+
 /**
  * The money a return gives back, in the proportion of the lines that come
  * back.
@@ -252,9 +258,14 @@ export function loyaltyReturnMoney(input: {
   returnedLineTotal: string
   /** Whether this return takes the last of the lines of the original sale. */
   allOriginalLinesReturned: boolean
+  /** The historical physical fraction, when available instead of the line-value ratio. */
+  historicalFraction?: { readonly cumulativeBaseMills: bigint; readonly originalBaseMills: bigint }
   currency: string
 }): LoyaltyReturnShare {
-  const { currency, basis } = input
+  const { currency, basis, historicalFraction } = input
+  if (historicalFraction) {
+    validateHistoricalFraction(historicalFraction.cumulativeBaseMills, historicalFraction.originalBaseMills)
+  }
   const zero = roundMoney('0', currency)
   const smaller = (a: string, b: string) => (compareMoney(a, b, currency) <= 0 ? a : b)
 
@@ -289,16 +300,59 @@ export function loyaltyReturnMoney(input: {
   //
   // A return that does not take the last line never pays more than the money
   // the customer really paid: the points he redeemed come back as points.
-  const target = input.allOriginalLinesReturned || compareMoney(basis.originalLineTotal, zero, currency) <= 0
-    ? basis.paidForLines
-    : smaller(
-        mulDivMoney(paidValue, cumulativeLineTotal, basis.originalLineTotal, currency),
-        basis.paidForLines,
-      )
+  let target = basis.paidForLines
+  if (historicalFraction) {
+    const { cumulativeBaseMills, originalBaseMills } = historicalFraction
+    if (!input.allOriginalLinesReturned && cumulativeBaseMills < originalBaseMills) {
+      const originalMinor = minorFromAmount(basis.originalLineTotal, currency)
+      if (originalMinor > BigInt(0)) {
+        const feeMinor = basis.deliveryFee ? minorFromAmount(basis.deliveryFee, currency) : BigInt(0)
+        const nonFeeMinor = originalMinor > feeMinor ? originalMinor - feeMinor : BigInt(0)
+        const targetMinor = roundHalfUpRatio(
+          minorFromAmount(paidValue, currency) * nonFeeMinor * cumulativeBaseMills,
+          originalMinor * originalBaseMills,
+        )
+        const paidMinor = minorFromAmount(basis.paidForLines, currency)
+        const cappedMinor = targetMinor > paidMinor ? paidMinor : targetMinor
+        target = amountFromMinor(cappedMinor < BigInt(0) ? BigInt(0) : cappedMinor, currency)
+      }
+    }
+  } else if (!input.allOriginalLinesReturned && compareMoney(basis.originalLineTotal, zero, currency) > 0) {
+    target = smaller(
+      mulDivMoney(paidValue, cumulativeLineTotal, basis.originalLineTotal, currency),
+      basis.paidForLines,
+    )
+  }
 
   const share = subMoney(target, alreadyPaid, currency)
   return {
     cumulativeLineTotal,
     money: compareMoney(share, zero, currency) > 0 ? share : zero,
   }
+}
+
+export function allocateLoyaltyPointsByFraction(input: {
+  readonly originalPoints: number
+  readonly cumulativeBaseMills: bigint
+  readonly originalBaseMills: bigint
+  readonly alreadyReversedPoints?: number
+  readonly settleRemaining?: boolean
+}): { readonly targetPoints: number; readonly deltaPoints: number } {
+  const { originalPoints, cumulativeBaseMills, originalBaseMills } = input
+  if (!Number.isInteger(originalPoints) || originalPoints < 0) {
+    throw new RangeError('Original points must be a nonnegative integer')
+  }
+  validateHistoricalFraction(cumulativeBaseMills, originalBaseMills)
+
+  const targetPoints = input.settleRemaining || cumulativeBaseMills >= originalBaseMills
+    ? originalPoints
+    : Math.max(0, Math.min(originalPoints, Number(roundHalfUpRatio(
+        BigInt(originalPoints) * cumulativeBaseMills,
+        originalBaseMills,
+      ))))
+  const already = input.alreadyReversedPoints ?? 0
+  if (!Number.isInteger(already) || already < 0) {
+    throw new RangeError('Already reversed points must be a nonnegative integer')
+  }
+  return { targetPoints, deltaPoints: Math.max(0, targetPoints - already) }
 }

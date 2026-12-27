@@ -2767,6 +2767,14 @@ export const sales = pgTable('sales', {
   servicePostingException: varchar('service_posting_exception', { length: 64 }),
   servicePostingEvidenceStatus: varchar('service_posting_evidence_status', { length: 32 }),
   serviceReturnPostingBasis: varchar('service_return_posting_basis', { length: 32 }),
+  // Station 5.8 (023): the delivery platform that owns the invoice. It is NULL
+  // on every ordinary invoice. A set marker makes the invoice a platform sale:
+  // the platform collects from the customer and the restaurant never tenders it.
+  deliveryPlatformId: uuid('delivery_platform_id'),
+  // Station 5.8 (023): the kind of source of the invoice, computed from the
+  // marker: true for a platform invoice and false for an ordinary one. It is on
+  // both sides of the links that keep an invoice with a kind of its own.
+  platformSource: boolean('platform_source').notNull().generatedAlwaysAs((): SQL => sql`delivery_platform_id IS NOT NULL`),
 }, (table) => [
   check('offline_sale_format', sql`offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$'`),
   uniqueIndex('offline_sale_receipt').on(table.tenantId, table.offlineReceiptNo).where(sql`offline_receipt_no IS NOT NULL`),
@@ -2862,6 +2870,30 @@ export const sales = pgTable('sales', {
     .where(sql`${table.workOrderId} IS NOT NULL`),
   check('sales_service_amounts_check', sql`(service_rate_bps IS NULL OR service_rate_bps BETWEEN 0 AND 10000) AND (service_policy_revision IS NULL OR service_policy_revision >= 0) AND (service_base IS NULL OR (service_base >= 0 AND service_base < 'Infinity'::numeric)) AND (service_amount IS NULL OR (service_amount >= 0 AND service_amount < 'Infinity'::numeric))`),
   check('sales_service_posting_exception_check', sql`(service_return_posting_basis IS NULL OR service_return_posting_basis IN ('original_posting','current_income_mapping','posting_disabled')) AND ((service_posting_exception IS NULL AND service_posting_evidence_status IS NULL) OR (service_posting_exception IS NOT NULL AND service_posting_evidence_status IS NOT NULL AND service_return_posting_basis IS NOT NULL AND service_posting_exception = 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING' AND service_posting_evidence_status IN ('missing','unusable') AND service_return_posting_basis IN ('current_income_mapping','posting_disabled') AND is_return))`),
+  // Station 5.8 (023): the platform of the invoice. The tenant is on both sides.
+  foreignKey({ name: 'sales_delivery_platform_fk', columns: [table.tenantId, table.deliveryPlatformId],
+    foreignColumns: [restaurantDeliveryPlatforms.tenantId, restaurantDeliveryPlatforms.id] }),
+  // Station 5.8 (023): one live platform invoice per order. A return against it
+  // is the only other invoice of that order that carries the marker.
+  uniqueIndex('sales_platform_order_once_uidx').on(table.tenantId, table.restaurantOrderId)
+    .where(sql`delivery_platform_id IS NOT NULL AND is_return = false`),
+  index('sales_tenant_branch_platform_created_idx').on(table.tenantId, table.branchId, table.deliveryPlatformId, table.createdAt)
+    .where(sql`delivery_platform_id IS NOT NULL`),
+  // Station 5.8 (023): the target of the links of the source kind. The tenant
+  // is on both sides of every link, and so is the kind of source.
+  unique('sales_tenant_id_platform_source_key').on(table.tenantId, table.id, table.platformSource),
+  // An invoice belongs to an order of its own kind, and a return comes from an
+  // invoice of its own kind. The first link is deferred by the migration, like
+  // the link of the order it completes.
+  foreignKey({ name: 'sales_order_platform_source_fk', columns: [table.tenantId, table.restaurantOrderId, table.platformSource],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id, restaurantOrders.platformSource] }),
+  foreignKey({ name: 'sales_return_platform_source_fk', columns: [table.tenantId, table.returnAgainst, table.platformSource],
+    foreignColumns: [table.tenantId, table.id, table.platformSource] }),
+  // Station 5.8 (023): a platform invoice belongs to a delivery order of its
+  // branch. The platform collected it: no tender, no customer, no part of a
+  // split, no charge of the restaurant. A live one is fully paid by the
+  // platform collection, a return names the invoice it comes from.
+  check('sales_platform_marker_check', sql`delivery_platform_id IS NULL OR (restaurant_order_id IS NOT NULL AND restaurant_order_type IS NOT NULL AND restaurant_order_type = 'delivery'::order_type AND payment_method IS NULL AND customer_id IS NULL AND restaurant_bill_part_id IS NULL AND restaurant_receipt_evidence IS NULL AND offline_receipt_no IS NULL AND COALESCE(delivery_fee_charged, 0) = 0 AND COALESCE(tip_amount, 0) = 0 AND COALESCE(service_amount, 0) = 0 AND cash_tendered IS NULL AND change_amount IS NULL AND ((NOT is_return AND return_against IS NULL AND status IN ('completed'::sale_status, 'void'::sale_status) AND paid_amount = total) OR (is_return AND return_against IS NOT NULL AND status = 'completed'::sale_status)))`),
 ])
 
 /** One person a line of a salon invoice was expected to earn for (station 4.5). */
@@ -3435,6 +3467,20 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   deliveryOrdinaryFee: decimal('delivery_ordinary_fee', { precision: 14, scale: 3 }),
   deliveryDecision: jsonb('delivery_decision').$type<DeliveryDecisionEvidence | null>(),
   deliveryDraftConfirmation: jsonb('delivery_draft_confirmation').$type<DeliveryDraftConfirmation | null>(),
+  // Station 5.8 (023): the delivery platform identity of the order. A platform
+  // order carries the eight columns together; every ordinary order keeps them
+  // NULL. They are written once, when the order is accepted, and never change.
+  deliveryPlatformId: uuid('delivery_platform_id'),
+  platformReference: varchar('platform_reference', { length: 160 }),
+  platformNameSnapshot: varchar('platform_name_snapshot', { length: 120 }),
+  platformOrigin: text('platform_origin'),
+  platformCommissionBps: integer('platform_commission_bps'),
+  platformPolicyRevision: integer('platform_policy_revision'),
+  platformCurrency: varchar('platform_currency', { length: 3 }),
+  platformAcceptedAt: timestamp('platform_accepted_at', { withTimezone: true }),
+  // Station 5.8 (023): the kind of source of the order, computed from the mark:
+  // true for a platform order and false for an ordinary one.
+  platformSource: boolean('platform_source').notNull().generatedAlwaysAs((): SQL => sql`delivery_platform_id IS NOT NULL`),
   serverId: uuid('server_id').references(() => users.id),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -3470,6 +3516,30 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   uniqueIndex('policy_owner_restaurant_orders').on(table.tenantId, table.id),
   check('restaurant_orders_policy_cursor_valid', sql`policy_cursor >= 0`),
   check('restaurant_orders_policy_revision_valid', sql`policy_revision >= 0`),
+  // Station 5.8 (023): the platform order identity. The platform acts in one
+  // branch of the tenant, so the tenant is on both sides of the link.
+  foreignKey({ name: 'ro_delivery_platform_branch_fk', columns: [table.tenantId, table.deliveryPlatformId, table.branchId],
+    foreignColumns: [restaurantDeliveryPlatformBranches.tenantId, restaurantDeliveryPlatformBranches.platformId, restaurantDeliveryPlatformBranches.branchId] }),
+  // Station 5.8 (023): the platform says an order once. The reference keeps its
+  // case, its leading zeros and its punctuation, so the index is not folded.
+  uniqueIndex('ro_platform_identity_uidx').on(table.tenantId, table.branchId, table.deliveryPlatformId, table.platformReference)
+    .where(sql`delivery_platform_id IS NOT NULL`),
+  index('ro_platform_created_idx').on(table.tenantId, table.branchId, table.deliveryPlatformId, table.createdAt)
+    .where(sql`delivery_platform_id IS NOT NULL`),
+  index('ro_platform_reference_idx').on(table.tenantId, table.deliveryPlatformId, table.platformReference)
+    .where(sql`delivery_platform_id IS NOT NULL`),
+  // Station 5.8 (023): the target of the link of the source kind, and the link
+  // itself: the invoice an order takes is an invoice of its own kind. The link
+  // is deferred by the migration.
+  unique('ro_tenant_id_platform_source_key').on(table.tenantId, table.id, table.platformSource),
+  foreignKey({ name: 'ro_sale_platform_source_fk', columns: [table.tenantId, table.saleId, table.platformSource],
+    foreignColumns: [sales.tenantId, sales.id, sales.platformSource] }),
+  // Station 5.8 (023): an ordinary order carries none of the platform columns.
+  // A platform order is a delivery order of the manual origin with nothing of
+  // the restaurant's own delivery flow on it: no table, no customer, no driver,
+  // no fee, no tip, no service, no split, no offline evidence, and no state of
+  // the delivery policy of the tenant.
+  check('ro_platform_identity_check', sql`CASE WHEN delivery_platform_id IS NULL THEN num_nonnulls(platform_reference, platform_name_snapshot, platform_origin, platform_commission_bps, platform_policy_revision, platform_currency, platform_accepted_at) = 0 ELSE num_nonnulls(platform_reference, platform_name_snapshot, platform_origin, platform_commission_bps, platform_policy_revision, platform_currency, platform_accepted_at) = 7 AND order_type = 'delivery'::order_type AND platform_reference = btrim(platform_reference) AND platform_reference <> '' AND char_length(platform_reference) <= 160 AND platform_reference !~ '[[:cntrl:]]' AND platform_name_snapshot = btrim(platform_name_snapshot) AND platform_name_snapshot <> '' AND char_length(platform_name_snapshot) <= 120 AND platform_name_snapshot !~ '[[:cntrl:]]' AND platform_origin = 'manual' AND platform_commission_bps BETWEEN 0 AND 10000 AND platform_policy_revision > 0 AND platform_currency IN ('KWD','BHD','OMR','AED','SAR','QAR') AND isfinite(platform_accepted_at) AND table_id IS NULL AND customer_id IS NULL AND delivery_address IS NULL AND delivery_phone IS NULL AND delivery_notes IS NULL AND driver_name IS NULL AND driver_phone IS NULL AND estimated_delivery_time IS NULL AND actual_delivery_time IS NULL AND (delivery_status IS NULL OR delivery_status = 'pending'::delivery_status) AND COALESCE(delivery_fee, 0) = 0 AND tip_amount = 0 AND (service_amount IS NULL OR service_amount = 0) AND service_removed_at IS NULL AND service_removed_amount IS NULL AND service_removal_id IS NULL AND split_mode IS NULL AND client_order_id IS NULL AND origin_device_id IS NULL AND pending_offline_action_id IS NULL AND delivery_policy_state IS NOT NULL AND delivery_policy_state = 'unclassified' AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_accepted_at IS NULL AND delivery_policy_revision IS NULL AND delivery_decision_revision = 0 AND delivery_decision IS NULL AND delivery_draft_confirmation IS NULL END`),
 ])
 
 export const restaurantOrderItems = pgTable('restaurant_order_items', {
@@ -3744,6 +3814,140 @@ export const kitchenStationPortions = pgTable('kitchen_station_portions', {
   check('ksp_print', sql`num_nonnulls(printed_at,printed_by,print_origin) IN (0,3) AND print_origin IN ('online','offline','inherited')`),
 ]).enableRLS()
 
+// ==================== DELIVERY PLATFORMS (STATION 5.8, 023) ====================
+
+// A delivery platform the restaurant takes orders from. The name is what the
+// staff and the reports show. A platform belongs to one tenant and acts in the
+// branches its configuration enables. The tenant is on both sides of every
+// link, so a platform never reaches a branch or a person of another tenant.
+// The name, the active flag and the terms change; the identity never does.
+export const restaurantDeliveryPlatforms = pgTable('restaurant_delivery_platforms', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  name: varchar('name', { length: 120 }).notNull(), nameKey: text('name_key').notNull(),
+  active: boolean('active').notNull().default(true),
+  revision: integer('revision').notNull().default(1),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  foreignKey({ name: 'rdp_tenant_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete('cascade'),
+  foreignKey({ name: 'rdp_created_by_fk', columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'rdp_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  unique('rdp_tenant_id_key').on(t.tenantId, t.id),
+  // Two platforms of a tenant never share a name, whatever their case or spacing.
+  unique('rdp_tenant_name_key').on(t.tenantId, t.nameKey),
+  index('rdp_tenant_active_idx').on(t.tenantId, t.active, t.id),
+  check('rdp_name_check', sql`name = btrim(name) AND name <> '' AND char_length(name) <= 120 AND name !~ '[[:cntrl:]]' AND name_key = btrim(name_key) AND name_key <> '' AND name_key = lower(name_key) AND name_key !~ '[[:cntrl:]]'`),
+  check('rdp_revision_check', sql`revision > 0 AND isfinite(created_at) AND isfinite(updated_at)`),
+]).enableRLS()
+
+// The terms of a platform in one branch of the tenant. The commission is in
+// basis points of the eligible base of an order (2000 is twenty percent). A
+// branch that is not enabled takes no platform order. The terms are copied onto
+// every platform order when it is accepted, so a later change never rewrites
+// what was accepted.
+export const restaurantDeliveryPlatformBranches = pgTable('restaurant_delivery_platform_branches', {
+  tenantId: uuid('tenant_id').notNull(),
+  platformId: uuid('platform_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  enabled: boolean('enabled').notNull().default(false),
+  commissionBps: integer('commission_bps').notNull(),
+  revision: integer('revision').notNull().default(1),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  primaryKey({ name: 'rdpb_pk', columns: [t.tenantId, t.platformId, t.branchId] }),
+  foreignKey({ name: 'rdpb_platform_fk', columns: [t.tenantId, t.platformId],
+    foreignColumns: [restaurantDeliveryPlatforms.tenantId, restaurantDeliveryPlatforms.id] }),
+  foreignKey({ name: 'rdpb_branch_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'rdpb_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  index('rdpb_branch_enabled_idx').on(t.tenantId, t.branchId, t.enabled, t.platformId),
+  check('rdpb_terms_check', sql`commission_bps BETWEEN 0 AND 10000 AND revision > 0 AND isfinite(updated_at)`),
+]).enableRLS()
+
+// The financial statement of one platform invoice: what the platform pays the
+// restaurant and what it keeps. A collection is written when the platform
+// confirms an order. A refund is written when the platform takes its money back
+// for a return, and names the collection it comes from. A row is written once,
+// with its posting state, and is never changed or removed by a tenant session.
+export const restaurantPlatformFinancials = pgTable('restaurant_platform_financials', {
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  saleId: uuid('sale_id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  platformId: uuid('platform_id').notNull(),
+  kind: text('kind').$type<'collection' | 'refund'>().notNull(),
+  originalSaleId: uuid('original_sale_id'),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  commissionBps: integer('commission_bps').notNull(),
+  eligibleBase: decimal('eligible_base', { precision: 14, scale: 3 }).notNull(),
+  restaurantDiscount: decimal('restaurant_discount', { precision: 14, scale: 3 }).notNull(),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull(),
+  grossAmount: decimal('gross_amount', { precision: 14, scale: 3 }).notNull(),
+  estimatedCommission: decimal('estimated_commission', { precision: 14, scale: 3 }).notNull(),
+  confirmedBy: uuid('confirmed_by').notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }).defaultNow().notNull(),
+  reason: text('reason'),
+  clearingAccountId: uuid('clearing_account_id'),
+  posted: boolean('posted').notNull().default(false),
+  operationKey: uuid('operation_key').notNull(),
+}, t => [
+  primaryKey({ name: 'rpf_pk', columns: [t.tenantId, t.saleId] }),
+  foreignKey({ name: 'rpf_branch_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'rpf_sale_fk', columns: [t.tenantId, t.branchId, t.saleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id] }),
+  foreignKey({ name: 'rpf_order_fk', columns: [t.tenantId, t.branchId, t.orderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  foreignKey({ name: 'rpf_platform_branch_fk', columns: [t.tenantId, t.platformId, t.branchId],
+    foreignColumns: [restaurantDeliveryPlatformBranches.tenantId, restaurantDeliveryPlatformBranches.platformId, restaurantDeliveryPlatformBranches.branchId] }),
+  // A refund names the collection of the same tenant it comes from.
+  foreignKey({ name: 'rpf_original_sale_fk', columns: [t.tenantId, t.originalSaleId], foreignColumns: [t.tenantId, t.saleId] }),
+  foreignKey({ name: 'rpf_confirmed_by_fk', columns: [t.tenantId, t.confirmedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'rpf_clearing_account_fk', columns: [t.tenantId, t.clearingAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  // An order is collected once. The returns of its collection each name another invoice.
+  uniqueIndex('rpf_collection_order_uidx').on(t.tenantId, t.orderId).where(sql`kind = 'collection'`),
+  unique('rpf_branch_sale_key').on(t.tenantId, t.branchId, t.saleId),
+  // A command that reaches the server twice writes one statement.
+  unique('rpf_operation_key').on(t.tenantId, t.operationKey),
+  index('rpf_platform_confirmed_idx').on(t.tenantId, t.branchId, t.platformId, t.confirmedAt),
+  index('rpf_original_sale_idx').on(t.tenantId, t.originalSaleId).where(sql`original_sale_id IS NOT NULL`),
+  check('rpf_kind_check', sql`kind IN ('collection', 'refund') AND ((kind = 'collection' AND original_sale_id IS NULL AND reason IS NULL) OR (kind = 'refund' AND original_sale_id IS NOT NULL AND original_sale_id <> sale_id AND reason IS NOT NULL AND btrim(reason) <> '' AND char_length(btrim(reason)) <= 1000))`),
+  check('rpf_amounts_check', sql`currency IN ('KWD','BHD','OMR','AED','SAR','QAR') AND commission_bps BETWEEN 0 AND 10000 AND eligible_base >= 0 AND eligible_base < 'Infinity'::numeric AND restaurant_discount >= 0 AND restaurant_discount < 'Infinity'::numeric AND tax_amount >= 0 AND tax_amount < 'Infinity'::numeric AND gross_amount >= 0 AND gross_amount < 'Infinity'::numeric AND estimated_commission >= 0 AND estimated_commission < 'Infinity'::numeric AND estimated_commission <= eligible_base AND (NOT posted OR clearing_account_id IS NOT NULL) AND isfinite(confirmed_at)`),
+]).enableRLS()
+
+// One line of the statement of a platform invoice. A collection line carries
+// the share of its sale line in the eligible base, the discount, the tax and
+// the gross amount. A refund line also names the collection line it returns and
+// where the returned units went: back to stock, to waste, or split between both.
+export const restaurantPlatformFinancialLines = pgTable('restaurant_platform_financial_lines', {
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  saleId: uuid('sale_id').notNull(),
+  saleItemId: uuid('sale_item_id').notNull(),
+  originalSaleItemId: uuid('original_sale_item_id'),
+  eligibleBase: decimal('eligible_base', { precision: 14, scale: 3 }).notNull(),
+  discountShare: decimal('discount_share', { precision: 14, scale: 3 }).notNull(),
+  taxShare: decimal('tax_share', { precision: 14, scale: 3 }).notNull(),
+  grossShare: decimal('gross_share', { precision: 14, scale: 3 }).notNull(),
+  restockQuantity: decimal('restock_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
+  wasteQuantity: decimal('waste_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
+}, t => [
+  primaryKey({ name: 'rpfl_pk', columns: [t.tenantId, t.saleItemId] }),
+  foreignKey({ name: 'rpfl_financial_fk', columns: [t.tenantId, t.branchId, t.saleId],
+    foreignColumns: [restaurantPlatformFinancials.tenantId, restaurantPlatformFinancials.branchId, restaurantPlatformFinancials.saleId] }),
+  foreignKey({ name: 'rpfl_sale_item_fk', columns: [t.tenantId, t.saleId, t.saleItemId],
+    foreignColumns: [saleItems.tenantId, saleItems.saleId, saleItems.id] }),
+  // A refund line names the collection line of the same tenant it returns.
+  foreignKey({ name: 'rpfl_original_sale_item_fk', columns: [t.tenantId, t.originalSaleItemId], foreignColumns: [t.tenantId, t.saleItemId] }),
+  unique('rpfl_branch_sale_item_key').on(t.tenantId, t.branchId, t.saleId, t.saleItemId),
+  index('rpfl_sale_idx').on(t.tenantId, t.branchId, t.saleId),
+  index('rpfl_original_line_idx').on(t.tenantId, t.originalSaleItemId).where(sql`original_sale_item_id IS NOT NULL`),
+  check('rpfl_amounts_check', sql`eligible_base >= 0 AND eligible_base < 'Infinity'::numeric AND discount_share >= 0 AND discount_share < 'Infinity'::numeric AND tax_share >= 0 AND tax_share < 'Infinity'::numeric AND gross_share >= 0 AND gross_share < 'Infinity'::numeric AND restock_quantity >= 0 AND restock_quantity < 'Infinity'::numeric AND waste_quantity >= 0 AND waste_quantity < 'Infinity'::numeric AND (original_sale_item_id IS NULL OR original_sale_item_id <> sale_item_id)`),
+]).enableRLS()
+
 export const kitchenOrderItems = pgTable('kitchen_order_items', {
   stationPortionId: uuid('station_portion_id'),
   id: uuid('id').primaryKey().defaultRandom(),
@@ -3864,6 +4068,12 @@ export const wasteLog = pgTable('waste_log', {
   costAmount: decimal('cost_amount', { precision: 14, scale: 3 }),
   recordedBy: uuid('recorded_by').references(() => users.id),
   recordedAt: timestamp('recorded_at').defaultNow().notNull(),
+  // Station 5.8 (023): the platform refund that wrote this entry. All four
+  // columns are NULL together on every entry a person wrote by hand.
+  branchId: uuid('branch_id'),
+  sourceSaleId: uuid('source_sale_id'),
+  sourceSaleItemId: uuid('source_sale_item_id'),
+  sourceOperationKey: uuid('source_operation_key'),
 }, (table) => [
   index('waste_log_item_idx').on(table.itemId),
   index('waste_log_recorded_at_idx').on(table.recordedAt),
@@ -3872,6 +4082,21 @@ export const wasteLog = pgTable('waste_log', {
   foreignKey({ name: 'waste_log_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
   check('waste_log_uom_snapshot_complete', sql`(item_unit_id IS NULL AND conversion_factor IS NULL AND base_quantity IS NULL AND base_unit_code IS NULL AND unit_version IS NULL AND quantity_increment IS NULL) OR (item_unit_id IS NOT NULL AND conversion_factor IS NOT NULL AND base_quantity IS NOT NULL AND base_unit_code IS NOT NULL AND unit_version IS NOT NULL AND quantity_increment IS NOT NULL)`),
   check('waste_log_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(base_unit_code) <> '')`),
+  // Station 5.8 (023): the platform refund behind an entry. The tenant is on
+  // both sides of both links.
+  check('waste_log_platform_source_check', sql`num_nonnulls(branch_id, source_sale_id, source_sale_item_id, source_operation_key) IN (0, 4)`),
+  foreignKey({ name: 'waste_log_branch_fk', columns: [table.tenantId, table.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'waste_log_platform_financial_line_fk', columns: [table.tenantId, table.branchId, table.sourceSaleId, table.sourceSaleItemId],
+    foreignColumns: [restaurantPlatformFinancialLines.tenantId, restaurantPlatformFinancialLines.branchId, restaurantPlatformFinancialLines.saleId, restaurantPlatformFinancialLines.saleItemId] }),
+  // One waste entry per refund line and command: a command that reaches the
+  // server twice writes one entry.
+  uniqueIndex('waste_log_platform_operation_line_uidx').on(table.tenantId, table.sourceOperationKey, table.sourceSaleItemId)
+    .where(sql`source_operation_key IS NOT NULL`),
+  index('waste_log_source_sale_idx').on(table.tenantId, table.sourceSaleId).where(sql`source_sale_id IS NOT NULL`),
+  // Station 5.8 (023): one waste entry per line of an invoice, whatever the
+  // command that wrote it.
+  uniqueIndex('waste_log_platform_source_line_uidx').on(table.tenantId, table.sourceSaleId, table.sourceSaleItemId)
+    .where(sql`source_sale_item_id IS NOT NULL`),
 ])
 
 export const reservations = pgTable('reservations', {
@@ -8059,6 +8284,9 @@ export const accountingSettings = pgTable('accounting_settings', {
   defaultPayableAccountId: uuid('default_payable_account_id').references(() => chartOfAccounts.id),
   defaultIncomeAccountId: uuid('default_income_account_id').references(() => chartOfAccounts.id),
   deliveryRevenueAccountId: uuid('delivery_revenue_account_id'),
+  // Station 5.8 (023): the account that receives what the delivery platforms
+  // collect for the restaurant. It stays NULL until the tenant chooses one.
+  platformClearingAccountId: uuid('platform_clearing_account_id'),
   defaultExpenseAccountId: uuid('default_expense_account_id').references(() => chartOfAccounts.id),
   defaultCashAccountId: uuid('default_cash_account_id').references(() => chartOfAccounts.id),
   defaultBankAccountId: uuid('default_bank_account_id').references(() => chartOfAccounts.id),
@@ -8096,6 +8324,10 @@ export const accountingSettings = pgTable('accounting_settings', {
   foreignKey({ name: 'accounting_settings_delivery_revenue_account_fk',
     columns: [table.tenantId, table.deliveryRevenueAccountId],
     foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  // Station 5.8 (023): the clearing account is an account of the same tenant.
+  foreignKey({ name: 'accounting_settings_platform_clearing_account_fk',
+    columns: [table.tenantId, table.platformClearingAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
 ])
 
 export const accountingSettingsRelations = relations(accountingSettings, ({ one }) => ({
@@ -8105,6 +8337,9 @@ export const accountingSettingsRelations = relations(accountingSettings, ({ one 
   defaultIncomeAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultIncomeAccountId], references: [chartOfAccounts.id], relationName: 'income' }),
   deliveryRevenueAccount: one(chartOfAccounts, { fields: [accountingSettings.tenantId, accountingSettings.deliveryRevenueAccountId],
     references: [chartOfAccounts.tenantId, chartOfAccounts.id], relationName: 'deliveryRevenue' }),
+  // Station 5.8 (023): the clearing account of the delivery platforms.
+  platformClearingAccount: one(chartOfAccounts, { fields: [accountingSettings.tenantId, accountingSettings.platformClearingAccountId],
+    references: [chartOfAccounts.tenantId, chartOfAccounts.id], relationName: 'platformClearing' }),
   defaultExpenseAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultExpenseAccountId], references: [chartOfAccounts.id], relationName: 'expense' }),
   defaultCashAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultCashAccountId], references: [chartOfAccounts.id], relationName: 'cash' }),
   defaultBankAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultBankAccountId], references: [chartOfAccounts.id], relationName: 'bank' }),

@@ -15,6 +15,9 @@
     "change": "Change"
   },
   "offlineKitchen": {
+    "selectStation": "Select station",
+    "stationOriginal": "Original",
+    "stationFailed": "Could not print station ticket. Show the ticket and verify handoff.",
     "print": "Print ticket",
     "title": "Kitchen ticket",
     "copy": "COPY",
