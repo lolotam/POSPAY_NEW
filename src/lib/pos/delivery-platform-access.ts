@@ -313,8 +313,13 @@ function notHeldCodeOf(action: DeliveryPlatformAction, role: string): PlatformAu
   switch (action) {
     case 'configure':
       return 'PERMISSION_NOT_HELD'
-    case 'takeOrders':
-      return role === 'waiter' ? 'ORDER_TYPE_NOT_ALLOWED' : 'PLATFORM_ORDER_FORBIDDEN'
+    case 'takeOrders': {
+      // A waiter lacks the delivery order type itself; owner, manager and
+      // cashier are in-boundary roles that simply do not hold the permission
+      // (or whose company revoked it); every other role is outside the Q1
+      // boundary outright. Reuses the boundary mapping for all three.
+      return boundaryOf('takeOrders', role) ?? 'PERMISSION_NOT_HELD'
+    }
     case 'settle':
       return 'PERMISSION_NOT_HELD'
     case 'prepare':
@@ -390,7 +395,7 @@ export async function freshDeliveryPlatformAuthority(
   // of the effective role and the Q1 boundary are decided there.
   if (action === 'settle' || action === 'cancelSubmitted') {
     const entry = await freshDeliveryPlatformAuthority(tx, session, 'takeOrders')
-    if (entry.kind === 'refused') return entry
+    if (entry.kind === 'refused') return refused(action, entry.code)
   }
 
   const decision = await requireFreshPermissionForPlatform(tx, session, ACTION_PERMISSION[action])

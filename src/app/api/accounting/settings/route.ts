@@ -11,6 +11,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateAccountingSettingsSchema } from '@/lib/validation/schemas/accounting'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { BranchScopeError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { errorResponse } from '@/lib/errors/response'
 import { freshDeliveryPlatformAuthority, type FreshDeliveryPlatformDecision } from '@/lib/pos/delivery-platform-access'
@@ -86,8 +87,20 @@ export async function PUT(request: NextRequest) {
     const tenantId = session.user.tenantId
 
     return await withTenant(session, async (db) => {
-      // withTenant loads the actor’s branch scope on this session.
-      requireCompanyScreen(scopeOf(session))
+      // withTenant loads the actor’s branch scope on this session. An
+      // inactive actor also has empty scope. Preserve both refusal contracts
+      // in that case without inspecting the request body (023 T023).
+      try {
+        requireCompanyScreen(scopeOf(session))
+      } catch (error) {
+        if (!(error instanceof BranchScopeError) || error.reason !== 'COMPANY_SCOPE_REQUIRED') throw error
+        const decision = await freshPlatformClearingDecision(db, session)
+        if (decision.kind !== 'refused' || decision.code !== 'NO_ACTIVE_ACTOR') throw error
+        return NextResponse.json(
+          { error: error.message, reason: error.reason, code: 'PLATFORM_SETTINGS_FORBIDDEN' },
+          { status: 403 },
+        )
+      }
       // Use the same fresh decision for the raw field guard and response.
       // An unrelated accounting update can proceed with the mapping redacted.
       const clearingDecision = await freshPlatformClearingDecision(db, session)
