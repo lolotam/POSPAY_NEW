@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import {
   deriveCompanyEligibility,
   type CompanyEligibilityFacts,
@@ -632,6 +633,90 @@ describe('deriveCompanyEligibility', () => {
         memberships: [
           membershipFact({
             tenantCreatedAt: new Date('not-a-date'),
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it('accepts genuine foreign-realm Dates and orders owned companies by their time values', () => {
+    const paidCreatedAt = runInNewContext(
+      'new Date("2026-01-01T00:00:00.000Z")',
+    ) as Date
+    const trialCreatedAt = runInNewContext(
+      'new Date("2026-02-01T00:00:00.000Z")',
+    ) as Date
+
+    expect(paidCreatedAt).not.toBeInstanceOf(Date)
+    expect(trialCreatedAt).not.toBeInstanceOf(Date)
+    expect(Date.prototype.getTime.call(paidCreatedAt)).toBe(JAN.getTime())
+    expect(Date.prototype.getTime.call(trialCreatedAt)).toBe(FEB.getTime())
+
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          membershipFact({
+            tenantId: TENANT_A,
+            name: 'Alpha Company',
+            slug: 'alpha-company',
+            tenantCreatedAt: trialCreatedAt,
+          }),
+          paidCompany({ tenantCreatedAt: paidCreatedAt }),
+        ],
+      }),
+    )
+
+    expect(result.canCreateCompany).toBe(false)
+    expect(result.reason).toBe('upgrade_required')
+    expect(result.existingCompanies.map((company) => company.tenantId)).toEqual([
+      TENANT_PAID,
+      TENANT_A,
+    ])
+    expect(result.nextCompanyCost).toEqual({
+      amount: '50.000',
+      currency: 'KWD',
+      planVersion: 1,
+    })
+    expect(result.upgradeTargetTenantId).toBe(TENANT_A)
+  })
+
+  it('fails closed for an invalid Date from another realm', () => {
+    const foreignInvalidDate = runInNewContext(
+      'new Date("not-a-date")',
+    ) as Date
+
+    expect(foreignInvalidDate).not.toBeInstanceOf(Date)
+    expect(Number.isNaN(Date.prototype.getTime.call(foreignInvalidDate))).toBe(true)
+
+    const result = deriveCompanyEligibility(
+      facts({
+        memberships: [
+          membershipFact({
+            tenantCreatedAt: foreignInvalidDate,
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it('fails closed for a date-like forged object with a finite getTime', () => {
+    const forgedCreatedAt = {
+      getTime: () => JAN.getTime(),
+      valueOf: () => JAN.getTime(),
+      toISOString: () => JAN.toISOString(),
+      [Symbol.toStringTag]: 'Date',
+    } as unknown as Date
+
+    const result = deriveCompanyEligibility(
+      facts({
+        memberships: [
+          membershipFact({
+            tenantCreatedAt: forgedCreatedAt,
           }),
         ],
       }),

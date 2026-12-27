@@ -157,6 +157,31 @@ const TRUSTED_SUBSCRIPTION_STATUSES: readonly string[] = [
 ]
 
 /**
+ * Dates cross realms: PGlite is loaded through Node's native loader outside
+ * Jest's VM (`src/lib/db/test-support/replay-pglite.ts`), so a timestamp can
+ * arrive as a genuine `Date` of another realm that `instanceof Date` rejects in
+ * this one. The intrinsic `Date.prototype.getTime` of this realm reads the
+ * `[[DateValue]]` internal slot directly: a genuine Date of any realm answers,
+ * a forged object without the slot throws, and an overridden `getTime` is never
+ * trusted. No coercion (Number, valueOf chains) is involved anywhere.
+ */
+
+/** Whether a value is a genuine, finite Date of any realm. Malformed dates and forged objects fail closed. */
+function isGenuineFiniteDate(value: unknown): value is Date {
+  if (value === null || typeof value !== 'object') return false
+  try {
+    return Number.isFinite(Date.prototype.getTime.call(value as Date))
+  } catch {
+    return false
+  }
+}
+
+/** The time of a validated date, read through the intrinsic — an overridden `getTime` is never called. */
+function intrinsicTimeOf(date: Date): number {
+  return Date.prototype.getTime.call(date)
+}
+
+/**
  * The subscription evidence of an owned company must be complete and well-formed:
  * a missing row is unresolved (never a free company), a non-boolean paid flag or a
  * malformed snapshot literal is unresolved too. A paid company with no recorded
@@ -184,8 +209,7 @@ function hasTrustworthySubscription(subscription: EligibilitySubscriptionFact | 
  * on top of the well-formed subscription evidence above.
  */
 function hasTrustworthyRecord(membership: EligibilityMembershipFact): boolean {
-  if (!(membership.tenantCreatedAt instanceof Date)) return false
-  if (!Number.isFinite(membership.tenantCreatedAt.getTime())) return false
+  if (!isGenuineFiniteDate(membership.tenantCreatedAt)) return false
   if (!TRUSTED_SUBSCRIPTION_STATUSES.includes(membership.subscription?.status ?? '')) return false
   return hasTrustworthySubscription(membership.subscription)
 }
@@ -200,7 +224,7 @@ function isSameMembershipRecord(a: EligibilityMembershipFact, b: EligibilityMemb
   if (a.name !== b.name) return false
   if (a.slug !== b.slug) return false
   if (a.tenantStatus !== b.tenantStatus) return false
-  if (a.tenantCreatedAt.getTime() !== b.tenantCreatedAt.getTime()) return false
+  if (intrinsicTimeOf(a.tenantCreatedAt) !== intrinsicTimeOf(b.tenantCreatedAt)) return false
   if ((a.subscription === null) !== (b.subscription === null)) return false
   if (a.subscription && b.subscription) {
     if (a.subscription.status !== b.subscription.status) return false
@@ -238,8 +262,8 @@ function deduplicateIdenticalLinks(
  * of the same data always answer the same target.
  */
 function byCreationThenTenantId(a: EligibilityMembershipFact, b: EligibilityMembershipFact): number {
-  const at = a.tenantCreatedAt.getTime()
-  const bt = b.tenantCreatedAt.getTime()
+  const at = intrinsicTimeOf(a.tenantCreatedAt)
+  const bt = intrinsicTimeOf(b.tenantCreatedAt)
   if (at !== bt) return at - bt
   if (a.tenantId !== b.tenantId) return a.tenantId < b.tenantId ? -1 : 1
   return 0
