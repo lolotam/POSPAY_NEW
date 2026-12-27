@@ -2275,13 +2275,17 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     expect(await posDefaultRes.json()).toMatchObject({
       code: 'CUSTOMER_POS_DEFAULT', issue: { code: 'CUSTOMER_POS_DEFAULT' },
     })
+    const posDefaultOpenId = crypto.randomUUID()
     await f.pg.query(
       `insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status)
        values($1,$2,'POS-DEFAULT-OPEN',$3,$4,'confirmed')`,
-      [f.tenantId, crypto.randomUUID(), f.a1.warehouseId, retainedCustomer],
+      [f.tenantId, posDefaultOpenId, f.a1.warehouseId, retainedCustomer],
     )
     await expectDeleteRefusal(retainedCustomer, 'CUSTOMER_POS_DEFAULT')
     await f.pg.query(profileSql, [f.tenantId, f.openings[2].posProfileId, null])
+    // Remove the open sales order so it cannot mask the restaurant-order refusal.
+    await f.pg.query('delete from sales_orders where tenant_id=$1 and id=$2',
+      [f.tenantId, posDefaultOpenId])
     await f.pg.query(
       'update restaurant_orders set customer_id=$3,status=$4 where tenant_id=$1 and id=$2',
       [f.tenantId, f.a2.order.id, retainedCustomer, 'open'],
@@ -2302,6 +2306,102 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     await allocateOffline(f, allocatedCustomer, 'KWD')
     await expectDeleteRefusal(allocatedCustomer, 'CUSTOMER_OPEN_ORDER')
     expect((await customerRow(f, allocatedCustomer)).archived_at).toBeNull()
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-09c guards: fresh customers without retained evidence refuse POS defaults and restaurant orders with structured 409s', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const del = (id: string) => deleteCustomer(
+      new NextRequest(`${origin}/api/customers/${id}`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    const retainedEvidence = async (id: string) => (await f.pg.query<{
+      allocations: number; operations: number; events: number; links: number
+    }>(
+      `select
+         (select count(*)::int from pos_offline_credit_allocations
+          where tenant_id=$1 and customer_id=$2) as allocations,
+         (select count(*)::int from customer_order_operations
+          where tenant_id=$1 and customer_id=$2) as operations,
+         (select count(*)::int from customer_policy_events
+          where tenant_id=$1 and customer_id=$2) as events,
+         (select count(*)::int from customer_tag_links
+          where tenant_id=$1 and customer_id=$2) as links`,
+      [f.tenantId, id],
+    )).rows[0]
+    const expectPreservedCustomer = async (id: string) => {
+      expect((await f.pg.query<{ id: string }>(
+        'select id from customers where tenant_id=$1 and id=$2',
+        [f.tenantId, id],
+      )).rows).toEqual([{ id }])
+      expect((await customerRow(f, id)).archived_at).toBeNull()
+    }
+    const noRetained = { allocations: 0, operations: 0, events: 0, links: 0 }
+    const profileId = f.openings[2].posProfileId
+    const profileSql = 'update pos_profiles set default_customer_id=$3 where tenant_id=$1 and id=$2'
+
+    // A fresh customer with only a POS default has no retained evidence.
+    const posDefaultOnly = crypto.randomUUID()
+    await f.pg.query(
+      `insert into customers(tenant_id,id,name) values($1,$2,'Fresh POS Default Customer')`,
+      [f.tenantId, posDefaultOnly],
+    )
+    expect(await retainedEvidence(posDefaultOnly)).toEqual(noRetained)
+    await f.pg.query(profileSql, [f.tenantId, profileId, posDefaultOnly])
+    try {
+      const res = await del(posDefaultOnly)
+      expect(res.status).toBe(409)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({
+        code: 'CUSTOMER_POS_DEFAULT', issue: { code: 'CUSTOMER_POS_DEFAULT' },
+      })
+      await expectPreservedCustomer(posDefaultOnly)
+    } finally {
+      await f.pg.query(profileSql, [f.tenantId, profileId, null])
+    }
+
+    // A distinct fresh customer with only an open restaurant order is not masked by a POS default
+    // or by the open sales order used by the retained-evidence conflict case above.
+    const restaurantOnly = crypto.randomUUID()
+    await f.pg.query(
+      `insert into customers(tenant_id,id,name) values($1,$2,'Fresh Restaurant Order Customer')`,
+      [f.tenantId, restaurantOnly],
+    )
+    expect(await retainedEvidence(restaurantOnly)).toEqual(noRetained)
+    expect((await f.pg.query<{ count: number }>(
+      'select count(*)::int as count from pos_profiles where tenant_id=$1 and default_customer_id=$2',
+      [f.tenantId, restaurantOnly],
+    )).rows[0].count).toBe(0)
+    expect((await f.pg.query<{ count: number }>(
+      `select count(*)::int as count from sales_orders
+       where tenant_id=$1 and customer_id=$2 and status in ('confirmed','partially_fulfilled')`,
+      [f.tenantId, restaurantOnly],
+    )).rows[0].count).toBe(0)
+    await f.pg.query(
+      'update restaurant_orders set customer_id=$3,status=$4 where tenant_id=$1 and id=$2',
+      [f.tenantId, f.a2.order.id, restaurantOnly, 'open'],
+    )
+    try {
+      const res = await del(restaurantOnly)
+      expect(res.status).toBe(409)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({
+        code: 'CUSTOMER_OPEN_ORDER', issue: { code: 'CUSTOMER_OPEN_ORDER' },
+      })
+      await expectPreservedCustomer(restaurantOnly)
+    } finally {
+      await f.pg.query(
+        'update restaurant_orders set customer_id=null where tenant_id=$1 and id=$2',
+        [f.tenantId, f.a2.order.id],
+      )
+    }
   } finally {
     await f.pg.close()
   }

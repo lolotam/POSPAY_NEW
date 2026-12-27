@@ -268,6 +268,24 @@ export async function DELETE(
           { status: 409, issue: { code: 'CUSTOMER_POLICY_ACTIVE' },
             headers: { 'Cache-Control': 'private, no-store' } })
       }
+      // Both physical deletion and archival must refuse a live POS or restaurant reference.
+      // Company scope covers every branch. Read dependencies without taking
+      // order locks after the customer (order writers take the opposite path).
+      const [profile] = await db.select({ id: posProfiles.id }).from(posProfiles)
+        .where(and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.defaultCustomerId, id))).limit(1)
+      if (profile) {
+        return withNoStore(errorResponse(request,
+          { code: 'CUSTOMER_POS_DEFAULT', error: 'Change the default customer on the POS profile before archiving this customer.' },
+          { status: 409, issue: { code: 'CUSTOMER_POS_DEFAULT' } }))
+      }
+      const [order] = await db.select({ id: restaurantOrders.id }).from(restaurantOrders)
+        .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.customerId, id),
+          inArray(restaurantOrders.status, ['open', 'closed']))).limit(1)
+      if (order) {
+        return withNoStore(errorResponse(request,
+          { code: 'CUSTOMER_OPEN_ORDER', error: 'Complete or cancel the restaurant order before archiving this customer.' },
+          { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' } }))
+      }
       // Station 1.9b dependency counts, now under the customer FOR UPDATE so
       // the refusal evidence and the archive decision read one stable row.
       const dependencies: string[] = []
@@ -378,27 +396,6 @@ export async function DELETE(
         (retained?.events ?? 0) > 0 || (retained?.links ?? 0) > 0
       const unlinkTags = () => db.delete(customerTagLinks)
         .where(and(eq(customerTagLinks.tenantId, tenantId), eq(customerTagLinks.customerId, id)))
-      if (hasRetained) {
-        // Company scope covers every branch. Read dependencies without taking
-        // order locks after the customer (order writers take the opposite path).
-        const [profile] = await db.select({ id: posProfiles.id }).from(posProfiles)
-          .where(and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.defaultCustomerId, id))).limit(1)
-        if (profile) {
-          return withNoStore(errorResponse(request,
-            { code: 'CUSTOMER_POS_DEFAULT', error: 'Change the default customer on the POS profile before archiving this customer.' },
-            { status: 409, issue: { code: 'CUSTOMER_POS_DEFAULT' } }))
-        }
-        const [order] = await db.select({ id: restaurantOrders.id }).from(restaurantOrders)
-          .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.customerId, id),
-            inArray(restaurantOrders.status, ['open', 'closed']))).limit(1)
-        if (order) {
-          return withNoStore(errorResponse(request,
-            { code: 'CUSTOMER_OPEN_ORDER', error: 'Complete or cancel the restaurant order before archiving this customer.' },
-            { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' } }))
-        }
-      }
-
-      // Keep specific POS and restaurant conflicts ahead of other commitments.
       if (openOrder || openWork) {
         return errorResponse(request,
           { code: 'CUSTOMER_OPEN_ORDER', error: 'Complete or cancel the open commitments before deleting this customer.' },
