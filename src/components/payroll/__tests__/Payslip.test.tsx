@@ -73,9 +73,10 @@ jest.mock('@/hooks/useCurrency', () => ({
 
 jest.mock('@/hooks/usePermission', () => ({
   useResolvedPermission: (permission: string) => {
-    if (permission === 'processPayroll') return mockRole === 'owner' || mockRole === 'hr_manager'
-    if (permission === 'viewPayroll') return mockRole !== 'cashier'
-    return true
+    if (mockRole === 'owner') return true
+    if (permission === 'processPayroll') return mockRole === 'hr_manager'
+    if (permission === 'viewPayroll') return mockRole === 'manager' || mockRole === 'hr_manager'
+    return false
   },
 }))
 
@@ -371,7 +372,11 @@ async function renderHrSlip(
     locale,
     role,
   )
-  await waitFor(() => expect(screen.getByText(String(slip.slipNo))).toBeVisible())
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { level: 1, name: String(slip.slipNo) }),
+    ).toBeVisible(),
+  )
   return rendered
 }
 
@@ -536,7 +541,11 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
         'cashier',
       )
 
-      await waitFor(() => expect(screen.getByText('SAL-2026-11-001')).toBeVisible())
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'SAL-2026-11-001' }),
+        ).toBeVisible(),
+      )
 
       const detailCopy = getStaffMessages(locale).mySalarySlipDetail
       expect(slip.employeeName.length).toBeGreaterThan(80)
@@ -959,12 +968,26 @@ describe.each(['en', 'ar'] as const)('HR salary slip corrections (%s)', (locale)
       ],
     })
 
-    await renderHrSlip(locale, slip, 'manager')
+    const managerView = await renderHrSlip(locale, slip, 'manager')
     const detail = getStaffMessages(locale).mySalarySlipDetail
+    const copy = getStaffMessages(locale).salarySlipDetail
+    const pdfCopy = getStaffMessages(locale).payslipPdf
     expectFieldValue(detail.absenceReduction, '10.000')
     expectFieldValue(detail.unpaidReduction, '10.000')
     expectFieldValue(detail.overtimePay, '1.250')
     expectBdiLtrIn(document.body, '306.250')
+
+    // Submitted single-member salon slip: a viewPayroll-only manager gets the
+    // read-only PDF action, while the owner also gets the Cancel mutation.
+    expect(screen.queryByRole('button', { name: copy.actions.cancel })).toBeNull()
+    expect(screen.queryByRole('button', { name: copy.actions.submit })).toBeNull()
+    expect(screen.getByRole('button', { name: pdfCopy.downloadPdf })).toBeVisible()
+    managerView.unmount()
+
+    await renderHrSlip(locale, slip, 'owner')
+    expect(screen.getByRole('button', { name: copy.actions.cancel })).toBeVisible()
+    expect(screen.queryByRole('button', { name: copy.actions.submit })).toBeNull()
+    expect(screen.getByRole('button', { name: pdfCopy.downloadPdf })).toBeVisible()
   })
 
   test('documents the accepted legacy employer-flagged stored-total deviation without duplicating employer rows', async () => {
@@ -977,6 +1000,7 @@ describe.each(['en', 'ar'] as const)('HR salary slip corrections (%s)', (locale)
       commissionAmount: '0.000',
       advanceDeduction: '0.000',
       salaryStructureName: null,
+      payrollRunId: null,
       payrollRun: null,
       evidence: null,
       components: [
@@ -1108,7 +1132,11 @@ describe.each(['en', 'ar'] as const)('HR salary slip corrections (%s)', (locale)
       locale,
       'cashier',
     )
-    await waitFor(() => expect(screen.getByText(zeroComponentMySlip.slipNo)).toBeVisible())
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: zeroComponentMySlip.slipNo }),
+      ).toBeVisible(),
+    )
     const myCopy = getStaffMessages(locale).mySalarySlipDetail
     const myEarnings = sectionForHeading(myCopy.earnings)
     const myDeductions = sectionForHeading(myCopy.deductions)
