@@ -130,7 +130,9 @@ These govern scheduling, custody, operator disposition, numbering, writer locks 
 - **A — Recommended.** Receive `boundaryCheck03` and `waitlistSequence03` separately. Match revision, fixtures, order, omissions and actual results to the matrix. Assign only uncovered work and record any necessary fresh-revision retest.
 - **B.** Await missing receipts or explicit manager reassignment. Never launch duplicate dispatches.
 
-### OQ-10 — Owner and QA · device window pending
+### OQ-10 — Owner and QA · device timing deferred to pre-launch
+
+**2026-12-27 · Owner (card), option 3, revision `3a9a60b82`.** Defer phone-side timing until pre-launch. Retain all 85 functional attendance trials from build `a20fbefc7`. Their `server_only_unarmed` measurements (89–424 ms) cover server processing only. Keep `T100` open. At pre-launch, measure from presentation of the code to confirmation on real iPhone Safari and Android devices, separately for clock-in and clock-out. The SC-008 acceptance criteria still apply.
 
 **When can both real phone families be used?**
 
