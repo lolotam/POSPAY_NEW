@@ -36,25 +36,31 @@ Existing at the candidate (code and synthetic suites only — no executed receip
 
 Remaining checks (none executed for this file; each needs its own authoring or authorization):
 
-1. Run the three synthetic suites at the exact candidate head and record results in a verifier record (schema gap above).
+1. Run the applicable synthetic suites in §4 at the exact candidate head and record results in a verifier record (schema gap above).
 2. Author supervised wiring for the five allow-listed suites that do not exist at this candidate: `kitchen-stations-submission-concurrency.pg.test.ts`, `delivery-platform-concurrency.pg.test.ts`, `restaurant-qr/__tests__/admission.pg.test.ts`, `qr-acceptance.pg.test.ts`, `qr-withdrawal.pg.test.ts`. They are forward-listed entries; admission would pass the allowlist while the suites themselves are absent, so no supervised run can cover them yet.
 3. Author the verifier-record schema/validator (signed results, approved scope, lease expiry, cleanup obligations, exact candidate reference).
 4. T008 signed Ops review and dated OD-2 authorization — owner decision, deferred; plus separate approval for any additional races. No live PG18 execution and no T034 execution is authorized or performed here.
 
 ## 4. Bounded synthetic QA (no Docker, no live environment, no network)
 
+The baseline at `799b7fd99` contains the first three suites. The current verification set also covers the exact allowlist (§5 item 2) and the service-charge worker environment (§5 item 4). Use all five paths on revisions containing both additions.
+
 These suites exercise the adapter with synthetic dependencies. The CLI imports the PostgreSQL driver, so an import alone is not proof of a live connection. The designated QA runner should use a clean checkout of the candidate with database URLs and supervised environment markers unset, and run only the following tests:
 
 ```sh
-npx jest --ci --maxWorkers=1 --runTestsByPath \
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath \
   src/lib/db/__tests__/restaurant-019-supervisor.test.ts \
   src/lib/db/__tests__/restaurant-019-verified-pool.test.ts \
-  src/lib/db/__tests__/restaurant-pg18-cli.test.ts
+  src/lib/db/__tests__/restaurant-pg18-cli.test.ts \
+  src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts \
+  src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts
 ```
 
 Record the head SHA and executed test names. A synthetic pass proves adapter behavior only; it is not T008 sign-off and never substitutes for the supervised live-run gates.
 
 ## 5. Missing test cases to author
+
+This list records gaps at the original baseline. Items 2 and 4 now have synthetic tests listed in §4. Items 1 and 3 remain open.
 
 1. Per-suite supervised wiring tests for the five forward-listed suites once authored, mirroring the service-charge pattern (`runSuiteLocalAdminHook` skip assertions plus `createSupervisedPgPool` admission).
 2. A runtime-level tamper guard pinning `ALLOWED_PG18_SUITES` to exactly the ten canonical paths (today only parseCliArgs acceptance of the ten is asserted).
