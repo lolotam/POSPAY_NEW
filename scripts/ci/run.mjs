@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { relative, join } from 'node:path';
-import { git, diff, select, output, doc, test } from './impact.mjs';
+import { git, diff, select, output, doc, test, fileContracts, unexpectedSkip } from './impact.mjs';
 const jest = fileURLToPath(import.meta.resolve('jest/bin/jest'));
 const registry = 'docs/management/PROJECT-STATUS.json';
 const normalize = p => relative(process.cwd(), p).replaceAll('\\', '/');
@@ -18,27 +18,13 @@ function plan(paths, index) {
     related[p] = list('--findRelatedTests', p);
     if (test(p) && !related[p].includes(p)) return null;
   }
-  const suites = select(paths, all, related, index);
+  const selection = select(paths, all, related, index);
+  if (!selection) return null;
+  const contracts = fileContracts(paths, all, index, t => readFileSync(t, 'utf8'));
+  const suites = [...new Set([...selection, ...contracts])].sort();
   // Fall back before exceeding the Windows command-line limit.
-  if (suites && suites.join(' ').length > 28000) return null;
+  if (suites.join(' ').length > 28000) return null;
   return suites;
-}
-
-// These are existing opt-in environments, not passes in the standard Jest profile.
-function unexpectedSkip(result) {
-  const p = normalize(result.name);
-  if (p.endsWith('.pg.test.ts')) return false;
-  return result.assertionResults.some(({ status, title, ancestorTitles }) => {
-    if (status !== 'pending' && status !== 'skipped') return false;
-    if (p === 'src/components/print/__tests__/receipt-widths.test.tsx')
-      return !ancestorTitles.includes('thermal printable bounds in Chromium (T037/T080)') ||
-        !/^fits every signed and fractional amount on thermal_(58|80)mm in (ar|en)$/.test(title);
-    if (p === 'src/app/api/__tests__/restaurant-bill-split.pglite.test.ts')
-      return title !== '100 measured requests per operation and maximum mode';
-    if (p === 'src/app/api/__tests__/restaurant-delivery-quote-performance.pglite.test.ts')
-      return !/^measures \d+ warm-ups and \d+ sequential quotes when \w+=1$/.test(title);
-    return true;
-  });
 }
 
 function run(suites, args, index, paths) {
@@ -94,4 +80,4 @@ if (import.meta.main) {
   }
 }
 
-export { plan, run, unexpectedSkip };
+export { plan, run };

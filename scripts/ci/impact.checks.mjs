@@ -1,11 +1,11 @@
-// node:test unit tests for scripts/ci/impact.mjs (classify / select / gate).
+// node:test unit tests for scripts/ci/impact.mjs (classify / select / gate / fileContracts / unexpectedSkip).
 // Run: node --test scripts/ci/impact.checks.mjs
 // Contract is fail-closed: unknown or unsafe inputs escalate to 'full' / null / false.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { classify, select, gate } from './impact.mjs';
+import { classify, select, gate, fileContracts, unexpectedSkip } from './impact.mjs';
 
 const P = {
   presentation: 'src/components/attendance/presentation.ts',
@@ -18,6 +18,9 @@ const P = {
 const ALL_SUITES = [P.presentationTest, P.logicTest, P.paymentsTest];
 const HARDCODED_STRINGS = 'src/i18n/__tests__/hardcoded-strings.test.ts';
 const NO_UPSTREAM_BRANDING = 'src/components/landing/__tests__/no-upstream-branding.test.ts';
+const PRIVACY = 'src/lib/attendance/__tests__/privacy.test.ts';
+const MESSAGES_CONTRACT = 'src/__tests__/messages-files.contract.test.ts';
+const PLAIN_SUITE = 'src/__tests__/plain.test.ts';
 
 // Ordinary attendance UI fixtures: explicit boundaries: [] and packages ['ATT'].
 const registryFor = (sourcePaths, testPaths) => ({
@@ -35,6 +38,8 @@ const change = (path, before, after) => ({ path, before, after });
 // ---------- classify ----------
 
 const README = change('README.md', '# PosPay\n', '# PosPay\n\n## Usage\nRun the dev server.\n');
+const CARD = 'src/components/attendance/AttendanceCard.tsx';
+const CLEAN_CARD = 'export function AttendanceCard(p) {\n  return { label: p.name };\n}\n';
 
 const CLASSIFY_CASES = [
   ['empty changes -> full', [], 'full'],
@@ -57,6 +62,9 @@ const CLASSIFY_CASES = [
   ['removed sensitive code -> full', [change(P.paymentsService, 'const total = roundKwd(subtotal + tax);\nif (!can(companyId, payment)) throw new Error("denied");\n', 'const total = subtotal + tax;\n')], 'full'],
   ['unknown config -> full', [change('config/app.config.ts', 'export const a = 1;\n', 'export const a = 2;\n')], 'full'],
   ['nonliteral dynamic import -> full', [change('src/lib/load-module.ts', 'export const load = () => null;\n', 'export async function load(name) {\n  return await import(name);\n}\n')], 'full'],
+  // New browser storage / beacon usage is a privacy-relevant surface change.
+  ['new navigator.sendBeacon usage on attendance TSX -> full', [change(CARD, CLEAN_CARD, 'export function AttendanceCard(p) {\n  navigator.sendBeacon("/api/attendance/beat", JSON.stringify(p));\n  return { label: p.name };\n}\n')], 'full'],
+  ['new localStorage usage on attendance TSX -> full', [change(CARD, CLEAN_CARD, 'export function AttendanceCard(p) {\n  localStorage.setItem("attendance.draft", p.name);\n  return { label: p.name };\n}\n')], 'full'],
   ['docs + related together -> related', [README, change(P.presentation, 'export {};\n', 'export const x = 1;\n')], 'related'],
   ['docs + full trigger together -> full', [README, change('package.json', '{}', '{ "x": 1 }')], 'full'],
   ['fail-closed on unrecognized path -> full', [change('tools/generate-report.mjs', 'x\n', 'y\n')], 'full'],
@@ -97,6 +105,9 @@ const SELECT_CASES = [
   { name: 'src/components .tsx change includes hardcoded-strings guard but not landing branding', paths: ['src/components/attendance/AttendanceCard.tsx'], related: { 'src/components/attendance/AttendanceCard.tsx': ['src/components/attendance/__tests__/attendance-card.test.tsx'] }, registry: labelled('src/components/attendance/AttendanceCard.tsx', 'ATT'), all: ['src/components/attendance/__tests__/attendance-card.test.tsx', HARDCODED_STRINGS, NO_UPSTREAM_BRANDING], expected: ['src/components/attendance/__tests__/attendance-card.test.tsx', HARDCODED_STRINGS] },
   { name: 'landing .tsx change includes branding and hardcoded-strings guards', paths: ['src/components/landing/Hero.tsx'], related: { 'src/components/landing/Hero.tsx': ['src/components/landing/__tests__/hero.test.tsx'] }, registry: labelled('src/components/landing/Hero.tsx', 'ATT'), all: ['src/components/landing/__tests__/hero.test.tsx', NO_UPSTREAM_BRANDING, HARDCODED_STRINGS], expected: ['src/components/landing/__tests__/hero.test.tsx', NO_UPSTREAM_BRANDING, HARDCODED_STRINGS] },
   { name: 'non-landing plain .ts change gets neither guard suite', paths: [P.presentation], related: { [P.presentation]: [P.presentationTest] }, registry: registryFor([P.presentation], [P.presentationTest]), all: [...ALL_SUITES, HARDCODED_STRINGS, NO_UPSTREAM_BRANDING], expected: [P.presentationTest] },
+  // Attendance privacy contract always rides along on attendance surfaces.
+  { name: 'attendance component change always includes privacy suite even when mapped lib is filtered out', paths: [CARD], related: { [CARD]: ['src/components/attendance/__tests__/attendance-card.test.tsx'] }, registry: { sourceFiles: { [CARD]: { packages: ['ATT'], boundaries: [] } }, workPackages: { ATT: { testPaths: ['src/lib/attendance/filtered-lib.test.ts'] } } }, all: ['src/components/attendance/__tests__/attendance-card.test.tsx', PRIVACY, 'src/lib/attendance/filtered-lib.test.ts'], expected: ['src/components/attendance/__tests__/attendance-card.test.tsx', PRIVACY] },
+  { name: 'attendance page change always includes privacy suite', paths: ['src/app/dashboard/attendance/page.tsx'], related: { 'src/app/dashboard/attendance/page.tsx': ['src/app/dashboard/attendance/__tests__/page.test.tsx'] }, registry: labelled('src/app/dashboard/attendance/page.tsx', 'ATT'), all: ['src/app/dashboard/attendance/__tests__/page.test.tsx', PRIVACY], expected: ['src/app/dashboard/attendance/__tests__/page.test.tsx', PRIVACY] },
 ];
 
 for (const { name, paths, related, registry, all = ALL_SUITES, expected } of SELECT_CASES) {
@@ -106,6 +117,63 @@ for (const { name, paths, related, registry, all = ALL_SUITES, expected } of SEL
     else expectSuites(result, expected);
   });
 }
+
+// ---------- fileContracts ----------
+
+// Disk-reading contracts are invisible to Jest's import graph, so the planner
+// must sniff suite sources and pull in file readers that match the change.
+const READS_MESSAGES = "import fs from 'node:fs';\nconst raw = fs.readFileSync('messages/ar/staff.json', 'utf8');\ntest('messages files parse', () => { JSON.parse(raw); });\n";
+const READS_SOURCES = "import fs from 'node:fs';\nconst src = fs.readFileSync('src/components/attendance/presentation.ts', 'utf8');\ntest('attendance ratchet', () => { assert.ok(src.length > 0); });\n";
+const PLAIN_SOURCE = "test('plain unit', () => { expect(1).toBe(1); });\n";
+
+const FILE_CONTRACT_CASES = [
+  { name: 'locale edit includes unmapped disk-reading messages contract and excludes nonreader', paths: ['messages/ar/staff.json'], all: [MESSAGES_CONTRACT, PLAIN_SUITE], registry: { sourceFiles: {}, workPackages: {} }, read: (p) => (p === MESSAGES_CONTRACT ? READS_MESSAGES : PLAIN_SOURCE), expected: [MESSAGES_CONTRACT] },
+  { name: 'related UI edit includes package-mapped attendance privacy file reader', paths: [P.presentation], all: [PRIVACY, PLAIN_SUITE], registry: registryFor([P.presentation], [PRIVACY]), read: (p) => (p === PRIVACY ? READS_SOURCES : PLAIN_SOURCE), expected: [PRIVACY] },
+  { name: 'locale edit without disk-reading contracts returns empty', paths: ['messages/en/common.json'], all: [PLAIN_SUITE], registry: { sourceFiles: {}, workPackages: {} }, read: () => PLAIN_SOURCE, expected: [] },
+];
+
+for (const { name, paths, all, registry, read, expected } of FILE_CONTRACT_CASES) {
+  test(`fileContracts: ${name}`, () => {
+    expectSuites(fileContracts(paths, all, registry, read), expected);
+  });
+}
+
+// ---------- unexpectedSkip ----------
+// Mirrors run.mjs: PG suites may skip wholesale; the three opt-in profiles may
+// skip only their named measurements; any other pending/skipped assertion in a
+// partially-run file is an unexpected skip.
+
+const jestResult = (name, assertionResults) => ({ name, assertionResults });
+
+const SKIP_PROFILES = [
+  ['allows receipt-widths opt-in profile', jestResult('src/components/print/__tests__/receipt-widths.test.tsx', [{ status: 'pending', title: 'fits every signed and fractional amount on thermal_58mm in ar', ancestorTitles: ['thermal printable bounds in Chromium (T037/T080)'] }]), false],
+  ['rejects receipt-widths skip outside opt-in profile', jestResult('src/components/print/__tests__/receipt-widths.test.tsx', [{ status: 'pending', title: 'renders label', ancestorTitles: [] }]), true],
+  ['allows bill-split pglite opt-in profile', jestResult('src/app/api/__tests__/restaurant-bill-split.pglite.test.ts', [{ status: 'skipped', title: '100 measured requests per operation and maximum mode', ancestorTitles: [] }]), false],
+  ['rejects bill-split skip outside opt-in profile', jestResult('src/app/api/__tests__/restaurant-bill-split.pglite.test.ts', [{ status: 'pending', title: 'other mode', ancestorTitles: [] }]), true],
+  ['allows delivery-quote-performance opt-in profile', jestResult('src/app/api/__tests__/restaurant-delivery-quote-performance.pglite.test.ts', [{ status: 'pending', title: 'measures 3 warm-ups and 12 sequential quotes when concurrency=1', ancestorTitles: [] }]), false],
+  ['rejects delivery-quote-performance skip outside opt-in profile', jestResult('src/app/api/__tests__/restaurant-delivery-quote-performance.pglite.test.ts', [{ status: 'pending', title: 'measures some quotes', ancestorTitles: [] }]), true],
+];
+
+for (const [name, result, expected] of SKIP_PROFILES) {
+  test(`unexpectedSkip: ${name}`, () => {
+    assert.equal(unexpectedSkip(result), expected);
+  });
+}
+
+test('unexpectedSkip: allows PG suite blanket', () => {
+  assert.equal(unexpectedSkip(jestResult('src/modules/pos/real-db.pg.test.ts', [{ status: 'pending', title: 'anything', ancestorTitles: [] }])), false);
+});
+
+test('unexpectedSkip: rejects unexpected partial skip', () => {
+  assert.equal(unexpectedSkip(jestResult('src/components/attendance/__tests__/card.test.tsx', [
+    { status: 'passed', title: 'renders', ancestorTitles: [] },
+    { status: 'pending', title: 'draft persistence', ancestorTitles: [] },
+  ])), true);
+});
+
+test('unexpectedSkip: all-passed result is clean', () => {
+  assert.equal(unexpectedSkip(jestResult('src/components/attendance/__tests__/card.test.tsx', [{ status: 'passed', title: 'renders', ancestorTitles: [] }])), false);
+});
 
 // ---------- gate ----------
 // docs requires changes success AND all four other statuses literally 'skipped'.
