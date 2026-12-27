@@ -154,3 +154,7 @@ Existing approved decisions stand. Amount examples are KWD. Use synthetic compan
 ## Session 2026-12-23
 
 Owner (card) granted `Approve` on `specs/033-salon-phase4-e2e-closure/` and selected **Option A** on all 12 cards (`OQ-01`–`OQ-12`) against baseline `3240a520d1e4f49aa162dc0e0d44f7029d4f14a6`. `OQ-11` confirms reopening `016 T051` and `016 T065` and enforcing `010 SC-008` for `010 AC19`. `OQ-12` authorises isolated local provider simulation under zero-egress proof. `OQ-07` sets the font/OFL gate (`pdfkit` conditional on offline `033 T065` proof; `Inter` excluded). `OQ-08` sets the `15000ms` local `statement_timeout` default pending Ops read-only prod check. PM operational releases remain binding for `OQ-01`–`OQ-06`, `OQ-09` and `OQ-10`. Standing reporting rule (owner, 2026-12-23): show the 6-phase Arabic progress table after every merge and whenever asked.
+
+## Session 2026-12-27
+
+The owner deferred `OQ-10` phone-side timing to pre-launch. Keep `T100` open and retain the 85 functional trials. Their timings measure only server processing. The [decision register](owner-questions.md) records the measurement scope. `SC-008` remains unchanged.
