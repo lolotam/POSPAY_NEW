@@ -35,6 +35,7 @@ import {
 } from '@/lib/attendance/test-support/fixtures'
 import { seedSupportEmployees } from '@/lib/payroll/test-support/fixtures'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logError } from '@/lib/ai/error-logger'
 import { readAttendanceFacts } from '@/lib/attendance/results'
 import { overtimeSource } from '@/lib/leave/overtime'
 import { loadBranchScope } from '@/lib/branches/scope'
@@ -2059,5 +2060,448 @@ describe('salon payroll process and cancel routes (032 T024 / 033 T055)', () => 
     )
     expect(retailSub.status).toBe(200)
     expect((await readJson(retailSub)).record.status).toBe('submitted')
+  })
+})
+
+interface AdvanceVoucherInput {
+  fiscalYearId: string
+  debitAccountId: string
+  creditAccountId: string
+  voucherNumber?: string
+  postingDate?: string
+  amount?: string
+}
+
+async function advanceCancelState(c: Company, advanceId: string) {
+  const [row] = await q<{
+    status: string
+    cancelled_at: string | null
+    cancelled_by: string | null
+    cancellation_reason: string | null
+    recovered_amount: string
+    balance_amount: string
+  }>(
+    c,
+    `SELECT status::text, cancelled_at::text, cancelled_by, cancellation_reason,
+            recovered_amount::text, balance_amount::text
+       FROM employee_advances
+      WHERE tenant_id = $1 AND id = $2`,
+    [c.tenantId, advanceId],
+  )
+  return row
+}
+
+async function advanceVoucherRows(c: Company, advanceId: string) {
+  return q<{
+    id: string
+    account_id: string
+    debit: string
+    credit: string
+    voucher_number: string | null
+    remarks: string | null
+    fiscal_year_id: string | null
+  }>(
+    c,
+    `SELECT id, account_id, debit::text, credit::text, voucher_number, remarks, fiscal_year_id
+       FROM gl_entries
+      WHERE tenant_id = $1 AND voucher_type = 'employee_advance' AND voucher_id = $2
+      ORDER BY created_at, id`,
+    [c.tenantId, advanceId],
+  )
+}
+
+async function seedAdvanceVoucher(
+  c: Company,
+  advanceId: string,
+  input: AdvanceVoucherInput,
+): Promise<{ voucherNumber: string; postingDate: string; amount: string }> {
+  const voucherNumber = input.voucherNumber ?? `ADV-${advanceId.slice(0, 8)}`
+  const postingDate = input.postingDate ?? '2026-06-15'
+  const amount = input.amount ?? '40.000'
+  await q(
+    c,
+    `INSERT INTO gl_entries (
+       tenant_id, posting_date, account_id, debit, credit,
+       voucher_type, voucher_id, voucher_number, is_opening, fiscal_year_id
+     ) VALUES
+       ($1, $2::date, $3, $7::numeric, '0.000', 'employee_advance', $5, $6, false, $8::uuid),
+       ($1, $2::date, $4, '0.000', $7::numeric, 'employee_advance', $5, $6, false, $8::uuid)`,
+    [
+      c.tenantId,
+      postingDate,
+      input.debitAccountId,
+      input.creditAccountId,
+      advanceId,
+      voucherNumber,
+      amount,
+      input.fiscalYearId,
+    ],
+  )
+  return { voucherNumber, postingDate, amount }
+}
+
+async function seedAlreadyReversedAdvanceVoucher(
+  c: Company,
+  advanceId: string,
+  input: AdvanceVoucherInput,
+): Promise<void> {
+  const { voucherNumber, postingDate, amount } = await seedAdvanceVoucher(c, advanceId, input)
+  await q(
+    c,
+    `INSERT INTO gl_entries (
+       tenant_id, posting_date, account_id, debit, credit,
+       voucher_type, voucher_id, voucher_number, remarks, is_opening, fiscal_year_id
+     ) VALUES
+       ($1, $2::date, $3, '0.000', $7::numeric, 'employee_advance', $5, $6, $9, false, $8::uuid),
+       ($1, $2::date, $4, $7::numeric, '0.000', 'employee_advance', $5, $6, $9, false, $8::uuid)`,
+    [
+      c.tenantId,
+      postingDate,
+      input.debitAccountId,
+      input.creditAccountId,
+      advanceId,
+      `REV-${voucherNumber}`,
+      amount,
+      input.fiscalYearId,
+      `Reversal: Advance disbursed ${advanceId}`,
+    ],
+  )
+}
+
+describe('employee advance cancellation semantics (033 payroll corrections F5)', () => {
+  it('returns 409 GL_FISCAL_YEAR_CLOSED, rolls back and broadcasts nothing, then succeeds after reopening the year', async () => {
+    const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+    const fiscalYearName = `FY-CLOSED-${randomUUID().slice(0, 8)}`
+    const closedYearId = await seedFiscalYear(fx.a, {
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: true,
+      name: fiscalYearName,
+    })
+    const debitAccountId = await seedAccount(fx.a, 'Advance Receivable', 'asset', 'current_asset')
+    const creditAccountId = await seedAccount(fx.a, 'Advance Cash', 'asset', 'current_asset')
+    await seedAdvanceVoucher(fx.a, advanceId, {
+      fiscalYearId: closedYearId,
+      debitAccountId,
+      creditAccountId,
+      postingDate: '2026-06-15',
+    })
+    const voucherRowsBefore = await advanceVoucherRows(fx.a, advanceId)
+    expect(voucherRowsBefore).toHaveLength(2)
+
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    asOwner(fx.a)
+
+    const blocked = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'closed year blocks cancel' },
+      }),
+      params(advanceId),
+    )
+    expect(blocked.status).toBe(409)
+    expectPrivateNoStore(blocked)
+    expect(await readJson(blocked)).toMatchObject({
+      record: {
+        error: `Cannot post to closed fiscal year "${fiscalYearName}". Reopen the fiscal year first.`,
+        code: 'GL_FISCAL_YEAR_CLOSED',
+      },
+    })
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({
+      status: 'disbursed',
+      cancelled_at: null,
+      cancelled_by: null,
+      cancellation_reason: null,
+      recovered_amount: '0.000',
+      balance_amount: '40.000',
+    })
+    expect(await advanceVoucherRows(fx.a, advanceId)).toEqual(voucherRowsBefore)
+    expect(jest.mocked(logAndBroadcast)).not.toHaveBeenCalled()
+    expect(
+      jest.mocked(logError).mock.calls.some(([source]) => source === 'api/employee-advances/[id]/cancel'),
+    ).toBe(false)
+
+    await q(fx.a, 'UPDATE fiscal_years SET is_closed = false WHERE tenant_id = $1 AND id = $2', [
+      fx.a.tenantId,
+      closedYearId,
+    ])
+    jest.mocked(logAndBroadcast).mockClear()
+    const retry = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'reopened year retry' },
+      }),
+      params(advanceId),
+    )
+    expect(retry.status).toBe(200)
+    const retryBody = await readJson(retry)
+    expect(retryBody.record).toMatchObject({
+      id: advanceId,
+      status: 'cancelled',
+      cancellationReason: 'reopened year retry',
+    })
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({
+      status: 'cancelled',
+      cancelled_by: fx.a.owner,
+      cancellation_reason: 'reopened year retry',
+    })
+    expect((await advanceCancelState(fx.a, advanceId))?.cancelled_at).not.toBeNull()
+
+    const voucherRowsAfter = await advanceVoucherRows(fx.a, advanceId)
+    expect(voucherRowsAfter).toHaveLength(4)
+    const reversalRows = voucherRowsAfter.filter((row) =>
+      Boolean(row.remarks?.startsWith('Reversal:') && row.voucher_number?.startsWith('REV-')),
+    )
+    expect(reversalRows).toHaveLength(2)
+    expect(reversalRows.reduce((sum, row) => sum + Number(row.debit), 0)).toBe(40)
+    expect(reversalRows.reduce((sum, row) => sum + Number(row.credit), 0)).toBe(40)
+    const debitAccountReversal = reversalRows.find((row) => row.account_id === debitAccountId)
+    const creditAccountReversal = reversalRows.find((row) => row.account_id === creditAccountId)
+    expect(debitAccountReversal).toMatchObject({ debit: '0.000', credit: '40.000' })
+    expect(creditAccountReversal).toMatchObject({ debit: '40.000', credit: '0.000' })
+    expect(jest.mocked(logAndBroadcast)).toHaveBeenCalledWith(
+      fx.a.tenantId,
+      'employee-advance',
+      'updated',
+      advanceId,
+    )
+    expect(jest.mocked(logAndBroadcast)).toHaveBeenCalledWith(
+      fx.a.tenantId,
+      'gl-entry',
+      'updated',
+      advanceId,
+    )
+  })
+
+  it('returns 400 GL_FISCAL_YEAR_NOT_FOUND for a foreign-company fiscal year and rolls back', async () => {
+    const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+    const foreignYearId = await seedFiscalYear(fx.b, {
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+      name: `FOREIGN-FY-${randomUUID().slice(0, 8)}`,
+    })
+    const debitAccountId = await seedAccount(fx.a, 'Advance Receivable', 'asset', 'current_asset')
+    const creditAccountId = await seedAccount(fx.a, 'Advance Cash', 'asset', 'current_asset')
+    await seedAdvanceVoucher(fx.a, advanceId, {
+      fiscalYearId: foreignYearId,
+      debitAccountId,
+      creditAccountId,
+    })
+    const voucherRowsBefore = await advanceVoucherRows(fx.a, advanceId)
+
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    asOwner(fx.a)
+    const res = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'foreign fiscal year' },
+      }),
+      params(advanceId),
+    )
+    expect(res.status).toBe(400)
+    expectPrivateNoStore(res)
+    expect(await readJson(res)).toMatchObject({
+      record: {
+        error: new gl.GLFiscalYearNotFoundError().message,
+        code: 'GL_FISCAL_YEAR_NOT_FOUND',
+      },
+    })
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({
+      status: 'disbursed',
+      cancelled_at: null,
+      cancellation_reason: null,
+    })
+    expect(await advanceVoucherRows(fx.a, advanceId)).toEqual(voucherRowsBefore)
+    expect(jest.mocked(logAndBroadcast)).not.toHaveBeenCalled()
+    expect(
+      jest.mocked(logError).mock.calls.some(([source]) => source === 'api/employee-advances/[id]/cancel'),
+    ).toBe(false)
+  })
+
+  it('returns 400 GL_ACCOUNT_INVALID for a foreign-company voucher account and rolls back', async () => {
+    const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+    const localAccountId = await seedAccount(fx.a, 'Advance Cash', 'asset', 'current_asset')
+    const foreignAccountId = await seedAccount(fx.b, 'Foreign Advance Receivable', 'asset', 'current_asset')
+    await seedAdvanceVoucher(fx.a, advanceId, {
+      fiscalYearId: accountsA.fiscalYearId,
+      debitAccountId: foreignAccountId,
+      creditAccountId: localAccountId,
+    })
+    const voucherRowsBefore = await advanceVoucherRows(fx.a, advanceId)
+
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    asOwner(fx.a)
+    const res = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'foreign voucher account' },
+      }),
+      params(advanceId),
+    )
+    expect(res.status).toBe(400)
+    expectPrivateNoStore(res)
+    const { record } = await readJson(res)
+    expect(record.code).toBe('GL_ACCOUNT_INVALID')
+    expect(String(record.error)).toContain('not one of the accounts of this company')
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({
+      status: 'disbursed',
+      cancelled_at: null,
+      cancellation_reason: null,
+    })
+    expect(await advanceVoucherRows(fx.a, advanceId)).toEqual(voucherRowsBefore)
+    expect(jest.mocked(logAndBroadcast)).not.toHaveBeenCalled()
+    expect(
+      jest.mocked(logError).mock.calls.some(([source]) => source === 'api/employee-advances/[id]/cancel'),
+    ).toBe(false)
+  })
+
+  it('returns the generic 500, logs the cancel source, and rolls back for an untyped GL writer failure', async () => {
+    const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+    const debitAccountId = await seedAccount(fx.a, 'Advance Receivable', 'asset', 'current_asset')
+    const inactiveAccountId = await seedAccount(fx.a, 'Advance Cash Inactive', 'asset', 'current_asset')
+    await seedAdvanceVoucher(fx.a, advanceId, {
+      fiscalYearId: accountsA.fiscalYearId,
+      debitAccountId,
+      creditAccountId: inactiveAccountId,
+    })
+    const voucherRowsBefore = await advanceVoucherRows(fx.a, advanceId)
+    await q(fx.a, 'UPDATE chart_of_accounts SET is_active = false WHERE tenant_id = $1 AND id = $2', [
+      fx.a.tenantId,
+      inactiveAccountId,
+    ])
+
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    asOwner(fx.a)
+    const res = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'untyped writer failure' },
+      }),
+      params(advanceId),
+    )
+    expect(res.status).toBe(500)
+    const { text, record } = await readJson(res)
+    expect(record).toEqual({ error: 'Failed to cancel employee advance' })
+    expect(text).not.toContain('inactive')
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({
+      status: 'disbursed',
+      cancelled_at: null,
+      cancellation_reason: null,
+    })
+    expect(await advanceVoucherRows(fx.a, advanceId)).toEqual(voucherRowsBefore)
+    expect(jest.mocked(logAndBroadcast)).not.toHaveBeenCalled()
+    expect(jest.mocked(logError)).toHaveBeenCalledWith(
+      'api/employee-advances/[id]/cancel',
+      expect.any(Error),
+    )
+  })
+
+  it('cancels an approved never-disbursed advance with no reversal rows', async () => {
+    const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+    await q(fx.a, `UPDATE employee_advances SET status = 'approved' WHERE tenant_id = $1 AND id = $2`, [
+      fx.a.tenantId,
+      advanceId,
+    ])
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    asOwner(fx.a)
+    const res = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'approved never disbursed' },
+      }),
+      params(advanceId),
+    )
+    expect(res.status).toBe(200)
+    expect((await readJson(res)).record.status).toBe('cancelled')
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({
+      status: 'cancelled',
+      cancellation_reason: 'approved never disbursed',
+    })
+    expect(await advanceVoucherRows(fx.a, advanceId)).toHaveLength(0)
+    expect(jest.mocked(logError)).not.toHaveBeenCalled()
+    expect(jest.mocked(logAndBroadcast)).toHaveBeenCalledWith(
+      fx.a.tenantId,
+      'employee-advance',
+      'updated',
+      advanceId,
+    )
+  })
+
+  it('cancels a disbursed advance with no GL rows and no configured default accounts as a legitimate no-op', async () => {
+    try {
+      await setAccountingSettings(fx.a, {
+        autoPostSales: true,
+        fiscalYearId: null,
+        salaryExpenseId: null,
+        salaryPayableId: null,
+        employerContributionExpenseId: null,
+        statutoryPayableId: null,
+        employeeAdvanceId: null,
+      })
+      const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+      const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+      jest.mocked(logAndBroadcast).mockClear()
+      jest.mocked(logError).mockClear()
+      asOwner(fx.a)
+      const res = await cancelAdvance(
+        makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+          body: { cancellationReason: 'disbursed without GL' },
+        }),
+        params(advanceId),
+      )
+      expect(res.status).toBe(200)
+      expect((await readJson(res)).record.status).toBe('cancelled')
+      expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({ status: 'cancelled' })
+      expect(await advanceVoucherRows(fx.a, advanceId)).toHaveLength(0)
+      expect(jest.mocked(logError)).not.toHaveBeenCalled()
+      expect(jest.mocked(logAndBroadcast)).toHaveBeenCalledWith(
+        fx.a.tenantId,
+        'employee-advance',
+        'updated',
+        advanceId,
+      )
+    } finally {
+      await resetDefaultAccountsA(true)
+    }
+  })
+
+  it('cancels an already-reversed voucher without writing a double reversal', async () => {
+    const emp = await seedEmployee(fx.a, { baseSalary: '300.000' })
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '40.000', installment: '15.000' })
+    const debitAccountId = await seedAccount(fx.a, 'Advance Receivable', 'asset', 'current_asset')
+    const creditAccountId = await seedAccount(fx.a, 'Advance Cash', 'asset', 'current_asset')
+    await seedAlreadyReversedAdvanceVoucher(fx.a, advanceId, {
+      fiscalYearId: accountsA.fiscalYearId,
+      debitAccountId,
+      creditAccountId,
+    })
+    const voucherRowsBefore = await advanceVoucherRows(fx.a, advanceId)
+    expect(voucherRowsBefore).toHaveLength(4)
+
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    asOwner(fx.a)
+    const res = await cancelAdvance(
+      makeReq(`https://example.test/api/employee-advances/${advanceId}/cancel`, 'POST', {
+        body: { cancellationReason: 'already reversed voucher' },
+      }),
+      params(advanceId),
+    )
+    expect(res.status).toBe(200)
+    expect((await readJson(res)).record.status).toBe('cancelled')
+    expect(await advanceCancelState(fx.a, advanceId)).toMatchObject({ status: 'cancelled' })
+    expect(await advanceVoucherRows(fx.a, advanceId)).toEqual(voucherRowsBefore)
+    expect(jest.mocked(logError)).not.toHaveBeenCalled()
+    expect(jest.mocked(logAndBroadcast)).toHaveBeenCalledWith(
+      fx.a.tenantId,
+      'employee-advance',
+      'updated',
+      advanceId,
+    )
   })
 })

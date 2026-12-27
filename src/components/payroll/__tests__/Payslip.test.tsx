@@ -13,7 +13,7 @@ import enUi from '../../../../messages/en/ui.json'
 import arUi from '../../../../messages/ar/ui.json'
 
 type Locale = 'en' | 'ar'
-type SessionRole = 'owner' | 'cashier' | 'hr_manager'
+type SessionRole = 'owner' | 'manager' | 'cashier' | 'hr_manager'
 
 let mockRole: SessionRole = 'cashier'
 
@@ -72,7 +72,11 @@ jest.mock('@/hooks/useCurrency', () => ({
 }))
 
 jest.mock('@/hooks/usePermission', () => ({
-  useResolvedPermission: () => true,
+  useResolvedPermission: (permission: string) => {
+    if (permission === 'processPayroll') return mockRole === 'owner' || mockRole === 'hr_manager'
+    if (permission === 'viewPayroll') return mockRole !== 'cashier'
+    return true
+  },
 }))
 
 jest.mock('@/hooks/useMyScope', () => ({
@@ -306,6 +310,76 @@ function makeHrSubmittedSalonSlip(locale: Locale) {
       },
     ],
   }
+}
+
+interface HrFixtureComponent {
+  id: string
+  componentName: string
+  componentType: 'earning' | 'deduction'
+  abbreviation: string
+  formulaUsed: string | null
+  amount: string
+  isStatutory: boolean
+  doNotIncludeInTotal: boolean
+  isPayableByEmployer: boolean
+  sortOrder: number
+}
+
+function hrComponent(
+  overrides: Partial<HrFixtureComponent> &
+    Pick<HrFixtureComponent, 'id' | 'componentName' | 'componentType' | 'abbreviation' | 'amount'>,
+): HrFixtureComponent {
+  return {
+    formulaUsed: null,
+    isStatutory: false,
+    doNotIncludeInTotal: false,
+    isPayableByEmployer: false,
+    sortOrder: 1,
+    ...overrides,
+  }
+}
+
+function evidenceWith(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    version: 1,
+    currency: 'KWD',
+    absenceReduction: '10.000',
+    unpaidReduction: '10.000',
+    overtimePay: '1.250',
+    ...overrides,
+  }
+}
+
+function makeHrFixture(
+  locale: Locale,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    ...makeHrSubmittedSalonSlip(locale),
+    ...overrides,
+  }
+}
+
+async function renderHrSlip(
+  locale: Locale,
+  slip: Record<string, unknown>,
+  role: SessionRole = 'owner',
+) {
+  fetchMock.mockResolvedValueOnce(jsonResponse(slip))
+  const rendered = await renderWithIntl(
+    <SalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
+    locale,
+    role,
+  )
+  await waitFor(() => expect(screen.getByText(String(slip.slipNo))).toBeVisible())
+  return rendered
+}
+
+function sectionForHeading(name: string): HTMLElement {
+  const heading = screen.getByRole('heading', { name })
+  const section = heading.closest('div')?.parentElement
+  expect(section).not.toBeNull()
+  return section as HTMLElement
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -620,4 +694,436 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
       expect(firstPdfCall[1]?.cache).toBe('no-store')
     },
   )
+})
+
+type AdjustmentField = 'absenceReduction' | 'unpaidReduction' | 'overtimePay'
+
+const adjustmentScenarios: Array<{
+  name: string
+  evidence: unknown
+  expected: Partial<Record<AdjustmentField, string>>
+}> = [
+  {
+    name: 'shows non-zero rows and hides a zero adjustment',
+    evidence: evidenceWith({
+      absenceReduction: '10.000',
+      unpaidReduction: '0.000',
+      overtimePay: '1.250',
+    }),
+    expected: { absenceReduction: '10.000', overtimePay: '1.250' },
+  },
+  {
+    name: 'hides the whole block when all three adjustments are zero',
+    evidence: evidenceWith({
+      absenceReduction: '0.000',
+      unpaidReduction: '0.000',
+      overtimePay: '0.000',
+    }),
+    expected: {},
+  },
+  {
+    name: 'hides the block for legacy evidence null',
+    evidence: null,
+    expected: {},
+  },
+  {
+    name: 'hides the block for malformed and numeric adjustment values',
+    evidence: {
+      absenceReduction: 'abc',
+      unpaidReduction: 12.5,
+      overtimePay: null,
+    },
+    expected: {},
+  },
+]
+
+describe.each(['en', 'ar'] as const)('HR salary slip corrections (%s)', (locale) => {
+  test('filters informational and employer rows while preserving frozen totals, statutory badge and zero COMM/ADV gates', async () => {
+    const slip = makeHrFixture(locale, {
+      baseSalary: '325.000',
+      grossPay: '325.000',
+      totalDeductions: '6.000',
+      totalEmployerContributions: '3.000',
+      netPay: '319.000',
+      commissionAmount: '0.000',
+      advanceDeduction: '0.000',
+      evidence: evidenceWith({
+        absenceReduction: '0.000',
+        unpaidReduction: '0.000',
+        overtimePay: '0.000',
+      }),
+      components: [
+        hrComponent({
+          id: 'basic',
+          componentName: 'Basic Salary',
+          componentType: 'earning',
+          abbreviation: 'BASIC',
+          formulaUsed: 'base',
+          amount: '325.000',
+          sortOrder: 1,
+        }),
+        hrComponent({
+          id: 'info-earn',
+          componentName: 'Informational Bonus',
+          componentType: 'earning',
+          abbreviation: 'INFO_EARN',
+          amount: '50.000',
+          doNotIncludeInTotal: true,
+          sortOrder: 2,
+        }),
+        hrComponent({
+          id: 'employer-earn',
+          componentName: 'Employer Earning',
+          componentType: 'earning',
+          abbreviation: 'EMP_EARN',
+          amount: '3.000',
+          isPayableByEmployer: true,
+          sortOrder: 3,
+        }),
+        hrComponent({
+          id: 'gosi',
+          componentName: 'Social Security Employee',
+          componentType: 'deduction',
+          abbreviation: 'GOSI_EMP',
+          formulaUsed: 'base * 0.02',
+          amount: '6.000',
+          isStatutory: true,
+          sortOrder: 4,
+        }),
+        hrComponent({
+          id: 'info-ded',
+          componentName: 'Informational Deduction',
+          componentType: 'deduction',
+          abbreviation: 'INFO_DED',
+          amount: '12.000',
+          doNotIncludeInTotal: true,
+          sortOrder: 5,
+        }),
+      ],
+    })
+
+    await renderHrSlip(locale, slip)
+    const copy = getStaffMessages(locale).salarySlipDetail
+    const detail = getStaffMessages(locale).mySalarySlipDetail
+    const earnings = sectionForHeading(copy.earnings)
+    const deductions = sectionForHeading(copy.deductions)
+    const employer = sectionForHeading(copy.employerContributions)
+
+    expectRowAmount('Basic Salary', '325.000')
+    expect(within(earnings).queryByText('Informational Bonus')).toBeNull()
+    expect(within(earnings).queryByText('INFO_EARN')).toBeNull()
+    expect(within(earnings).queryByText('Employer Earning')).toBeNull()
+    expect(within(earnings).queryByText('EMP_EARN')).toBeNull()
+
+    expect(within(deductions).queryByText('Informational Deduction')).toBeNull()
+    expect(within(deductions).queryByText('INFO_DED')).toBeNull()
+    expect(within(deductions).queryByText('Employer Earning')).toBeNull()
+    const statutoryRow = within(deductions).getByText('Social Security Employee').closest('tr')
+    expect(statutoryRow).not.toBeNull()
+    expect(within(statutoryRow as HTMLElement).getByText(copy.statutory)).toBeVisible()
+    expectBdiLtrIn(statutoryRow as HTMLElement, '6.000')
+
+    expect(screen.getAllByText('Employer Earning')).toHaveLength(1)
+    expect(within(employer).getByText('Employer Earning')).toBeVisible()
+    expect(within(employer).getByText('EMP_EARN')).toBeVisible()
+    expect(within(employer).queryByText('Informational Bonus')).toBeNull()
+
+    expectRowAmount(copy.totalEarnings, '325.000')
+    expectRowAmount(copy.totalDeductions, '6.000')
+    expectRowAmount(copy.totalEmployerContributions, '3.000')
+    expectBdiLtrIn(document.body, '319.000')
+    expect(screen.queryByText('COMM')).toBeNull()
+    expect(screen.queryByText('ADV')).toBeNull()
+    expect(screen.queryByText(detail.absenceReduction)).toBeNull()
+    expect(screen.queryByText(detail.unpaidReduction)).toBeNull()
+    expect(screen.queryByText(detail.overtimePay)).toBeNull()
+  })
+
+  test('renders full-load structure-ful salon slip identities with COMM and ADV rows and adjustments', async () => {
+    const slip = makeHrFixture(locale, {
+      evidence: evidenceWith({
+        absenceReduction: '10.000',
+        unpaidReduction: '10.000',
+        overtimePay: '1.250',
+      }),
+    })
+
+    await renderHrSlip(locale, slip)
+    const copy = getStaffMessages(locale).salarySlipDetail
+    const detail = getStaffMessages(locale).mySalarySlipDetail
+
+    // 300.000 basic + 25.000 commission - 10.000 absence - 10.000 unpaid + 1.250 overtime = 306.250 gross.
+    expectRowAmount('Basic Salary', '300.000')
+    expectRowAmount(copy.commission, '25.000')
+    expectRowAmount(/Social Security Employee/, '6.000')
+    expectRowAmount(copy.advanceRecovery, '15.000')
+    expectRowAmount(copy.totalEarnings, '306.250')
+    // 6.000 employee deduction + 15.000 advance = 21.000 total deductions; 306.250 - 21.000 = 285.250 net.
+    expectRowAmount(copy.totalDeductions, '21.000')
+    expectRowAmount(copy.totalEmployerContributions, '3.000')
+    expectBdiLtrIn(document.body, '285.250')
+
+    expectFieldValue(detail.absenceReduction, '10.000')
+    expectFieldValue(detail.unpaidReduction, '10.000')
+    expectFieldValue(detail.overtimePay, '1.250')
+    expect(screen.getByText(copy.statutory)).toBeVisible()
+  })
+
+  test('shows the worked numeric adjustments example and frozen net 306.250 on HR detail', async () => {
+    const slip = makeHrFixture(locale, {
+      baseSalary: '325.000',
+      grossPay: '306.250',
+      totalDeductions: '0.000',
+      totalEmployerContributions: '0.000',
+      netPay: '306.250',
+      commissionAmount: '0.000',
+      advanceDeduction: '0.000',
+      evidence: evidenceWith({
+        absenceReduction: '10.000',
+        unpaidReduction: '10.000',
+        overtimePay: '1.250',
+      }),
+      components: [
+        hrComponent({
+          id: 'basic',
+          componentName: 'Basic Salary',
+          componentType: 'earning',
+          abbreviation: 'BASIC',
+          formulaUsed: 'base',
+          amount: '325.000',
+          sortOrder: 1,
+        }),
+      ],
+    })
+
+    await renderHrSlip(locale, slip)
+    const copy = getStaffMessages(locale).salarySlipDetail
+    const detail = getStaffMessages(locale).mySalarySlipDetail
+
+    expectFieldValue(detail.absenceReduction, '10.000')
+    expectFieldValue(detail.unpaidReduction, '10.000')
+    expectFieldValue(detail.overtimePay, '1.250')
+    expectBdiLtrIn(document.body, '306.250')
+    expectRowAmount(copy.totalEarnings, '306.250')
+    expectRowAmount(copy.totalDeductions, '0.000')
+    expect(screen.queryByText(copy.employerContributions)).toBeNull()
+    expect(screen.queryByText('COMM')).toBeNull()
+    expect(screen.queryByText('ADV')).toBeNull()
+  })
+
+  test.each(adjustmentScenarios)(
+    'adjustment gating: $name',
+    async ({ evidence, expected }) => {
+      const slip = makeHrFixture(locale, { evidence })
+      await renderHrSlip(locale, slip)
+      const detail = getStaffMessages(locale).mySalarySlipDetail
+
+      for (const field of ['absenceReduction', 'unpaidReduction', 'overtimePay'] as const) {
+        if (expected[field] !== undefined) {
+          expectFieldValue(detail[field], expected[field] as string)
+        } else {
+          expect(screen.queryByText(detail[field])).toBeNull()
+        }
+      }
+    },
+  )
+
+  test('renders numeric adjustments from viewer-only redacted evidence for a viewPayroll-only manager', async () => {
+    const redactedEvidence = {
+      version: 1,
+      currency: 'KWD',
+      absenceReduction: '10.000',
+      unpaidReduction: '10.000',
+      overtimePay: '1.250',
+      advances: [],
+      commissions: { totalPayable: '0.000', totalApprovedDue: '0.000', totalDifference: '0.000', excluded: [] },
+    }
+    const slip = makeHrFixture(locale, {
+      baseSalary: '325.000',
+      grossPay: '306.250',
+      totalDeductions: '0.000',
+      totalEmployerContributions: '0.000',
+      netPay: '306.250',
+      commissionAmount: '0.000',
+      advanceDeduction: '0.000',
+      evidence: redactedEvidence,
+      components: [
+        hrComponent({
+          id: 'basic',
+          componentName: 'Basic Salary',
+          componentType: 'earning',
+          abbreviation: 'BASIC',
+          amount: '325.000',
+          sortOrder: 1,
+        }),
+      ],
+    })
+
+    await renderHrSlip(locale, slip, 'manager')
+    const detail = getStaffMessages(locale).mySalarySlipDetail
+    expectFieldValue(detail.absenceReduction, '10.000')
+    expectFieldValue(detail.unpaidReduction, '10.000')
+    expectFieldValue(detail.overtimePay, '1.250')
+    expectBdiLtrIn(document.body, '306.250')
+  })
+
+  test('documents the accepted legacy employer-flagged stored-total deviation without duplicating employer rows', async () => {
+    const slip = makeHrFixture(locale, {
+      baseSalary: '300.000',
+      grossPay: '303.000',
+      totalDeductions: '8.000',
+      totalEmployerContributions: '5.000',
+      netPay: '295.000',
+      commissionAmount: '0.000',
+      advanceDeduction: '0.000',
+      salaryStructureName: null,
+      payrollRun: null,
+      evidence: null,
+      components: [
+        hrComponent({
+          id: 'legacy-basic',
+          componentName: 'Basic Salary',
+          componentType: 'earning',
+          abbreviation: 'BASIC',
+          formulaUsed: 'base',
+          amount: '300.000',
+          sortOrder: 1,
+        }),
+        hrComponent({
+          id: 'legacy-employer-earn',
+          componentName: 'Employer Earning',
+          componentType: 'earning',
+          abbreviation: 'EMP_EARN',
+          amount: '3.000',
+          isPayableByEmployer: true,
+          sortOrder: 2,
+        }),
+        hrComponent({
+          id: 'legacy-tax',
+          componentName: 'Employee Tax',
+          componentType: 'deduction',
+          abbreviation: 'TAX',
+          amount: '6.000',
+          isStatutory: true,
+          sortOrder: 3,
+        }),
+        hrComponent({
+          id: 'legacy-employer-ded',
+          componentName: 'Employer Deduction',
+          componentType: 'deduction',
+          abbreviation: 'EMP_DED',
+          amount: '2.000',
+          isPayableByEmployer: true,
+          sortOrder: 4,
+        }),
+      ],
+    })
+
+    await renderHrSlip(locale, slip)
+    const copy = getStaffMessages(locale).salarySlipDetail
+    const detail = getStaffMessages(locale).mySalarySlipDetail
+    const earnings = sectionForHeading(copy.earnings)
+    const deductions = sectionForHeading(copy.deductions)
+    const employer = sectionForHeading(copy.employerContributions)
+
+    // The legacy engine stored employer-flagged amounts inside the frozen totals.
+    // C1 renders those rows once, in employer contributions; the row-sum vs
+    // stored-total difference is an accepted historical deviation, not equality.
+    expect(within(earnings).getByText('Basic Salary')).toBeVisible()
+    expect(within(earnings).queryByText('Employer Earning')).toBeNull()
+    expect(within(deductions).getByText('Employee Tax')).toBeVisible()
+    expect(within(deductions).queryByText('Employer Deduction')).toBeNull()
+    expect(screen.getAllByText('Employer Earning')).toHaveLength(1)
+    expect(screen.getAllByText('Employer Deduction')).toHaveLength(1)
+    expect(within(employer).getByText('Employer Earning')).toBeVisible()
+    expect(within(employer).getByText('Employer Deduction')).toBeVisible()
+
+    expectRowAmount(copy.totalEarnings, '303.000')
+    expectRowAmount(copy.totalDeductions, '8.000')
+    expectRowAmount(copy.totalEmployerContributions, '5.000')
+    expectBdiLtrIn(document.body, '295.000')
+    expect(screen.queryByText(detail.absenceReduction)).toBeNull()
+    expect(screen.queryByText(detail.unpaidReduction)).toBeNull()
+    expect(screen.queryByText(detail.overtimePay)).toBeNull()
+  })
+
+  test('renders a structure-less zero-component slip as zero rows with stored totals on HR and self views', async () => {
+    const zeroComponentHrSlip = makeHrFixture(locale, {
+      baseSalary: '325.000',
+      grossPay: '306.250',
+      totalDeductions: '0.000',
+      totalEmployerContributions: '0.000',
+      netPay: '306.250',
+      commissionAmount: '0.000',
+      advanceDeduction: '0.000',
+      salaryStructureName: null,
+      evidence: evidenceWith({
+        absenceReduction: '10.000',
+        unpaidReduction: '10.000',
+        overtimePay: '1.250',
+      }),
+      components: [],
+    })
+
+    const hrView = await renderHrSlip(locale, zeroComponentHrSlip)
+    const copy = getStaffMessages(locale).salarySlipDetail
+    const detail = getStaffMessages(locale).mySalarySlipDetail
+    const hrEarnings = sectionForHeading(copy.earnings)
+    const hrDeductions = sectionForHeading(copy.deductions)
+
+    expect(hrEarnings.querySelectorAll('tbody tr')).toHaveLength(0)
+    expect(hrDeductions.querySelectorAll('tbody tr')).toHaveLength(0)
+    expect(within(hrEarnings).queryByText('Basic Salary')).toBeNull()
+    expect(screen.queryByText('COMM')).toBeNull()
+    expect(screen.queryByText('ADV')).toBeNull()
+    expect(screen.queryByText(copy.employerContributions)).toBeNull()
+    expectRowAmount(copy.totalEarnings, '306.250')
+    expectRowAmount(copy.totalDeductions, '0.000')
+    expectFieldValue(detail.absenceReduction, '10.000')
+    expectFieldValue(detail.unpaidReduction, '10.000')
+    expectFieldValue(detail.overtimePay, '1.250')
+    expectBdiLtrIn(document.body, '306.250')
+    hrView.unmount()
+
+    const zeroComponentMySlip: MySalarySlipDetail = {
+      ...makeMyQuickstartSlip(locale),
+      baseSalary: '325.000',
+      grossPay: '306.250',
+      totalDeductions: '0.000',
+      totalEmployerContributions: '0.000',
+      netPay: '306.250',
+      commissionAmount: '0.000',
+      advanceDeduction: '0.000',
+      advanceRemainingBalance: null,
+      adjustments: {
+        absenceReduction: '10.000',
+        unpaidReduction: '10.000',
+        overtimePay: '1.250',
+      },
+      components: [],
+    }
+    fetchMock.mockResolvedValueOnce(jsonResponse(zeroComponentMySlip))
+    await renderWithIntl(
+      <MySalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
+      locale,
+      'cashier',
+    )
+    await waitFor(() => expect(screen.getByText(zeroComponentMySlip.slipNo)).toBeVisible())
+    const myCopy = getStaffMessages(locale).mySalarySlipDetail
+    const myEarnings = sectionForHeading(myCopy.earnings)
+    const myDeductions = sectionForHeading(myCopy.deductions)
+
+    expect(myEarnings.querySelectorAll('tbody tr')).toHaveLength(0)
+    expect(myDeductions.querySelectorAll('tbody tr')).toHaveLength(0)
+    expect(within(myEarnings).queryByText('Basic Salary')).toBeNull()
+    expect(screen.queryByText('COMM')).toBeNull()
+    expect(screen.queryByText('ADV')).toBeNull()
+    expect(screen.queryByText(myCopy.advanceRemaining)).toBeNull()
+    expectRowAmount(myCopy.totalEarnings, '306.250')
+    expectRowAmount(myCopy.totalDeductions, '0.000')
+    expectFieldValue(myCopy.absenceReduction, '10.000')
+    expectFieldValue(myCopy.unpaidReduction, '10.000')
+    expectFieldValue(myCopy.overtimePay, '1.250')
+    expectBdiLtrIn(document.body, '306.250')
+  })
 })
