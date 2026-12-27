@@ -1,0 +1,1532 @@
+/** @jest-environment node */
+/**
+ * Station 6.8 — 031 T015 / 035 T060 API contract suite (RED first; no route exists yet).
+ *
+ * Binding plan: specs/031-customer-credit-tags-block/customer-policy-integration.md v2
+ * at 6bf995fca9317bad34cb55818300c77b91e1ec51 (PM-adjudicated 2026-12-27).
+ *
+ * Deferred RED, documented here and deliberately not authored:
+ * - AC-09c concurrent confirmed-order vs delete race (order-writer customer lock; T013/T019)
+ * - AC-14b online source progression / automatic resume across every online kind (T019/T025/T088)
+ * - real-contention same-key collision without 25P02 (T008/T063 family)
+ * - AC-12/AC-13/AC-16–AC-26 and E2E/UI (owned by T016/T017/T019–T033).
+ *
+ * The post-release 5.000 cash/capacity check in the AC-14a case is a capacity-only regression:
+ * POS block enforcement lands in T019/T092. Its passing is NOT D2-resume proof (P2-4).
+ *
+ * PGlite only; no shared/live database, no *.pg.test.ts provisioning. Every PATCH in this
+ * suite is wrapped by assertDormant(): zero customer_source_reviews, policy_cursor untouched
+ * on all nine sources, no CUSTOMER_BLOCK_REVIEW emitted, no online review endpoint, 0188 hash
+ * unchanged, and no offline Q7 review/alert row written.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { NextRequest } from 'next/server'
+import { sql } from 'drizzle-orm'
+import { authWithCompany } from '@/lib/auth'
+import { login, origin } from '@/lib/db/test-support/offline-fixture'
+import { asActor, policyFixture } from '@/lib/db/test-support/customer-credit'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { companyExposure, creditCapacity, guardReservedInvoice } from '@/lib/customers/credit-limit'
+import { logAndBroadcast, broadcastChange } from '@/lib/websocket/broadcast'
+import { logError } from '@/lib/ai/error-logger'
+import { PATCH as patchPolicy } from '@/app/api/customers/[id]/credit-policy/route'
+import { GET as getHistory } from '@/app/api/customers/[id]/credit-policy/history/route'
+import { GET as getSummary } from '@/app/api/customers/[id]/credit-summary/route'
+import { DELETE as deleteCustomer, PUT as updateCustomer } from '@/app/api/customers/[id]/route'
+import { POST as createCustomer } from '@/app/api/customers/route'
+import { POST as importPreview } from '@/app/api/import/preview/route'
+import { POST as importExecute } from '@/app/api/import/execute/route'
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.setTimeout(180000)
+
+type Fixture = Awaited<ReturnType<typeof policyFixture>>
+type JsonObject = Record<string, unknown>
+type RouteResult = {
+  res: Response
+  status: number
+  text: string
+  body: JsonObject | null
+}
+
+const MIGRATION_PATH = path.join(process.cwd(), 'drizzle', '0188_customer_credit_tags_block.sql')
+const MIGRATION_0188_SHA256 = 'f27ec57ab932b224b05b7a5fbc566a4cd519d4ce740158ae172088dc1477372d'
+const NINE_SOURCES = [
+  'sales_orders', 'work_orders', 'held_sales', 'restaurant_orders',
+  'appointments', 'service_appointments', 'service_waitlist_entries', 'layaways', 'reservations',
+] as const
+
+function resetObservers() {
+  jest.mocked(logError).mockClear()
+  jest.mocked(logAndBroadcast).mockClear()
+  jest.mocked(broadcastChange).mockClear()
+}
+
+function expectNoSecret(secret: string) {
+  for (const fn of [logError, logAndBroadcast, broadcastChange]) {
+    expect(JSON.stringify(jest.mocked(fn).mock.calls)).not.toContain(secret)
+  }
+}
+
+function normalizedMigrationDigest() {
+  const text = fs.readFileSync(MIGRATION_PATH, 'utf8').replace(/\r\n/g, '\n')
+  return createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+async function assertDormant(f: Fixture) {
+  // D2 Option 2: online review objects from 0188 stay inert; no online review endpoint exists.
+  expect(fs.existsSync(path.join(process.cwd(), 'src', 'app', 'api', 'customer-credit-reviews'))).toBe(false)
+  expect(normalizedMigrationDigest()).toBe(MIGRATION_0188_SHA256)
+
+  const reviews = await f.pg.query<{ count: number }>(
+    `select count(*)::int as count from customer_source_reviews where tenant_id in ($1,$2)`,
+    [f.tenantId, f.tenantBId],
+  )
+  expect(reviews.rows[0].count).toBe(0)
+
+  const cursors = await Promise.all(NINE_SOURCES.map(async table => ({
+    table,
+    nonZero: (await f.pg.query<{ count: number }>(
+      `select count(*)::int as count from ${table}
+       where tenant_id in ($1,$2) and policy_cursor <> 0`,
+      [f.tenantId, f.tenantBId],
+    )).rows[0].count,
+  })))
+  expect(cursors.filter(row => row.nonZero !== 0)).toEqual([])
+
+  const q7 = await f.pg.query<{ count: number }>(
+    `select count(*)::int as count from pos_offline_reviews where tenant_id in ($1,$2)`,
+    [f.tenantId, f.tenantBId],
+  )
+  expect(q7.rows[0].count).toBe(0)
+
+  const alerts = await f.pg.query<{ count: number }>(
+    `select count(*)::int as count from pos_offline_action_events
+     where tenant_id in ($1,$2) and event_type = 'customer_block_sale_honored'`,
+    [f.tenantId, f.tenantBId],
+  )
+  expect(alerts.rows[0].count).toBe(0)
+
+  for (const fn of [logError, logAndBroadcast, broadcastChange]) {
+    expect(JSON.stringify(jest.mocked(fn).mock.calls)).not.toContain('CUSTOMER_BLOCK_REVIEW')
+  }
+}
+
+async function rawPatch(id: string, body: unknown, key: string | null) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...errorContractHeaders() }
+  if (key !== null) headers['Idempotency-Key'] = key
+  const res = await patchPolicy(
+    new NextRequest(`${origin}/api/customers/${id}/credit-policy`, {
+      method: 'PATCH', headers, body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  const text = await res.clone().text()
+  let parsed: JsonObject | null = null
+  try { parsed = JSON.parse(text) as JsonObject } catch { parsed = null }
+  return { res, status: res.status, text, body: parsed } satisfies RouteResult
+}
+
+async function runPatch(
+  f: Fixture,
+  id: string,
+  body: unknown,
+  key: string | null = crypto.randomUUID(),
+): Promise<RouteResult> {
+  const result = await rawPatch(id, body, key)
+  expect(result.res.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(result.text).not.toContain('CUSTOMER_BLOCK_REVIEW')
+  await assertDormant(f)
+  return result
+}
+
+async function historyOf(f: Fixture, id: string, query = ''): Promise<RouteResult> {
+  const res = await getHistory(
+    new NextRequest(`${origin}/api/customers/${id}/credit-policy/history${query}`, {
+      headers: errorContractHeaders(),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  const text = await res.clone().text()
+  let parsed: JsonObject | null = null
+  try { parsed = JSON.parse(text) as JsonObject } catch { parsed = null }
+  expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  return { res, status: res.status, text, body: parsed }
+}
+
+async function summaryOf(f: Fixture, id: string, query = ''): Promise<RouteResult> {
+  const res = await getSummary(
+    new NextRequest(`${origin}/api/customers/${id}/credit-summary${query}`, {
+      headers: errorContractHeaders(),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  const text = await res.clone().text()
+  let parsed: JsonObject | null = null
+  try { parsed = JSON.parse(text) as JsonObject } catch { parsed = null }
+  expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  return { res, status: res.status, text, body: parsed }
+}
+
+function expectRefusal(result: RouteResult, status: number, code: string) {
+  expect(result.status).toBe(status)
+  expect(result.body).toMatchObject({ code, issue: { code } })
+}
+
+type CustomerRow = {
+  credit_limit: string | null
+  block_status: string
+  display_reason: string | null
+  policy_version: string
+  archived_at: Date | string | null
+  archived_by: string | null
+}
+
+async function customerRow(f: Fixture, id: string) {
+  const result = await f.pg.query<CustomerRow>(
+    `select credit_limit::text as credit_limit, block_status, display_reason,
+       policy_version::text as policy_version, archived_at, archived_by
+     from customers where tenant_id=$1 and id=$2`,
+    [f.tenantId, id],
+  )
+  return result.rows[0]
+}
+
+type PolicyEventRow = {
+  version: string
+  actor_id: string
+  request_key: string
+  reason: string
+  before: JsonObject
+  after: JsonObject
+  response: JsonObject
+  occurred_at: Date | string
+}
+
+async function policyEvents(f: Fixture, id: string) {
+  const result = await f.pg.query<PolicyEventRow>(
+    `select version::text as version, actor_id, request_key, reason,
+       "before" as before, "after" as after, response, occurred_at
+     from customer_policy_events
+     where tenant_id=$1 and customer_id=$2 order by version desc`,
+    [f.tenantId, id],
+  )
+  return result.rows
+}
+
+async function tagLinkCount(f: Fixture, customerId: string) {
+  return (await f.pg.query<{ count: number }>(
+    `select count(*)::int as count from customer_tag_links where tenant_id=$1 and customer_id=$2`,
+    [f.tenantId, customerId],
+  )).rows[0].count
+}
+
+function expectHistoryEnvelope(
+  body: JsonObject | null,
+  expected: { page: number; pageSize: number; total: number; totalPages: number },
+): Array<JsonObject> {
+  if (!body) throw new Error('history response has no JSON body')
+  expect(Object.keys(body).sort()).toEqual(['data', 'pagination'])
+  expect(Array.isArray(body.data)).toBe(true)
+  const pagination = body.pagination as JsonObject
+  expect(Object.keys(pagination).sort()).toEqual(['page', 'pageSize', 'total', 'totalPages'])
+  expect(pagination).toEqual(expected)
+  return body.data as Array<JsonObject>
+}
+
+function expectHistoryEvent(event: JsonObject) {
+  expect(Object.keys(event).sort()).toEqual([
+    'actorId', 'after', 'before', 'occurredAt', 'reason', 'version',
+  ])
+  expect(typeof event.version).toBe('string')
+  expect(typeof event.actorId).toBe('string')
+  expect(typeof event.reason).toBe('string')
+  expect(typeof event.occurredAt).toBe('string')
+  expect(Number.isNaN(Date.parse(String(event.occurredAt)))).toBe(false)
+  for (const snapshot of [event.before, event.after]) {
+    expect(Object.keys(snapshot as JsonObject).sort()).toEqual([
+      'blockStatus', 'creditLimit', 'displayReason', 'policyVersion',
+    ])
+    expect(typeof (snapshot as JsonObject).policyVersion).toBe('string')
+  }
+}
+
+function expectSummaryFailClosed(result: RouteResult) {
+  expectRefusal(result, 409, 'CREDIT_LIMIT_EXCEEDED')
+  expect(Object.keys(result.body ?? {}).sort()).toEqual(['code', 'error', 'issue'])
+  for (const privateFact of [
+    'Policy Buyer', 'POL-80', 'HIDDEN-A2-ONLY', '80.000', '5.000', 'SAR', 'KWD',
+  ]) {
+    expect(result.text).not.toContain(privateFact)
+  }
+}
+
+it('AC-09a: enforces auth, company screen, fresh manageCustomerCredit, revocation before replay and tenant isolation', async () => {
+  const f = await policyFixture()
+  try {
+    resetObservers()
+    const validBody = { expectedVersion: '0', reason: 'Private auth reason-alpha', creditLimit: '90.000' }
+    const before = await f.effects()
+
+    // Unauthenticated request is refused before body/key processing.
+    ;(authWithCompany as jest.Mock).mockResolvedValueOnce(null)
+    const unauth = await rawPatch(f.policyCustomerId, validBody, crypto.randomUUID())
+    expect(unauth.status).toBe(401)
+    await assertDormant(f)
+
+    // Cashier (manageCustomers, no fresh manageCustomerCredit) gets 403 before lookup/validation/replay.
+    login(f.policyCashier, f.tenantId, 'cashier')
+    const cashierPatch = await runPatch(f, f.policyCustomerId, validBody, crypto.randomUUID())
+    expectRefusal(cashierPatch, 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    const cashierMissingKeyGarbageBody = await runPatch(
+      f, crypto.randomUUID(), { expectedVersion: 'bad', reason: '' }, null,
+    )
+    expectRefusal(cashierMissingKeyGarbageBody, 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expectRefusal(await runPatch(f, crypto.randomUUID(), validBody, 'not-a-uuid'), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expectRefusal(await historyOf(f, f.policyCustomerId), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expect(await f.effects()).toEqual(before)
+
+    // Grant a policy event, then have the cashier attempt to replay its key: still 403 before retry lookup.
+    login(f.policyManager, f.tenantId, 'manager')
+    const grantKey = crypto.randomUUID()
+    const grant = await runPatch(f, f.policyCustomerId, validBody, grantKey)
+    expect(grant.status).toBe(200)
+    const afterGrant = await f.effects()
+    login(f.policyCashier, f.tenantId, 'cashier')
+    const cashierReplay = await runPatch(f, f.policyCustomerId, validBody, grantKey)
+    expectRefusal(cashierReplay, 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expect(await f.effects()).toEqual(afterGrant)
+
+    // Revoked manager (company-side custom-role deny) is refused for every policy operation.
+    login(f.revokedManager, f.tenantId, 'manager')
+    for (const payload of [
+      { expectedVersion: '1', reason: 'revoked set', creditLimit: '12.000' },
+      { expectedVersion: '1', reason: 'revoked clear', creditLimit: null },
+      { expectedVersion: '1', reason: 'revoked block', blockStatus: 'full', displayReason: 'payment_review' },
+      { expectedVersion: '1', reason: 'revoked unblock', blockStatus: 'active', displayReason: null },
+    ]) {
+      expectRefusal(await runPatch(f, f.policyCustomerId, payload, crypto.randomUUID()), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    }
+    expectRefusal(await runPatch(f, f.policyCustomerId, validBody, grantKey), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expectRefusal(await historyOf(f, f.policyCustomerId), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expect(await f.effects()).toEqual(afterGrant)
+
+    // Fresh-read fail-closed: revoke manager permission between grant and replay -> 403 before replay lookup.
+    login(f.policyManager, f.tenantId, 'manager')
+    const revokeKey = crypto.randomUUID()
+    const revokeBody = { expectedVersion: '1', reason: 'Private grant before revoke', creditLimit: '85.000' }
+    const granted = await runPatch(f, f.policyCustomerId, revokeBody, revokeKey)
+    expect(granted.status).toBe(200)
+    const afterSecondGrant = await f.effects()
+    await f.pg.query(
+      `insert into role_permission_overrides(tenant_id,role,permission_key,is_granted,updated_by)
+       values($1,'manager','manageCustomerCredit',false,$2)`,
+      [f.tenantId, f.policyManager],
+    )
+    const revokedReplay = await runPatch(f, f.policyCustomerId, revokeBody, revokeKey)
+    expectRefusal(revokedReplay, 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    expect(await f.effects()).toEqual(afterSecondGrant)
+    await f.pg.query(
+      `delete from role_permission_overrides
+       where tenant_id=$1 and role='manager' and permission_key='manageCustomerCredit'`,
+      [f.tenantId],
+    )
+
+    // Scoped manager (has manageCustomerCredit by role) is refused by the company screen on PATCH/history.
+    login(f.waiter, f.tenantId, 'manager')
+    const scopedPatch = await runPatch(f, f.policyCustomerId, validBody, crypto.randomUUID())
+    expect(scopedPatch.status).toBe(403)
+    expect(scopedPatch.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    const scopedHistory = await historyOf(f, f.policyCustomerId)
+    expect(scopedHistory.status).toBe(403)
+    expect(scopedHistory.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    expect(await f.effects()).toEqual(afterSecondGrant)
+
+    // Foreign tenant actor cannot see or mutate tenant A's customer on PATCH/history/summary.
+    login(f.foreignActor, f.tenantBId, 'manager')
+    expectRefusal(await runPatch(f, f.policyCustomerId, validBody, crypto.randomUUID()), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+    expectRefusal(await historyOf(f, f.policyCustomerId), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+    expectRefusal(await summaryOf(f, f.policyCustomerId), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+    expect(await f.effects()).toEqual(afterSecondGrant)
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-09a/§6: enforces mandatory Idempotency-Key, strict PATCH body validation and outcome codes', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const before = await f.effects()
+
+    for (const key of [null, '', 'not-a-uuid', '00000000-0000-0000-0000-00000000000g', `${crypto.randomUUID()},other`]) {
+      const result = await runPatch(
+        f, f.policyCustomerId, { expectedVersion: '0', reason: 'ok', creditLimit: '90.000' }, key,
+      )
+      expectRefusal(result, 400, 'INVALID_CUSTOMER_OPERATION')
+    }
+    // Key is checked before body validation.
+    expectRefusal(
+      await runPatch(f, f.policyCustomerId, { expectedVersion: 'bad', reason: '' }, null),
+      400, 'INVALID_CUSTOMER_OPERATION',
+    )
+
+    // Missing/blank/non-string reason -> CREDIT_REASON_REQUIRED.
+    for (const payload of [
+      { expectedVersion: '0', creditLimit: '90.000' },
+      { expectedVersion: '0', reason: '', creditLimit: '90.000' },
+      { expectedVersion: '0', reason: '   ', creditLimit: '90.000' },
+      { expectedVersion: '0', reason: 123, creditLimit: '90.000' },
+    ]) {
+      expectRefusal(await runPatch(f, f.policyCustomerId, payload), 400, 'CREDIT_REASON_REQUIRED')
+    }
+
+    const invalidPolicies: unknown[] = [
+      { expectedVersion: '0', reason: '😀'.repeat(501), creditLimit: '90.000' },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'full', displayReason: 'invalid_code' },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'paused', displayReason: 'payment_review' },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'active', displayReason: 'payment_review' },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'full', displayReason: null },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'credit_only', displayReason: null },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'full' },
+      { expectedVersion: '0', reason: 'ok', displayReason: 'payment_review' },
+      { expectedVersion: '0', reason: 'ok', creditLimit: '90.000', blockStatus: 'full', displayReason: 'payment_review' },
+      { expectedVersion: '0', reason: 'ok' },
+      { expectedVersion: '-1', reason: 'ok', creditLimit: '90.000' },
+      { expectedVersion: '01', reason: 'ok', creditLimit: '90.000' },
+      { expectedVersion: '9223372036854775807', reason: 'ok', creditLimit: '90.000' },
+      { expectedVersion: 0, reason: 'ok', creditLimit: '90.000' },
+      { expectedVersion: '0', reason: 'ok', creditLimit: '-1.000' },
+      { expectedVersion: '0', reason: 'ok', creditLimit: '100000000000.000' },
+      { expectedVersion: '0', reason: 'ok', creditLimit: '1.2345' },
+      { expectedVersion: '0', reason: 'ok', creditLimit: '' },
+      { expectedVersion: '0', reason: 'ok', blockStatus: 'full', displayReason: '' },
+      { expectedVersion: '0', reason: 'ok', creditLimit: '90.000', extra: true },
+      // strictBody: an unknown key carrying null must not be stripped before schema parsing.
+      { expectedVersion: '0', reason: 'ok', creditLimit: '90.000', extra: null },
+      // No-op fresh key (current limit 100.000 / active null).
+      { expectedVersion: '0', reason: 'same limit', creditLimit: '100.000' },
+      { expectedVersion: '0', reason: 'same status', blockStatus: 'active', displayReason: null },
+    ]
+    for (const payload of invalidPolicies) {
+      expectRefusal(await runPatch(f, f.policyCustomerId, payload), 400, 'INVALID_CUSTOMER_POLICY')
+    }
+    // Non-object JSON is refused as invalid input (both required schema issues are 400).
+    const nonObject = await runPatch(f, f.policyCustomerId, [], crypto.randomUUID())
+    expect(nonObject.status).toBe(400)
+    expect([400]).toContain(nonObject.status)
+    expect(['CREDIT_REASON_REQUIRED', 'INVALID_CUSTOMER_POLICY']).toContain(nonObject.body?.code)
+
+    expect(await f.effects()).toEqual(before)
+    expect(await policyEvents(f, f.policyCustomerId)).toEqual([])
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-09b: generic POST, PUT and import reject protected policy fields pre-strip and omission preserves defaults', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const before = await f.effects()
+    const fields = ['creditLimit', 'blockStatus', 'displayReason', 'policyVersion'] as const
+    const values: Array<[string, unknown]> = [
+      ['null', null], ['zero', 0], ['empty', ''], ['12.000', '12.000'],
+    ]
+    const assertForbidden = async (res: Response) => {
+      expect(res.status).toBe(403)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({
+        code: 'CUSTOMER_CREDIT_FORBIDDEN',
+        issue: { code: 'CUSTOMER_CREDIT_FORBIDDEN' },
+      })
+    }
+    const importForm = (csv: string, mapping?: Record<string, string>) => {
+      const fd = new FormData()
+      fd.set('entity', 'customers')
+      fd.set('mode', 'insert')
+      fd.set('file', new File([csv], 'customers.csv', { type: 'text/csv' }))
+      if (mapping) fd.set('columnMapping', JSON.stringify(mapping))
+      return fd
+    }
+    const sendImport = (fn: typeof importPreview | typeof importExecute, csv: string, mapping?: Record<string, string>) =>
+      fn(new NextRequest(`${origin}/api/import/${fn === importPreview ? 'preview' : 'execute'}`, {
+        method: 'POST', headers: errorContractHeaders(), body: importForm(csv, mapping),
+      }))
+
+    for (const field of fields) {
+      for (const [, value] of values) {
+        const createRes = await createCustomer(new NextRequest(`${origin}/api/customers`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+          body: JSON.stringify({ name: 'Probe Create', [field]: value }),
+        }))
+        await assertForbidden(createRes)
+        const updateRes = await updateCustomer(
+          new NextRequest(`${origin}/api/customers/${f.policyCustomerId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+            body: JSON.stringify({ name: 'Policy Buyer', [field]: value }),
+          }),
+          { params: Promise.resolve({ id: f.policyCustomerId }) },
+        )
+        await assertForbidden(updateRes)
+      }
+      // Snake-case storage equivalents are also refused by presence.
+      const snake = field.replace(/([A-Z])/g, '_$1').toLowerCase()
+      await assertForbidden(await createCustomer(new NextRequest(`${origin}/api/customers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify({ name: 'Probe Snake', [snake]: null }),
+      })))
+      // Direct import headers, including blank cells, refuse the whole import before writing.
+      for (const cell of ['', '0.000', '12.000']) {
+        const csv = `name,${field}\nAlice,${cell}\n`
+        await assertForbidden(await sendImport(importPreview, csv))
+        await assertForbidden(await sendImport(importExecute, csv))
+      }
+      // Mapped import columns refuse too, including a blank cell under a mapped label.
+      const labels: Record<string, string> = {
+        creditLimit: 'Credit Limit', blockStatus: 'Block Status',
+        displayReason: 'Display Reason', policyVersion: 'Policy Version',
+      }
+      const mappedCsv = `name,blank\nAlice,\n`
+      const mapping = { name: 'name', blank: labels[field] }
+      await assertForbidden(await sendImport(importPreview, mappedCsv, mapping))
+      await assertForbidden(await sendImport(importExecute, mappedCsv, mapping))
+    }
+    // Combined headers and values are refused as a whole import.
+    const combined = 'name,creditLimit,blockStatus,displayReason,policyVersion\nAlice,12.000,full,payment_review,1\n'
+    await assertForbidden(await sendImport(importPreview, combined))
+    await assertForbidden(await sendImport(importExecute, combined))
+    expect(await f.effects()).toEqual(before)
+    expect((await f.pg.query(
+      `select count(*)::int as count from customers where tenant_id=$1 and name='Alice'`,
+      [f.tenantId],
+    )).rows[0].count).toBe(0)
+
+    // Omission on generic create: active, null limit, version 0.
+    const createdRes = await createCustomer(new NextRequest(`${origin}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+      body: JSON.stringify({ name: 'Plain Omitted', phone: '99900011' }),
+    }))
+    expect(createdRes.status).toBe(200)
+    const created = await createdRes.json() as JsonObject
+    expect(created).toMatchObject({
+      creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '0',
+    })
+    const createdRow = await customerRow(f, String(created.id))
+    expect(createdRow).toMatchObject({
+      credit_limit: null, block_status: 'active', display_reason: null, policy_version: '0',
+    })
+
+    // Omission on generic update preserves existing 5.000 limit and non-default policy fields.
+    const preserveId = crypto.randomUUID()
+    await f.pg.query(
+      `insert into customers(tenant_id,id,name,phone,credit_limit,block_status,display_reason,policy_version)
+       values($1,$2,'Preserve Five','99900033',5,'credit_only','contact_management',2)`,
+      [f.tenantId, preserveId],
+    )
+    const preserveRes = await updateCustomer(
+      new NextRequest(`${origin}/api/customers/${preserveId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify({ name: 'Preserve Five Renamed', phone: '99900033' }),
+      }),
+      { params: Promise.resolve({ id: preserveId }) },
+    )
+    expect(preserveRes.status).toBe(200)
+    expect(await customerRow(f, preserveId)).toMatchObject({
+      credit_limit: '5.000', block_status: 'credit_only',
+      display_reason: 'contact_management', policy_version: '2',
+    })
+    expect(await policyEvents(f, preserveId)).toEqual([])
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-10a: records immutable versioned transitions, preserves zero on profile edits, refuses no-op and clears explicitly', async () => {
+  const f = await policyFixture()
+  try {
+    await f.pg.query(
+      `update customers set credit_limit=5 where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyCustomerId],
+    )
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+
+    const reason1 = 'Private credit review reason-1a'
+    const key1 = crypto.randomUUID()
+    const first = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: `  ${reason1}  `, creditLimit: '12.000' },
+      key1,
+    )
+    expect(first.status).toBe(200)
+    expect(first.body).toEqual({
+      creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+    })
+    expect(first.text).not.toContain(reason1)
+    expectNoSecret(reason1)
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      credit_limit: '12.000', block_status: 'active', display_reason: null, policy_version: '1',
+    })
+    let events = await policyEvents(f, f.policyCustomerId)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      version: '1',
+      actor_id: f.policyManager,
+      request_key: key1,
+      reason: reason1,
+      before: { creditLimit: '5.000', blockStatus: 'active', displayReason: null, policyVersion: '0' },
+      after: { creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1' },
+      response: { creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1' },
+    })
+    expect(Date.parse(String(events[0].occurred_at))).not.toBeNaN()
+
+    // Set 0.000: material reduction below exposure 80.000 warns.
+    const reason2 = 'Private zero-limit reason-2b'
+    const key2 = crypto.randomUUID()
+    const second = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '1', reason: reason2, creditLimit: '0.000' },
+      key2,
+    )
+    expect(second.status).toBe(200)
+    expect(second.body).toEqual({
+      creditLimit: '0.000', blockStatus: 'active', displayReason: null, policyVersion: '2',
+      warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
+    })
+    expect(second.text).not.toContain(reason2)
+    expectNoSecret(reason2)
+
+    // Profile edit omits policy fields and preserves zero, block and version with no new event.
+    const profileRes = await updateCustomer(
+      new NextRequest(`${origin}/api/customers/${f.policyCustomerId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify({ name: 'Policy Buyer Renamed' }),
+      }),
+      { params: Promise.resolve({ id: f.policyCustomerId }) },
+    )
+    expect(profileRes.status).toBe(200)
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      credit_limit: '0.000', block_status: 'active', display_reason: null, policy_version: '2',
+    })
+    expect(await policyEvents(f, f.policyCustomerId)).toHaveLength(2)
+
+    // Dedicated PATCH no-op with fresh keys after the profile edit -> 400 INVALID_CUSTOMER_POLICY.
+    expectRefusal(
+      await runPatch(f, f.policyCustomerId, {
+        expectedVersion: '2', reason: 'Private no-op limit', creditLimit: '0.000',
+      }, crypto.randomUUID()),
+      400, 'INVALID_CUSTOMER_POLICY',
+    )
+    expectRefusal(
+      await runPatch(f, f.policyCustomerId, {
+        expectedVersion: '2', reason: 'Private no-op block', blockStatus: 'active', displayReason: null,
+      }, crypto.randomUUID()),
+      400, 'INVALID_CUSTOMER_POLICY',
+    )
+    expect(await policyEvents(f, f.policyCustomerId)).toHaveLength(2)
+
+    // Explicit clear preserves null distinction and accepts a 500-code-point reason.
+    const reason3 = '😀'.repeat(500)
+    const key3 = crypto.randomUUID()
+    const third = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '2', reason: reason3, creditLimit: null },
+      key3,
+    )
+    expect(third.status).toBe(200)
+    expect(third.body).toEqual({
+      creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '3',
+    })
+    expect(third.text).not.toContain('😀')
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      credit_limit: null, block_status: 'active', display_reason: null, policy_version: '3',
+    })
+    events = await policyEvents(f, f.policyCustomerId)
+    expect(events.map(event => event.version)).toEqual(['3', '2', '1'])
+    expect(events[2]).toMatchObject({
+      version: '1',
+      before: { creditLimit: '5.000', blockStatus: 'active', displayReason: null, policyVersion: '0' },
+      after: { creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1' },
+    })
+    expect(events[1]).toMatchObject({
+      version: '2',
+      before: { creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1' },
+      after: { creditLimit: '0.000', blockStatus: 'active', displayReason: null, policyVersion: '2' },
+      response: {
+        creditLimit: '0.000', blockStatus: 'active', displayReason: null, policyVersion: '2',
+        warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
+      },
+    })
+    expect(events[0]).toMatchObject({
+      version: '3',
+      actor_id: f.policyManager,
+      request_key: key3,
+      reason: reason3,
+      before: { creditLimit: '0.000', blockStatus: 'active', displayReason: null, policyVersion: '2' },
+      after: { creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '3' },
+      response: { creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '3' },
+    })
+    expect(events.every(event => event.actor_id === f.policyManager)).toBe(true)
+    expect(events.every(event => !Number.isNaN(Date.parse(String(event.occurred_at))))).toBe(true)
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-10b: warning is reduction-only, normalized/exact replay keeps original warning after later changes, and conflicts/stale stay bound', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+
+    const cutReason = 'Private cut reason-10b'
+    const cutKey = crypto.randomUUID()
+    const cut = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: cutReason, creditLimit: '50.000' },
+      cutKey,
+    )
+    expect(cut.status).toBe(200)
+    expect(cut.body).toEqual({
+      creditLimit: '50.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+      warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
+    })
+    expect(cut.text).not.toContain(cutReason)
+
+    // Increase while still below exposure 80.000 (50 -> 70): a raise below exposure never warns.
+    const belowExposureRaise = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '1', reason: 'Private raise reason-10b-1', creditLimit: '70.000' },
+      crypto.randomUUID(),
+    )
+    expect(belowExposureRaise.status).toBe(200)
+    expect(belowExposureRaise.body).toEqual({
+      creditLimit: '70.000', blockStatus: 'active', displayReason: null, policyVersion: '2',
+    })
+
+    // Collect 30.000 against the policy invoice: D 80.000 -> 50.000.
+    await f.pg.query(
+      `insert into payments(tenant_id,id,branch_id,sale_id,amount,applied_amount,method,reference,received_by)
+       values($1,$2,$3,$4,30,30,'cash','POL-COLLECT-30',$5)`,
+      [f.tenantId, crypto.randomUUID(), f.branchA1, f.policyInvoiceId, f.policyManager],
+    )
+
+    // Raise 70.000 -> 90.000 after collection (no warning; policy changed after original cut).
+    const raiseAfterCollection = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '2', reason: 'Private raise reason-10b-2', creditLimit: '90.000' },
+      crypto.randomUUID(),
+    )
+    expect(raiseAfterCollection.status).toBe(200)
+    expect(raiseAfterCollection.body).toEqual({
+      creditLimit: '90.000', blockStatus: 'active', displayReason: null, policyVersion: '3',
+    })
+
+    const beforeReplay = await f.effects()
+
+    // Normalization precedes replay comparison: untrimmed reason and un-normalized limit still match event 1.
+    const normalizedReplay = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: `  ${cutReason}  `, creditLimit: '50' },
+      cutKey,
+    )
+    expect(normalizedReplay.status).toBe(200)
+    expect(normalizedReplay.body).toEqual(cut.body)
+    expect(await f.effects()).toEqual(beforeReplay)
+
+    const exactReplay = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: cutReason, creditLimit: '50.000' },
+      cutKey,
+    )
+    expect(exactReplay.status).toBe(200)
+    expect(exactReplay.body).toEqual(cut.body)
+    expect(await f.effects()).toEqual(beforeReplay)
+
+    // Altered payload under the same key conflicts without changing state.
+    const altered = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: cutReason, creditLimit: '51.000' },
+      cutKey,
+    )
+    expectRefusal(altered, 409, 'CUSTOMER_REQUEST_CONFLICT')
+    expect(altered.text).not.toContain(cutReason)
+    expect(await f.effects()).toEqual(beforeReplay)
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      credit_limit: '90.000', policy_version: '3',
+    })
+
+    // Target binding: same actor + same key on a different customer conflicts and never leaks the first result.
+    const otherCustomer = await runPatch(
+      f, f.archiveCustomerId,
+      { expectedVersion: '0', reason: cutReason, creditLimit: '50.000' },
+      cutKey,
+    )
+    expectRefusal(otherCustomer, 409, 'CUSTOMER_REQUEST_CONFLICT')
+    expect(otherCustomer.text).not.toContain(cutReason)
+    expect(await customerRow(f, f.archiveCustomerId)).toMatchObject({
+      credit_limit: null, policy_version: '0',
+    })
+    expect(await policyEvents(f, f.archiveCustomerId)).toEqual([])
+    expect(await f.effects()).toEqual(beforeReplay)
+
+    // Fresh key with stale expectedVersion and a material change -> 409 CUSTOMER_POLICY_STALE.
+    const stale = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: 'Private stale reason-10b', creditLimit: '95.000' },
+      crypto.randomUUID(),
+    )
+    expectRefusal(stale, 409, 'CUSTOMER_POLICY_STALE')
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      credit_limit: '90.000', policy_version: '3',
+    })
+
+    // No material change is checked before stale-version: fresh key with old version still returns no-op 400.
+    const noopBeforeStale = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: 'Private no-op reason-10b', creditLimit: '90.000' },
+      crypto.randomUUID(),
+    )
+    expectRefusal(noopBeforeStale, 400, 'INVALID_CUSTOMER_POLICY')
+    expect(await f.effects()).toEqual(beforeReplay)
+    expectNoSecret(cutReason)
+    const events = await policyEvents(f, f.policyCustomerId)
+    expect(events.map(event => event.version)).toEqual(['3', '2', '1'])
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-10c: audit insert failure rolls back and returns safe 500 CUSTOMER_COMMIT_FAILED, then retries once', async () => {
+  const f = await policyFixture()
+  try {
+    await f.pg.query(
+      `update customers set credit_limit=5 where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyCustomerId],
+    )
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const before = await f.effects()
+    await f.pg.exec(`
+      create function fail_policy_event() returns trigger language plpgsql as $$
+      begin
+        raise exception 'injected audit insert failure';
+      end $$;
+      create trigger fail_policy_event before insert on customer_policy_events
+        for each row execute function fail_policy_event();
+    `)
+    const secret = 'Private reason-10c-must-not-leak'
+    const key = crypto.randomUUID()
+    const body = { expectedVersion: '0', reason: secret, creditLimit: '12.000' }
+    const failed = await runPatch(f, f.policyCustomerId, body, key)
+    expect(failed.status).toBe(500)
+    expectRefusal(failed, 500, 'CUSTOMER_COMMIT_FAILED')
+    expect(failed.text).not.toContain(secret)
+    expectNoSecret(secret)
+    expect(await f.effects()).toEqual(before)
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      credit_limit: '5.000', policy_version: '0',
+    })
+    expect(await policyEvents(f, f.policyCustomerId)).toEqual([])
+
+    await f.pg.exec(`
+      drop trigger fail_policy_event on customer_policy_events;
+      drop function fail_policy_event();
+    `)
+    const retried = await runPatch(f, f.policyCustomerId, body, key)
+    expect(retried.status).toBe(200)
+    expect(retried.body).toEqual({
+      creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+    })
+    expect(retried.text).not.toContain(secret)
+    expect(await policyEvents(f, f.policyCustomerId)).toHaveLength(1)
+    const afterRetry = await f.effects()
+    const replay = await runPatch(f, f.policyCustomerId, body, key)
+    expect(replay.status).toBe(200)
+    expect(replay.body).toEqual(retried.body)
+    expect(await f.effects()).toEqual(afterRetry)
+    expect(await policyEvents(f, f.policyCustomerId)).toHaveLength(1)
+    expect((await policyEvents(f, f.policyCustomerId))[0]).toMatchObject({
+      version: '1', actor_id: f.policyManager, reason: secret,
+    })
+    expectNoSecret(secret)
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-11a: exposure moves 80 -> 50 -> 80 -> 0 through allocation/reversal/settlement, ignores advance/journal rows and enforces the adapter', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const exposure = () => asActor(db => companyExposure(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+    }))
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+      limit: '100.000', increase: '0', mode: 'sale',
+    }))).toMatchObject({ posted: '80.000', held: '0.000', reserved: '0.000', remaining: '20.000' })
+
+    const cutReason = 'Private 11a cut reason'
+    const cut = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: cutReason, creditLimit: '50.000' },
+      crypto.randomUUID(),
+    )
+    expect(cut.status).toBe(200)
+    expect(cut.body).toEqual({
+      creditLimit: '50.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+      warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
+    })
+    expect(cut.text).not.toContain(cutReason)
+    expect((await exposure()).debt).toBe('80.000')
+
+    // Allocate 30.000 by voiding the reversal sibling: only the +30.000 payment stays active -> D 50.000.
+    await f.pg.query(
+      `update payments set voided_at=now(), voided_by=$3, void_reason='allocation'
+       where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyPaymentReversalId, f.policyManager],
+    )
+    expect(await exposure()).toEqual({
+      debt: '50.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+
+    // 0.001 new debt above the cut limit through the existing invoice adapter.
+    await asActor(async db => {
+      await db.execute(sql`select id from customers
+        where tenant_id=${f.tenantId} and id=${f.policyCustomerId} for update`)
+      await expect(guardReservedInvoice(db, {
+        tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+        total: '0.001', paid: '0',
+      })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
+    })
+    expect((await exposure()).debt).toBe('50.000')
+
+    // Reverse payment: void the +30.000 row too -> D returns to 80.000.
+    await f.pg.query(
+      `update payments set voided_at=now(), voided_by=$3, void_reason='reversal'
+       where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyPaymentId, f.policyManager],
+    )
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+
+    // Settle the full 80.000 invoice -> D 0.000 and available 50.000 at the cut limit.
+    await f.pg.query(
+      `insert into payments(tenant_id,id,branch_id,sale_id,amount,applied_amount,method,reference,received_by)
+       values($1,$2,$3,$4,80,80,'cash','POL-SETTLE-80',$5)`,
+      [f.tenantId, crypto.randomUUID(), f.branchA1, f.policyInvoiceId, f.policyManager],
+    )
+    expect(await exposure()).toEqual({
+      debt: '0.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+      limit: '50.000', increase: '0', mode: 'sale',
+    }))).toMatchObject({ posted: '0.000', held: '0.000', reserved: '0.000', remaining: '50.000' })
+
+    // Full-effects ledger: the unrelated 7.000 advance and standalone AR journal 4.000 stayed out of D.
+    expect((await f.pg.query(
+      `select paid_amount::text as paid_amount, unallocated_amount::text as unallocated_amount,
+         status, party_id from payment_entries where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyAdvanceId],
+    )).rows).toEqual([{
+      paid_amount: '7.000', unallocated_amount: '7.000', status: 'submitted', party_id: f.policyCustomerId,
+    }])
+    expect((await f.pg.query(
+      `select total_debit::text as total_debit, total_credit::text as total_credit, status
+       from journal_entries where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.standaloneJournalId],
+    )).rows).toEqual([{ total_debit: '4.000', total_credit: '4.000', status: 'submitted' }])
+    expect((await f.pg.query(
+      `select count(*)::int as count from journal_entry_items
+       where tenant_id=$1 and journal_entry_id=$2 and party_id=$3`,
+      [f.tenantId, f.standaloneJournalId, f.policyCustomerId],
+    )).rows[0].count).toBe(1)
+    expect(await exposure()).toEqual({
+      debt: '0.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+    // No hidden side effect on the unrelated accounting ledger from policy operations.
+    expect((await f.pg.query(
+      `select count(*)::int as count from gl_entries where tenant_id=$1`, [f.tenantId],
+    )).rows[0].count).toBe(0)
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-14a: full -> credit_only is audited, repeats/stale are refused, release clears reason, and D2/Q7 stay dormant', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+
+    const fullReason = 'Private full block reason-14a'
+    const full = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: fullReason, blockStatus: 'full', displayReason: 'payment_review' },
+      crypto.randomUUID(),
+    )
+    expect(full.status).toBe(200)
+    expect(full.body).toEqual({
+      creditLimit: '100.000', blockStatus: 'full', displayReason: 'payment_review', policyVersion: '1',
+    })
+    expect(full.text).not.toContain(fullReason)
+
+    const coReason = 'Private credit-only reason-14a'
+    const creditOnly = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '1', reason: coReason, blockStatus: 'credit_only', displayReason: 'contact_management' },
+      crypto.randomUUID(),
+    )
+    expect(creditOnly.status).toBe(200)
+    expect(creditOnly.body).toEqual({
+      creditLimit: '100.000', blockStatus: 'credit_only',
+      displayReason: 'contact_management', policyVersion: '2',
+    })
+
+    // Identical repeat with a new key is a fresh no-op -> 400 INVALID_CUSTOMER_POLICY.
+    const repeat = await runPatch(
+      f, f.policyCustomerId,
+      {
+        expectedVersion: '2', reason: 'Private repeat reason-14a',
+        blockStatus: 'credit_only', displayReason: 'contact_management',
+      },
+      crypto.randomUUID(),
+    )
+    expectRefusal(repeat, 400, 'INVALID_CUSTOMER_POLICY')
+
+    // Fresh key with a material change but stale expectedVersion -> 409 CUSTOMER_POLICY_STALE.
+    const stale = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: 'Private stale reason-14a', blockStatus: 'active', displayReason: null },
+      crypto.randomUUID(),
+    )
+    expectRefusal(stale, 409, 'CUSTOMER_POLICY_STALE')
+
+    const releaseReason = 'Private release reason-14a'
+    const release = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '2', reason: releaseReason, blockStatus: 'active', displayReason: null },
+      crypto.randomUUID(),
+    )
+    expect(release.status).toBe(200)
+    expect(release.body).toEqual({
+      creditLimit: '100.000', blockStatus: 'active', displayReason: null, policyVersion: '3',
+    })
+    expect(release.text).not.toContain(releaseReason)
+    expect(await customerRow(f, f.policyCustomerId)).toMatchObject({
+      block_status: 'active', display_reason: null, policy_version: '3',
+    })
+    const events = await policyEvents(f, f.policyCustomerId)
+    expect(events.map(event => event.version)).toEqual(['3', '2', '1'])
+    expect(events.map(event => event.reason)).toEqual([releaseReason, coReason, fullReason])
+    expect(events[2].before).toMatchObject({
+      creditLimit: '100.000', blockStatus: 'active', displayReason: null, policyVersion: '0',
+    })
+    expect(events[2].after).toMatchObject({
+      creditLimit: '100.000', blockStatus: 'full', displayReason: 'payment_review', policyVersion: '1',
+    })
+    expect(events[1].before).toMatchObject({
+      creditLimit: '100.000', blockStatus: 'full', displayReason: 'payment_review', policyVersion: '1',
+    })
+    expect(events[1].after).toMatchObject({
+      creditLimit: '100.000', blockStatus: 'credit_only',
+      displayReason: 'contact_management', policyVersion: '2',
+    })
+    expect(events[0].before).toMatchObject({
+      creditLimit: '100.000', blockStatus: 'credit_only',
+      displayReason: 'contact_management', policyVersion: '2',
+    })
+    expect(events[0].after).toMatchObject({
+      creditLimit: '100.000', blockStatus: 'active', displayReason: null, policyVersion: '3',
+    })
+    for (const text of [full.text, creditOnly.text, release.text]) {
+      expect(text).not.toContain('CUSTOMER_BLOCK_REVIEW')
+    }
+    // runPatch/assertDormant covered every PATCH: zero customer_source_reviews, unchanged policy_cursor,
+    // no CUSTOMER_BLOCK_REVIEW, no online review endpoint, 0188 hash unchanged, no Q7 review/alert rows.
+    expectNoSecret(fullReason)
+    expectNoSecret(coReason)
+    expectNoSecret(releaseReason)
+
+    // Capacity-only regression after release. Header note (P2-4): POS block enforcement lands in
+    // T019/T092; this passing check is NOT proof that D2 automatic online resume works.
+    await asActor(async db => {
+      await expect(guardReservedInvoice(db, {
+        tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+        total: '5.000', paid: '5.000',
+      })).resolves.toBeUndefined()
+      expect(await creditCapacity(db, {
+        tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+        limit: '100.000', increase: '0', mode: 'sale',
+      })).toMatchObject({ posted: '80.000', held: '0.000', reserved: '0.000', remaining: '20.000' })
+    })
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('History: company manager reads strict allowlisted events newest-first with pagination; cashiers and foreign actors are refused', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const reasonA = 'Private history reason-A'
+    const reasonB = 'Private history reason-B'
+    const reasonC = 'Private history reason-C'
+    expect((await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '0', reason: reasonA, creditLimit: '90.000',
+    }, crypto.randomUUID())).status).toBe(200)
+    expect((await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '1', reason: reasonB, creditLimit: '85.000',
+    }, crypto.randomUUID())).status).toBe(200)
+    expect((await runPatch(f, f.policyCustomerId, {
+      expectedVersion: '2', reason: reasonC, blockStatus: 'full', displayReason: 'payment_review',
+    }, crypto.randomUUID())).status).toBe(200)
+
+    login(f.policyManager, f.tenantId, 'manager')
+    // Existing GET /api/customers response shape (src/app/api/customers/route.ts:64-72):
+    // exactly { data, pagination: { page, pageSize, total, totalPages } } and no alternate envelope.
+    const firstPage = await historyOf(f, f.policyCustomerId, '?page=1&pageSize=1')
+    expect(firstPage.status).toBe(200)
+    expect(firstPage.text).not.toContain('CUSTOMER_BLOCK_REVIEW')
+    const firstEvents = expectHistoryEnvelope(firstPage.body, {
+      page: 1, pageSize: 1, total: 3, totalPages: 3,
+    })
+    expect(firstEvents).toHaveLength(1)
+    expectHistoryEvent(firstEvents[0])
+    expect(firstEvents[0]).toMatchObject({
+      version: '3',
+      actorId: f.policyManager,
+      reason: reasonC,
+      before: { creditLimit: '85.000', blockStatus: 'active', displayReason: null, policyVersion: '2' },
+      after: { creditLimit: '85.000', blockStatus: 'full', displayReason: 'payment_review', policyVersion: '3' },
+    })
+    for (const forbidden of [
+      'POL-80', f.policyInvoiceId, f.branchA1, f.branchA2, 'Policy Buyer', 'archiveCandidate', 'Private credit',
+    ]) {
+      expect(firstPage.text).not.toContain(forbidden)
+    }
+
+    const widePage = await historyOf(f, f.policyCustomerId, '?page=1&pageSize=2')
+    expect(widePage.status).toBe(200)
+    const wideEvents = expectHistoryEnvelope(widePage.body, {
+      page: 1, pageSize: 2, total: 3, totalPages: 2,
+    })
+    expect(wideEvents.map(event => event.version)).toEqual(['3', '2'])
+    for (const event of wideEvents) expectHistoryEvent(event)
+
+    const secondPage = await historyOf(f, f.policyCustomerId, '?page=2&pageSize=1')
+    expect(secondPage.status).toBe(200)
+    const secondEvents = expectHistoryEnvelope(secondPage.body, {
+      page: 2, pageSize: 1, total: 3, totalPages: 3,
+    })
+    expect(secondEvents).toHaveLength(1)
+    expectHistoryEvent(secondEvents[0])
+    expect(secondEvents[0]).toMatchObject({ version: '2', actorId: f.policyManager, reason: reasonB })
+    const thirdPage = await historyOf(f, f.policyCustomerId, '?page=3&pageSize=1')
+    expect(thirdPage.status).toBe(200)
+    const thirdEvents = expectHistoryEnvelope(thirdPage.body, {
+      page: 3, pageSize: 1, total: 3, totalPages: 3,
+    })
+    expect(thirdEvents).toHaveLength(1)
+    expectHistoryEvent(thirdEvents[0])
+    expect(thirdEvents[0]).toMatchObject({ version: '1', actorId: f.policyManager, reason: reasonA })
+
+    // paginationSchema bounds: page and pageSize are 1..200; invalid values are refused 400.
+    for (const query of ['?page=0', '?pageSize=0', '?pageSize=201']) {
+      const invalid = await historyOf(f, f.policyCustomerId, query)
+      expect(invalid.status).toBe(400)
+      expect(invalid.text).not.toContain(reasonA)
+    }
+
+    // Cashier and revoked manager never see private reasons; scoped manager is refused by company screen.
+    login(f.policyCashier, f.tenantId, 'cashier')
+    expectRefusal(await historyOf(f, f.policyCustomerId), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    login(f.revokedManager, f.tenantId, 'manager')
+    expectRefusal(await historyOf(f, f.policyCustomerId), 403, 'CUSTOMER_CREDIT_FORBIDDEN')
+    login(f.waiter, f.tenantId, 'manager')
+    const scoped = await historyOf(f, f.policyCustomerId)
+    expect(scoped.status).toBe(403)
+    expect(scoped.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+    login(f.foreignActor, f.tenantBId, 'manager')
+    expectRefusal(await historyOf(f, f.policyCustomerId), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('Summary: returns exact Q5 projection, scoped cashier access without company screen, unlimited/blocked states and privacy', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const initial = await summaryOf(f, f.policyCustomerId)
+    expect(initial.status).toBe(200)
+    expect(initial.body).toEqual({
+      status: 'active', creditLimit: '100.000', totalOutstanding: '80.000',
+      availableAmount: '20.000', displayReason: null, currency: 'KWD',
+    })
+    expect(Object.keys(initial.body ?? {}).sort()).toEqual([
+      'availableAmount', 'creditLimit', 'currency', 'displayReason', 'status', 'totalOutstanding',
+    ])
+    expect(initial.text).not.toContain('POL-80')
+    expect(initial.text).not.toContain('Policy Buyer')
+    expect(initial.text).not.toContain(f.policyInvoiceId)
+
+    // Other-branch invoice and hold affect only the company aggregate; no branch/invoice detail leaks.
+    await f.pg.query(
+      `insert into sales(tenant_id,id,branch_id,invoice_no,customer_id,subtotal,total,paid_amount,status)
+       values($1,$2,$3,'HIDDEN-A2-ONLY',$4,10,10,0,'pending')`,
+      [f.tenantId, crypto.randomUUID(), f.branchA2, f.policyCustomerId],
+    )
+    await f.pg.query(
+      `insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status,total,credit_held,credit_currency)
+       values($1,$2,'SO-HIDDEN',$3,$4,'confirmed',5,5,'KWD')`,
+      [f.tenantId, crypto.randomUUID(), f.a2.warehouseId, f.policyCustomerId],
+    )
+    login(f.scopedCashier, f.tenantId, 'cashier')
+    const scopedSummary = await summaryOf(f, f.policyCustomerId)
+    expect(scopedSummary.status).toBe(200)
+    expect(scopedSummary.body).toEqual({
+      status: 'active', creditLimit: '100.000', totalOutstanding: '90.000',
+      availableAmount: '5.000', displayReason: null, currency: 'KWD',
+    })
+    for (const forbidden of [
+      'HIDDEN-A2-ONLY', 'SO-HIDDEN', f.branchA2, f.policyInvoiceId, 'Policy Buyer',
+      'POL-ADV-7', 'POL-AR-4',
+    ]) {
+      expect(scopedSummary.text).not.toContain(forbidden)
+    }
+
+    // Unlimited active: creditLimit and availableAmount both null.
+    const unlimited = await summaryOf(f, f.archiveCustomerId)
+    expect(unlimited.status).toBe(200)
+    expect(unlimited.body).toEqual({
+      status: 'active', creditLimit: null, totalOutstanding: '0.000',
+      availableAmount: null, displayReason: null, currency: 'KWD',
+    })
+
+    // Actor with neither customer-read nor POS selling authorization: existing-convention 403.
+    const noAccess = crypto.randomUUID()
+    await f.pg.query(
+      `insert into users(tenant_id,id,full_name,email,password_hash,role,access_mode)
+       values($1,$2,'No Access',$3,'fixture','technician','company')`,
+      [f.tenantId, noAccess, `noaccess-${noAccess.slice(0, 8)}@policy.test`],
+    )
+    login(noAccess, f.tenantId, 'technician')
+    const denied = await summaryOf(f, f.policyCustomerId)
+    expect(denied.status).toBe(403)
+    expect(denied.body?.error ?? denied.body?.code).toBeTruthy()
+    expect(denied.text).not.toContain('Policy Buyer')
+    expect(denied.text).not.toContain('HIDDEN-A2-ONLY')
+
+    // credit_only block: zero available even with a finite limit; blocked null limit is also 0.000.
+    login(f.policyManager, f.tenantId, 'manager')
+    const blockReason = 'Private summary block reason'
+    const creditOnly = await runPatch(
+      f, f.policyCustomerId,
+      { expectedVersion: '0', reason: blockReason, blockStatus: 'credit_only', displayReason: 'contact_management' },
+      crypto.randomUUID(),
+    )
+    expect(creditOnly.status).toBe(200)
+    login(f.scopedCashier, f.tenantId, 'cashier')
+    const blockedFinite = await summaryOf(f, f.policyCustomerId)
+    expect(blockedFinite.status).toBe(200)
+    expect(blockedFinite.body).toEqual({
+      status: 'credit_only', creditLimit: '100.000', totalOutstanding: '90.000',
+      availableAmount: '0.000', displayReason: 'contact_management', currency: 'KWD',
+    })
+    expect(blockedFinite.text).not.toContain(blockReason)
+
+    login(f.policyManager, f.tenantId, 'manager')
+    const fullBlock = await runPatch(
+      f, f.archiveCustomerId,
+      { expectedVersion: '0', reason: 'Private summary full-null', blockStatus: 'full', displayReason: 'payment_review' },
+      crypto.randomUUID(),
+    )
+    expect(fullBlock.status).toBe(200)
+    login(f.scopedCashier, f.tenantId, 'cashier')
+    const blockedUnlimited = await summaryOf(f, f.archiveCustomerId)
+    expect(blockedUnlimited.status).toBe(200)
+    expect(blockedUnlimited.body).toEqual({
+      status: 'full', creditLimit: null, totalOutstanding: '0.000',
+      availableAmount: '0.000', displayReason: 'payment_review', currency: 'KWD',
+    })
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('Diagnostics: companyExposure keeps consumed/incompatible flags and summary fails closed; creditCapacity behavior is unchanged', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const exposure = () => asActor(db => companyExposure(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+    }))
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+
+    const generationId = (await f.pg.query<{ id: string }>(
+      `with d as (
+         update pos_offline_devices set active_generation_id=gen_random_uuid(), active_device_cap=10
+         where tenant_id=$1 and id=$2 returning active_generation_id
+       ) select active_generation_id::text as id from d`,
+      [f.tenantId, f.deviceId],
+    )).rows[0].id
+    const allocationId = crypto.randomUUID()
+    await f.pg.query(
+      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
+         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+       values($1,$2,$3,$4,$5,$6,$7,0,'KWD',10,10,5,$8)`,
+      [
+        allocationId, f.tenantId, f.scope.branchId, f.deviceId, generationId,
+        f.grantId, f.policyCustomerId, f.policyManager,
+      ],
+    )
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '5.000', holds: '0.000', offlineConsumed: false, incompatible: false,
+    })
+    const validSummary = await summaryOf(f, f.policyCustomerId)
+    expect(validSummary.status).toBe(200)
+    expect(validSummary.body).toEqual({
+      status: 'active', creditLimit: '100.000', totalOutstanding: '80.000',
+      availableAmount: '15.000', displayReason: null, currency: 'KWD',
+    })
+
+    // Unreconciled allocation with consumed > 0 keeps the diagnostic and fails the summary closed.
+    await f.pg.query(
+      `update pos_offline_credit_allocations set consumed_amount=1 where tenant_id=$1 and id=$2`,
+      [f.tenantId, allocationId],
+    )
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '4.000', holds: '0.000', offlineConsumed: true, incompatible: false,
+    })
+    expectSummaryFailClosed(await summaryOf(f, f.policyCustomerId))
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+      limit: '100.000', increase: '1.000', mode: 'allocation',
+    }))).toBeNull()
+
+    // Incompatible currency on the allocation keeps the diagnostic and fails the summary closed.
+    await f.pg.query(
+      `update pos_offline_credit_allocations set consumed_amount=0, currency='SAR' where tenant_id=$1 and id=$2`,
+      [f.tenantId, allocationId],
+    )
+    expect(await exposure()).toEqual({
+      debt: '80.000', offline: '5.000', holds: '0.000', offlineConsumed: false, incompatible: true,
+    })
+    expectSummaryFailClosed(await summaryOf(f, f.policyCustomerId))
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
+      limit: '100.000', increase: '0', mode: 'sale',
+    }))).toBeNull()
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held commitments with correct precedence', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const del = (id: string) => deleteCustomer(
+      new NextRequest(`${origin}/api/customers/${id}`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    const expectDeleteRefusal = async (id: string, code: string) => {
+      const before = await f.effects()
+      const res = await del(id)
+      expect(res.status).toBe(409)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({ code, issue: { code } })
+      expect(await f.effects()).toEqual(before)
+    }
+
+    // Blocked at zero debt: denied before dependency/tag changes.
+    const blockReason = 'Private delete block reason'
+    expect((await runPatch(f, f.archiveCustomerId, {
+      expectedVersion: '0', reason: blockReason, blockStatus: 'full', displayReason: 'payment_review',
+    }, crypto.randomUUID())).status).toBe(200)
+    await expectDeleteRefusal(f.archiveCustomerId, 'CUSTOMER_POLICY_ACTIVE')
+    expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(1)
+    expect((await customerRow(f, f.archiveCustomerId)).archived_at).toBeNull()
+
+    // credit_only block is also CUSTOMER_POLICY_ACTIVE at zero debt; blocked wins over an open order.
+    expect((await runPatch(f, f.archiveCustomerId, {
+      expectedVersion: '1', reason: 'Private delete credit-only',
+      blockStatus: 'credit_only', displayReason: 'contact_management',
+    }, crypto.randomUUID())).status).toBe(200)
+    await f.pg.query(
+      `insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status,total,credit_held,credit_currency)
+       values($1,$2,'BLOCKED-OPEN',$3,$4,'confirmed',5,5,'KWD')`,
+      [f.tenantId, crypto.randomUUID(), f.a2.warehouseId, f.archiveCustomerId],
+    )
+    await expectDeleteRefusal(f.archiveCustomerId, 'CUSTOMER_POLICY_ACTIVE')
+
+    // Open-state commitment with zero held amount on an active customer -> CUSTOMER_OPEN_ORDER.
+    const openCustomer = crypto.randomUUID()
+    const openOrderId = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Open State Customer')`,
+      [f.tenantId, openCustomer])
+    await f.pg.query(
+      `insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status)
+       values($1,$2,'OPEN-STATE',$3,$4,'confirmed')`,
+      [f.tenantId, openOrderId, f.a1.warehouseId, openCustomer],
+    )
+    await expectDeleteRefusal(openCustomer, 'CUSTOMER_OPEN_ORDER')
+    expect((await customerRow(f, openCustomer)).archived_at).toBeNull()
+
+    // Held commitment on an in-progress work order -> CUSTOMER_OPEN_ORDER.
+    const heldCustomer = crypto.randomUUID()
+    const workOrderId = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Held Commitment Customer')`,
+      [f.tenantId, heldCustomer])
+    await f.pg.query(
+      `insert into work_orders(tenant_id,id,order_no,branch_id,warehouse_id,customer_id,status,total,credit_held,credit_currency)
+       values($1,$2,'HELD-WO',$3,$4,$5,'in_progress',5,5,'KWD')`,
+      [f.tenantId, workOrderId, f.branchA1, f.a1.warehouseId, heldCustomer],
+    )
+    await expectDeleteRefusal(heldCustomer, 'CUSTOMER_OPEN_ORDER')
+    expect((await customerRow(f, heldCustomer)).archived_at).toBeNull()
+
+    // Active offline allocation exposure also blocks DELETE with CUSTOMER_OPEN_ORDER.
+    const allocatedCustomer = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Offline Exposure Customer')`,
+      [f.tenantId, allocatedCustomer])
+    const generationId = (await f.pg.query<{ id: string }>(
+      `with d as (
+         update pos_offline_devices set active_generation_id=gen_random_uuid(), active_device_cap=10
+         where tenant_id=$1 and id=$2 returning active_generation_id
+       ) select active_generation_id::text as id from d`,
+      [f.tenantId, f.deviceId],
+    )).rows[0].id
+    await f.pg.query(
+      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
+         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+       values($1,$2,$3,$4,$5,$6,$7,0,'KWD',10,10,5,$8)`,
+      [
+        crypto.randomUUID(), f.tenantId, f.scope.branchId, f.deviceId, generationId,
+        f.grantId, allocatedCustomer, f.policyManager,
+      ],
+    )
+    await expectDeleteRefusal(allocatedCustomer, 'CUSTOMER_OPEN_ORDER')
+    expect((await customerRow(f, allocatedCustomer)).archived_at).toBeNull()
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-09c archive: retains policy events, removes tag links atomically, preserves archived 404s and DELETE retry behavior', async () => {
+  const f = await policyFixture()
+  try {
+    login(f.policyManager, f.tenantId, 'manager')
+    resetObservers()
+    const del = (id: string) => deleteCustomer(
+      new NextRequest(`${origin}/api/customers/${id}`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+
+    const archiveReason = 'Private archive reason-iota'
+    const created = await runPatch(f, f.archiveCustomerId, {
+      expectedVersion: '0', reason: archiveReason, creditLimit: '12.000',
+    }, crypto.randomUUID())
+    expect(created.status).toBe(200)
+    expect(created.body).toEqual({
+      creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1',
+    })
+    expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(1)
+    expect(await policyEvents(f, f.archiveCustomerId)).toHaveLength(1)
+    expect((await f.pg.query(
+      `select count(*)::int as count from pos_offline_credit_allocations
+       where tenant_id=$1 and customer_id=$2`,
+      [f.tenantId, f.archiveCustomerId],
+    )).rows[0].count).toBe(0)
+
+    const archiveRes = await del(f.archiveCustomerId)
+    expect(archiveRes.status).toBe(200)
+    const archiveBody = await archiveRes.json() as JsonObject
+    expect(archiveBody).toMatchObject({ success: true, archived: true })
+    expect(JSON.stringify(archiveBody)).not.toContain('CUSTOMER_BLOCK_REVIEW')
+
+    const archivedRow = await customerRow(f, f.archiveCustomerId)
+    expect(archivedRow.archived_at).not.toBeNull()
+    expect(archivedRow.archived_by).toBe(f.policyManager)
+    expect(archivedRow).toMatchObject({
+      credit_limit: '12.000', block_status: 'active', display_reason: null, policy_version: '1',
+    })
+    // Events retained verbatim; tag link removed atomically; tag vocabulary preserved.
+    const retainedEvents = await policyEvents(f, f.archiveCustomerId)
+    expect(retainedEvents).toHaveLength(1)
+    expect(retainedEvents[0]).toMatchObject({
+      version: '1', actor_id: f.policyManager, reason: archiveReason,
+      response: { creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1' },
+    })
+    expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(0)
+    expect((await f.pg.query(
+      `select count(*)::int as count from customer_tags where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyTagId],
+    )).rows[0].count).toBe(1)
+    await assertDormant(f)
+
+    // DELETE retry after archive keeps the existing 404 CUSTOMER_NOT_FOUND.
+    const retryDelete = await del(f.archiveCustomerId)
+    expect(retryDelete.status).toBe(404)
+    const retryBody = await retryDelete.json() as JsonObject
+    expect((retryBody.issue as JsonObject | undefined)?.code ?? retryBody.code).toBe('CUSTOMER_NOT_FOUND')
+
+    // Archived customer is hidden on PATCH/history/summary with CUSTOMER_REFERENCE_NOT_FOUND and no-store.
+    const archivedPatchReason = 'Private archived reason-kappa'
+    const archivedPatch = await runPatch(f, f.archiveCustomerId, {
+      expectedVersion: '1', reason: archivedPatchReason, creditLimit: '15.000',
+    }, crypto.randomUUID())
+    expectRefusal(archivedPatch, 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+    expect(archivedPatch.text).not.toContain(archivedPatchReason)
+    expectRefusal(await historyOf(f, f.archiveCustomerId), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+    expectRefusal(await summaryOf(f, f.archiveCustomerId), 404, 'CUSTOMER_REFERENCE_NOT_FOUND')
+    expect(await policyEvents(f, f.archiveCustomerId)).toEqual(retainedEvents)
+
+    // Retained tag-link evidence alone also archives (never physical delete) and removes the link.
+    const tagOnly = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Tag Only Customer')`,
+      [f.tenantId, tagOnly])
+    await f.pg.query(`insert into customer_tag_links(tenant_id,customer_id,tag_id) values($1,$2,$3)`,
+      [f.tenantId, tagOnly, f.policyTagId])
+    const tagOnlyRes = await del(tagOnly)
+    expect(tagOnlyRes.status).toBe(200)
+    expect(await tagOnlyRes.json()).toMatchObject({ success: true, archived: true })
+    expect((await customerRow(f, tagOnly)).archived_at).not.toBeNull()
+    expect(await tagLinkCount(f, tagOnly)).toBe(0)
+  } finally {
+    await f.pg.close()
+  }
+})

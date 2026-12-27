@@ -665,3 +665,102 @@ it('matches 0187 -> 0188 Drizzle snapshot metadata and exact deltas', () => {
     compositePrimaryKeys: 6,
   })
 })
+
+it('rejects no-op policy transitions, mismatched stored responses and duplicate (tenant, customer, version)', async () => {
+  const pg = await createMigratedPglite()
+  try {
+    const { a, cashier } = await seedRestaurantFixture(pg)
+    const customerId = crypto.randomUUID()
+    await pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Event Constraints')`,
+      [a.tenantId, customerId])
+    const before = { creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '0' }
+    const after = { ...before, creditLimit: '12.000', policyVersion: '1' }
+    const insertEvent = (version: number, requestKey: string, b: object, af: object, response: object) =>
+      pg.query(`insert into customer_policy_events
+        (tenant_id,customer_id,version,actor_id,request_key,reason,"before","after",response)
+        values($1,$2,$3,$4,$5,'audit reason',$6::jsonb,$7::jsonb,$8::jsonb)`,
+        [a.tenantId, customerId, version, cashier, requestKey,
+          JSON.stringify(b), JSON.stringify(af), JSON.stringify(response)])
+
+    // T003: a transition that steps policy_version while every policy field is unchanged is a no-op.
+    const noopBefore = { creditLimit: null, blockStatus: 'active', displayReason: null, policyVersion: '0' }
+    const noopAfter = { ...noopBefore, policyVersion: '1' }
+    await expect(insertEvent(1, crypto.randomUUID(), noopBefore, noopAfter, noopAfter))
+      .rejects.toMatchObject({ code: '23514' })
+
+    // T003: stored response is allowlisted to after or after with the single warning.
+    await expect(insertEvent(1, crypto.randomUUID(), before, after, { ...after, creditLimit: '13.000' }))
+      .rejects.toMatchObject({ code: '23514' })
+    await expect(insertEvent(1, crypto.randomUUID(), before, after, { ...after, warning: 'OTHER' }))
+      .rejects.toMatchObject({ code: '23514' })
+
+    const valid = { ...after, warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT' }
+    await insertEvent(1, crypto.randomUUID(), before, after, valid)
+    // T003: duplicate (tenant, customer, version) is a raw primary-key 23505, no conflict suppression.
+    await expect(insertEvent(1, crypto.randomUUID(), before, after, after))
+      .rejects.toMatchObject({ code: '23505' })
+    expect((await pg.query(
+      `select version::text as version, "after" as after, response
+       from customer_policy_events where tenant_id=$1 and customer_id=$2`,
+      [a.tenantId, customerId],
+    )).rows).toEqual([{ version: '1', after, response: valid }])
+  } finally { await pg.close() }
+}, 90000)
+
+it('rejects a duplicate offline policy receipt owner key as raw 23505 without conflict suppression', async () => {
+  const pg = await createMigratedPglite()
+  try {
+    const { a, a1, cashier, openings } = await seedRestaurantFixture(pg)
+    const customerId = crypto.randomUUID()
+    const deviceId = crypto.randomUUID()
+    const credentialId = crypto.randomUUID()
+    const grantId = crypto.randomUUID()
+    const generationId = crypto.randomUUID()
+    const keyThumbprint = 'c'.repeat(64)
+    const activityId = (await pg.query<{ activity_id: string }>(
+      `select activity_id from branches where tenant_id=$1 and id=$2`,
+      [a.tenantId, a1.branchId],
+    )).rows[0].activity_id
+    await pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Receipt Owner')`,
+      [a.tenantId, customerId])
+    await pg.query(`insert into pos_offline_devices(id,tenant_id,branch_id,activity_id,pos_profile_id,label,
+      receipt_prefix,public_key,key_thumbprint,enrolled_by)
+      values($1,$2,$3,$4,$5,'Receipt Device','CCCCCCCC','{}'::jsonb,$6,$7)`,
+      [deviceId, a.tenantId, a1.branchId, activityId, openings[0].posProfileId, keyThumbprint, cashier])
+    await pg.query(`insert into pos_offline_credentials(id,tenant_id,branch_id,device_id,user_id,credential_id,
+      public_key,algorithm,user_handle,rp_id,origin)
+      values($1,$2,$3,$4,$5,$6,'x',-7,'h','policy.test','https://policy.test')`,
+      [credentialId, a.tenantId, a1.branchId, deviceId, cashier, credentialId])
+    await pg.query(`insert into pos_offline_grants(id,tenant_id,branch_id,device_id,user_id,credential_id,
+      credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
+      values($1,$2,$3,$4,$5,$6,1,1,'current',$7,'[]'::jsonb,5,now()+interval '24 hours')`,
+      [grantId, a.tenantId, a1.branchId, deviceId, cashier, credentialId, keyThumbprint])
+    await pg.query(`with d as (
+        update pos_offline_devices set active_generation_id=$3, active_device_cap=10
+        where tenant_id=$1 and id=$2 returning *
+      )
+      insert into pos_offline_credit_allocations(tenant_id,branch_id,device_id,generation_id,grant_id,customer_id,
+        settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+      select tenant_id,branch_id,id,active_generation_id,$4,$5,0,'KWD',10,10,10,$6 from d`,
+      [a.tenantId, deviceId, generationId, grantId, customerId, cashier])
+
+    const insertReceipt = () => pg.query(
+      `insert into pos_offline_policy_receipts(tenant_id,branch_id,device_id,generation_id,customer_id,grant_id,
+        policy_version,high_water,receipt)
+       values($1,$2,$3,$4,$5,$6,0,0,
+         '{"snapshot":"s","prefixDigest":"d","previous":null,"acknowledgment":"pending"}'::jsonb)`,
+      [a.tenantId, a1.branchId, deviceId, generationId, customerId, grantId],
+    )
+    await insertReceipt()
+    // Raw second INSERT: the owner primary key itself must reject it with 23505.
+    await expect(insertReceipt()).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'pos_offline_policy_receipts_owner_pk',
+    })
+    expect((await pg.query(
+      `select count(*)::int as count from pos_offline_policy_receipts
+       where tenant_id=$1 and device_id=$2 and generation_id=$3 and customer_id=$4`,
+      [a.tenantId, deviceId, generationId, customerId],
+    )).rows).toEqual([{ count: 1 }])
+  } finally { await pg.close() }
+}, 90000)
