@@ -163908,7 +163908,7 @@
    "taskType": "triage",
    "priority": "P0",
    "severity": "HIGH",
-   "objective": "Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.",
+   "objective": "Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409.",
    "originalTaskIds": [],
    "specificationIds": [
     "022"

@@ -444454,7 +444454,7 @@
    "kind": "C",
    "package": "STATION",
    "module": "kitchen",
-   "evidenceAndImpact": "BLOCKED · Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.",
+   "evidenceAndImpact": "BLOCKED · GUARD_034 must stay on. TEST-003 fixture regression passed. No activation, real device or offline acceptance granted.",
    "correctionAndAcceptance": "Preserve the gate through settlement/correction/offline/original-print acceptance (022 tasks 442-452), then plan enabling as one coordinated change with the owner. Verify: After enabling: verify exactly one General station per branch, rollback restores disabled state, branches stay independent, and mixed legacy tickets route correctly.",
    "effortDays": "2–6 plus proof",
    "role": "Developer 1 + Tester 3",
@@ -444470,7 +444470,7 @@
    "originalEvidenceAndImpact": "**Station activation disabled.** 022 AC-002, T020,T025–028. `src/app/api/branches/[id]/kitchen-stations/route.ts:56–58` returns 409 KITCHEN_STATION_ACTIVATION_DISABLED for enabled=true. kitchen-stations.ts:191–194 repeats the guard. KitchenStationSettings.tsx:214–218 disables the control. New branches cannot enable routing through this flow.",
    "originalCorrectionAndAcceptance": "Intentional safety gate. Preserve it through settlement, correction, offline and original print acceptance (022 tasks:442–452). Then review enabling the transition as a coordinated change and verify exactly one General per branch, rollback, independent branches and mixed legacy tickets.",
    "status": "BLOCKED",
-   "current": "Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.",
+   "current": "Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409.",
    "sources": [
     "src/app/api/branches/[id]/kitchen-stations/route.ts",
     "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts:472"
@@ -933578,7 +933578,7 @@
     "taskType": "triage",
     "priority": "P0",
     "severity": "HIGH",
-    "objective": "Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.",
+    "objective": "Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409.",
     "originalTaskIds": [],
     "specificationIds": [
      "022"

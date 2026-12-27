@@ -292,17 +292,17 @@
   "types": "PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.",
   "lint": "PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.",
   "build": "PASS after AC-023 (source at 6ab399e1). Command wrapper pinned earlier fixture before serial checks.",
-  "full": "No accepted final complete run. The earlier regression started before AC-023 correction.",
+  "full": "Local Windows CI-style shards on 4d35c997 under UTC. 159/1789 suites reported PASS. 1630 without a pass. No green complete gate. Separate 70 minute run started before the fixture fix and timed out after 163 PASS lines. Never add the runs.",
   "scoped8": "181/181 across eight candidate suites, Kuwait. Both UTC fixture comparisons are independent scope.",
   "recovery": "022 T033 original Kuwait 3/4, UTC 4/4. Corrected 4/4 both. No RLS change.",
   "runner": "440ac1cc private linked checkout. Bounded identity child succeeded, controlled timeout stopped the process, zero active leases and audit OK. No AI runner authority inferred.",
   "control": "Role-scoped status and capacity, isolated SQLite leases, stale writer denial, recovery, stdio MCP, exact-head CI fixtures. No live clients.",
+  "isolated": "a5eb6553 clean isolated worktree passed verify, contract, check_docs, timeline and runner checks. Reverify after changes.",
   "integration": "No current PR, CI or activation. No measured team throughput.",
   "PG18.7": "On f3d87757 {'salon': 0, 'kitchen': 0, 'replay': 0, 'checkout': 0, 'upgrade191': 0, 'upgrade192': 0} (exit codes); clean journal 193, upgrade 193",
   "bundle": "Earlier build 6613847d to 6ab399e1. HR slip 2366596 to 2368258 bytes. Employee slip 1854390 to 1854839. Raw referenced client JS, not transfer size. Shared selection and adjustment display. No runtime approval implied.",
   "lintDetail": "0 errors, 153 warnings. No auto-fix.",
   "roleTrial": "A1 and A2 explicit entry confirmed. Agent 1 simulated provider interruption before claim. No live handoff, cost or quota measurement.",
-  "isolated": "a5eb6553 clean isolated worktree passed verify, contract, check_docs, timeline and runner checks. Reverify after changes.",
   "guards-fixed": "PASS on 6ab399e1 Test Suites: 42 passed, 42 total, Tests:       474 passed, 474 total",
   "registry": "Official source station 036 held separately. All original identifiers preserved. No semantic or release promotion."
  },
@@ -1034,6 +1034,41 @@
   }
  },
  "coverageBoundary": "Test counts overlap. Separate actual database results from fixtures. No client or production acceptance.",
+ "localRegression": {
+  "head": "4d35c997665fff30dc856ae181a6375ee1f848cc",
+  "environment": "Windows Node 24, UTC, --ci --runInBand --shard=i/4, 1800 seconds per shard. Local execution only. No hosted CI.",
+  "shards": [
+   {
+    "exit": "CI_30_MIN_TIMEOUT",
+    "suites": 448,
+    "passed": 44,
+    "failures": [],
+    "elapsed": 1800.3289999999106
+   },
+   {
+    "exit": "CI_30_MIN_TIMEOUT",
+    "suites": 447,
+    "passed": 36,
+    "failures": [],
+    "elapsed": 1800.3439999998081
+   },
+   {
+    "exit": "CI_30_MIN_TIMEOUT",
+    "suites": 447,
+    "passed": 16,
+    "failures": [],
+    "elapsed": 1800.28199999989
+   },
+   {
+    "exit": "CI_30_MIN_TIMEOUT",
+    "suites": 447,
+    "passed": 63,
+    "failures": [],
+    "elapsed": 1800.3129999998491
+   }
+  ],
+  "summary": "Local Windows CI-style shards on 4d35c997 under UTC. 159/1789 suites reported PASS. 1630 without a pass. No green complete gate. Separate 70 minute run started before the fixture fix and timed out after 163 PASS lines. Never add the runs."
+ },
  "postgres": {
   "product": "f3d877576b0d0b2e21f0f1698eee3f63f300a492",
   "version": "180007",
@@ -1168,7 +1203,7 @@
   "holdGaps": 3194,
   "danglingLinks": 0,
   "unownedSuites": 51,
-  "sourceHash": "04da9c62deca8bd7795623c54fe8ec24a673e1d8f5de4c9b8d27d08f78ee4f91",
+  "sourceHash": "d737bba67fb5547ea3297f22c792d9d3509802d4ab20ea2ff0f8f61cd4c76957",
   "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
   "gapCodesRegistered": [
    "acceptance-source-missing",

@@ -5,7 +5,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 
 | ID | Package | Role | Phase | Rank | State | Prerequisites (first two) | Objective |
 |---|---|---|---|---|---|---|---|
-| PM-SPEC-005 | STATION | PM | triage | P0 | BACKLOG | None recorded | Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open. |
+| PM-SPEC-005 | STATION | PM | triage | P0 | BACKLOG | None recorded | Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. A |
 | REQ-KDS-004-FR-002 | KDS | PM | evidence | P1 | BACKLOG | None recorded | Resolve 004:FR-002, 004:FR-003, 004:FR-004, 004:FR-005, 004:FR-006, 004:FR-007 |
 | REQ-KDS-004-FR-008 | KDS | PM | evidence | P1 | BACKLOG | None recorded | Resolve 004:FR-008, 004:FR-009, 004:FR-010, 004:FR-011, 004:FR-012, 004:FR-013 |
 | REQ-KDS-004-FR-014 | KDS | PM | evidence | P1 | BACKLOG | None recorded | Resolve 004:FR-014, 004:FR-016, 004:FR-017, 004:FR-018, 004:FR-019, 004:FR-020 |

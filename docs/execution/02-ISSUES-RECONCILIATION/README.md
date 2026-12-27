@@ -111,9 +111,9 @@ Upstream references · [PR #503 (018-2S)](https://github.com/lolotam/POSPAY_NEW/
 
 P0 · HIGH · PM-SPEC-005 · Developer 1 + Tester 3 · [STATION](../05-PARTIALLY-IMPLEMENTED/STATION/README.md)
 
-Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.
+Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409.
 
-BLOCKED · Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.
+BLOCKED · GUARD_034 must stay on. TEST-003 fixture regression passed. No activation, real device or offline acceptance granted.
 
 - [ ] Static assessment. No current reproduction claim.
 - [ ] Preserve the gate through settlement/correction/offline/original-print acceptance (022 tasks 442-452), then plan enabling as one coordinated change with the owner.
@@ -552,7 +552,7 @@ Upstream references · No selected patch linked. See registry for historical ref
 | `PM-SPEC-002` | P0 · PM | BACKLOG | — | Upstream corrected QR integration boundaries only. Revocable guest publication and order admission remain missing. |
 | `PM-SPEC-003` | P0 · PM | BACKLOG | — | G3 is still frozen. Structured hold activation remains excluded pending disposition. |
 | `PM-SPEC-004` | P0 · PM | BACKLOG | — | Variance locking landed. Stock ledger, costing, material consumption and integrated 035 evidence are incomplete. |
-| `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open. |
+| `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409. |
 | `PM-DB-001` | P0 · PM | BACKLOG | — | 0192 committed for PLAT, no live application inferred. 0193 unassigned at pin. Preserve 0188/0189 and use NNNN until PM assignment for QR. |
 | `PM-DB-002` | P2 · PM | BACKLOG | — | drizzle/0188_customer_credit_tags_block.sql:9 at 5db1a9a1 adds customer_limit_range CHECK (credit_limit &gt;= 0 AND credit_limit &lt; 'NaN') NOT VALID; no later validation migration exists and no legacy-r |
 | `PM-TEN-001` | P0 · PM | BACKLOG | — | Tenant/privileged split is hardened in code at 5db1a9a1: pool.ts documents a non-superuser tenant role, refuses production startup when DATABASE_PRIVILEGED_URL is missing or equals the tenant URL (p |

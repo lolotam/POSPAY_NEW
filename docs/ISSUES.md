@@ -93,7 +93,7 @@ Release dependencies — B4
 
 ### PM-SPEC-005
 HIGH · STATION · source fact or deliberate limit · Developer 1 + Tester 3
-BLOCKED · Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open.
+BLOCKED · GUARD_034 must stay on. TEST-003 fixture regression passed. No activation, real device or offline acceptance granted.
 Preserve the gate through settlement/correction/offline/original-print acceptance (022 tasks 442-452), then plan enabling as one coordinated change with the owner. Verify: After enabling: verify exactly one General station per branch, rollback restores disabled state, branches stay independent, and mixed legacy tickets route correctly.
 Release dependencies — B10, B8
 

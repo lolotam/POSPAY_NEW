@@ -276,7 +276,7 @@ Run `python -B -X utf8 docs/management/execution/context.py ROLE ID` to resolve 
 | `REQ-STATION-022-FR-112` | P1 · PM | BACKLOG | — | Resolve 022:FR-112, 022:SC-001, 022:SC-002, 022:SC-003, 022:SC-004, 022:SC-005 |
 | `REQ-STATION-022-SC-006` | P1 · PM | BACKLOG | — | Resolve 022:SC-006, 022:SC-007, 022:SC-008, 022:SC-009, 022:SC-010, 022:SC-011 |
 | `REQ-STATION-022-SC-012` | P1 · PM | BACKLOG | — | Resolve 022:SC-012, 022:SC-013, 022:SC-014, 022:SC-015 |
-| `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open. |
+| `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409. |
 | `STATION-022-T002` | P1 · D1 | HELD | STATION-022-T011, X-STATION-022-T006, X-STATION-022-T010, X-STATION-022-T016, X-STATION-022-T118, X-STATION-022-T121, X-STATION-022-T123 | gap-review · Phase 1 — Setup and integration boundaries · 022:T002, 022:T003 |
 | `X-STATION-022-T025` | P1 · D1 | HELD | STATION-022-T002, STATION-022-T020 | build · Implementation · 022:T025, 022:T026 |
 | `X-STATION-022-T028` | P1 · D1 | HELD | STATION-022-T002, STATION-022-T020 | build · Implementation · 022:T028 |

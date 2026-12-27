@@ -41,7 +41,7 @@ Sorted by known holds, dependency depth, priority and ID. A row without predeces
 | `PM-SPEC-002` | P0 · PM | BACKLOG | — | Upstream corrected QR integration boundaries only. Revocable guest publication and order admission remain missing. |
 | `PM-SPEC-003` | P0 · PM | BACKLOG | — | G3 is still frozen. Structured hold activation remains excluded pending disposition. |
 | `PM-SPEC-004` | P0 · PM | BACKLOG | — | Variance locking landed. Stock ledger, costing, material consumption and integrated 035 evidence are incomplete. |
-| `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths and hooks exist. Activation still intentionally returns 409. Scoped timestamp regression is open. |
+| `PM-SPEC-005` | P0 · PM | BACKLOG | — | Original print paths exist. AC-092/093 and AC-023 fixture checks passed locally. Integrated device and duplicate-claim evidence remains outstanding. Activation must still return 409. |
 | `PM-TEN-001` | P0 · PM | BACKLOG | — | Tenant/privileged split is hardened in code at 5db1a9a1: pool.ts documents a non-superuser tenant role, refuses production startup when DATABASE_PRIVILEGED_URL is missing or equals the tenant URL (p |
 | `PM-TEST-002` | P0 · PM | BACKLOG | — | 033 upstream recorded 112/118 closed. Remaining T033, T069, T100, T116–118 require adoption evidence here. |
 | `PM-TEST-003` | P0 · PM | BACKLOG | — | UTC wall time now explicitly projected by the raw test fixture. No production timestamp change. Physical kitchen acceptance remains open. |
