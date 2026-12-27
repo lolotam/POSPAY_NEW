@@ -1,5 +1,5 @@
 # Station 2.6 — Settings, registration, printouts, email, SMS and API messages
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 **Roadmap stage 2 · Arabic and RTL · Revised delivery specification · 2026-12-11**  
 **Source baseline `9f01fc9d` · Station 2.5 merged into `main` · D1–D4 confirmed, option 1 · No migration**
 

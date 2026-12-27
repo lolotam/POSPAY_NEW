@@ -1,5 +1,5 @@
 # Landing page research (input for Phase 3)
-
+> Scoped source for [WEB](../../modules/public-site/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Research done during design-system phase 1 (2026-12-02/03). It was kept in session notes, which are
 gone; this file is the surviving copy. It is input for the Phase 3 spec, not the spec itself.
 

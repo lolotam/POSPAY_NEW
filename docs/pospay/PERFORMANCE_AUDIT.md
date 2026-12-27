@@ -1,5 +1,5 @@
 # PosPay — تدقيق الأداء وخطة التنقّل السريع
-
+> Archived diagnostic at its original path. Reproduction notes and results describe the recorded baseline. Use [current findings](../ISSUES.md) before acting. Historical instructions are not a live queue.
 - التاريخ: 2026-12-15
 - الكود المقاس: `main` عند `b893bf07`، Next.js 16.4.6، React 19.2.3، PostgreSQL 18.
 - النوع: تحقيق وخطة فقط. **ما اتغيّرش أي كود ولا قاعدة بيانات ولا إعداد سيرفر.** أي تنفيذ بعد موافقة المالك، كل بند في PR لوحده.

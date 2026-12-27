@@ -1,0 +1,491 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "POSPAY local unit",
+ "type": "object",
+ "properties": {
+  "id": {
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^[a-zA-Z0-9-]+$"
+  },
+  "marker": {
+   "type": "string",
+   "minLength": 1
+  },
+  "moduleId": {
+   "type": "string",
+   "enum": [
+    "accounting",
+    "accounts",
+    "appointments",
+    "assistance",
+    "attendance",
+    "audit",
+    "billing",
+    "branches",
+    "catalog",
+    "commissions",
+    "companies",
+    "costing",
+    "credit",
+    "customer-display",
+    "customers",
+    "data-exchange",
+    "dealership",
+    "delivery",
+    "files",
+    "guest-ordering",
+    "identity",
+    "inventory",
+    "isolation",
+    "jobs",
+    "kitchen",
+    "leave",
+    "localization",
+    "loyalty",
+    "money",
+    "notifications",
+    "offline",
+    "operations",
+    "orders",
+    "payments",
+    "payroll",
+    "performance",
+    "permissions",
+    "platform",
+    "printing",
+    "production",
+    "public-site",
+    "purchasing",
+    "register",
+    "reporting",
+    "restaurant",
+    "sales",
+    "salon",
+    "staff",
+    "suppliers",
+    "units",
+    "warehouses",
+    "workshop"
+   ]
+  },
+  "packageId": {
+   "type": "string",
+   "enum": [
+    "ACC",
+    "ACL",
+    "ADMIN",
+    "AI",
+    "ATT",
+    "AUDIT",
+    "AUTO",
+    "BATCH",
+    "BILL",
+    "BOOK",
+    "BR",
+    "BUY",
+    "CAT",
+    "CHECK",
+    "COMM",
+    "CREDIT",
+    "CUS",
+    "DATA",
+    "DEAL",
+    "DEL",
+    "DEP",
+    "DISPLAY",
+    "FEE",
+    "FIFO",
+    "FILE",
+    "GL",
+    "HAND",
+    "HOLD",
+    "HR",
+    "ID",
+    "KDS",
+    "LANG",
+    "LAY",
+    "LEAVE",
+    "LEDGER",
+    "LOY",
+    "MONEY",
+    "MSG",
+    "OFF",
+    "OPS",
+    "ORG",
+    "PAY",
+    "PAYROLL",
+    "PERF",
+    "PLAT",
+    "POS",
+    "PRINT",
+    "PROD",
+    "PROV",
+    "QR",
+    "REPORT",
+    "REST",
+    "RESTQA",
+    "RET",
+    "REV",
+    "SALE",
+    "SALON",
+    "SALQA",
+    "SEC",
+    "SPLIT",
+    "STATION",
+    "STOCK",
+    "STOREQA",
+    "SUP",
+    "UNIT",
+    "UOFF",
+    "VAR",
+    "WASTE",
+    "WEB",
+    "WH",
+    "WORK"
+   ]
+  },
+  "role": {
+   "type": "string",
+   "enum": [
+    "D1",
+    "D2",
+    "PM",
+    "T1",
+    "T2",
+    "T3",
+    "T4"
+   ]
+  },
+  "owner": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "taskType": {
+   "type": "string",
+   "enum": [
+    "acceptance",
+    "delivery",
+    "evidence",
+    "gap-review",
+    "hold",
+    "investigate",
+    "protect",
+    "release-gate",
+    "test-design",
+    "triage",
+    "verify",
+    "build",
+    "infrastructure"
+   ]
+  },
+  "priority": {
+   "type": "string",
+   "enum": [
+    "P0",
+    "P1",
+    "P2",
+    "P3"
+   ]
+  },
+  "severity": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "objective": {
+   "type": "string",
+   "minLength": 1
+  },
+  "originalTaskIds": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "specificationIds": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "requirementsRef": {
+   "type": "string",
+   "minLength": 1
+  },
+  "acceptanceRef": {
+   "type": "string",
+   "minLength": 1
+  },
+  "acceptance": {
+   "type": "string",
+   "minLength": 1
+  },
+  "context": {
+   "type": "string",
+   "minLength": 1
+  },
+  "definitionOfDone": {
+   "type": "string",
+   "minLength": 1
+  },
+  "dependencies": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "inputPackages": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "sharedBoundaries": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "reservedFiles": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "migration": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "blockers": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "releaseGates": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "status": {
+   "type": "string",
+   "enum": [
+    "BACKLOG",
+    "BLOCKED",
+    "DONE",
+    "IN PROGRESS",
+    "NEEDS FIX",
+    "READY",
+    "REVIEW",
+    "TESTING",
+    "VERIFIED"
+   ]
+  },
+  "issueId": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "gateId": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "branch": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "worktree": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "commitSha": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "pattern": "^[a-f0-9]{40}$"
+  },
+  "pullRequest": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "testedSha": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "pattern": "^[a-f0-9]{40}$"
+  },
+  "testResults": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   }
+  },
+  "evidence": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   }
+  },
+  "reviewHistory": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   }
+  },
+  "retestHistory": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   }
+  },
+  "version": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "affectedPackages": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "phase": {
+   "type": "string"
+  },
+  "steps": {
+   "type": "string"
+  },
+  "review": {
+   "type": "string"
+  },
+  "handoff": {
+   "type": "string"
+  },
+  "checksRef": {
+   "type": "string"
+  },
+  "scopeRef": {
+   "type": "string"
+  },
+  "story": {
+   "type": "string"
+  },
+  "sourcePhase": {
+   "type": "string"
+  },
+  "sourceState": {
+   "type": "string"
+  },
+  "previousIds": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "requirementIds": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "criterionIds": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "extraSources": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "unassignedPaths": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  }
+ },
+ "additionalProperties": false,
+ "required": [
+  "acceptance",
+  "acceptanceRef",
+  "blockers",
+  "branch",
+  "commitSha",
+  "context",
+  "definitionOfDone",
+  "dependencies",
+  "evidence",
+  "gateId",
+  "id",
+  "inputPackages",
+  "issueId",
+  "marker",
+  "migration",
+  "moduleId",
+  "objective",
+  "originalTaskIds",
+  "owner",
+  "packageId",
+  "priority",
+  "pullRequest",
+  "releaseGates",
+  "requirementsRef",
+  "reservedFiles",
+  "retestHistory",
+  "reviewHistory",
+  "role",
+  "severity",
+  "sharedBoundaries",
+  "specificationIds",
+  "status",
+  "taskType",
+  "testResults",
+  "testedSha",
+  "version",
+  "worktree",
+  "phase",
+  "steps",
+  "review",
+  "handoff",
+  "checksRef",
+  "scopeRef",
+  "previousIds",
+  "requirementIds",
+  "criterionIds",
+  "extraSources"
+ ]
+}

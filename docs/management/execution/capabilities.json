@@ -1,0 +1,338 @@
+{
+ "registered": false,
+ "network": false,
+ "mode": "read-only",
+ "tools": [
+  {
+   "name": "assigned_tasks",
+   "description": "Read a role queue page",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "offset": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "task_context",
+   "description": "Get exact clauses and relevant paths for one unit",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "next_eligible",
+   "description": "Find an eligible READY item without claiming",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "fixtureOnly": [
+  {
+   "name": "ready",
+   "description": "Simulation only. ready",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "claim",
+   "description": "Simulation only. claim",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "heartbeat",
+   "description": "Simulation only. heartbeat",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "checkpoint",
+   "description": "Simulation only. checkpoint",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "submit",
+   "description": "Simulation only. submit",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "review",
+   "description": "Simulation only. review",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "verify",
+   "description": "Simulation only. verify",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "defect",
+   "description": "Simulation only. defect",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "release",
+   "description": "Simulation only. release",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "recover",
+   "description": "Simulation only. recover",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "block",
+   "description": "Simulation only. block",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "close",
+   "description": "Simulation only. close",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "args"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ]
+}

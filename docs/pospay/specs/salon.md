@@ -1,5 +1,5 @@
 # Salon — roadmap stage 4, stations 4.1–4.13
-
+> Scoped source for [SALON](../../modules/salon/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: spec for owner review, 2026-12-05. Code PRs 4.1 and 4.2 wait for migration numbers from the PM.
 Sources: roadmap artifact (stage 4 "الصالون", PRD phase P1), `PRD_GAP_ANALYSIS.md` §2/§3/§8/§9, `specs/platform-foundation.md` (stage 1.7–1.12), `specs/i18n-foundation.md` (stage 2.1), and a code survey of `main` at 91355af.
 Line references use `S:` for `src/lib/db/schema.ts`.

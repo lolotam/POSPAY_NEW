@@ -1,5 +1,5 @@
 # Station 1.9b — Scoped reads, realtime and branch RLS
-
+> Scoped source for [ACL](../../modules/permissions/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 ## 1. Delivery contract
 
 Station 1.9a (PR #119) delivered the scope model, the loader, the write checks on the operational routes, branch RLS

@@ -1,5 +1,5 @@
 # Station 2.3 — Sales and POS in Arabic and English
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 **Stage 2 specification and delivery plan · 2026-12-05**  
 **Target file** `docs/pospay/specs/i18n-2-3-sales-pos.md`
 

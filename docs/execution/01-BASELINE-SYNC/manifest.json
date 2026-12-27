@@ -1,0 +1,2394 @@
+{
+ "base": "b4dd35bfd3a7566efa26ebcd0abade1a5b9e53cf",
+ "master": "20c11ded64195f4f42bd10a643bece6585bb583e",
+ "main": "cef373a130db6e1e61bd5dc1730d0397d45a8db6",
+ "commits": [
+  {
+   "sha": "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118",
+   "pr": 502,
+   "slice": "022-5A",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/502"
+  },
+  {
+   "sha": "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439",
+   "pr": 503,
+   "slice": "018-2S",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/503"
+  },
+  {
+   "sha": "7910d5f23765814f459ce381d620bf0606d7ae82",
+   "pr": 505,
+   "slice": "account executive",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/505"
+  },
+  {
+   "sha": "4d9e419c311712199808fca6b221a3ca5fecbfa8",
+   "pr": 506,
+   "slice": "018-2T",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/506"
+  },
+  {
+   "sha": "b7fbcb6394852c4725aee098daa472b3a4cb0d78",
+   "pr": 504,
+   "slice": "023-1",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/504"
+  },
+  {
+   "sha": "40151a891df297bffb855e19eb7674dbdd5b53e3",
+   "pr": 514,
+   "slice": "033 Phase 4",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/514"
+  },
+  {
+   "sha": "e1abd34786ca892b4fe01c203f71247f6c9cd7bb",
+   "pr": 522,
+   "slice": "024-T001–T003",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/522"
+  },
+  {
+   "sha": "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21",
+   "pr": 517,
+   "slice": "022-5B",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/517"
+  },
+  {
+   "sha": "8dde52a64671f4eac7c9d978f84dc5b654cc9e89",
+   "pr": 525,
+   "slice": "035-T001/T003/T007",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/525"
+  },
+  {
+   "sha": "799b7fd993b8a1e07bdb6b77d6a213e57215133d",
+   "pr": 528,
+   "slice": "034-T089",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/528"
+  },
+  {
+   "sha": "d72d1afc14bd7812dc096b88255ebc02a01043af",
+   "pr": 529,
+   "slice": "035-T009",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/529"
+  },
+  {
+   "sha": "3cc85e5c2c75878b06ceebdfe850fa8204f8ed47",
+   "pr": 532,
+   "slice": "034-T007/T008",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/532"
+  },
+  {
+   "sha": "5db1a9a1249acd8cb27c92fe6eab1c54d26b124b",
+   "pr": 533,
+   "slice": "035-T059",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/533"
+  },
+  {
+   "sha": "936f001e1d936b365436dbf08a6c80e4c358c5d5",
+   "pr": 524,
+   "slice": "account settings",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/524"
+  },
+  {
+   "sha": "564174f0a85fa341491657bd1b0e98fcdb891497",
+   "pr": 531,
+   "slice": "033 T069/T117 phase A",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/531"
+  },
+  {
+   "sha": "222154c24038ef5656d6a26a7bd42e210305adc7",
+   "pr": 530,
+   "slice": "036 S1",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/530"
+  },
+  {
+   "sha": "e24d510cadfa811cf2f6e79d68e3056182193c45",
+   "pr": 535,
+   "slice": "034 T008",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/535"
+  },
+  {
+   "sha": "238c0866865690aed68d24f20f3791f04876434a",
+   "pr": 542,
+   "slice": "033 T033",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/542"
+  },
+  {
+   "sha": "14b3539674a2d182c708dac7cc9f72a05e1ab7af",
+   "pr": 539,
+   "slice": "034 T008",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/539"
+  },
+  {
+   "sha": "2397185853300c1c0905151aa33fa94c38d2043b",
+   "pr": 534,
+   "slice": "023-S2",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/534"
+  },
+  {
+   "sha": "cef373a130db6e1e61bd5dc1730d0397d45a8db6",
+   "pr": 540,
+   "slice": "035 T060 / 031 T015-T018",
+   "link": "https://github.com/lolotam/POSPAY_NEW/pull/540"
+  }
+ ],
+ "paths": [
+  {
+   "path": "docs/pospay/LOCK_ORDER.md",
+   "change": "M",
+   "priorBlob": "74edaebceb02954ee2e09558c6a9f61264673d32",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "1c35f1e4903facea2c2f843671ae37907382c8e5",
+   "classification": "ADDITIONAL_CONTRACT"
+  },
+  {
+   "path": "docs/pospay/handoff/04-SALON.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "024145f45a677bf538cd12d55b4f9cc4f1243889",
+   "priorBlob": "0a2701cb6b87a1c28d668f0335835d44f4f55ead",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "docs/pospay/user-journeys/salon/baseline.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "e66fe17d8ab49ac382f2dae932dd94ed8491c665",
+   "priorBlob": "c4c1bebd44b646ea4ab84ee9296fb02526751547",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "docs/pospay/user-journeys/salon/stations/4.11-waitlist-deposit-noshow.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "6a397640f5d62c4e8bc5d6a1f522f1d9e8e7c2e9",
+   "priorBlob": "ab04aa329789b2a2698a3b69d3a37edb9935428f",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3",
+    "238c0866865690aed68d24f20f3791f04876434a"
+   ],
+   "reason": "Keep protected 016/4.11 evidence pair. The journey depends on a previously excluded 033 task anchor. Do not overwrite the local evidence."
+  },
+  {
+   "path": "docs/pospay/user-journeys/salon/stations/4.12-payroll-attendance-commission.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "34dfed8a86a4edb029c5af358fd0c1366cf84ded",
+   "priorBlob": "4dd52a81c33d1fc34db87363f61c572bc96fa6f2",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "drizzle/0192_restaurant_delivery_platforms.sql",
+   "change": "A",
+   "classification": "REQUIRED_SCHEMA_OR_MIGRATION",
+   "selected": true,
+   "upstreamBlob": "e4e44413902a837ca3ad36c91de59191f24751ae",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "drizzle/meta/0192_snapshot.json",
+   "change": "A",
+   "classification": "REQUIRED_SCHEMA_OR_MIGRATION",
+   "selected": true,
+   "upstreamBlob": "ea8377d08a8cb23c97d4b906efee2f5a80362507",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "drizzle/meta/_journal.json",
+   "change": "M",
+   "classification": "REQUIRED_SCHEMA_OR_MIGRATION",
+   "selected": true,
+   "upstreamBlob": "705f85a4d7ed116ac5c713c106d00ad6a9a6a420",
+   "priorBlob": "02d838325ffa254963ee846ac27719ad8890c4ee",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "messages/ar/account.json",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "6ab37466758f6eb5493d204b474f9a998cc71309",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "1376b6557d7845700a887a7657ff94cc67f32339"
+  },
+  {
+   "path": "messages/ar/accounting.json",
+   "change": "M",
+   "priorBlob": "6af262f5a5f40094f4afaa8bc31ff023c53b9bbd",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "3fd6eb6950b8190b238343a488c000fc714e255c",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "messages/ar/print.json",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "dbdb2dbbf91cffb2a7ab9fc4bdc78cfca0b3f7b4",
+   "priorBlob": "e302dbd13bb01ea6fe12bab3a3f6e28ba0defdb1",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "messages/ar/restaurant.json",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "3d2ba58529b25692abf7eb2d46145e4184f2f0df",
+   "priorBlob": "1a9e2438f745fec10ca0ceac2b083cfcbe16a108",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "messages/ar/settings.json",
+   "change": "M",
+   "priorBlob": "101c489c9b4a4f326cec95e6ec1203a08df00079",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "70eed5c567bf578b80b49a4a243f51d9527c1abf",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "messages/en/account.json",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "186075af5746337aaec65129ffa44af32f19fea1",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "f1e8ec1286c7cea8c89e2e90819575c3e11b0136"
+  },
+  {
+   "path": "messages/en/accounting.json",
+   "change": "M",
+   "priorBlob": "0bf79abbd24b136169e7c3b1eb9eb3b88af6d592",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "aa08e392ae0ef3321c097f58ae586eeb0349acb6",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "messages/en/print.json",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "01acbfc673631372efa6b34972c038cbf74575f7",
+   "priorBlob": "6158b3d4a89f8064269e7c56c7626f212f7a09ad",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "messages/en/restaurant.json",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "96e1d376e078491ebcbaaac5369edefef3abfb4d",
+   "priorBlob": "723d168a96cb0255e85b39185fc9b09cb28e5f12",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "messages/en/settings.json",
+   "change": "M",
+   "priorBlob": "ea99778da630ab80a3eb4fe344120d13b24a6b09",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "9fb9f009205032d057111c92bc4a471765bee104",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "specs/016-salon-waitlist-deposit-noshow/quickstart.md",
+   "change": "M",
+   "priorBlob": "4a3e38934c84f7ed84bbb0cb49ffffca45ecf9eb",
+   "commits": [
+    "238c0866865690aed68d24f20f3791f04876434a"
+   ],
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "5a4201df1e7ee46fae81db751ed859db0ec6c192",
+   "reason": "Keep protected 016/4.11 evidence pair. The journey depends on a previously excluded 033 task anchor. Do not overwrite the local evidence."
+  },
+  {
+   "path": "specs/023-delivery-platforms-p1/plan.md",
+   "change": "M",
+   "priorBlob": "480cef3acaa75e53c407d174eaf76b5452aad2cd",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "dcb1b262eb0a24a793f84277e7d162b756494adf",
+   "classification": "ADDITIONAL_CONTRACT"
+  },
+  {
+   "path": "specs/023-delivery-platforms-p1/slice-2-integration.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": false,
+   "upstreamBlob": "e6c5cc7ac6f3cf7d74f57b9f375b33a4e6048a19",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "reason": "Historical evidence only. See docs/management/SOURCES.md. Preserve local checkboxes, holds and independent review boundaries."
+  },
+  {
+   "path": "specs/023-delivery-platforms-p1/tasks.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "0c310b29ddab820737ec791d4289350189a9babd",
+   "priorBlob": "a0f491c7fe0df97ef2bc05828aa32f535d73d2ad",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78",
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "reason": "Historical evidence only. See docs/management/SOURCES.md. Preserve local checkboxes, holds and independent review boundaries."
+  },
+  {
+   "path": "specs/024-qr-menu-table-ordering/integration-boundaries.md",
+   "change": "A",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "2142e6efbd96ebd85889dece1d563f60255456e9",
+   "priorBlob": null,
+   "commits": [
+    "e1abd34786ca892b4fe01c203f71247f6c9cd7bb"
+   ]
+  },
+  {
+   "path": "specs/024-qr-menu-table-ordering/plan.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "95df72594b470dbea93f8d5f988ece56c23abdf3",
+   "priorBlob": "d2d1b3cb433b76df806485268975e6b776bc2bcf",
+   "commits": [
+    "e1abd34786ca892b4fe01c203f71247f6c9cd7bb"
+   ]
+  },
+  {
+   "path": "specs/024-qr-menu-table-ordering/tasks.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "4d41220f1d6d2fa0b3323d679677428a1d53cf85",
+   "priorBlob": "2981926ffb3be8b799b033064b4aab3c6f3d424c",
+   "commits": [
+    "e1abd34786ca892b4fe01c203f71247f6c9cd7bb"
+   ]
+  },
+  {
+   "path": "specs/031-customer-credit-tags-block/analysis-round-3.md",
+   "change": "A",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "b8a99d0c64aefa012bc808ee8cf1c27217ff097f",
+   "priorBlob": null,
+   "commits": [
+    "5db1a9a1249acd8cb27c92fe6eab1c54d26b124b"
+   ]
+  },
+  {
+   "path": "specs/031-customer-credit-tags-block/customer-policy-integration.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": false,
+   "upstreamBlob": "9964ff56cf1118d448105563d0147533f933da58",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "reason": "Historical evidence only. See docs/management/SOURCES.md. Preserve local checkboxes, holds and independent review boundaries."
+  },
+  {
+   "path": "specs/033-salon-phase4-e2e-closure/owner-questions.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "403e4c66299302076602e73e5254bbab2d414735",
+   "priorBlob": "026984860e915687c9f8a02fc5e94cd884f19439",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "specs/033-salon-phase4-e2e-closure/payroll-corrections.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "67a48b77fe3673ab4876279e3f3e2793b5ce5413"
+  },
+  {
+   "path": "specs/033-salon-phase4-e2e-closure/quickstart.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "dba1f317441ecdb3a44feebde82e9fc7a671b461",
+   "priorBlob": "7dedfdf306de832a11d0d42fcd5e57531ac9a437",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "specs/033-salon-phase4-e2e-closure/spec.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "fbabb695cbae1af420f0a4f1b8a060c9d29e3d03",
+   "priorBlob": "391bdd816b2f5f7caa1671b611af5a0c9ba3eb8e",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "specs/033-salon-phase4-e2e-closure/tasks.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "5024e3afadd06a14a31529722041d3f9edc25ef2",
+   "priorBlob": "79de9749e9032ad0641f16eb8b76e8dae6c0dad6",
+   "commits": [
+    "40151a891df297bffb855e19eb7674dbdd5b53e3"
+   ]
+  },
+  {
+   "path": "specs/034-restaurant-phase5-e2e-closure/kitchen-integration-evidence.md",
+   "change": "A",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "3b78b93fe3cc80668e539617abb0e8e4ee3695b1",
+   "priorBlob": null,
+   "commits": [
+    "799b7fd993b8a1e07bdb6b77d6a213e57215133d"
+   ]
+  },
+  {
+   "path": "specs/034-restaurant-phase5-e2e-closure/supervision-verification.md",
+   "change": "A",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "4ca362399059a1331d544b71f0cbe449bfb4c525",
+   "priorBlob": null,
+   "commits": [
+    "3cc85e5c2c75878b06ceebdfe850fa8204f8ed47",
+    "14b3539674a2d182c708dac7cc9f72a05e1ab7af"
+   ],
+   "reason": "Historical evidence only. See docs/management/SOURCES.md. Preserve local checkboxes, holds and independent review boundaries."
+  },
+  {
+   "path": "specs/035-inventory-phase6-e2e-closure/contracts/verification-review-and-qa-gates.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "ce34d8bef196b737356c86ff7ab854a8eb5581d5",
+   "priorBlob": "f93562fbc4cec5758c2459c44296e0c083cff81f",
+   "commits": [
+    "8dde52a64671f4eac7c9d978f84dc5b654cc9e89"
+   ]
+  },
+  {
+   "path": "specs/035-inventory-phase6-e2e-closure/integration-evidence.md",
+   "change": "A",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "2a447fdc0596f35e49f402131849db4e637a91ad",
+   "priorBlob": null,
+   "commits": [
+    "8dde52a64671f4eac7c9d978f84dc5b654cc9e89"
+   ]
+  },
+  {
+   "path": "specs/035-inventory-phase6-e2e-closure/scope-readiness.md",
+   "change": "A",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "a6a1d48f656ffcdfa8093ac4e374424f011ae43e",
+   "priorBlob": null,
+   "commits": [
+    "d72d1afc14bd7812dc096b88255ebc02a01043af"
+   ]
+  },
+  {
+   "path": "specs/035-inventory-phase6-e2e-closure/tasks.md",
+   "change": "M",
+   "classification": "PROTECTED_DOCUMENTATION",
+   "selected": false,
+   "upstreamBlob": "0c400269e157a73bb1bffa6a10f5d2d09e4eb0c8",
+   "priorBlob": "8699da662fa969202308dc08505fc23e49a09dc3",
+   "commits": [
+    "8dde52a64671f4eac7c9d978f84dc5b654cc9e89"
+   ]
+  },
+  {
+   "path": "specs/036-owner-company-branches/acceptance.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "470532fbdb4a3164d9056fbe4e56b2e6df5702b0"
+  },
+  {
+   "path": "specs/036-owner-company-branches/analysis.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "cdfd0481c7d901e9fbf866d95b5443da84d440e5"
+  },
+  {
+   "path": "specs/036-owner-company-branches/contracts/api.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "2314dea93445ac0b7fb52d631cdb1e2e2912b99b"
+  },
+  {
+   "path": "specs/036-owner-company-branches/data-model.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "897e4bb818a04b411ff1e95a711a130f0f4b56e0"
+  },
+  {
+   "path": "specs/036-owner-company-branches/plan.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "105338d1ea6464abc4f0b53d520afe51ff27ce32"
+  },
+  {
+   "path": "specs/036-owner-company-branches/spec.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "0606257f5218a5b2a9b9e6b9cb2f3ec3986a63d9"
+  },
+  {
+   "path": "specs/036-owner-company-branches/tasks.md",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "ADDITIONAL_CONTRACT",
+   "selected": true,
+   "upstreamBlob": "47768a4f420e1a89880764f0c5117cf82d1838bf"
+  },
+  {
+   "path": "src/__tests__/company-only-ratchet.test.ts",
+   "change": "M",
+   "priorBlob": "e56e49beb61e0f44bfcedeed2f4034906a19e303",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "a6cf65c8bcf9d1314ccfc0a70e46c3dca6b1292a",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+   "change": "M",
+   "priorBlob": "c86560a1b8fefc6d1ca171b6bba1a6f37086faf2",
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7",
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "classification": "TEST_SUPPORT",
+   "selected": true,
+   "upstreamBlob": "3b41c9165a3566836a0b945d25ccd7c58ff3785c"
+  },
+  {
+   "path": "src/__tests__/no-hardcoded-plan-price.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "b1abc63340baa105365f19ebf8989d7c9119378a",
+   "priorBlob": "c22975965a0206e414bf598a9442bb49dc05115b",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/__tests__/session-provider-config.test.tsx",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": "48628198f2a9b95c405f99d3a2c89a649734091c",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "53225576cc02153c3c4f1d138279b9e474a0874e"
+  },
+  {
+   "path": "src/app/(auth)/components/AuthVisualFrame.tsx",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "cf84da9e4239155689c679ba54733a6e74f15fb0"
+  },
+  {
+   "path": "src/app/(auth)/login/LoginClient.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "dfbe87050f2ffe87c575605b030ff4aec2ce5cb9",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "dc79405906437d1ba823d8041d99eb2d79c7423c"
+  },
+  {
+   "path": "src/app/(auth)/register/RegisterClient.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "5253c92c601bb05f9471cefdb87a1e665922e9e9",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "35eef319a7806bcaaf9a1cbc8500d39f0369e378"
+  },
+  {
+   "path": "src/app/(auth)/register/__tests__/RegisterPresentation.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "77b50102457bc8bb599acc9d8f961f2ad4729bb8"
+  },
+  {
+   "path": "src/app/(auth)/register/_components/OTPInput.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "26d88c52cd12abb2e076533779a83ffcedfc4c7a",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "20998d119167d2790181b117ba8a91fcf81069ea"
+  },
+  {
+   "path": "src/app/(auth)/register/_components/ProgressSteps.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "1bb753281f3cb0ee6bf44c283f82779844f17de2",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "af1816cb6907a34a50754a407375be454b0284fd"
+  },
+  {
+   "path": "src/app/(auth)/register/_components/StepCountry.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "01f0e56614719f5e5c7ca78d54425ee097190935",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "ebc2dbd5686491e9264d0a35041bc92fd56fe459"
+  },
+  {
+   "path": "src/app/(auth)/register/_components/StepEmailVerification.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "f97361cfbb5a631380cf8de7efc444c37d32d4fe",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "ec0ef780ce32a35a8b3894914221ed6469b87308"
+  },
+  {
+   "path": "src/app/(auth)/register/_components/StepPassword.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "813bf4a9fc314854498b3d1dda5b43a45fb2c134",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "909bf64b5b1c46d6166deeb7014d78280f1910d2"
+  },
+  {
+   "path": "src/app/(auth)/register/_components/StepPersonalInfo.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "2b9306065a489f5db365b1fd5e459f2426b51396",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "887148872a41623a6afa26380142fe16d6c0fd20"
+  },
+  {
+   "path": "src/app/account/AccountDesignProvider.tsx",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "9697552fdbc0e725eee98383f0608904d7c81302"
+  },
+  {
+   "path": "src/app/account/__tests__/conversation-page.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "392e28f3ac5952ca1afbaa6e2c77f139a15a8fe3",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/__tests__/design-contrast.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "12bc580adaeb39ca79a1b409192f6984c3bc69cb"
+  },
+  {
+   "path": "src/app/account/__tests__/messages-page.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "e922464764571b7b41f62c15ce267c1f2ff07d46",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/__tests__/notifications-page.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "56ed013504b8bf6ac2468a180bd6ee032d94003b",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/__tests__/overview-dashboard.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "0cd1da6f07dc951c0f3e581a7e0f27b820225edb",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82",
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ]
+  },
+  {
+   "path": "src/app/account/__tests__/subscription-page.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "4ccf85848dbbea38cfb9a0ee824e18113f7a1a1e",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/__tests__/support-page.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "a61d9cefb178d3448a08167b1fb3b2f577508128",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/__tests__/usage-page.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "aa02772642d1ef40d10e691cdecce44a778bc79d",
+   "priorBlob": null,
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/_components/OverviewSummary.tsx",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "da9843f7b73868121f7cfbb988b8e68823657f1c"
+  },
+  {
+   "path": "src/app/account/account-designs.css",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "6cd2cf08d2cef4808561d033cfbf8ca88b3ae064"
+  },
+  {
+   "path": "src/app/account/account-executive.css",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "86e2490c1a93999b23a3f3ff149ff578e072bd77",
+   "priorBlob": "17be7b6249825f3af16b6e3ee4c6d99f083d27b6",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82",
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ]
+  },
+  {
+   "path": "src/app/account/account-fonts.ts",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "c64267524804d4d51c273df1f74b9ae9ae1bf3df"
+  },
+  {
+   "path": "src/app/account/companies/new/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "79e76bf678df91c9d717854346f1928292d2a10b",
+   "priorBlob": "5580a47aae59e52715052f3c0c30862b3f2c0baf",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/layout.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "65fbcbb3e3a0ce7368bf089d574a3d5819f078e6",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "0fdb903bbc0b8b1aa657ac9d68ce59ae3486e9dc"
+  },
+  {
+   "path": "src/app/account/messages/[conversationId]/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "601825e8dd91697bb26000721618f185ed073b50",
+   "priorBlob": "411179de3432cc834664dd2087dc37943a29dd6a",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/messages/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "f75be9ecb78e433885be39f8c67ed4bca89fd176",
+   "priorBlob": "389dfce44019f9dc7980030fef9ed6e48d6db5cd",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/notifications/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "19435c105bd03345ce123c7a535ed5fe0f707ce9",
+   "priorBlob": "5ed4933912b755ad6ecb2932effab7367491c475",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "816278e5d55ca1baa6621dc3077cd671f6f9b90d",
+   "priorBlob": "465b35bbe9ce1ffefb2a07419a705db735863827",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82",
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ]
+  },
+  {
+   "path": "src/app/account/profile/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "3bb0f29f34138cf282c06b10fdc7a87aa82d9e74",
+   "priorBlob": "0cbd2d9716a55b869aa698d0339f207ec75abf5b",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/settings/__tests__/AccountDesign.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "2493c42b47dc1aceb79f5ad012174e3f4f9c92e9"
+  },
+  {
+   "path": "src/app/account/settings/__tests__/ProfileLayout.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "c7f6ce0947b7980c3ed2634b2e397c3b14447f53"
+  },
+  {
+   "path": "src/app/account/settings/__tests__/settings-locale.test.tsx",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": "a1c1dd4d185678522953be8a9e5c4d7240ec3bac",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "2715aba13fb234f31a1041ceeb6a29e98e7e0ff3"
+  },
+  {
+   "path": "src/app/account/settings/_components/NotificationsTab.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "f3cb681ea8cda7b5272fb6d039310442bafd805c",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "4d13e2545168867815602d0f740a2cd7c6dc4248"
+  },
+  {
+   "path": "src/app/account/settings/_components/PreferencesTab.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "ede39a239ac65cff7fac76fb350aec842bd8c8ca",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "512adda7bfd06d8239adab728684d9c8362a28ac"
+  },
+  {
+   "path": "src/app/account/settings/_components/ProfileTab.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "6814329ed8e200a3c23e19820b63e66cd3ac9385",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "3fa4ef475af2804adf8464e3b4f52fe39749561b"
+  },
+  {
+   "path": "src/app/account/settings/_components/SecurityTab.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "66967b19c95b4ac4dd97563f123193743bf52ef4",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "82017380a325ba2a6aef086e200fc44895eac31d"
+  },
+  {
+   "path": "src/app/account/settings/_components/SessionsTab.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "a109e8ec0ea2a4719061a1886c6b64a4a8ff3ebb",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "651a55db4cf4941f02046fbd3220e9d2576af224"
+  },
+  {
+   "path": "src/app/account/settings/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "de2c463c53e6d7d383a5bc254a20d92e66b6e9b7",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "50a93b805ed27a037b990c7a1ed339a22b1783c1"
+  },
+  {
+   "path": "src/app/account/subscription/[tenantId]/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "876cac19ac3034ba8737eefdb13f25669af27930",
+   "priorBlob": "f3eb5962b312b0d4f76f6e93263d4ffb7c27f542",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/support/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "584ebb61d629c68a99095bb54163df9d180fb786",
+   "priorBlob": "e44073b8e4ba057822a2fd246c6c9f74661c1c97",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/account/usage/[tenantId]/page.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "5f2d9235e3f2b8b2e14333c46244ed4159c96d43",
+   "priorBlob": "b5ba51d4b5faea6eed18555f1683d9443fb31a19",
+   "commits": [
+    "7910d5f23765814f459ce381d620bf0606d7ae82"
+   ]
+  },
+  {
+   "path": "src/app/api/__tests__/company-only-403.pglite.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "c52a6f1b97a95f4d5fc03976c1b2c02e57c103fd",
+   "priorBlob": "85eb0c984c3f3a4b8517df53cb64c5693b27b497",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/app/api/__tests__/customer-policy.pglite.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "7f1910f5244158a44618d4fb837b87ec6a558b26",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "f5fe5308c24b67f4a6580ddcec83f82fb872ac10",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "a3ea9161527632b09600513908009ad3c497720a",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/api/__tests__/kitchen-stations-offline-print.pglite.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "ef627b7d6a692c6b544ffdfb7efb54ca23b92599",
+   "priorBlob": null,
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "f6a68c29a5fd3e87e094bc4b851841becff0e225",
+   "priorBlob": null,
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/app/api/__tests__/offline-credit.pglite.test.ts",
+   "change": "M",
+   "priorBlob": "96bb7698f5e969bc7279d1d0459152620973d919",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "4944dbe6beb0b7a522a7c2bad430c55021ae4c0b",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/api/__tests__/salary-slip-pdf.pglite.test.ts",
+   "change": "M",
+   "priorBlob": "6015edd7f5c034123f41ac23138997bd33509bef",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "8678ed6ef73aa7b7fec9693bdbf62e0a9e67f927"
+  },
+  {
+   "path": "src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "e4c77b67d8de68ca8dde7fbedf4461320dce7d64",
+   "priorBlob": null,
+   "commits": [
+    "4d9e419c311712199808fca6b221a3ca5fecbfa8"
+   ]
+  },
+  {
+   "path": "src/app/api/account/companies/__tests__/eligibility.pglite.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "bfde21fb376c31210b5dab1d9014086b844a9adb"
+  },
+  {
+   "path": "src/app/api/account/companies/eligibility/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "55218354d6df1288548f6ecaf00c65f6db9e3639"
+  },
+  {
+   "path": "src/app/api/accounting/settings/route.ts",
+   "change": "M",
+   "priorBlob": "62dab82c46ed66b4d62c6d178c36374a28d195b0",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "7ab835ed0dfdcdc2963d8f726496e3fc9e26db69",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/activity-logs/route.ts",
+   "change": "M",
+   "priorBlob": "8bf1504e1367dd92d44129ce412acef5ac2a682c",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "4183047e00c866e89fe2822ddbdb00993925215d",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+   "change": "M",
+   "priorBlob": "84e0e12cd9bd79540bc5805f2039e465ae971ea2",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "69fb9d9dc264850d0e708ba99c6682e83e342eb0",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/api/customers/[id]/credit-policy/history/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "2b0ca824ee6371345d9b87f4afa72bb9acda823a",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/customers/[id]/credit-policy/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "5af0c1cacddef1c246e4e1cf3a01b5dc5ea8298b",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/customers/[id]/credit-summary/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "4b9e53e7202d8b2af0fbc712598590684ec00484",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/customers/[id]/route.ts",
+   "change": "M",
+   "priorBlob": "73aec3200f3912dad2a1b5700881272190a369b1",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "69995ac7f04909d811b25cfb501a0682282483c9",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/document-activity/route.ts",
+   "change": "M",
+   "priorBlob": "59b9bdf48d5416cdfd8b0c25a7484a59dbb30531",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "c0f985bb1a4ee446048371fada0e4b47f3cd2e70",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/kitchen-orders/[id]/print/route.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "2752bccf0a3a03644c5e25f0facccbd23f3e175a",
+   "priorBlob": "5513b23196b6289079e2946d89d58137a3124d7a",
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/app/api/kitchen-orders/[id]/route.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "c1120fc6bfae58fbca0bea9667d6c1bb0d79fdf3",
+   "priorBlob": "4eab971f6ff5dbd77cf4430ca9057788c6b22c5c",
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/app/api/restaurant/delivery-platforms/[id]/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "47f0c71d8b425693150c20694448648ddc2cae21",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/restaurant/delivery-platforms/available/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "955ebc1b35833d7bf55083f87abc41b73dd6cdbc",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/restaurant/delivery-platforms/route.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "7cef0309b9ffaeeeaaa3e51c717ec833a3025e63",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/role-permissions/effective/route.ts",
+   "change": "M",
+   "priorBlob": "ffce789c384987f1ed2b4a3f13293281b8bb4e49",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "a086eb6a56ce0b3bb46db7be0f6f18288935d0bc",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/api/sales/[id]/route.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "d207acfc92b8bf67cb30bcc7763b02e3f9a6172d",
+   "priorBlob": "4a174aa9b84777ebe93a490069702942e6098200",
+   "commits": [
+    "4d9e419c311712199808fca6b221a3ca5fecbfa8"
+   ]
+  },
+  {
+   "path": "src/app/api/stock-takes/[id]/complete/route.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "af6395aa6066801454118912310b678670ee240c",
+   "priorBlob": "66f46ba4748dab9383f4ebdf7be6fe35e7784f3d",
+   "commits": [
+    "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
+   ]
+  },
+  {
+   "path": "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+   "change": "M",
+   "priorBlob": "a30ac966f98a37d52fb5bcaf1dd26d103c8d1a4d",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "820d28919220b0892779ebcdb9905cfade8f112f",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+   "change": "M",
+   "priorBlob": "1e6016ff6c8791584fc773c43881efc3de077fba",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "c3fbe845c4e70d50beff005835dae55ef4523f74",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/c/[slug]/accounting/settings/page.tsx",
+   "change": "M",
+   "priorBlob": "c00774f7a9cb29584d0926408d16b43d193ad132",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "2ab4d44dda7d23ed7deb8156fd2bc1d15ee84e69",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+   "change": "M",
+   "priorBlob": "e8ed07311d540d7f39a6f72d69b89fd09f072b28",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "ed1c8c5828ee47deea2260a65b9465e75ebc73da",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/app/c/[slug]/hr/salary-slips/[id]/page.tsx",
+   "change": "M",
+   "priorBlob": "b4afc052d6f4f2b10407f20735ed9879d0e13512",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "0a6180cf2bee147929eebdf4c58f527dcab127e1"
+  },
+  {
+   "path": "src/app/c/[slug]/my/salary-slips/[id]/page.tsx",
+   "change": "M",
+   "priorBlob": "816222bd1960be10c29f4d2bc0f6508414c87651",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "54e19c272120cd98af85ae38095bb3ad6f55960e"
+  },
+  {
+   "path": "src/app/c/[slug]/settings/page.tsx",
+   "change": "M",
+   "priorBlob": "60d8d2bffb23d61e9ac67bd5f5893a8dfeeddbc1",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "473a788e2edaafc3054457d58d7b0cbe3b9644c9",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/app/globals.css",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "b7e027b24ffc61dc6daf22c5724ae7d3a8878816",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "e89317322be8a17a940151231f3948c293e9a78e"
+  },
+  {
+   "path": "src/components/account/AccountShell.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "c416e3b1c34c0cbf7408fcf9eda0bb82cdd4eb10",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "f447289e53b977e67622cefe7ecd11645a25d99e"
+  },
+  {
+   "path": "src/components/account/AccountTopNav.tsx",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "2b67b38199476c6962c7bc1c92a381ef26cb3393"
+  },
+  {
+   "path": "src/components/account/__tests__/AccountShell.test.tsx",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": "a1721ca553beb5911e0492286b1aca04ce719155",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "a71da1b43fee8252f2cd1cc2d4a55fd88ce5293f"
+  },
+  {
+   "path": "src/components/layout/DashboardHeader.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "527222df504983218e0e4835363fad0ffb1ff401",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "57d3edd86bbca86fe239366e01badc02b456e599"
+  },
+  {
+   "path": "src/components/layout/Navbar.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "f724e5386f82dcd1a7217406f189c7da1336a0cc",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "07d91757d113e18d7cb37d65336afe1883a277aa"
+  },
+  {
+   "path": "src/components/payroll/__tests__/Payslip.test.tsx",
+   "change": "M",
+   "priorBlob": "7f60936696cafdca01292ed1108f6e42a2c69415",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "c3a4fca195d1176a17d35fee93679b14f5932ed4"
+  },
+  {
+   "path": "src/components/pos/OfflineTicket.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "7296e833c0b70bb2374fbe1ec0cd0047d6a3eceb",
+   "priorBlob": "d8a367bc3724147d1e7c04045dd65ef46f038b76",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/components/pospay/TenantShell.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "priorBlob": "fd05f9af5e48c185788728c6a2626d2d5ff69867",
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "50101bafd49e362561362735265222983e6dcc01"
+  },
+  {
+   "path": "src/components/pospay/__tests__/help-version.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "priorBlob": null,
+   "commits": [
+    "936f001e1d936b365436dbf08a6c80e4c358c5d5"
+   ],
+   "upstreamBlob": "35ba7e60b04161880a25d4ab371277dfd811a13f"
+  },
+  {
+   "path": "src/components/restaurant/DeliveryPlatformBranchTable.tsx",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "8ed58f75dc2e24cf33544eba6a9312431fdf350b",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/components/restaurant/DeliveryPlatformSettings.tsx",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "9884ed23badfff24e9423893125b0b73da5f0edf",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/components/restaurant/KitchenAutoPrintToggle.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "322612f87ca55e9c49a6cb75e4e7c7a8afb20446",
+   "priorBlob": "e2e86f1cee9f850652cbbd8cffa1ee1d246442c4",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/components/restaurant/KitchenPrintActions.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "36cfc5dda82c4532edd152d7d8f18f27bdea8f9d",
+   "priorBlob": "d03a64aed146cee1c9187ddb54eccbf0fbf9d524",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/components/restaurant/KitchenPrintBaseline.tsx",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "c571a91f71b9a1e50706dc085ff94b470747fc87",
+   "priorBlob": "0f5b8a64ff4176901521fc6e8d00c32c614ff63f",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "b731db7452d142027106b1139d92a50d79d0820a",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/components/restaurant/__tests__/KitchenPrintActions.test.tsx",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "e464afdcff553d9acea855868ee7d584f33b951a",
+   "priorBlob": "30fa0e2478495cad616c383b0c6ef9cf5c9db661",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/components/restaurant/__tests__/KitchenStationPrintActions.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "bea4bd122f5671b8998b38e4a2baba13b8b8924b",
+   "priorBlob": null,
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "d4cd0f9602516eb83ecdb6f8ea3e2eb31fab2add",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/hooks/__tests__/useKitchenStationAutoPrint.test.tsx",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "5ba50daf09d30ac4c162de3194ebae46d70fa26a",
+   "priorBlob": null,
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/hooks/useEffectivePermissions.ts",
+   "change": "M",
+   "priorBlob": "dc8f5290e0f5f82013c6fbb71889b69fd558b41b",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "37393611ea5ad939aa374c09b9a9dbc14691cabf",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/hooks/useKitchenAutoPrint.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "762557c20c88d92043f2bf0b2997bc41fd145237",
+   "priorBlob": "893f6a1e2a385caf311dceb4bfa464fd2f4056c6",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/hooks/useKitchenTicket.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "43c1ef3392a9b058b54e465604660b3a2d95b320",
+   "priorBlob": "7cc70a891051800973772d57322ab6b819c00cce",
+   "commits": [
+    "8ae43a3eb89d1e2c2e2d3926320cde6b3991db21"
+   ]
+  },
+  {
+   "path": "src/hooks/usePermission.ts",
+   "change": "M",
+   "priorBlob": "2cab22288e3c6a576c7ff52356b2fa2bdcb6588a",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "f9d9fda51dd45e10e11f7d8de2f73739bbaea093",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/lib/billing/__tests__/company-eligibility.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "2d6c1b87683b02db6ad46fd1af43f48369c89f37"
+  },
+  {
+   "path": "src/lib/billing/company-eligibility.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "222154c24038ef5656d6a26a7bd42e210305adc7"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "e711b4c1987abb7eedaa05feb3a22e9af3991bf7"
+  },
+  {
+   "path": "src/lib/billing/delete-tenant.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "0e34290dc5e7f30634d392cec9e406947cbf1fff",
+   "priorBlob": "73d2969097487ab396139812e6af72fbda11f6d5",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/branches/__tests__/scope-rls.pglite.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "e8d1dbf1b6070b2a8cea9ef578267b5d15d61e89",
+   "priorBlob": "916dac1b98d5304a1030fdc3064cb3c23f91b2d3",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/branches/scope-coverage.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "b53d6d71d249264653b898d17b7e8d2d831c9ed7",
+   "priorBlob": "69fa370276a40261d1229678f1738ac863ce91fd",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78",
+    "2397185853300c1c0905151aa33fa94c38d2043b",
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ]
+  },
+  {
+   "path": "src/lib/commissions/posting.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "0d6463315bda48f707d785fcb7361d494cc71faf",
+   "priorBlob": "f0d81cfc6eb9e5f7e2c18a82859f0a9e9ac79982",
+   "commits": [
+    "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
+   ]
+  },
+  {
+   "path": "src/lib/commissions/reversals.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "85989ea93571d691bc080ff9f72289c22e530694",
+   "priorBlob": "1dd4d051e9fbcc7869dcb7c504a7edfc9ecb47d3",
+   "commits": [
+    "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
+   ]
+  },
+  {
+   "path": "src/lib/customers/credit-limit.ts",
+   "change": "M",
+   "priorBlob": "083c60f1381776458693819b9a363615f52464be",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "2575c6ed0589d5da0d04570c00c1cc8942641082",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/lib/customers/policy.ts",
+   "change": "M",
+   "priorBlob": "8c65888aa1a8d72af8a085220f27f3f6bd2c1751",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "abbddfb84213aa916c5a57835135ccdfadf304db",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/lib/db/__tests__/customer-display-migration.pglite.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "531f3e4e2e3d02fcaf10ff1f065b2c924969a8c5",
+   "priorBlob": "949eeb9add9456eb7b8421832d3a9965a01efac4",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/__tests__/customer-policy.pglite.test.ts",
+   "change": "M",
+   "priorBlob": "50267d8a2b21fbf556d7a78cbccd1d989ecb74c9",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "aa5dfeebdece872c7882afddb4235476320221f7",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "18b979c7069e7cb0c8dd308496c35cdc48c91aea",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "a221f1da799cd7f484a185d568ff249094506d3c",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "ad9c2daf9f0189b007546b679e07eeb90cf17adb",
+   "priorBlob": "fab5e9714ef616cc017db6fda192ea037776afaf",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/__tests__/order-to-kitchen-migration.pglite.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "b2d951f40991a7377d57f55a999056fc3c6088ed",
+   "priorBlob": "c9fdc4c35f905c7ec13caaa22e4bc57976c190fa",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "e24d510cadfa811cf2f6e79d68e3056182193c45"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "34c4eadfff5747cfce97f53ec2878db70b04f425"
+  },
+  {
+   "path": "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "14b3539674a2d182c708dac7cc9f72a05e1ab7af"
+   ],
+   "selected": true,
+   "upstreamBlob": "d85124b3eb8dc922f5527c17267d9641dd93104b",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/lib/db/schema.ts",
+   "change": "M",
+   "classification": "REQUIRED_SCHEMA_OR_MIGRATION",
+   "selected": true,
+   "upstreamBlob": "076619fe3e252b6680b8570848f08643785d0dd4",
+   "priorBlob": "a448a79ce9dba41d8e4e2dabd85fef81871b531b",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/test-support/app-user-grant-expectations.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "456ac84e3690fcfba2e9ca0b9c24b74543edc6aa",
+   "priorBlob": "a4041f716df14f47173625e1c411478ac354fcf6",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/test-support/customer-credit.ts",
+   "change": "M",
+   "priorBlob": "1e72257946026549fedd7cf7d6461f59e0886ff0",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "7d8e533a160e6a2b0edd280c8b34206e87bc7c0f",
+   "classification": "TEST_SUPPORT"
+  },
+  {
+   "path": "src/lib/db/test-support/delivery-platform-fixture.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "32b4fd7ae2d78fe0ae5203eb69e0abd246a3e708",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/test-support/offline-ledger.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "55157960c88c74af38966de6f5411798e10b27e3",
+   "priorBlob": "975007096048f6ddf0d803f1797fd3802abdd556",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/db/test-support/restaurant-bill-split-fixture.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "18cb499cc0e5991fa90a45a1361846de98ed0dc8",
+   "priorBlob": "284ee5c862236589391d4fa3537a220ea86babee",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/payroll/__tests__/payslip-selection.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "c160baffd6edc93eb49b62e0847c3dd4c3efe9f5"
+  },
+  {
+   "path": "src/lib/payroll/payslip-selection.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "985cd97ac6b9f567d4224e696c55581ce7bd4c8f"
+  },
+  {
+   "path": "src/lib/payroll/payslip.ts",
+   "change": "M",
+   "priorBlob": "53a52c985998b19d761f1bb69fd2fd6cf85a194f",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "0c2edc73cb7425dcb6d1b1c270dc1ddae1f32fa8"
+  },
+  {
+   "path": "src/lib/payroll/pdf.ts",
+   "change": "M",
+   "priorBlob": "198f23f23751092c9462fc55b9eac6656a315fbf",
+   "commits": [
+    "564174f0a85fa341491657bd1b0e98fcdb891497"
+   ],
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "18605d350a6b2e2673537c9f27746edd72e21618"
+  },
+  {
+   "path": "src/lib/pos/__tests__/delivery-platform-access.test.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "377b4f470556a07e22336547dc385a27c181273e",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/lib/pos/__tests__/kitchen-stations-print-concurrency.pg.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "3f5b609ea48a65aabe667dee801395b099cec31a",
+   "priorBlob": null,
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts",
+   "change": "M",
+   "priorBlob": "c7ef6e8e0426548153df02eaa74bfeb3783d6a2d",
+   "commits": [
+    "cef373a130db6e1e61bd5dc1730d0397d45a8db6"
+   ],
+   "selected": true,
+   "upstreamBlob": "b4d5d71cd3dc60198db40892bab5394ce264063d",
+   "classification": "PRODUCT_TEST"
+  },
+  {
+   "path": "src/lib/pos/__tests__/offline-station-print.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "01cfe23b406dc419990de93ab3d4400c9d584074",
+   "priorBlob": null,
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/lib/pos/delivery-platform-access.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "42e32deef5701b9bbabc3c21285336f5b8909d76",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/lib/pos/delivery-platform-settings.ts",
+   "change": "A",
+   "priorBlob": null,
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "e0071cdc62497230b5fdef2cc2f37195f132ac74",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/lib/pos/delivery-platform.ts",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "ed2fa5b3700573aca7dc3f41435f5426e5dcb81c",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/pos/offline/documents.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "07574d87378630f0627b43dda3c883a029433990",
+   "priorBlob": "dc7a149dcb13d287a5b4aefede249e4baa78df70",
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/lib/pos/restaurant-bill-void-split.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "fc058069ada1fdf81ece5d4dadf8160a8518bf1f",
+   "priorBlob": "977076850ec994ac57bfe5c4607cefd8517fd98f",
+   "commits": [
+    "4d9e419c311712199808fca6b221a3ca5fecbfa8"
+   ]
+  },
+  {
+   "path": "src/lib/print/__tests__/kitchen-station-documents.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "5365fa077fcd82b974e7d21389eca0fb86daec63",
+   "priorBlob": null,
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/lib/print/__tests__/kitchen-ticket.test.ts",
+   "change": "M",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "c191a9c805113d62a78eef8d6f8d48b546648012",
+   "priorBlob": "0477ec9e1cfe805f37bfa4e8153d3059d0f533b9",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/print/device-print-state.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "1862b69c511cdae01a971cb0d843846773b17201",
+   "priorBlob": "aa6395a93aa5977ac7b65d0b56fb14f632c3d95b",
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/lib/print/documents.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "85990134ca7fd9ca509de496d7d1eb9b59d460d0",
+   "priorBlob": "68547671b83fa4f0504ec126787c7ec83d3aa7c0",
+   "commits": [
+    "9c3bd838f6e0a4ce8ad126a07f51a639b7e0a118"
+   ]
+  },
+  {
+   "path": "src/lib/sales/loyalty-return.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "38c5dfcce861c5ea1bcdc3f6dedc1de86148eb08",
+   "priorBlob": "34ab618c3bdec050bc192debb045653b971a08b5",
+   "commits": [
+    "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
+   ]
+  },
+  {
+   "path": "src/lib/uom/__tests__/checkout-concurrency.pg.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "f9edde705d9d0ee10acb205aaae52ae7c66d41dd",
+   "priorBlob": null,
+   "commits": [
+    "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
+   ]
+  },
+  {
+   "path": "src/lib/uom/__tests__/commissions.pglite.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "3c65271591df32c9dd80a73b5443886337c5a339",
+   "priorBlob": null,
+   "commits": [
+    "1209ff84b5bc75c3570ff6a59cc9da0ba9d9c439"
+   ]
+  },
+  {
+   "path": "src/lib/uom/__tests__/void.pglite.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "d0d26c3b041191b29b0ad67140339d17057190fc",
+   "priorBlob": null,
+   "commits": [
+    "4d9e419c311712199808fca6b221a3ca5fecbfa8"
+   ]
+  },
+  {
+   "path": "src/lib/uom/fulfilment.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "2cc9346abb0a6efc66630c79df8f7dd359dc1c79",
+   "priorBlob": "4885829789c0932619834d4668d754d0ebeba654",
+   "commits": [
+    "4d9e419c311712199808fca6b221a3ca5fecbfa8"
+   ]
+  },
+  {
+   "path": "src/lib/validation/helpers.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "cd60fd3e50d93adbea5b57d1bde1a73f5c9d77dd",
+   "priorBlob": "110594c5fddd8ad0b5c7a412f7fb7ebcaf75205e",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts",
+   "change": "A",
+   "classification": "PRODUCT_TEST",
+   "selected": true,
+   "upstreamBlob": "972567d83ab7f207227a80b9334b910de95edd1b",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/validation/schemas/accounting.ts",
+   "change": "M",
+   "priorBlob": "41f1ae12ad3674f1033b6669e6618f58bd78fb5a",
+   "commits": [
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ],
+   "selected": true,
+   "upstreamBlob": "155d207c09bcca0a0a9d0e5321543e133d3a3f7a",
+   "classification": "PRODUCT_CODE"
+  },
+  {
+   "path": "src/lib/validation/schemas/delivery-platforms.ts",
+   "change": "A",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "c5cd7123164cc5e4422b9104e50a852107f8c763",
+   "priorBlob": null,
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78",
+    "2397185853300c1c0905151aa33fa94c38d2043b"
+   ]
+  },
+  {
+   "path": "src/lib/validation/schemas/restaurant.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "fd369cfeec38587422b52abfa6441fde0df96d5f",
+   "priorBlob": "2bf04250b375aca6055a5fc1a26d37a15eb2c8a8",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  },
+  {
+   "path": "src/lib/validation/schemas/sales.ts",
+   "change": "M",
+   "classification": "PRODUCT_CODE",
+   "selected": true,
+   "upstreamBlob": "d74456ce40ec039e23e9b3a914856e453ecec5ff",
+   "priorBlob": "b17dedcdab0f0f0982561e531e9509ce88da0a6b",
+   "commits": [
+    "b7fbcb6394852c4725aee098daa472b3a4cb0d78"
+   ]
+  }
+ ],
+ "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
+ "selectedAt": "2026-12-27T20:42:48+03:00",
+ "nextSync": "Use main as the examined upstream cursor only. Compare each target blob with upstreamBlob before incremental replay. Excluded documentation was never integrated. If the candidate was not merged start from actual accepted tree, not this cursor.",
+ "priorSelection": {
+  "product": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+  "revision": "be45f641c2d07917250153644be171d34266d269",
+  "main": "238c0866865690aed68d24f20f3791f04876434a",
+  "selectedAt": "2026-12-27T14:20:16+03:00",
+  "master": "e6ee3682628fdd7e1646d637f10ced99fa511d3c"
+ },
+ "round4": {
+  "files": 39,
+  "tests": 9,
+  "overlap": 3,
+  "authorization": "One additional local review only. No publication, activation or spending."
+ },
+ "localCorrections": [
+  {
+   "path": "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
+   "upstreamBlob": "f6a68c29a5fd3e87e094bc4b851841becff0e225",
+   "localBlob": "cf8ec50f687f90050ea12cc798be829ff7605e23",
+   "reason": "TEST-003 fixture UTC interpretation. Original comparison unchanged."
+  },
+  {
+   "path": "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts",
+   "upstreamBlob": "06053d67a87c0d411eaa2b7cd1521ac3e35d09ba",
+   "localBlob": "89693473eb1acc927a863f0f14a1f6ca38784c68",
+   "reason": "022 T033 AC-023. Project the order version as UTC in the test fixture only."
+  },
+  {
+   "path": "specs/036-owner-company-branches/contracts/api.md",
+   "upstreamBlob": "2314dea93445ac0b7fb52d631cdb1e2e2912b99b",
+   "localBlob": "24ebfa12dc0b789d5b526f2f9a192e47b817b1ce",
+   "reason": "Resolve the API contract link relative to the nested directory. No contract change."
+  },
+  {
+   "path": "specs/023-delivery-platforms-p1/plan.md",
+   "upstreamBlob": "dcb1b262eb0a24a793f84277e7d162b756494adf",
+   "localBlob": "1020ce63f3598b3178a3c6976d8fb723e99e841f",
+   "reason": "Remove private checkout ID. Attribute setup and replay to upstream. Link its pinned historical brief."
+  }
+ ],
+ "importParent": "be45f641c2d07917250153644be171d34266d269"
+}

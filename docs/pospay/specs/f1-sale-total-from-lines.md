@@ -1,5 +1,5 @@
 # F1: the sale route computes the sale total itself
-
+> Scoped source for [SALE](../../modules/sales/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Follow-up F1 of `docs/pospay/specs/money-3dp/follow-ups.md`; requirement FR-013 of
 `docs/pospay/specs/money-3dp/spec.md` ("a document total MUST equal the sum of its stored line
 amounts").

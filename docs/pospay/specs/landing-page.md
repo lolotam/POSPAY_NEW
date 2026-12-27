@@ -1,5 +1,5 @@
 # Landing page (Phase 3)
-
+> Scoped source for [WEB](../../modules/public-site/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: spec, written before the build. One pull request.
 
 Owner request (2026-12-03): take the colour palette, the "soul" and the scroll-animation style of

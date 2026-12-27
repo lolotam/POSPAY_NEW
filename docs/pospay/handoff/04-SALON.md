@@ -1,5 +1,5 @@
 # 04 · Salon — stage 4
-
+> Transfer evidence only. Retain recovery restrictions. Do not dispatch from this historical queue. Use [the independent workspace register](../../management/COORDINATION.md) and [current policy](../../delivery-pipeline.md).
 [Manager](00-PROJECT-MANAGER.md) · [Recovery ledger](BRANCHES-AND-MIGRATIONS.md) · [Decisions](DECISIONS.md) · [QA](03-QA.md)
 
 **Own:** appointments, staff, attendance and leave integration, commissions, deposits and payroll. Coordinate changes to the common sale, accounting, access and tenant-cleanup paths. Never assume a feature is merged because its spec exists.

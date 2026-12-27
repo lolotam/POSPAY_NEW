@@ -1,5 +1,5 @@
 # Debate record, round 1: plan critique (pipeline stage 3)
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 - **Critic:** Codex, `gpt-6.2-astra`, medium effort, read-only, on commit `40c84c0`. Verdict: REJECT, 14 findings.
 - **Respondent:** the planner (stage 2), 2026-12-03. This is the single debate round.
 - **Method:** every finding was checked against the code before it was accepted or rebutted; the evidence column cites what was read. Nothing was executed: no migration, no `db:generate`, no test run.

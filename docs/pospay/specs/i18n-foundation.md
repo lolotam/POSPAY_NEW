@@ -1,5 +1,5 @@
 # Stage 2.1: translation foundation (Arabic and English, page direction)
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Roadmap stage 2 (Arabic and RTL), station 2.1. This station builds the layer that the other six stations
 use. It translates only the app shell (sidebar, top bar, the language switch itself). Each later station
 moves its own screens onto the layer:

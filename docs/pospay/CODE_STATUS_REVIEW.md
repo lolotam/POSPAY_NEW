@@ -1,5 +1,5 @@
 # POSPAY_NEW — Code Status Review
-
+> Archived diagnostic at its original path. Reproduction notes and results describe the recorded baseline. Use [current findings](../ISSUES.md) before acting. Historical instructions are not a live queue.
 **Refreshed 2026-12-06** against `pospay/main` at `5c06a85` (merged PRs up to #97): the security rows, the release conditions and the operations notes were re-checked against the code and the merged PRs; rows carry a "Status 2026-12-06" line where they changed. Gates, the size table and counts not marked with that date are from 2026-12-01 and were not re-measured. PR #96 (security B2) was open and is not counted as fixed.
 
 Review date: 2026-12-01. Reviewed tree: the working tree of this repository after the clean-up pass

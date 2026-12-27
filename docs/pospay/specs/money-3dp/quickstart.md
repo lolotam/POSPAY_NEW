@@ -1,5 +1,5 @@
 # Quickstart: validating money-3dp
-
+> Scoped source for [MONEY](../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../management/PROJECT-STATUS.json).
 How to prove each PR works. Details of types and API are in [data-model.md](./data-model.md) and
 [contracts/money-module.md](./contracts/money-module.md); the column list is
 [column-inventory.md](./column-inventory.md).

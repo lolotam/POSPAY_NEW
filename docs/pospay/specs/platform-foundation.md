@@ -1,5 +1,5 @@
 # Platform foundation — roadmap stage 1, stations 1.7–1.12
-
+> Scoped source for [ORG](../../modules/companies/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: spec for owner review, 2026-12-05. No code until D6 finishes.
 Sources: roadmap artifact (stage 1), `PRD_GAP_ANALYSIS.md` §1/§8/§9, `MULTITENANT_POS_SPEC.md` §2.1, and a code survey of `main` at 23da92e.
 Line references use `S:` for `src/lib/db/schema.ts`.

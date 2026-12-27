@@ -1,5 +1,5 @@
 # Module sweeps P2.6–P2.19: three parallel groups
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Owner decision, 2026-12-04: after P2.4a and P2.4b merge, the module sweeps run in three sessions in
 parallel, each in its own worktree. This file is the split and the shared checklist. The scope of
 each slice is the "Module sweeps" table in `docs/pospay/specs/design-system-phase2.md`.

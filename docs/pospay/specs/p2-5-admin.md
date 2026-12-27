@@ -1,5 +1,5 @@
 # P2.5: super admin on the PosPay design system
-
+> Scoped source for [ADMIN](../../modules/platform/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Slice P2.5 of `design-system-phase2.md`. It moves the platform super-admin area
 (`src/app/sys-control/**`) onto the PosPay shell, tokens and ui-sdk parts. It is a restyle and a
 re-frame: no query, value, payload, permission or session rule changes.

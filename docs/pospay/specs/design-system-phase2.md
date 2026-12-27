@@ -1,5 +1,5 @@
 # Spec: design system, phase 2 (product shell and rollout)
-
+> Scoped source for [LANG](../../modules/localization/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Apply the phase 1 identity to the tenant app and super admin. Keep the existing routes, access checks, workflows and money calculations. Ship one pull request per slice. The landing page is phase 3.
 
 ## Decisions

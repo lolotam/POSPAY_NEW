@@ -1,0 +1,17 @@
+# AGENT-1 — NEW DEVELOPMENT
+
+Read [root](../../AGENTS.md) and use the [interactive workflow](../shared/WORKFLOW.md). PM selects [D2](../../docs/management/roles/D2.md) for implementation or independent [T4](../../docs/management/roles/T4.md) for tests. Keep PLAT manual.
+
+| Package | First boundary to prove | Reject or reconcile |
+|---|---|---|
+| UOFF | Capture original unit, factor, price and version through commercial replay | stale versions, reconnect, duplicate tender or stock effects |
+| LEDGER | Trace one authorized stock movement from writer to immutable branch history | cross-branch access and missing or duplicate postings |
+| FIFO | Reconcile layer consumption and reversal against ledger | oversell races, rounding drift, double consumption |
+| PROD | Match finished output to authorized component consumption | insufficient materials or rollback leaving partial movement |
+| VAR | Resolve the selected variant and the channel price server-side | inactive combinations, stale basket price, scan ambiguity |
+| PLAT | Retain 0192 and 023-S2 settings. Verify handoff before manual intake | duplicate external reference, cancellation, commission clearing. No live connector |
+| QR | Prove guest token, published menu and accepted order through the shared restaurant writer | stale menu, cross-store token and replay. No unallocated migration |
+
+Run `python -B -X utf8 docs/management/execution/context.py D2` (T4 uses its own role). Resolve one allowed ID with [contract.py](../../docs/management/execution/contract.py). Confirm original station, amendments, source lines, acceptance IDs, gates and release lane. Empty leads require investigation. Ask PM to serialize stock, pricing, order and DDL writers.
+
+Use T3 to delegate independent test design before implementation. Reuse the applicable approved Spec Kit artifacts; clarify unanswered decisions before plan, tasks and analysis. Map UI journey, API error contract, permissions, transaction and replay. Build the smallest vertical slice in the agreed checkout. Apply [quality gates](../shared/QUALITY-GATES.md) including browser and performance evidence. T4 reproduces on the same SHA with independent fixtures. Return failures with root cause, regression and retest. Hand off through [delivery](../../docs/management/DELIVERY.md) and continue independent work. On interruption follow [recovery](../shared/RECOVERY.md).

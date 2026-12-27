@@ -1,5 +1,5 @@
 # Delivery pipeline (owner decision, 2026-12-02)
-
+> Routing, tier, review-count and routine merge directions are superseded by [the binding 25 December policy](../delivery-pipeline.md). Preserve applicable station safeguards, workflow and evidence. Do not dispatch using the older roster.
 > **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
 
 Every roadmap station (one subtask of the roadmap) goes through these stages. Claude (the
@@ -42,7 +42,7 @@ runs the commands; see [unified delivery policy](../delivery-pipeline.md) for wh
 
 ### Stage 6 gates
 
-> **Note (G4 / CI):** These four code gates apply to code PRs; per `.github/workflows/ci.yml`, `docs/*` and `*.md`-only PRs skip the code jobs while `ci-gate` still runs and must pass.
+> **G4 / CI.** Apply the [owner-approved CI scope](../delivery-pipeline.md#ci-scope-owner-decision-2026-12-27) to these four code gates. Every PR requires `ci-gate`.
 
 Run by the orchestrator, no model involved. All four must pass before review:
 
@@ -50,7 +50,7 @@ Run by the orchestrator, no model involved. All four must pass before review:
 npx tsc --noEmit --incremental false -p .
 npx eslint .
 npm run validate:migrations
-npx jest --ci
+npx jest --ci  # B or fallback. For A use the related command in CI scope.
 ```
 
 ### Stage 7 review

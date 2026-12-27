@@ -1,5 +1,5 @@
 # money-3dp: exact 3-decimal money, KWD and Gulf defaults
-
+> Scoped source for [MONEY](../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Station: P0 money foundation (roadmap task 1). Status: specification and plan written; plan critique round 1
 incorporated; owner decisions recorded 2026-12-03. No code has been changed yet.
 

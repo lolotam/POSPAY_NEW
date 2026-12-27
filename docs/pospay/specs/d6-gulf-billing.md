@@ -1,5 +1,5 @@
 # D6: platform billing in KWD with a Gulf payment gateway
-
+> Scoped source for [BILL](../../modules/billing/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: spec only. Owner decisions recorded 2026-12-05 (section 3). No code in this change.
 Date: 2026-12-05. Base: main a6e66c3 and later.
 

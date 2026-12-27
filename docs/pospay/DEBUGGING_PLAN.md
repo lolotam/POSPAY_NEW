@@ -1,5 +1,5 @@
 # POSPAY_NEW — Debugging & Hardening Plan
-
+> Archived diagnostic at its original path. Reproduction notes and results describe the recorded baseline. Use [current findings](../ISSUES.md) before acting. Historical instructions are not a live queue.
 **Refreshed 2026-12-06** against `pospay/main` at `5c06a85` (merged PRs up to #97): every finding still open on 2026-12-01, the owner decisions D2, D6 and D7, and the Railway-only deploy notes were re-checked against the code, the migrations and the merged PRs. Re-checked rows carry a line starting "Status 2026-12-06". Counts and gate figures not marked with that date are from 2026-12-01 and were not re-measured. PR #96 (security B2) was still open when this was written and is not counted as fixed.
 
 Status date of the original pass: 2026-12-01. Scope: the fork of Retail Smart ERP checked out in this repository.

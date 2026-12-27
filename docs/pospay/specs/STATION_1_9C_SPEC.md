@@ -1,5 +1,5 @@
 # Station 1.9c — Private attachments, split-payment display, company-only screens, account/item realtime
-
+> Scoped source for [FILE](../../modules/files/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Closes stage 1. Four independent parts, one spec. Nothing here re-opens the 1.9b gate
 (`SCOPED_MODE_AVAILABLE` stays `true`); every part removes a leak that the 1.9b review found **after** the gate opened.
 

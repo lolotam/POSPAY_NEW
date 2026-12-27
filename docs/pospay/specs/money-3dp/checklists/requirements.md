@@ -1,5 +1,5 @@
 # Specification Quality Checklist: Exact 3-decimal money with Kuwaiti dinar and Gulf defaults
-
+> Scoped source for [MONEY](../../../../modules/money/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../../../management/PROJECT-STATUS.json).
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-03
 **Feature**: [spec.md](../spec.md)

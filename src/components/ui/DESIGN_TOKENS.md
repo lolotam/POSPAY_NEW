@@ -362,6 +362,6 @@ If dark mode doesn't work properly:
 ## Related Resources
 
 - [Component Usage Guide](./COMPONENT_USAGE_GUIDE.md)
-- [Tailwind CSS Configuration](../../../../tailwind.config.js)
-- [Global CSS Styles](../../../app/globals.css)
-- [Figma Design System](https://figma.com/design-system-link) (if available)
+- [Tailwind CSS entry](../../app/globals.css#L2)
+- [Global CSS Styles](../../app/globals.css)
+- [Product design system](../../../docs/pospay/DESIGN_SYSTEM.md)

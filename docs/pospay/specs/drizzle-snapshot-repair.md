@@ -1,5 +1,5 @@
 # Drizzle snapshot repair
-
+> Scoped source for [OPS](../../modules/operations/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Status: implemented on `fix/drizzle-snapshot-repair`. Owner decision via the project manager, 2026-12-04: build the snapshot from `schema.ts`.
 
 ## Problem

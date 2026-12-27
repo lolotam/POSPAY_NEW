@@ -1,5 +1,5 @@
 # GCC customs calculation for vehicle imports
-
+> Scoped source for [DEAL](../../modules/dealership/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Owner decision, 2026-12-05 (via the project manager): replace the Sri Lankan import-tax model of the
 dealership module with a GCC customs calculation in the company's currency. The customs duty rate is set
 by the user, default 5% of CIF. Money uses 3-decimal exact arithmetic (`@/lib/money`).

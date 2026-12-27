@@ -1,204 +1,94 @@
 # POSPAY_NEW
 
-A multi-tenant SaaS Point of Sale and ERP system built with **Next.js 16**, **React 19**, and **PostgreSQL**. Supports five business types: Retail, Restaurant, Supermarket, Auto Service, and Dealership.
+Multi-tenant point of sale and ERP for retail, supermarkets, restaurants, salons, automotive workshops and dealerships. Companies share infrastructure while permissions, tenant and branch scope constrain operations. The [architecture](docs/engineering/ARCHITECTURE.md) connects Next.js, a custom WebSocket server and PostgreSQL through Drizzle.
 
-> POSPAY_NEW is a modified fork of the open-source Retail Smart ERP project, distributed under the GPL-3.0 licence. See [LICENSE](LICENSE).
+**Release 1.0 Core** covers salon, restaurant, core store and inventory, and operational readiness. Automotive and other extensions have separate acceptance. See [scope and sequencing](docs/ROADMAP.md). This is an engineering baseline. Production acceptance is open.
 
-## Resuming project work
+[Start here](docs/execution/START-HERE.md) · [Instructions](AGENTS.md) · [Route a request](agents/shared/REQUEST-ROUTING.md) · [Modules](docs/MODULES.md) · [Issues and gates](docs/ISSUES.md) · [Contribute](CONTRIBUTING.md)
 
-Start with the [PosPay team handoff](docs/pospay/handoff/README.md) for the manager and six lead
-briefs, the last verified checkpoints, and the work that a fresh clone does **not** contain.
+## Planning and evidence
 
-## Features
+The [registry](docs/management/PROJECT-STATUS.json) owns the inventory. The [execution index](docs/execution/execution-index.json) derives queues and dependencies. The following summary describes its product snapshot `6ab399e1`. Verify the current remote separately. Publication does not grant acceptance.
 
-### Core POS
-- Real-time Point of Sale with barcode scanning
-- Multi-payment method support (cash, card, bank transfer, cheque)
-- Receipt printing and thermal printer integration
-- Shift management with cash reconciliation
-- Layaway and gift card support
-- Loyalty program with points tracking
+| Inventory | Snapshot |
+|---|---|
+| Modules / work packages | 52 / 71 |
+| Original specifications / plans | 36 / 38 |
+| Original requirements / tasks / acceptance definitions | 2,209 / 3,194 / 1,707 |
+| Execution units / dependency edges | 2,175 / 6,118 |
+| Indexed test files / tracked issues / release gates | 1,857 / 27 / 10 |
+| Historical testing / pending verification / partial / not started / unresolved | 2 / 44 / 16 / 6 / 3 |
 
-### Multi-Tenant Architecture
-- Subdomain-based tenant isolation (`company.<your-domain>`)
-- Row Level Security (RLS) at the database level
-- Per-tenant settings, currency, and branding
-- Role-based access control with 15+ roles
-- Per-company storage quota tracking
+[Station 036](specs/036-owner-company-branches/spec.md) is separate, held intake. The [source catalog](docs/management/SOURCES.md) preserves original contracts. Open [the timeline](docs/execution/PROJECT-TIMELINE.html) from a local checkout in a browser with its sibling files intact. GitHub may show source. Navigate by [phase and role](docs/execution/START-HERE.md#phases). The standalone snapshot and personal browser checklist never assign work.
 
-### Business Type Modules
+**Readiness.** The table is a planning snapshot. Check the [dashboard](docs/execution/START-HERE.md) for scoped results. Outstanding full regression and release holds remain open. The CAT-DELIVER pilot is separate from routine work.
 
-| Module | Business Types |
-|--------|---------------|
-| **Inventory & Items** | All |
-| **Customers & Suppliers** | All |
-| **Sales & Purchases** | All |
-| **Accounting** | All (Chart of accounts, journal entries, bank reconciliation, budgets) |
-| **HR & Payroll** | All (Employees, salary structures, payroll runs, advances) |
-| **Work Orders** | Auto Service |
-| **Vehicle Management** | Auto Service, Dealership |
-| **Appointments** | Auto Service |
-| **Insurance Estimates** | Auto Service |
-| **Kitchen Display & Floor Plan** | Restaurant |
-| **Table Reservations** | Restaurant |
-| **Recipe Management** | Restaurant |
-| **Dealership Sales** | Dealership |
-| **Test Drives** | Dealership |
-
-### Real-Time Updates
-- WebSocket-powered live data sync across all connected clients
-- Document presence awareness (see who else is editing)
-- Instant POS updates across terminals
-
-### AI Intelligence
-- Smart warnings and anomaly detection
-- AI-powered error logging and analysis
-- Content analysis for file uploads
-
-### Account Management
-- Multi-company support from a single account
-- Database and file storage usage tracking per company
-- Wallet system with billing and payments
-- Team management across companies
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| **Framework** | Next.js 16 (App Router) |
-| **UI** | React 19, Tailwind CSS 4, Lucide Icons |
-| **Database** | PostgreSQL with Drizzle ORM |
-| **Auth** | NextAuth v5 (JWT strategy) |
-| **Real-Time** | Custom WebSocket server |
-| **State** | Zustand |
-| **File Storage** | Cloudflare R2 |
-| **AI** | DeepSeek (primary), Google Gemini (fallback) |
-| **Email** | Resend |
-| **Deployment** | Railway |
-
-## Getting Started
-
-### Prerequisites
-- Node.js 20+
-- PostgreSQL 15+
-- npm
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone <your-repository-url> pospay-new
-   cd pospay-new
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Set up environment variables**
-   ```bash
-   cp .env.example .env
-   ```
-   Edit `.env` with your database credentials and API keys.
-
-4. **Set up the database**
-   ```bash
-   # Run migrations (they create the app_user role that row-level security uses,
-   # so the connecting user needs permission to create roles on a new database)
-   npm run db:migrate
-
-   # Create super admin user (reads SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD)
-   npm run db:seed-admin
-   ```
-   Keep `DATABASE_APP_ROLE=app_user` set; without it tenant queries run without row-level security
-   in development, and `withTenant`/`withTenantTransaction` throw in production.
-
-5. **Start the development server**
-   ```bash
-   npm run dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000).
-
-### Available Scripts
-
-```bash
-npm run dev              # Start dev server with WebSocket support
-npm run dev:next         # Start Next.js only (no WebSocket)
-npm run build            # Production build
-npm run start            # Run production server (does not run migrations)
-npm run lint             # ESLint
-npx tsc --noEmit         # TypeScript type checking
-npm run db:generate      # Generate migration files from schema changes
-npm run db:migrate       # Run pending migrations
-npm run db:studio        # Open Drizzle Studio GUI
-npm test                 # Run unit tests (Jest)
-npm run test:e2e         # Run Playwright tests (needs the E2E_* variables)
+## Getting started
+Follow the [interactive T3 workflow](agents/shared/WORKFLOW.md) in the current checkout. Check ownership before changing anything.
+```sh
+git status --short --branch
+git remote get-url --push pospay
+git ls-remote pospay refs/heads/main
 ```
 
-### Production deployment
+### Local setup only when missing
 
-- Required environment variables, in addition to the database and auth settings:
-  - `DATABASE_APP_ROLE`: tenant queries throw in production without it.
-  - `DATABASE_URL` and `DATABASE_PRIVILEGED_URL`: two different logins (WSR-004). `DATABASE_URL` logs in as `pospay_tenant` and is used only for tenant-scoped queries; `DATABASE_PRIVILEGED_URL` logs in as the table owner and is used for everything else, including migrations. `server.ts` exits in production when `DATABASE_PRIVILEGED_URL` is missing or equal to `DATABASE_URL`.
-  - Existing database, one-time setup before the first deploy that contains migration 0138, as the owner login: `CREATE ROLE pospay_tenant LOGIN PASSWORD '<new secret>' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE INHERIT; GRANT app_user TO pospay_tenant;`. Then set `DATABASE_PRIVILEGED_URL` to the current owner URL and `DATABASE_URL` to the `pospay_tenant` login, and deploy. The migration skips creating a role that exists and applies the grants; it runs on `DATABASE_URL_ADMIN`, else `DATABASE_PRIVILEGED_URL`.
-  - New database: run `npm run db:migrate` with `DATABASE_URL_ADMIN` (or `DATABASE_PRIVILEGED_URL`) set to the owner login first; 0073 creates `app_user` and 0138 creates `pospay_tenant` with `NOLOGIN`. Then `ALTER ROLE pospay_tenant LOGIN PASSWORD '<new secret>';`, set `DATABASE_URL` to that login, and start the app.
-  - The privileged login must be a superuser or have `BYPASSRLS`; owning the tables is not enough, because most tenant tables use `FORCE ROW LEVEL SECURITY`. In production `server.ts` checks both logins against the database before it listens, and exits when they are the same role, the tenant login can escalate, or the privileged login cannot bypass RLS. If `DATABASE_PRIVILEGED_URL` logs in as a different role from the one that ran the migrations, run `GRANT EXECUTE ON FUNCTION public.update_all_tenant_storage() TO <that role>`; the app refuses to start otherwise.
-  - `INTERNAL_API_SECRET`: `server.ts` exits at startup without it. Use a value different from `NEXTAUTH_SECRET` (this is not checked). Generate one with `openssl rand -hex 32`.
-- Migrations run as a separate deploy step, never inside `npm start`.
-  - On Railway, `railway.json` sets `deploy.preDeployCommand` to `npm run db:migrate`, and a failed migration stops the deploy.
-  - On other hosts, run `npm run db:migrate` before starting the new version.
+1. Use Node.js 24 per [.nvmrc](.nvmrc) and reuse compatible dependencies. For initial installation run `npm ci` with [the lockfile](package-lock.json). Review [package scripts](package.json), including postinstall patches. Use Python 3.12 for planning tools and the [verification prerequisites](docs/management/AUTOMATION.md) for jsonschema.
+2. Prepare an untracked local `.env` from [.env.example](.env.example). Use fresh local auth secrets and local URLs. Check shell overrides too. Keep real provider credentials and customer data out of development. Confirm `DATABASE_URL`, `DATABASE_PRIVILEGED_URL` and `DATABASE_URL_ADMIN` all point only to the intended throwaway instance when set. [Drizzle](drizzle.config.ts) prefers admin, then privileged, then ordinary URL.
+3. Reuse verified separate local databases for development and tests. For first setup on an isolated PostgreSQL 18.7 instance prepare `CREATE ROLE app_user NOLOGIN;` if absent, then run `npm run db:migrate` against the confirmed local target. See [database safety](docs/engineering/REFERENCE.md#database-safety) for optional disposable fixtures. Never point startup or migration commands at a shared or production database.
+4. In the authorized development checkout run `npm run dev` for Next.js and WebSockets. Default local URL is `http://localhost:3000`. Check [test environments](docs/engineering/TESTING.md) before running `npx jest --ci`, a focused `npx jest path/to/file.test.ts` or `npm run test:e2e:smoke` with the required E2E settings. In-process PGlite does not establish real PostgreSQL concurrency. See [quality gates](agents/shared/QUALITY-GATES.md) and [CI scope](docs/delivery-pipeline.md#ci-scope-owner-decision-2026-12-27). Target `main` through a topic PR. Ordinary PRs run affected Jest tests and critical changes require full pre-merge checks. Main triggers production and requires explicit G8 before merge. Separate background regression remains available on `master`.
 
-## Project Structure
+## Daily prompt
 
-```
-src/
-├── app/
-│   ├── (auth)/           # Login, register (no auth required)
-│   ├── c/[slug]/         # Tenant-scoped pages
-│   │   ├── dashboard/    # Dashboard
-│   │   ├── pos/          # Point of Sale
-│   │   ├── items/        # Inventory management
-│   │   ├── customers/    # Customer management
-│   │   ├── sales/        # Sales history
-│   │   ├── work-orders/  # Auto service work orders
-│   │   ├── accounting/   # Chart of accounts, journals, budgets
-│   │   ├── hr/           # Employees, payroll
-│   │   ├── restaurant/   # Kitchen, tables, orders, recipes
-│   │   └── settings/     # Tenant settings
-│   ├── account/          # Cross-tenant account management
-│   ├── api/              # RESTful API routes
-│   └── sys-control/      # System admin panel
-├── components/
-│   ├── layout/           # Sidebar, Navbar
-│   ├── modals/           # 30+ modal components
-│   └── ui/               # Reusable UI components
-├── hooks/                # Custom React hooks
-└── lib/
-    ├── auth/             # NextAuth config, roles, permissions
-    ├── ai/               # AI integrations
-    ├── db/               # Drizzle ORM, schema, RLS helpers
-    └── websocket/        # WebSocket server & client
-```
+> Read AGENTS.md, follow the interactive workflow, resolve my request and verify the result. My request is …
 
-## Contributing
+In T3 Code open the intended worktree, verify the selected provider's actual instructions, then ask normally. If discovery is unclear, use the prompt above. [Codex](CODEX.md) normally discovers AGENTS.md by directory. [Claude Code](CLAUDE.md) uses an import. [AGENT.md](AGENT.md) is a compatibility pointer. In other approved clients explicitly open the root and [routing guide](agents/shared/REQUEST-ROUTING.md). Restart or reload after updates, a provider change or a new checkout. No adapter starts a worker.
 
-We welcome contributions! Here's how to get started:
+### Portfolios and permission boundaries
 
-1. **Fork** this repository
-2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
-3. **Commit** your changes (`git commit -m 'Add amazing feature'`)
-4. **Push** to the branch (`git push origin feature/amazing-feature`)
-5. **Open** a Pull Request
+- [Agent 1](agents/agent-1/AGENTS.md) coordinates new development. D2 covers UOFF, LEDGER, FIFO, PROD, VAR, **manual** PLAT and QR. PLAT already has a partial foundation. Start with Spec Kit and independent tests, then backend, database, frontend and UI SDK where applicable. T4 verifies independently.
+- [Agent 2](agents/agent-2/AGENTS.md) coordinates existing product work. T1 repeats historical checks, T2 tests provisional workflows, D1 reproduces, diagnoses and fixes existing gaps including UI and backend, T3 independently tests D1 work.
+- [PM](docs/management/roles/PM.md) governs admission, dependencies, investigations, conflicts and release decisions. Independent tests, approvals and client acceptance remain separate.
 
-### Guidelines
-- Follow the existing code style and patterns
-- All API routes must use `validateBody()` for request validation
-- Include tenant filtering in all database queries
-- Use real-time hooks (`useRealtimeData`) for data-displaying components
-- Use server-side pagination (`usePaginatedData`) for list pages
-- Test your changes locally before submitting
+To restrict a session append **“Agent 1 only. Load agents/agent-1/AGENTS.md and return other work to PM.”** or **“Agent 2 only. Load agents/agent-2/AGENTS.md and return other work to PM.”**
+
+| Example request | Resolution |
+|---|---|
+| Implement FIFO costing / نفّذ تكلفة الأقدم أولًا | Agent 1, FIFO, check LEDGER inputs |
+| Complete batch expiry / كمّل صلاحية التشغيلات | Agent 2, BATCH |
+| Fix checkout quantity / صلّح كمية البيع | CHECK, separate D1 repair intake |
+| Test salon workflows / اختبر الصالون | Agent 2, T2, distinguish SALQA |
+| Improve the QR menu UI / حسّن واجهة المنيو | Agent 1, UI SDK and guest scope |
+| Investigate the items API / افحص مسار الأصناف | CAT, inspect callers and server |
+| Review API performance / راجع أداء الـ API | PERF investigation unless scoped |
+| Explain tenant isolation / اشرح عزل الشركات | Read SEC and applicable invariants |
+| Update README / حدّث التوثيق | Lead documentation workflow |
+| Project status / وصلنا لفين؟ | Read registry and evidence |
+| Resume interrupted work / كمّل من آخر نقطة | [Check prior work and ownership](agents/shared/RECOVERY.md) |
+| Pull master / حدّث الماستر | Compare revisions before authorized sync |
+| Reconcile STOCK and FIFO / راجع المخزون مع FIFO | PM splits shared writers |
+
+See [quality gates](agents/shared/QUALITY-GATES.md), [delivery evidence](docs/management/DELIVERY.md) and [G4 and G8](docs/delivery-pipeline.md).
+
+## Repository map
+
+| Location | Use |
+|---|---|
+| [agents](agents/) · [roles](docs/management/roles/) | Portfolio entries, shared workflow and functional boundaries |
+| [docs](docs/) · [project](docs/PROJECT.md) · [engineering](docs/engineering/) | Navigation, architecture, invariants, frontend and verification |
+| [management](docs/management/) · [tools](docs/management/execution/) | Canonical planning records, local contracts, coordination and checks |
+| [modules](docs/modules/) · [status](docs/status/) · [execution](docs/execution/) | Module boundaries, implementation classes and generated views |
+| [station history](docs/pospay/) · [specs](specs/) · [Spec Kit](.specify/) | Original requirements, plans, policy and templates |
+| [agent skills](.agents/skills/) · [Claude skills](.claude/skills/) | UI SDK, Spec Kit and provider helpers subject to current routing |
+| [app](src/app/) · [API](src/app/api/) · [components](src/components/) | Screens, handlers and shared UI |
+| [lib](src/lib/) · [database](src/lib/db/) · [Drizzle](drizzle/) | Domain services, schema, migrations, snapshots and journal |
+| [messages](messages/) · [E2E](e2e/) · [stress](stress-tests/) | Translations, user journeys and controlled load checks |
+| [scripts](scripts/) · [CI](.github/workflows/) | Tooling and build checks |
+
+## Production deployment
+
+[Production prerequisites](docs/engineering/REFERENCE.md#production-deployment) and explicit G8 approval apply before any production effect.
 
 ## License
 
-This project is licensed under the [GNU General Public License v3.0](LICENSE). It is a modified version of Retail Smart ERP; upstream copyright notices are retained as the licence requires.
+This project is licensed under the [GNU General Public License v3.0](LICENSE). It is a modified version of Retail Smart ERP. Upstream copyright notices are retained as the licence requires.

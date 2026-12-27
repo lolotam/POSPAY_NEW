@@ -178,7 +178,8 @@ async function readFailureProbe() {
 
 async function snapshotOrder(orderId: string) {
   const order = await pg.query<OrderDbRow>(
-    `SELECT updated_at, status, sale_id, subtotal, discount_amount, tax_amount, total, xmin::text AS xmin
+    `SELECT updated_at AT TIME ZONE 'UTC' AS updated_at,
+            status, sale_id, subtotal, discount_amount, tax_amount, total, xmin::text AS xmin
      FROM restaurant_orders
      WHERE tenant_id = $1 AND id = $2`,
     [f.a.tenantId, orderId],

@@ -1,5 +1,5 @@
 # POS register on phones (spec)
-
+> Scoped source for [POS](../../modules/register/README.md). Preserve clauses and exceptions. Dates, old status, draft numbers and suggested commands are local to this record. See [current evidence](../../management/PROJECT-STATUS.json).
 Written by gpt-6.2-astra (read-only) for the phone POS slice after P2.3. Owner scope: layout only,
 no money logic, nothing changes from 768px up, built from ui-sdk parts.
 
