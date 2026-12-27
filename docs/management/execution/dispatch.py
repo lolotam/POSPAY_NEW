@@ -52,8 +52,12 @@ class Lease:
         self.started = False
 
     def count_active(self):
-        with Control(self.path) as ctl:
-            return max(0, ctl.snapshot()["active_leases"] - 1)
+        try:
+            with Control(self.path) as ctl:
+                return ctl.count_other_active_leases(self.bearer, self.key,
+                                                     self.epoch)
+        except Refused as failure:
+            raise AdmissionError("lease count refused: " + failure.args[0]) from failure
 
     def claim(self, key, ttl_seconds):
         if key != hashlib.sha256(self.key.encode()).hexdigest() or self.started or not self.renew(None, ttl_seconds):
@@ -66,10 +70,9 @@ class Lease:
             if token and (token.key != hashlib.sha256(self.key.encode()).hexdigest() or token.value != str(self.epoch)):
                 return False
             with Control(self.path) as ctl:
-                state = ctl.snapshot()
-                if state["paused"] or state["active_leases"] > self.limit:
-                    return False
-                ctl.heartbeat(self.bearer, self.key, self.epoch)
+                # Pause, capacity and the renewal are one transaction: a lease
+                # can neither outlive a pause nor squeeze past the concurrency cap.
+                ctl.heartbeat(self.bearer, self.key, self.epoch, capacity=self.limit)
                 self.expires = ctl._now() + ttl_seconds
                 return True
         except Exception:
@@ -110,7 +113,6 @@ def dispatch(*, db, bearer, unit, root, branch, sha, catalog, paths, pin, argv,
         role = actor["role"]
         prefix = "coord" if role == "PM" else "dev" if role.startswith("D") else "qa"
         require(branch.startswith(prefix + "/" + role.lower() + "/"), "wrong branch owner")
-        require(ctl.snapshot()["catalog_digest"] == catalog, "unapproved catalog")
         require(unit in data["units"] and data["units"][unit]["status"] != "BLOCKED",
                 "unknown or blocked baseline unit")
         require(unit in {x["id"] for x in ctl.next_eligible(bearer=bearer, paths=[*paths,"role-reservation/"+role.lower()])["eligible"]},
@@ -123,7 +125,7 @@ def dispatch(*, db, bearer, unit, root, branch, sha, catalog, paths, pin, argv,
                        approval=approval, budget=budget, stdin_data=packet, purpose=unit)
         lock = "role-reservation/" + role.lower()
         claim = ctl.claim(bearer, unit, paths=[*paths,lock], ttl=int(budget.lease_ttl_seconds),
-                          capacity=budget.max_global_concurrent_runs)
+                          capacity=budget.max_global_concurrent_runs, catalog=catalog)
         epoch = claim["epoch"]
         result = None
         lost = False
@@ -136,8 +138,9 @@ def dispatch(*, db, bearer, unit, root, branch, sha, catalog, paths, pin, argv,
                                          Path(evidence), reservation_store=lease, catalog_digest=catalog,
                                          git_executable=str(git))
             result = machine.run(spec)
+            # Only a run that confirmed the pinned HEAD may record the SHA.
             ctl.checkpoint(bearer, unit, epoch, {"result": result.status.value, "run": result.run_id},
-                           sha=sha)
+                           sha=sha if result.worktree_head == sha else None)
         except Refused:
             if result is None:
                 raise

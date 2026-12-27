@@ -113,11 +113,18 @@ block(unit_id, *, token, evidence) -> dict
     PM only; refuses while an active lease exists.
 pause(on, *, token, reason) -> dict                 operator scope
 set_budget(remaining, *, token) -> dict             operator scope
-status() -> dict                                    console/MCP summary
+status(bearer) -> dict
+    Authenticated role-scoped summary for MCP: units by status plus active
+    and quarantined leases of the bound role, even for PM. Never the broad
+    console snapshot; operator grants stay console-only.
 
 next_eligible(*, bearer, limit=20) -> dict
-claim(bearer, unit_id, *, paths=(), ttl=None, correlation=None) -> dict
-heartbeat(bearer, unit_id, epoch, *, correlation=None) -> dict
+claim(bearer, unit_id, *, paths=(), ttl=None, correlation=None,
+      capacity=None, catalog=None) -> dict
+heartbeat(bearer, unit_id, epoch, *, correlation=None, capacity=None) -> dict
+count_other_active_leases(bearer, unit_id, epoch) -> int
+    Live leases minus only the caller's exact unexpired lease (actor,
+    unit, epoch); stale epochs, foreign holders and expired leases count.
 checkpoint(bearer, unit_id, epoch, payload, *, tokens=0, sha=None,
            correlation=None) -> dict
 submit(bearer, unit_id, epoch, sha, *, pr=None, evidence,
@@ -456,6 +463,9 @@ class Store:
             raise Refused(f"state locked; refusing read: {e}") from e
         try:
             yield self.conn
+        except sqlite3.Error as error:
+            # A faulting read denies safely instead of surfacing driver errors.
+            raise Refused("state read failed: " + type(error).__name__) from error
         finally:
             try:
                 self.conn.execute("ROLLBACK")
@@ -679,6 +689,24 @@ class Control:
                     (g["op_role"], offset)).fetchall()
             return {"role": g["op_role"], "rows": [dict(r) for r in rows]}
         return self._run("client", "role_queue", None, None, fn, mutating=False)
+
+    def status(self, bearer):
+        def fn(cur):
+            g = self._auth(cur, bearer, "read")
+            units = {r["status"]: r["n"] for r in cur.execute(
+                "SELECT status, COUNT(*) AS n FROM units WHERE role=?"
+                " GROUP BY status", (g["op_role"],))}
+            active = cur.execute(
+                "SELECT COUNT(*) AS n FROM leases JOIN units"
+                " ON units.id=leases.unit_id WHERE units.role=? AND"
+                " leases.released_at IS NULL", (g["op_role"],)).fetchone()["n"]
+            quarantined = cur.execute(
+                "SELECT COUNT(*) AS n FROM leases JOIN units"
+                " ON units.id=leases.unit_id WHERE units.role=? AND"
+                " leases.quarantined=1", (g["op_role"],)).fetchone()["n"]
+            return {"role": g["op_role"], "units": units,
+                    "active_leases": active, "quarantined_leases": quarantined}
+        return self._run("client", "status", None, None, fn, mutating=False)
 
     # ---- lifecycle ------------------------------------------------------
     def bootstrap(self):
@@ -1053,11 +1081,15 @@ class Control:
         return self._run("client", "next_eligible", None, None, fn,
                          mutating=False)
 
-    def claim(self, bearer, unit_id, *, paths=(), ttl=None, correlation=None, capacity=None):
+    def claim(self, bearer, unit_id, *, paths=(), ttl=None, correlation=None,
+              capacity=None, catalog=None):
         def fn(cur):
             g = self._auth(cur, bearer, "write")
             now = self._now()
             u = self._unit(cur, unit_id)
+            if catalog is not None:
+                require(self._meta(cur, "catalog_digest") == catalog,
+                        "unapproved catalog")
             ok, why = self._eligible(cur, u, g, now, declared=paths)
             require(ok, why)
             if capacity is not None:
@@ -1103,9 +1135,28 @@ class Control:
         require(now < lease["expires_at"], "lease expired")
         return g, lease, now
 
-    def heartbeat(self, bearer, unit_id, epoch, *, correlation=None):
+    def _active_others(self, cur, operator_id, unit_id, epoch, now):
+        # Capacity counts every live lease; only the exact owned unexpired
+        # lease (actor, unit, epoch) is excluded, so stale epochs, foreign
+        # holders and expired leases all count.
+        total = cur.execute("SELECT COUNT(*) AS n FROM leases"
+                            " WHERE released_at IS NULL").fetchone()["n"]
+        own = cur.execute("SELECT 1 FROM leases WHERE unit_id=? AND"
+                          " operator_id=? AND epoch=? AND released_at IS NULL"
+                          " AND expires_at > ?",
+                          (unit_id, operator_id, int(epoch), now)).fetchone()
+        return total - (1 if own else 0)
+
+    def heartbeat(self, bearer, unit_id, epoch, *, correlation=None,
+                  capacity=None):
         def fn(cur):
             g, lease, now = self._lease(cur, unit_id, bearer, epoch)
+            if capacity is not None:
+                require(type(capacity) is int and 1 <= capacity <= 8, "invalid capacity")
+                require(self._meta(cur, "paused") != "1", "paused by operator")
+                require(self._active_others(cur, g["operator_id"], unit_id,
+                                            epoch, now) < capacity,
+                        "capacity reached")
             cur.execute("UPDATE leases SET expires_at=? WHERE unit_id=?",
                         (now + lease["ttl"], unit_id))
             self._audit(cur, g["operator_id"], "heartbeat", unit_id, epoch,
@@ -1113,6 +1164,14 @@ class Control:
                         {"until": now + lease["ttl"]})
             return {"unit": unit_id, "until": now + lease["ttl"]}
         return self._run("worker", "heartbeat", unit_id, correlation, fn)
+
+    def count_other_active_leases(self, bearer, unit_id, epoch):
+        def fn(cur):
+            g = self._auth(cur, bearer, "write")
+            return self._active_others(cur, g["operator_id"], unit_id, epoch,
+                                       self._now())
+        return self._run("worker", "count_other_active_leases", None, None, fn,
+                         mutating=False)
 
     def checkpoint(self, bearer, unit_id, epoch, payload, *, tokens=0, sha=None,
                    correlation=None):

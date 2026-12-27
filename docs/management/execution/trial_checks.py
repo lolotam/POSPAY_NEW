@@ -202,10 +202,14 @@ def scenario(case):
 
 
     if case == 'mcpsmoke':
-        def talk(tok):
+        def rpc(i, method, **params):
+            return {'jsonrpc': '2.0', 'id': i, 'method': method, 'params': params}
+
+        def talk(tok, calls=None):
          env=dict(os.environ,POSPAY_CONTROL_BEARER=tok)
-         def rpc(i,method,**params):return {'jsonrpc':'2.0','id':i,'method':method,'params':params}
          msgs=[rpc(0,'tools/list'),rpc(1,'initialize',protocolVersion="BAD"),rpc(2,'initialize',protocolVersion="2025-06-18"),{'jsonrpc':'2.0','method':'notifications/initialized'},rpc(3,'tools/list'),rpc(4,'tools/call',name='next_eligible',arguments={}),rpc(5,'tools/call',name='claim',arguments={'id':key,'role':'PM'}),rpc(6,'tools/call',name='claim',arguments={'id':key}),rpc(7,'tools/call',name='heartbeat',arguments={'id':key,'epoch':2}),rpc(8,'tools/call',name='close',arguments={'id':key,'evidence':'test'})]
+         if calls is not None:
+             msgs = msgs[:5] + calls
          proc=subprocess.run([sys.executable,'-B','-X','utf8',str(toolsdir/'control_mcp.py'),'--db',str(state)],input=('\n'.join(json.dumps(x)for x in msgs)+'\n').encode(),capture_output=True,env=env,timeout=15)
          assert tok.encode() not in proc.stdout+proc.stderr
          if proc.returncode==2:return None
@@ -217,9 +221,79 @@ def scenario(case):
         rx=talk(user)
         print('discovery',[(a['id'],'result'in a)for a in rx],len(rx[3]['result']['tools']))
         assert all('error'in rx[i]for i in (0,1,5,8)) and all('result'in rx[i]for i in (2,3,4,6,7))
+        # The previous MCP claim is still active. A second T2 unit keeps its
+        # quarantined writer fence after release.
+        from collections import Counter
+
+        key2 = 'X-ATT-011-T003'
+        c.admit(key2, token=pmkey, evidence='isolated MCP status fixture')
+        lease = c.claim(other, key2)
+        c.release(other, key2, lease['epoch'], evidence='isolated release')
+        c.enqueue(user, 'fixture', key, {'data': 'sample'})
+        console = c.snapshot()
+        assert console['active_leases'] == console['quarantined_leases'] == 1
+        assert sum(console['units'].values()) == 2175
+        assert sum(console['outbox'].values()) == 1
+        assert sum(console['operators'].values()) == 4
+        assert console['budget_remaining'] == 5000 and console['journal_end'] == '0192'
+        assert console['catalog_digest'] and console['restore_bootstrap'] is False
+
+        unit_counts = {'T2': Counter(), 'T3': Counter()}
+        with c.store.read() as cur:
+            for row in cur.execute('SELECT role, status FROM units'):
+                if row['role'] in unit_counts:
+                    unit_counts[row['role']][row['status']] += 1
+        assert all(unit_counts.values()) and unit_counts['T2'] != unit_counts['T3']
+
+        worker_read = c.mint('worker2', 'read', token=pmkey)['bearer']
+        tester_read = c.mint('tester', 'read', token=pmkey)['bearer']
+        status_calls = [
+            rpc(4, 'tools/call', name='status', arguments={}),
+            rpc(5, 'tools/call', name='status', arguments={'role': 'PM'}),
+        ]
+        mismatches = []
+        for bearer, scope, role, count in (
+            (user, 'write', 'T2', 1),
+            (worker_read, 'read', 'T2', 1),
+            (tester_read, 'read', 'T3', 0),
+        ):
+            replies = {reply['id']: reply for reply in talk(bearer, status_calls)}
+            assert 'error' in replies[5] and 'result' not in replies[5]
+            payload = json.loads(replies[4]['result']['content'][0]['text'])
+            expected = dict(role=role, units=dict(unit_counts[role]),
+                            active_leases=count, quarantined_leases=count)
+            if payload != expected:
+                mismatches.append(
+                    f"{role} {scope}: expected {expected}, got keys "
+                    f"{sorted(payload)} and scoped values "
+                    f"{ {field: payload.get(field) for field in expected} }"
+                )
+
         c.revoke('worker','temporary fixture ended',token=pmkey)
         assert talk(user) is None
         print('MCP OK: read, write, operator separation, revocation, version, initialization, discovery, claim, heartbeat and role spoof denial')
+        assert not mismatches, '\n'.join(mismatches)
+        print('MCP status: exact role-scoped counts and forged role denied')
+
+    if case == 'leasecount':
+        from dispatch import Lease
+
+        key2 = 'X-ATT-011-T003'
+        c.admit(key2, token=pmkey, evidence='isolated capacity fixture')
+        own_epoch = c.claim(user, key)['epoch']
+        c.claim(other, key2)
+        own = Lease(state, user, key, own_epoch, 8)
+        stale = Lease(state, user, key, own_epoch + 1, 8)
+        foreign = Lease(state, other, key, own_epoch, 8)
+        assert c.snapshot()['active_leases'] == 2
+        observed = [own.count_active(), stale.count_active(), foreign.count_active()]
+        c.release(user, key, own_epoch, evidence='isolated release')
+        assert c.snapshot()['active_leases'] == 1
+        observed.append(own.count_active())
+        assert observed == [1, 2, 2, 1], (
+            f'active lease counts for own, stale, foreign, released: {observed}'
+        )
+        print('Dispatch counts every active lease except its own live lease')
 
 
     if case in ('dispatchtest','timeouttest'):
@@ -253,7 +327,7 @@ def scenario(case):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions required")
-    for name in ["catalog","fence","cycle","restoretest","mcpsmoke"]:
+    for name in ["catalog","fence","cycle","restoretest","mcpsmoke","leasecount"]:
         scenario(name)
     if "--runner-check" in sys.argv:
         scenario("dispatchtest")

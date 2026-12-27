@@ -26,7 +26,8 @@ N = {"type": "integer"}
 B = {"type": "boolean"}
 O = {"type": "object"}
 CATALOG = (
-    ("status", "Plane summary: units, leases, budget, catalog, holds", "read",
+    ("status", "Role-scoped summary for the authenticated role: units by"
+     " status plus active and quarantined leases of the bound role", "read",
      schema({})),
     ("assigned_tasks", "Paged status of the bound role queue", "read",
      schema({"offset": N})),
@@ -94,7 +95,7 @@ class Server:
             raise Refused("unknown tool")
         c.authenticate(self.bearer, scope)  # fail closed before any work
         if name == "status":
-            return c.snapshot()
+            return c.status(self.bearer)
         if name == "assigned_tasks":
             return c.role_queue(self.bearer, int(a.get("offset", 0)))
         if name == "task_context":
