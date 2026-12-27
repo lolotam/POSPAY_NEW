@@ -4,7 +4,7 @@
 
 [Module](../../../modules/delivery/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/restaurant-orders/delivery-quote/route.ts](../../../../src/a
 
 Data · restaurant_delivery_areas, restaurant_delivery_calendar_exceptions, restaurant_delivery_policies, restaurant_orders · history 0177_sales_delivery_fee_charged, 0187_restaurant_delivery_zones_hours, 0042_restaurant_delivery, 0179_restaurant_delivery_split. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · POS shell, Kitchen. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · POS shell, Kitchen. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

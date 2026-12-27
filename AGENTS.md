@@ -2,14 +2,8 @@
 
 Read the [binding delivery policy](docs/delivery-pipeline.md) in full before work. The [constitution](.specify/memory/constitution.md) governs engineering. G4/G8 supersede only their specified older routing, review and merge clauses. Keep [station safeguards](docs/pospay/PIPELINE.md#current-authority-g4--g8--2026-12-25). On transfer read the [handoff](docs/pospay/handoff/README.md) and assigned brief. Check applicable client, owner and nested instructions. Escalate any conflict before acting.
 
-## Route every request
-
-1. Check repository root, current worktree, branch, HEAD, dirty ownership and approved baseline against `git ls-remote pospay refs/heads/master`. Report unknown or stale context. Never auto-pull. [Setup and reload](README.md#getting-started).
-2. Read [request routing](agents/shared/REQUEST-ROUTING.md). Interpret the user's outcome, distinguish questions from changes, preserve identifiers and negation. Run `python -B -X utf8 docs/management/execution/request_context.py "sanitized request"` locally where available. Confirm [module](docs/MODULES.md), package and exact unit via [the registry](docs/management/PROJECT-STATUS.json). Never treat a suggestion as permission.
-3. For execution explicitly open [Agent 1](agents/agent-1/AGENTS.md) or [Agent 2](agents/agent-2/AGENTS.md) and one [functional role](docs/management/TEAM.md). Keep PM investigations, cross-portfolio decisions and independent QA separate. Answer support from focused sources without dispatch. Check [project](docs/PROJECT.md) and [execution](docs/execution/START-HERE.md).
-4. Resolve one [contract](docs/management/execution/contract.py), original clauses, amendments and acceptance. Load only relevant code, tests, [skills and workflow](agents/shared/WORKFLOW.md) and [engineering references](docs/engineering/REFERENCE.md). Every new station requires full Spec Kit including analysis. Preserve tenant and branch filters even under RLS, permissions, exact money, lock order, idempotency and migration holds.
-5. Inspect current status, dependencies, [issues](docs/ISSUES.md) and [reservations](docs/management/COORDINATION.md). Require actual PM admission, authenticated role, approved branch and worktree, current lease and exclusive resources before task edits. No grants from this checkout. Stop for ambiguity, conflicts, decisions, holds or missing authority.
-6. Use bounded authorized T3 delegation per [model routing](agents/shared/MODEL-ROUTING.md), [quality gates](agents/shared/QUALITY-GATES.md) and [recovery](agents/shared/RECOVERY.md). Preserve independent tests, reviews and round counts. Record evidence, failures and omissions per [delivery](docs/management/DELIVERY.md). Implementers never commit. Lead commits, PM numbers migrations and merges. Push only to `pospay`, never `origin`. Target master only. Main is read-only. No live Issues or production actions. Stop for G8 including deployment-triggering merges.
+## Interactive work
+Use the [canonical T3 workflow](agents/shared/WORKFLOW.md) for each request. Follow [bilingual routing](agents/shared/REQUEST-ROUTING.md), then open the assigned portfolio and functional role. The lead can assign approved work directly. Preserve applicable [quality gates](agents/shared/QUALITY-GATES.md), review independence and G4/G8.
 
 ## لغة الرد — تعليمات المالك، 2026-12-01
 

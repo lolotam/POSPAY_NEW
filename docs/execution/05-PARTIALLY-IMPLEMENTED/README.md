@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-استكمال الجزئي · D1, D2, PM, T3, T4 · 791 routing records · 263 direct or inherited holds · 0 admitted.
+استكمال الجزئي · D1, D2, PM, T3, T4 · 791 routing records · 263 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Compare source with missing behavior before any edit. Preserve working paths. PLAT retains D2/T4 and B. Author failing case separately.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

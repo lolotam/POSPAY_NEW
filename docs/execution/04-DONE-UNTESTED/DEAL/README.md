@@ -4,7 +4,7 @@
 
 [Module](../../../modules/dealership/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone X · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone X · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/dealers/route.ts](../../../../src/app/api/dealers/route.ts) 
 
 Data · dealer_allocations, dealer_payments, dealers, dealership_inspections, financing_options, test_drives, trade_in_vehicles, vehicle_documents, vehicle_expenses, vehicle_imports, vehicle_inspections, vehicle_inventory, vehicle_makes, vehicle_models, vehicle_ownership_history, vehicle_sale_details, vehicle_type_diagram_views, vehicle_types, vehicle_warranties · history 0084_add_dealership_business_type, 0085_dealership_tables, 0090_dealership_enhancements, 0133_vehicle_imports_cif_value_local, 0163_seed_vehicle_makes_models. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Customer exposure. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Customer exposure. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

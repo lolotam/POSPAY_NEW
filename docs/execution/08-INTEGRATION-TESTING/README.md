@@ -2,13 +2,13 @@
 
 [Start](../START-HERE.md) · [Timeline](../PROJECT-TIMELINE.html) · [Unit records](../execution-index.json) · [Evidence rules](../evidence/README.md)
 
-اختبارات التكامل · PM, T1, T2, T3, T4 · 219 routing records · 125 direct or inherited holds · 0 admitted.
+اختبارات التكامل · PM, T1, T2, T3, T4 · 219 routing records · 125 direct or inherited holds · planning snapshot.
 
 ## Entry and order
 
 Freeze a combined revision after relevant package handoffs. Reconcile replay, failure, money, stock and permissions across writers.
 
-Topological order only. Check live prerequisites and path leases before admission. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
+Topological order only. Check dependencies and file ownership with the lead. Parallel read-only case design is possible in separate scopes. Serialize ledger, money, sales, shared order writers and the migration chain. Cross-phase dependencies take precedence over numbering.
 
 ## Scope
 

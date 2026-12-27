@@ -4,7 +4,7 @@
 
 [Module](../../../modules/accounts/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/account/route.ts](../../../../src/app/api/account/route.ts) 
 
 Data · account_notifications, account_sessions, account_subscription_credits, account_tenants, accounts · history 0045_accounting_module, 0046_accounting_phase4_6, 0056_wip_account_tracking, 0063_account_avatar, 0065_account_last_active, 0075_account_sessions, 0093_accounting_rls_coverage, 0105_cash_over_short_account, 0112_pos_profile_payment_account, 0132_account_trial_used_at, 0136_accounts_date_format_default, 0155_accounts_language_default_ar, 0156_accounts_phone_optional. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Identity. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Identity. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · src/app/api/account/companies/__tests__/eligibility.pglite.test.ts ('passed', {'passed': 22}) · src/lib/billing/__tests__/company-eligibility.test.ts ('passed', {'passed': 40})
 

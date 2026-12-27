@@ -4,7 +4,7 @@
 
 [Module](../../../modules/commissions/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/commissions/route.ts](../../../../src/app/api/commissions/ro
 
 Data · commission_payouts, commission_plan_versions, commission_plans, commission_rates, commission_service_overrides, commissions, sale_item_performers, salon_commission_activations, salon_commission_entries, salon_commission_periods · history 0158_salon_automatic_commission, 0160_salon_commission_statements, 0052_commission_payout_salary_slip_fk, 0153_salon_commission_plans. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Finance. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Finance. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

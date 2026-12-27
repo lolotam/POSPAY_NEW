@@ -4,7 +4,7 @@
 
 [Module](../../../modules/credit/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -37,7 +37,7 @@ API · [src/app/api/customers/(id)/credit/route.ts](../../../../src/app/api/cust
 
 Data · customer_credit_transactions, customer_order_operations, customer_policy_events, customer_source_reviews, customer_tag_links, customer_tags, customers, pos_offline_credit_allocations, pos_offline_credit_decisions, pos_offline_grants · history 0172_offline_pos_credit, 0173_offline_pos_credit_decisions, 0188_customer_credit_tags_block. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Sales commit, DDL and journal, Customer exposure, Offline commit. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Sales commit, DDL and journal, Customer exposure, Offline commit. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 

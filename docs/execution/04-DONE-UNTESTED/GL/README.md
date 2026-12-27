@@ -4,7 +4,7 @@
 
 [Module](../../../modules/accounting/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/accounting/journal-entries/route.ts](../../../../src/app/api
 
 Data · accounting_settings, bank_accounts, bank_transactions, budget_items, budgets, chart_of_accounts, cost_centers, dunning_types, dunnings, fiscal_years, gl_entries, journal_entries, journal_entry_items, period_closing_vouchers, recurring_journal_templates, tax_template_items, tax_templates · history 0189_lock_tenant_usage_for_gl, 0045_accounting_module, 0046_accounting_phase4_6, 0093_accounting_rls_coverage. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Sales commit, Finance. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Sales commit, Finance. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

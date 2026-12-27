@@ -21,43 +21,26 @@ The [registry](docs/management/PROJECT-STATUS.json) owns the inventory. The [exe
 
 [Station 036](specs/036-owner-company-branches/spec.md) is separate, held intake. The [source catalog](docs/management/SOURCES.md) preserves original contracts. Open [the timeline](docs/execution/PROJECT-TIMELINE.html) from a local checkout in a browser with its sibling files intact. GitHub may show source. Navigate by [phase and role](docs/execution/START-HERE.md#phases). The standalone snapshot and personal browser checklist never assign work.
 
-**Readiness.** No READY units or authenticated grants in the snapshot. 2,157 contracts need evidence and 18 await independent validation. Full regression timed out. Final independent approvals and green CI are unproven for the published product. Confirm live identity, MCP authorization, reservation controls, worktree freshness and [pilot prerequisites](docs/management/DELIVERY.md) before work. CAT-DELIVER still depends on BR-ACCEPT. Review [evidence](docs/execution/evidence/README.md) and open release gates independently.
+**Readiness.** The table is a planning snapshot. Check the [dashboard](docs/execution/START-HERE.md) for scoped results. Outstanding full regression and release holds remain open. The CAT-DELIVER pilot is separate from routine work.
 
 ## Getting started
-
-Use an authorized location. Clone the independent branch explicitly. The default GitHub branch is a separate development line.
-
+Follow the [interactive T3 workflow](agents/shared/WORKFLOW.md) in the current checkout. Check ownership before changing anything.
 ```sh
-git clone --origin pospay --branch master https://github.com/lolotam/POSPAY_NEW.git
-cd POSPAY_NEW
+git status --short --branch
 git remote get-url --push pospay
-git status --short --branch
-git worktree list
-git fetch --no-tags pospay refs/heads/master
-git rev-parse HEAD FETCH_HEAD
-git log --oneline --left-right HEAD...FETCH_HEAD
+git ls-remote pospay refs/heads/master
 ```
 
-For an existing checkout verify the target URL first. Stop on a missing or wrong remote, unexpected changes, ownership conflicts or base drift. Fetch updates remote information only. Preserve leases and local edits. After authorized integration reload instructions, re-resolve the contract and repeat affected checks. Never use reset or an automatic pull to resume work.
+### Local setup only when missing
 
-Only after PM admission, substitute the actual approved unit, unused sibling path and pinned SHA in this D1 example. Check [branch rules](docs/management/DELIVERY.md) for other roles.
-
-```sh
-git worktree add --no-track -b dev/d1/UNIT ../d1-UNIT APPROVED_SHA
-cd ../d1-UNIT
-git status --short --branch
-```
-
-### Disposable development setup
-
-1. Use Node.js 24 per [.nvmrc](.nvmrc) and run `npm ci` with [the lockfile](package-lock.json). Review [package scripts](package.json), including postinstall patches. Use Python 3.12 for planning tools and the [verification prerequisites](docs/management/AUTOMATION.md) for jsonschema.
+1. Use Node.js 24 per [.nvmrc](.nvmrc) and reuse compatible dependencies. For initial installation run `npm ci` with [the lockfile](package-lock.json). Review [package scripts](package.json), including postinstall patches. Use Python 3.12 for planning tools and the [verification prerequisites](docs/management/AUTOMATION.md) for jsonschema.
 2. Prepare an untracked local `.env` from [.env.example](.env.example). Use fresh local auth secrets and local URLs. Check shell overrides too. Keep real provider credentials and customer data out of development. Confirm `DATABASE_URL`, `DATABASE_PRIVILEGED_URL` and `DATABASE_URL_ADMIN` all point only to the intended throwaway instance when set. [Drizzle](drizzle.config.ts) prefers admin, then privileged, then ordinary URL.
-3. Use separate empty local databases for development and tests. On an isolated PostgreSQL 18.7 instance prepare `CREATE ROLE app_user NOLOGIN;` if absent, then run `npm run db:migrate` against the confirmed local target. See [database safety](docs/engineering/REFERENCE.md#database-safety) for optional disposable fixtures. Never point startup or migration commands at a shared or production database.
+3. Reuse verified separate local databases for development and tests. For first setup on an isolated PostgreSQL 18.7 instance prepare `CREATE ROLE app_user NOLOGIN;` if absent, then run `npm run db:migrate` against the confirmed local target. See [database safety](docs/engineering/REFERENCE.md#database-safety) for optional disposable fixtures. Never point startup or migration commands at a shared or production database.
 4. In the authorized development checkout run `npm run dev` for Next.js and WebSockets. Default local URL is `http://localhost:3000`. Check [test environments](docs/engineering/TESTING.md) before running `npx jest --ci`, a focused `npx jest path/to/file.test.ts` or `npm run test:e2e:smoke` with the required E2E settings. In-process PGlite does not establish real PostgreSQL concurrency. For mandatory project checks see [quality gates](agents/shared/QUALITY-GATES.md).
 
 ## Daily prompt
 
-> Read AGENTS.md in this checkout. Verify the branch and baseline, understand my request, resolve the module, package and task, then select Agent 1, Agent 2, PM or read-only support. Load the relevant rules and skills, follow T3 policy, check dependencies, grants and reservations, act only within authorization, and report evidence and blockers. My request is …
+> Read AGENTS.md, follow the interactive workflow, resolve my request and verify the result. My request is …
 
 In T3 Code open the intended worktree, verify the selected provider's actual instructions, then ask normally. If discovery is unclear, use the prompt above. [Codex](CODEX.md) normally discovers AGENTS.md by directory. [Claude Code](CLAUDE.md) uses an import. [AGENT.md](AGENT.md) is a compatibility pointer. In other approved clients explicitly open the root and [routing guide](agents/shared/REQUEST-ROUTING.md). Restart or reload after updates, a provider change or a new checkout. No adapter starts a worker.
 
@@ -81,11 +64,11 @@ To restrict a session append **“Agent 1 only. Load agents/agent-1/AGENTS.md an
 | Explain tenant isolation / اشرح عزل الشركات | Read SEC and applicable invariants |
 | Update README / حدّث التوثيق | Lead documentation workflow |
 | Project status / وصلنا لفين؟ | Read registry and evidence |
-| Resume interrupted work / كمّل من آخر نقطة | Fence and reconcile first |
+| Resume interrupted work / كمّل من آخر نقطة | [Check prior work and ownership](agents/shared/RECOVERY.md) |
 | Pull master / حدّث الماستر | Compare revisions before authorized sync |
 | Reconcile STOCK and FIFO / راجع المخزون مع FIFO | PM splits shared writers |
 
-Both portfolios follow [the workflow](agents/shared/WORKFLOW.md). Resolve exact context, check blockers and reservations, select an eligible [model](agents/shared/MODEL-ROUTING.md), then use bounded T3 delegation. Document developer checks, independent tests, manual browser journeys, DevTools, bundle and performance evidence. Preserve reviews, CI, PM integration into master, [recovery](agents/shared/RECOVERY.md) and [delivery evidence](docs/management/DELIVERY.md). [G4 and G8](docs/delivery-pipeline.md) govern release and production.
+See [quality gates](agents/shared/QUALITY-GATES.md), [delivery evidence](docs/management/DELIVERY.md) and [G4 and G8](docs/delivery-pipeline.md).
 
 ## Repository map
 

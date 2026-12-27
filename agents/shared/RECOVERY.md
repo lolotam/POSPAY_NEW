@@ -1,4 +1,11 @@
-# Continuation and fencing
+# Resume interactive work
+
+Follow the [workflow](WORKFLOW.md). Check the task, last result, diff, actual branch and current writers. Preserve unpublished work. Confirm the previous writer has stopped before takeover. Reconcile uncertain side effects before retries. Record remaining checks and any invalidated evidence after a head change. Continue unaffected tasks. On conflicting ownership stop only the affected change and ask PM to coordinate.
+
+## Optional autonomous mode only
+
+The following procedures apply only to an opted-in automated run. Keep existing live protections until reconciliation.
+
 
 Keep the following envelope privately in the authorized coordinator checkpoint payload with the full candidate sha. Use opaque audit references for protected material. Never include a bearer, provider key, credential, raw headers or customer data. A fencing token here means the lease epoch, never a secret.
 

@@ -1,5 +1,7 @@
 # Management tools and supervised trials
 
+**Optional autonomous mode only · 2026-12-27.** For ordinary T3 work use the [interactive workflow](../../agents/shared/WORKFLOW.md). All service prerequisites, isolation requirements, pilots and historical trial restrictions below apply only to the optional automation path. Never weaken its protections when it is used.
+
 [Candidate receipts and limits](../execution/evidence/README.md) · Read-only GitHub permission verification only. No public sample, external sync, live team enrolment or AI runner activation.
 
 [Team](TEAM.md) · [Delivery](DELIVERY.md) · [Execution fields](execution/unit.schema.json) · [Board](execution/board.json) · [Derived proposal](TASK-IMPORT-MANIFEST.json)

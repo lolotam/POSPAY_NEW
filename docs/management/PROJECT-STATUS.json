@@ -106199,8 +106199,12 @@
    "evidence": [
     "src/components/attendance/presentation.ts:4"
    ],
-   "testEvidence": [],
-   "taskLeads": [],
+   "testEvidence": [
+    "src/components/attendance/__tests__/presentation.test.ts:3-5"
+   ],
+   "taskLeads": [
+    "013:T012a"
+   ],
    "overlap": [],
    "flags": [
     "unknown"
@@ -106234,7 +106238,9 @@
      ]
     ]
    },
-   "linkedStates": {},
+   "linkedStates": {
+    "I": 1
+   },
    "futureRoles": [],
    "id": "013:FR-046",
    "module": "leave",
@@ -106250,8 +106256,8 @@
    },
    "verificationState": [
     "final acceptance pending",
-    "no mapped suite for this row",
-    "execution unknown"
+    "test lead for T012a class tokens only",
+    "independent execution and measured layout unverified"
    ],
    "relatedAcceptance": [],
    "relatedModules": []
@@ -317331,6 +317337,7 @@
    "acceptanceIds": [],
    "requirementIds": [
     "013:FR-045",
+    "013:FR-046",
     "013:SC-010"
    ]
   },
@@ -477277,7 +477284,7 @@
   "executionUnits": 2175,
   "additionalRequirements": 9,
   "noDirectTestOwner": 51,
-  "testDefinitions": 14486
+  "testDefinitions": 14487
  },
  "managementSources": [
   "[T3-PosPay-New-Manager](private-session-reference)",
@@ -548316,17 +548323,23 @@
    ],
    "signals": [],
    "cases": [
-    3
+    7,
+    11
    ],
    "assertions": [
-    4
+    8,
+    16
    ],
    "skipOrTodo": [],
    "execution": "unknown on pin",
    "staticLeads": [
     {
-     "line": 3,
-     "text": "44px pointer target %s"
+     "line": 7,
+     "text": "%s has both 44px pointer target classes"
+    },
+    {
+     "line": 11,
+     "text": "%s has no overriding minimum-size classes"
     }
    ],
    "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
@@ -607377,6 +607390,16 @@
    "revision": "P04.2",
    "sourceRevision": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
    "operation": "SYNC-03 selective upstream intake plus TEST-003 test correction. No approvals, owners or implementation state promoted."
+  },
+  {
+   "revision": "P04.2",
+   "sourceRevision": "9c53972dc409988f5f174588d9b1f1caeadc4518",
+   "operation": "Pilot intake scope correction for QR-COVER and X-LEAVE-013-T012a. Design and verification inputs are exclusive read-only scope, not write grants. Preserve package locks, applied 0192, all holds, dependencies and historical evidence. No activation."
+  },
+  {
+   "revision": "P04.2",
+   "sourceRevision": "9c53972dc409988f5f174588d9b1f1caeadc4518",
+   "operation": "2026-12-27 owner decision. Ordinary direct T3 assignments, two bounded checkpoints QR-COVER and X-LEAVE-013-T012a. Sole write paths are test design and regression test respectively. Planning status, original obligations, migration protections and release gates preserved."
   }
  ],
  "releaseScope": {
@@ -871811,7 +871834,7 @@
     ],
     "requirementsRef": "packages/LEAVE/requirements",
     "acceptanceRef": "packages/LEAVE/criteria",
-    "acceptance": "Exercise retroactive cancellation, roster and payroll locks",
+    "acceptance": "013:T012a only. For each touchTarget, button and primary export, assert both min-h-[44px] and min-w-[44px] as complete whitespace-delimited tokens. Detect each missing token. No physical layout acceptance. Preserve T060 and LEAVE-ACCEPT obligations including retroactive cancellation, roster and payroll locks. Reject conflicting min-height and min-width classes, including variants and important utilities.",
     "context": "docs/modules/leave/README.md",
     "definitionOfDone": "docs/management/DELIVERY.md#completion",
     "dependencies": [],
@@ -871819,7 +871842,9 @@
      "ATT"
     ],
     "sharedBoundaries": [],
-    "reservedFiles": [],
+    "reservedFiles": [
+     "src/components/attendance/__tests__/presentation.test.ts"
+    ],
     "migration": null,
     "blockers": [],
     "releaseGates": [
@@ -871842,12 +871867,13 @@
     "story": "",
     "sourceState": "I",
     "phase": "regression",
-    "steps": "Reproduce the scoped behavior and a negative control. Compare against the original text and file a defect for divergence.",
+    "steps": "Check FR-046 at the shared preset boundary. Verify both minimum dimensions, preserve the token assertions and add coverage against competing utilities in presentation.test.ts only. No product changes. Record environment, tested base, test diff and negative controls.",
     "previousIds": [
      "LEAVE-013-T012"
     ],
     "requirementIds": [
      "013:FR-045",
+     "013:FR-046",
      "013:SC-010"
     ],
     "criterionIds": [],
@@ -918843,14 +918869,14 @@
     "taskType": "test-design",
     "priority": "P1",
     "severity": null,
-    "objective": "Establish missing direct test coverage for QR",
+    "objective": "Independent coverage design for QR. First evidence checkpoint AC-001, AC-003 and AC-068. No implementation or product writes.",
     "originalTaskIds": [],
     "specificationIds": [
      "024"
     ],
     "requirementsRef": "packages/QR/requirements",
     "acceptanceRef": "packages/QR/criteria",
-    "acceptance": "Reserve fresh migration, build revocable table identity, guest menu, admission, review, requote and single handoff",
+    "acceptance": "T4 design only. Deliver source-linked fixtures, expected results, negative controls and gaps for the three menu criteria. Do not close QR-COVER until remaining coverage obligations are mapped. QR product acceptance stays separate under B2, including migration allocation, revocation, review, requote and single handoff.",
     "context": "docs/modules/guest-ordering/README.md",
     "definitionOfDone": "docs/management/DELIVERY.md#completion",
     "dependencies": [],
@@ -918859,12 +918885,10 @@
      "STATION",
      "KDS"
     ],
-    "sharedBoundaries": [
-     "DDL and journal",
-     "Kitchen",
-     "Presentation"
+    "sharedBoundaries": [],
+    "reservedFiles": [
+     "specs/024-qr-menu-table-ordering/qr-cover-menu.md"
     ],
-    "reservedFiles": [],
     "migration": null,
     "blockers": [],
     "releaseGates": [
@@ -918884,10 +918908,22 @@
     "retestHistory": [],
     "version": 0,
     "phase": "design",
-    "steps": "Start from plannedProbe and all source fixtures. Design independent denial, rollback, repeat and success cases before any writer. Record the exact missing suites and map each criterion to a test or manual receipt.",
+    "steps": "Start from plannedProbe and all source fixtures. Design independent denial, rollback, repeat and success cases before any writer. Record the exact missing suites and map each criterion to a test or manual receipt. Initial independent design checkpoint only: specify AC-001, AC-003 and AC-068 for POST /api/public/qr/menu. Do not implement or close linked story tasks. Keep all other coverage, integration, release and rotation race obligations open. Evidence only. Keep DDL and journal, Kitchen and Presentation exclusive for implementation and any later writer. Only write the menu case design. No endpoint calls, executable suites or migrations for this checkpoint.",
     "previousIds": [],
-    "requirementIds": [],
-    "criterionIds": [],
+    "requirementIds": [
+     "024:FR-001",
+     "024:FR-004",
+     "024:FR-005",
+     "024:FR-009",
+     "024:FR-085",
+     "024:FR-087",
+     "024:FR-089"
+    ],
+    "criterionIds": [
+     "024:AC-001",
+     "024:AC-003",
+     "024:AC-068"
+    ],
     "extraSources": [],
     "handoff": "docs/management/TEAM.md",
     "review": "docs/delivery-pipeline.md",
@@ -942479,5 +942515,58 @@
    "T3"
   ]
  },
- "contractResolver": "docs/management/execution/contract.py"
+ "contractResolver": "docs/management/execution/contract.py",
+ "interactiveWork": {
+  "QR-COVER": {
+   "agent": "Agent 1",
+   "status": "REVIEW",
+   "base": "9c53972dc409988f5f174588d9b1f1caeadc4518",
+   "files": [
+    "specs/024-qr-menu-table-ordering/qr-cover-menu.md"
+   ],
+   "result": "T4 designed AC-001, AC-003 and AC-068. Menu endpoint and executable cases remain open.",
+   "next": "Review the case design. Map remaining QR coverage before package closure. Keep B2 open.",
+   "delivery": "Local design only",
+   "model": "zai-coding-plan/glm-5.3-flash",
+   "workspace": "roles/D2",
+   "branch": "dev/d2/baseline",
+   "sessionsUTC": [
+    [
+     "2026-12-27T16:33:24.074Z",
+     "2026-12-27T16:37:03.998Z"
+    ],
+    [
+     "2026-12-27T16:39:48.250Z",
+     "2026-12-27T16:41:17.770Z"
+    ]
+   ],
+   "fileSha256LF": "835bf7eef4616f6d0e17309745585f03c7d691e8b1cbfb6659851ce13caaa2e5"
+  },
+  "X-LEAVE-013-T012a": {
+   "agent": "Agent 2",
+   "status": "REVIEW",
+   "base": "9c53972dc409988f5f174588d9b1f1caeadc4518",
+   "files": [
+    "src/components/attendance/__tests__/presentation.test.ts"
+   ],
+   "result": "T2 verified 48/48 preset measurements at 44 × 44 CSS px. Focused Jest 6/6. Five conflicting-size mutations detected.",
+   "next": "Review the regression guard. T060 screen journeys and B7 remain open.",
+   "delivery": "Local test change only",
+   "model": "gpt-6.2-sol",
+   "workspace": "roles/D1",
+   "branch": "dev/d1/baseline",
+   "evidence": "Edge 159.0.4402.78 offline, Tailwind 4.1.18, legacy and pospay, RTL/LTR, 390/820/1024/1440px. Each of five disposable mutations failed all three new guards while original token assertions passed. No physical device or app screen acceptance.",
+   "sessionsUTC": [
+    [
+     "2026-12-27T16:33:24.868Z",
+     "2026-12-27T16:36:45.032Z"
+    ],
+    [
+     "2026-12-27T16:38:22.497Z",
+     "2026-12-27T16:39:54.384Z"
+    ]
+   ],
+   "fileSha256LF": "3018a56298d9bb3e930f886b4e94d9974a6acdc159382ac9bc370abcbc448911"
+  }
+ }
 }

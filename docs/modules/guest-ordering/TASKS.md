@@ -85,7 +85,7 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | QR-024-T100 | QR | T4 | design | P1 | BACKLOG | None recorded | test-design · Tests · 024:T100, 024:T101, 024:T102, 024:T103 |
 | QR-024-T109 | QR | T4 | design | P1 | BACKLOG | None recorded | test-design · Tests · 024:T109, 024:T110 |
 | QR-024-T115 | QR | T4 | design | P1 | BACKLOG | None recorded | test-design · Tests and evidence · 024:T115 |
-| QR-COVER | QR | T4 | design | P1 | BACKLOG | None recorded | Establish missing direct test coverage for QR |
+| QR-COVER | QR | T4 | design | P1 | BACKLOG | None recorded | Independent coverage design for QR. First evidence checkpoint AC-001, AC-003 and AC-068. No implementation or product writes. |
 | S-QR-024-T050 | QR | T4 | design | P1 | BACKLOG | None recorded | test-design · Phase 5 — US3 Review requests and protect the running bill · 024:T050 |
 | X-QR-024-T006 | QR | T4 | design | P1 | BACKLOG | None recorded | test-design · Tests · 024:T006, 024:T007, 024:T008, 024:T009 |
 | X-QR-024-T010 | QR | T4 | design | P1 | BACKLOG | None recorded | test-design · Tests · 024:T010, 024:T011, 024:T012, 024:T013 |

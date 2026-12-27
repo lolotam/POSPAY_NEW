@@ -4,7 +4,7 @@
 
 [Module](../../../modules/units/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 01 → Regression · T1 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 01 → Regression · T1 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/sales/route.ts](../../../../src/app/api/sales/route.ts) · [
 
 Data · gl_entries, item_serial_numbers, item_units, sale_items, sales, stock_movements, warehouse_stock · history 0183_units_of_measure, 0184_uom_legacy_lines_unguarded. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Sales commit, Stock and holds. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Sales commit, Stock and holds. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/purchasing/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -37,7 +37,7 @@ API · [src/app/api/purchases/route.ts](../../../../src/app/api/purchases/route.
 
 Data · item_cost_history, item_supplier_costs, purchase_items, purchase_order_items, purchase_orders, purchase_payments, purchase_receipt_items, purchase_receipts, purchase_requisition_items, purchase_requisitions, purchases · history 0183_units_of_measure, 0184_uom_legacy_lines_unguarded, 0078_purchase_receipts. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Stock and holds. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Stock and holds. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 

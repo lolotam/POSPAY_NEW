@@ -4,7 +4,7 @@
 
 [Module](../../../modules/payments/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/pos/payment-attempts/route.ts](../../../../src/app/api/pos/p
 
 Data · bank_accounts, bank_transactions, modes_of_payment, payment_allocations, payment_connections, payment_deposits, payment_entries, payment_entry_deductions, payment_entry_references, payment_ledger, payment_requests, payment_schedules, payment_terms, payment_terms_template_items, payment_terms_templates, payments, pos_payment_attempts · history 0157_payment_shift, 0180_pos_payment_attempts, 0146_tenant_online_payments, 0151_split_payment_knet. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Sales commit, Finance, Customer exposure. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Sales commit, Finance, Customer exposure. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

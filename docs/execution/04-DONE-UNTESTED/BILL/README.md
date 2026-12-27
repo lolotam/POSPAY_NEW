@@ -4,7 +4,7 @@
 
 [Module](../../../modules/billing/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/account/billing/route.ts](../../../../src/app/api/account/bi
 
 Data · billing_invoices, coupon_codes, credit_transactions, plan_price_history, subscription_plans, subscriptions, tenant_usage · history 0037_billing_overhaul, 0070_subscription_credits, 0128_subscription_pending_billing_cycle, 0134_d6_kwd_platform_billing, 0137_d6_yearly_plan, 0153_salon_commission_plans. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · —. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · src/app/api/account/companies/__tests__/eligibility.pglite.test.ts ('passed', {'passed': 22}) · src/lib/billing/__tests__/company-eligibility.test.ts ('passed', {'passed': 40})
 

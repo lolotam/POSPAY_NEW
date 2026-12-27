@@ -4,7 +4,7 @@
 
 [Module](../../../modules/reporting/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -37,7 +37,7 @@ API · [src/app/api/reports/sales-summary/route.ts](../../../../src/app/api/repo
 
 Data · gl_entries, sale_items, saved_reports · history 0183_units_of_measure, 0184_uom_legacy_lines_unguarded, 0122_force_rls_saved_reports. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · —. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · —. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 

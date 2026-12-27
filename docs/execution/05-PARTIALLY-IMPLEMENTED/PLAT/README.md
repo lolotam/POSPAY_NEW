@@ -4,7 +4,7 @@
 
 [Module](../../../modules/delivery/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → Complete existing work · D2, T4 · milestone B · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → Complete existing work · D2, T4 · milestone B · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -39,7 +39,7 @@ API · [src/app/api/restaurant-orders/route.ts](../../../../src/app/api/restaura
 
 Data · restaurant_orders, sales, restaurant_delivery_platforms, restaurant_delivery_platform_branches, restaurant_platform_financials, restaurant_platform_financial_lines · history 0192_restaurant_delivery_platforms. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · Sales commit, DDL and journal, Kitchen. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · Sales commit, DDL and journal, Kitchen. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 

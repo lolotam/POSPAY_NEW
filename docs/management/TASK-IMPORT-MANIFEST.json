@@ -102141,7 +102141,7 @@
    ],
    "requirementsRef": "packages/LEAVE/requirements",
    "acceptanceRef": "packages/LEAVE/criteria",
-   "acceptance": "Exercise retroactive cancellation, roster and payroll locks",
+   "acceptance": "013:T012a only. For each touchTarget, button and primary export, assert both min-h-[44px] and min-w-[44px] as complete whitespace-delimited tokens. Detect each missing token. No physical layout acceptance. Preserve T060 and LEAVE-ACCEPT obligations including retroactive cancellation, roster and payroll locks. Reject conflicting min-height and min-width classes, including variants and important utilities.",
    "context": "docs/modules/leave/README.md",
    "definitionOfDone": "docs/management/DELIVERY.md#completion",
    "dependencies": [],
@@ -102149,7 +102149,9 @@
     "ATT"
    ],
    "sharedBoundaries": [],
-   "reservedFiles": [],
+   "reservedFiles": [
+    "src/components/attendance/__tests__/presentation.test.ts"
+   ],
    "migration": null,
    "blockers": [],
    "releaseGates": [
@@ -102172,12 +102174,13 @@
    "story": "",
    "sourceState": "I",
    "phase": "regression",
-   "steps": "Reproduce the scoped behavior and a negative control. Compare against the original text and file a defect for divergence.",
+   "steps": "Check FR-046 at the shared preset boundary. Verify both minimum dimensions, preserve the token assertions and add coverage against competing utilities in presentation.test.ts only. No product changes. Record environment, tested base, test diff and negative controls.",
    "previousIds": [
     "LEAVE-013-T012"
    ],
    "requirementIds": [
     "013:FR-045",
+    "013:FR-046",
     "013:SC-010"
    ],
    "criterionIds": [],
@@ -149173,14 +149176,14 @@
    "taskType": "test-design",
    "priority": "P1",
    "severity": null,
-   "objective": "Establish missing direct test coverage for QR",
+   "objective": "Independent coverage design for QR. First evidence checkpoint AC-001, AC-003 and AC-068. No implementation or product writes.",
    "originalTaskIds": [],
    "specificationIds": [
     "024"
    ],
    "requirementsRef": "packages/QR/requirements",
    "acceptanceRef": "packages/QR/criteria",
-   "acceptance": "Reserve fresh migration, build revocable table identity, guest menu, admission, review, requote and single handoff",
+   "acceptance": "T4 design only. Deliver source-linked fixtures, expected results, negative controls and gaps for the three menu criteria. Do not close QR-COVER until remaining coverage obligations are mapped. QR product acceptance stays separate under B2, including migration allocation, revocation, review, requote and single handoff.",
    "context": "docs/modules/guest-ordering/README.md",
    "definitionOfDone": "docs/management/DELIVERY.md#completion",
    "dependencies": [],
@@ -149189,12 +149192,10 @@
     "STATION",
     "KDS"
    ],
-   "sharedBoundaries": [
-    "DDL and journal",
-    "Kitchen",
-    "Presentation"
+   "sharedBoundaries": [],
+   "reservedFiles": [
+    "specs/024-qr-menu-table-ordering/qr-cover-menu.md"
    ],
-   "reservedFiles": [],
    "migration": null,
    "blockers": [],
    "releaseGates": [
@@ -149214,10 +149215,22 @@
    "retestHistory": [],
    "version": 0,
    "phase": "design",
-   "steps": "Start from plannedProbe and all source fixtures. Design independent denial, rollback, repeat and success cases before any writer. Record the exact missing suites and map each criterion to a test or manual receipt.",
+   "steps": "Start from plannedProbe and all source fixtures. Design independent denial, rollback, repeat and success cases before any writer. Record the exact missing suites and map each criterion to a test or manual receipt. Initial independent design checkpoint only: specify AC-001, AC-003 and AC-068 for POST /api/public/qr/menu. Do not implement or close linked story tasks. Keep all other coverage, integration, release and rotation race obligations open. Evidence only. Keep DDL and journal, Kitchen and Presentation exclusive for implementation and any later writer. Only write the menu case design. No endpoint calls, executable suites or migrations for this checkpoint.",
    "previousIds": [],
-   "requirementIds": [],
-   "criterionIds": [],
+   "requirementIds": [
+    "024:FR-001",
+    "024:FR-004",
+    "024:FR-005",
+    "024:FR-009",
+    "024:FR-085",
+    "024:FR-087",
+    "024:FR-089"
+   ],
+   "criterionIds": [
+    "024:AC-001",
+    "024:AC-003",
+    "024:AC-068"
+   ],
    "extraSources": [],
    "handoff": "docs/management/TEAM.md",
    "review": "docs/delivery-pipeline.md",

@@ -101,7 +101,7 @@ SHARED_RULES = ["Work inside granted scope only; preserve tenant and branch filt
                 "At most three shared review rounds carried across handoff or rebase; each extra round needs owner approval.",
                 "Record outcomes as PASSED / FAILED / BLOCKED / NOT_EXECUTED / INCONCLUSIVE against the exact tested SHA.",
                 "A checkbox is never proof; missing, stale or inconclusive evidence stays open.",
-                "No task grant, lease or live assignment exists in this snapshot; the contract authorizes no write."]
+                "Direct T3 assignments follow agents/shared/WORKFLOW.md. A lookup or historical checkpoint cannot authorize edits."]
 EXCLUDED = ["Other packages and lanes: coordinate via inputs and shared boundaries; never duplicate a writer.",
             "Migration numbering, applied migration history and journal rewrites stay PM-owned; never renumber applied history.",
             "Historical evidence never credits a scoped pass; existing receipts are evidence only.",
@@ -112,8 +112,8 @@ DEVICE_PACKAGES = ("POS", "HAND", "STATION", "PRINT", "DISPLAY", "RESTQA", "ATT"
 PROVIDER_PACKAGES = ("PAY", "PROV", "DEP", "BILL")
 CHECKPOINT_TYPES = ("acceptance", "delivery", "evidence", "triage", "release-gate", "infrastructure")
 IMPLEMENT_TYPES = ("build", "gap-review", "infrastructure")
-ADMISSION = ("Planning contract only. No assignment, lease, write grant or readiness claim follows from it; "
-             "resolve authority, owner, budget and approvals separately before any work.")
+ADMISSION = ("Planning contract only. Confirm the direct T3 assignment with the lead, "
+             "including scope, actual dependencies and applicable approvals.")
 UNVERIFIED = ("Registry references only. Existence and applicability on the current candidate are unverified here; "
               "resolve each item at the cited source before any change.")
 EVIDENCE_DISCLAIMER = ("Historical evidence is separate and never credits a scoped pass. No execution result, "
@@ -295,7 +295,7 @@ def resolve(registry, index, uid):
     if not (unit.get("steps") or "").strip():
         gap("missing-steps", "unit has no steps recorded")
     if unit.get("owner") is None:
-        gap("no-assignment", "no owner recorded; assignment is inactive by policy and queue membership is planning only",
+        gap("no-assignment", "planning queue has no owner; check the T3 brief and interactive checkpoint",
             "expected-absence")
     if unit.get("status") == "BLOCKED":
         gap("unit-blocked", "status BLOCKED; resolve the recorded blockers before admission", "hold")
@@ -487,6 +487,7 @@ def resolve(registry, index, uid):
         "candidate": (registry.get("synchronization") or {}).get("candidate"),
         "registryHead": (registry.get("metadata") or {}).get("head"),
         "admission": ADMISSION,
+        "interactiveCheckpoint": registry.get("interactiveWork", {}).get(uid),
         "evidenceStatus": "unverified",
         "primary": primary_map[role],
         "role": {"id": role, "title": ROLES.get(role), "branchPattern": policy["branch"],

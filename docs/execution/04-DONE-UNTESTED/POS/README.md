@@ -4,7 +4,7 @@
 
 [Module](../../../modules/register/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 02 → Existing workflows · T2 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -36,7 +36,7 @@ API · [src/app/api/pos-opening-entries/route.ts](../../../../src/app/api/pos-op
 
 Data · day_end_sessions, pos_closing_entries, pos_closing_reconciliation, pos_opening_balances, pos_opening_entries, pos_profile_item_groups, pos_profile_payment_methods, pos_profile_users, pos_profiles · history 0024_pos_profiles_enhanced. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · POS shell, Presentation. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · POS shell, Presentation. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 Candidate receipts · No direct candidate receipt linked.
 

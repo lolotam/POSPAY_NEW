@@ -4,7 +4,7 @@
 
 [Module](../../../modules/guest-ordering/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → New development · D2, T4 · milestone B · acceptance pending. No admission.
+Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 04 → New development · D2, T4 · milestone B · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -39,7 +39,7 @@ API · [src/app/api/restaurant-tables/route.ts](../../../../src/app/api/restaura
 
 Data · restaurant_orders, restaurant_tables · history —. PM allocates the next free migration only after checking current journal and all reservations. No changes to applied history.
 
-Coordination · DDL and journal, Kitchen, Presentation. Proposed paths are review leads only. No write is permitted until a named task, exact file allowlist and lease are approved. Preserve caller compatibility, branch access and the original transaction lock order.
+Coordination · DDL and journal, Kitchen, Presentation. Proposed paths are review leads only. Agree on task and exact write paths with the lead. Preserve caller compatibility, branch access and the original transaction lock order.
 
 ### Implementation sequence
 
@@ -258,7 +258,7 @@ Run `python -B -X utf8 docs/management/execution/context.py ROLE ID` to resolve 
 | `REQ-QR-024-FR-114` | P1 · PM | BACKLOG | — | Resolve 024:FR-114, 024:SC-001, 024:SC-002, 024:SC-003, 024:SC-004, 024:SC-005 |
 | `REQ-QR-024-SC-006` | P1 · PM | BACKLOG | — | Resolve 024:SC-006, 024:SC-007, 024:SC-008, 024:SC-009, 024:SC-010, 024:SC-011 |
 | `REQ-QR-024-SC-012` | P1 · PM | BACKLOG | — | Resolve 024:SC-012, 024:SC-013 |
-| `QR-COVER` | P1 · T4 | BACKLOG | — | Establish missing direct test coverage for QR |
+| `QR-COVER` | P1 · T4 | BACKLOG | — | Independent coverage design for QR. First evidence checkpoint AC-001, AC-003 and AC-068. No implementation or product writes. |
 | `S-QR-024-T117` | P1 · T4 | HELD | — | hold · Phase 12 — Cross-cutting verification and delivery · 024:T117 |
 | `S-QR-024-T125` | P1 · PM | HELD | — | hold · Phase 12 — Cross-cutting verification and delivery · 024:T125 |
 | `PM-SPEC-002` | P0 · PM | BACKLOG | — | Upstream corrected QR integration boundaries only. Revocable guest publication and order admission remain missing. |
