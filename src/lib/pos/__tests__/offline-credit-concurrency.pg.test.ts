@@ -133,9 +133,31 @@ describeIf('PostgreSQL allocation archival',()=>{
         const replies=await race(lock,first==='customer'?customer:device,first==='device'?customer:device,{
           waiting:lock,verify:()=>expectLocked('pos_offline_devices',a.tenantId,deviceId),
         })
-        expect(replies.map(r=>r.status)).toEqual([200,200])
-        expect((await mockPool.query('select state,consumed_amount,released_amount,archived_by from pos_offline_credit_allocations where tenant_id=$1 and device_id=$2',[a.tenantId,deviceId])).rows)
-          .toEqual([{state:'released',consumed_amount:'2.000',released_amount:'3.000',archived_by:cashier}])
+        const released=[{state:'released',consumed_amount:'2.000',released_amount:'3.000',archived_by:cashier}]
+        const readAllocation=async()=> (await mockPool.query(
+          'select state,consumed_amount,released_amount,archived_by from pos_offline_credit_allocations where tenant_id=$1 and device_id=$2',
+          [a.tenantId,deviceId])).rows
+        if(first==='customer'){
+          expect(replies.map(r=>r.status)).toEqual([409,200])
+          expect(await replies[0].json()).toMatchObject({code:'CUSTOMER_OPEN_ORDER'})
+          expect(await readAllocation()).toEqual(released)
+          expect((await mockPool.query('select archived_at from customers where tenant_id=$1 and id=$2',
+            [a.tenantId,customerId])).rows).toEqual([{archived_at:null}])
+          const retry=await customer()
+          expect(retry.status).toBe(200)
+          expect(retry.headers.get('Cache-Control')).toBe('private, no-store')
+          expect(await retry.json()).toMatchObject({success:true,archived:true})
+          expect((await mockPool.query(
+            'select archived_by,archived_at is not null as archived from customers where tenant_id=$1 and id=$2',
+            [a.tenantId,customerId])).rows).toEqual([{archived_by:cashier,archived:true}])
+          expect(await readAllocation()).toEqual(released)
+        }else{
+          expect(replies.map(r=>r.status)).toEqual([200,200])
+          expect((await mockPool.query('select state,consumed_amount,released_amount,archived_by from pos_offline_credit_allocations where tenant_id=$1 and device_id=$2',[a.tenantId,deviceId])).rows)
+            .toEqual(released)
+          expect((await mockPool.query('select archived_at is not null as archived from customers where tenant_id=$1 and id=$2',
+            [a.tenantId,customerId])).rows).toEqual([{archived:true}])
+        }
         expect((await device()).status).toBe(409)
         await expect(mockPool.query('delete from customers where tenant_id=$1 and id=$2',[a.tenantId,customerId]))
           .rejects.toMatchObject({constraint:'offline_credit_customer_fk'})

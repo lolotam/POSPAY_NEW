@@ -949,6 +949,36 @@ it('AC-10b: warning is reduction-only, normalized/exact replay keeps original wa
   }
 })
 
+// The deferred generation check requires the device and its allocations to commit together.
+// A currency change or a fresh balance requires a new generation, never a rewrite of history.
+async function allocateOffline(f: Fixture, customerId: string, currency: 'KWD' | 'SAR', previousId?: string) {
+  const id = crypto.randomUUID()
+  const generationId = crypto.randomUUID()
+  await f.pg.transaction(async tx => {
+    if (previousId) {
+      await tx.query(
+        `update pos_offline_credit_allocations
+         set state='released', released_amount=assigned_amount-consumed_amount,
+             reconciled_at=now(), archived_at=now(), archived_by=$3
+         where tenant_id=$1 and id=$2 and device_id=$4 and customer_id=$5 and state='active'`,
+        [f.tenantId, previousId, f.policyManager, f.deviceId, customerId],
+      )
+    }
+    await tx.query(
+      `update pos_offline_devices set active_generation_id=$3, active_device_cap=10
+       where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.deviceId, generationId],
+    )
+    await tx.query(
+      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
+         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+       values($1,$2,$3,$4,$5,$6,$7,0,$8,10,10,5,$9)`,
+      [id, f.tenantId, f.scope.branchId, f.deviceId, generationId, f.grantId, customerId, currency, f.policyManager],
+    )
+  })
+  return id
+}
+
 it('PATCH exposure gate: reductions fail closed on incompatible/consumed exposure, blocking/raising stay allowed and legacy limits compare exactly', async () => {
   const f = await policyFixture()
   try {
@@ -957,23 +987,7 @@ it('PATCH exposure gate: reductions fail closed on incompatible/consumed exposur
     const exposure = () => asActor(db => companyExposure(db, {
       tenantId: f.tenantId, customerId: f.policyCustomerId, currency: 'KWD',
     }))
-    const generationId = (await f.pg.query<{ id: string }>(
-      `with d as (
-         update pos_offline_devices set active_generation_id=gen_random_uuid(), active_device_cap=10
-         where tenant_id=$1 and id=$2 returning active_generation_id
-       ) select active_generation_id::text as id from d`,
-      [f.tenantId, f.deviceId],
-    )).rows[0].id
-    const allocationId = crypto.randomUUID()
-    await f.pg.query(
-      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
-         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
-       values($1,$2,$3,$4,$5,$6,$7,0,'SAR',10,10,5,$8)`,
-      [
-        allocationId, f.tenantId, f.scope.branchId, f.deviceId, generationId,
-        f.grantId, f.policyCustomerId, f.policyManager,
-      ],
-    )
+    const incompatibleId = await allocateOffline(f, f.policyCustomerId, 'SAR')
     expect(await exposure()).toEqual({
       debt: '80.000', offline: '5.000', holds: '0.000', offlineConsumed: false, incompatible: true,
     })
@@ -1053,11 +1067,12 @@ it('PATCH exposure gate: reductions fail closed on incompatible/consumed exposur
     expect(await f.effects()).toEqual(afterClear)
 
     // Consumed unreconciled offline credit is invalid exposure for reductions too.
+    const consumedId = await allocateOffline(f, f.policyCustomerId, 'KWD', incompatibleId)
     await f.pg.query(
-      `update pos_offline_credit_allocations set currency='KWD', consumed_amount=1
-       where tenant_id=$1 and id=$2`,
-      [f.tenantId, allocationId],
+      `update pos_offline_credit_allocations set consumed_amount=1 where tenant_id=$1 and id=$2`,
+      [f.tenantId, consumedId],
     )
+    const beforeConsumed = await f.effects()
     expect(await exposure()).toEqual({
       debt: '80.000', offline: '4.000', holds: '0.000', offlineConsumed: true, incompatible: false,
     })
@@ -1065,13 +1080,9 @@ it('PATCH exposure gate: reductions fail closed on incompatible/consumed exposur
       expectedVersion: '4', reason: 'Private finite from unlimited consumed', creditLimit: '50.000',
     }, crypto.randomUUID())
     expectRefusal(refusedConsumed, 409, 'CREDIT_LIMIT_EXCEEDED')
-    expect(await f.effects()).toEqual(afterClear)
+    expect(await f.effects()).toEqual(beforeConsumed)
 
-    // Valid exposure: unlimited -> finite reduction succeeds and warns above exposure 80.000.
-    await f.pg.query(
-      `update pos_offline_credit_allocations set consumed_amount=0 where tenant_id=$1 and id=$2`,
-      [f.tenantId, allocationId],
-    )
+    await allocateOffline(f, f.policyCustomerId, 'KWD', consumedId)
     const validReduction = await runPatch(f, f.policyCustomerId, {
       expectedVersion: '4', reason: 'Private finite from unlimited valid', creditLimit: '50.000',
     }, crypto.randomUUID())
@@ -1907,6 +1918,23 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
       expect(await f.effects()).toEqual(effectsBefore)
       expect(await userCount()).toBe(usersBefore)
     }
+    const del = (id: string) => deleteCustomer(
+      new NextRequest(`${origin}/api/customers/${id}`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    const expectDeleteDeniedWithoutWrites = async (
+      result: Response,
+      effectsBefore: unknown,
+      usersBefore: number,
+    ) => {
+      expect(result.status).toBe(403)
+      expect(result.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await result.json()).toEqual({ error: 'Insufficient permissions' })
+      expect(await f.effects()).toEqual(effectsBefore)
+      expect(await userCount()).toBe(usersBefore)
+    }
 
     // Ambiguous legacy account: two linked local users (one inactive, one active).
     const ambiguousAccount = crypto.randomUUID()
@@ -1940,6 +1968,7 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
     }, crypto.randomUUID()), ambiguousEffects, ambiguousUsers)
     await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), ambiguousEffects, ambiguousUsers)
     await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), ambiguousEffects, ambiguousUsers)
+    await expectDeleteDeniedWithoutWrites(await del(f.archiveCustomerId), ambiguousEffects, ambiguousUsers)
 
     // No matching local actor, with an active company-scoped membership.
     const missingAccount = crypto.randomUUID()
@@ -1961,6 +1990,7 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
     }, crypto.randomUUID()), missingEffects, missingUsers)
     await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), missingEffects, missingUsers)
     await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), missingEffects, missingUsers)
+    await expectDeleteDeniedWithoutWrites(await del(f.archiveCustomerId), missingEffects, missingUsers)
 
     // Disabled local-id session must not switch to another active user under the same account.
     const disabledAccount = crypto.randomUUID()
@@ -1994,6 +2024,34 @@ it('Legacy account-id sessions fail closed for ambiguous, missing and disabled i
     }, crypto.randomUUID()), disabledEffects, disabledUsers)
     await expectDeniedWithoutWrites(await historyOf(f, f.policyCustomerId), disabledEffects, disabledUsers)
     await expectDeniedWithoutWrites(await summaryOf(f, f.policyCustomerId), disabledEffects, disabledUsers)
+    await expectDeleteDeniedWithoutWrites(await del(f.archiveCustomerId), disabledEffects, disabledUsers)
+  } finally {
+    await f.pg.close()
+  }
+})
+
+it('AC-09c guards: DELETE rejects revoked manageCustomers for a local session without accountId even with a stale role', async () => {
+  const f = await policyFixture()
+  try {
+    resetObservers()
+    // Only the database sees the demotion. The cached manager role still allows DELETE.
+    login(f.policyManager, f.tenantId, 'manager')
+    await f.pg.query(
+      `update users set role='technician' where tenant_id=$1 and id=$2`,
+      [f.tenantId, f.policyManager],
+    )
+    const before = await f.effects()
+    const res = await deleteCustomer(
+      new NextRequest(`${origin}/api/customers/${f.archiveCustomerId}`, {
+        method: 'DELETE', headers: errorContractHeaders(),
+      }),
+      { params: Promise.resolve({ id: f.archiveCustomerId }) },
+    )
+    expect(res.status).toBe(403)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await res.json()).toEqual({ error: 'Insufficient permissions' })
+    expect(await f.effects()).toEqual(before)
+    expect((await customerRow(f, f.archiveCustomerId)).archived_at).toBeNull()
   } finally {
     await f.pg.close()
   }
@@ -2011,23 +2069,7 @@ it('Diagnostics: companyExposure keeps consumed/incompatible flags and summary f
       debt: '80.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
     })
 
-    const generationId = (await f.pg.query<{ id: string }>(
-      `with d as (
-         update pos_offline_devices set active_generation_id=gen_random_uuid(), active_device_cap=10
-         where tenant_id=$1 and id=$2 returning active_generation_id
-       ) select active_generation_id::text as id from d`,
-      [f.tenantId, f.deviceId],
-    )).rows[0].id
-    const allocationId = crypto.randomUUID()
-    await f.pg.query(
-      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
-         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
-       values($1,$2,$3,$4,$5,$6,$7,0,'KWD',10,10,5,$8)`,
-      [
-        allocationId, f.tenantId, f.scope.branchId, f.deviceId, generationId,
-        f.grantId, f.policyCustomerId, f.policyManager,
-      ],
-    )
+    const allocationId = await allocateOffline(f, f.policyCustomerId, 'KWD')
     expect(await exposure()).toEqual({
       debt: '80.000', offline: '5.000', holds: '0.000', offlineConsumed: false, incompatible: false,
     })
@@ -2053,10 +2095,7 @@ it('Diagnostics: companyExposure keeps consumed/incompatible flags and summary f
     }))).toBeNull()
 
     // Incompatible currency on the allocation keeps the diagnostic and fails the summary closed.
-    await f.pg.query(
-      `update pos_offline_credit_allocations set consumed_amount=0, currency='SAR' where tenant_id=$1 and id=$2`,
-      [f.tenantId, allocationId],
-    )
+    await allocateOffline(f, f.policyCustomerId, 'SAR', allocationId)
     expect(await exposure()).toEqual({
       debt: '80.000', offline: '5.000', holds: '0.000', offlineConsumed: false, incompatible: true,
     })
@@ -2135,6 +2174,33 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     expect(cleanDelete.headers.get('Cache-Control')).toBe('private, no-store')
     expect(await cleanDelete.json()).toMatchObject({ success: true })
 
+    // A closed order can retain an operation without any tag, policy event or offline credit.
+    const pastBuyer = crypto.randomUUID()
+    const pastOrder = crypto.randomUUID()
+    await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Past Buyer')`,
+      [f.tenantId, pastBuyer])
+    await f.pg.query(
+      `insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status)
+       values($1,$2,'CLOSED-OP',$3,$4,'cancelled')`,
+      [f.tenantId, pastOrder, f.a1.warehouseId, pastBuyer],
+    )
+    await f.pg.query(
+      `insert into customer_order_operations
+       (tenant_id,branch_id,actor_id,request_key,kind,source_id,customer_id,revision,binding,result)
+       values($1,$2,$3,gen_random_uuid(),'sales-orders',$4,$5,1,
+         '{"operation":"cancel","expectedRevision":"0","fingerprint":"one"}',
+         '{"revision":"1","status":200,"body":{},"intervals":[],"before":"0.000","after":"0.000","currency":"KWD","deferred":"0.000","stock":[]}')`,
+      [f.tenantId, f.a1.branchId, f.policyManager, pastOrder, pastBuyer],
+    )
+    const archivedBuyer = await del(pastBuyer)
+    expect(archivedBuyer.status).toBe(200)
+    expect(await archivedBuyer.json()).toMatchObject({ success: true, archived: true })
+    expect((await customerRow(f, pastBuyer)).archived_at).not.toBeNull()
+    expect((await f.pg.query(
+      'select source_id from customer_order_operations where tenant_id=$1 and customer_id=$2',
+      [f.tenantId, pastBuyer],
+    )).rows).toEqual([{ source_id: pastOrder }])
+
     // Blocked at zero debt: denied before dependency/tag changes.
     const blockReason = 'Private delete block reason'
     expect((await runPatch(f, f.archiveCustomerId, {
@@ -2209,6 +2275,12 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     expect(await posDefaultRes.json()).toMatchObject({
       code: 'CUSTOMER_POS_DEFAULT', issue: { code: 'CUSTOMER_POS_DEFAULT' },
     })
+    await f.pg.query(
+      `insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status)
+       values($1,$2,'POS-DEFAULT-OPEN',$3,$4,'confirmed')`,
+      [f.tenantId, crypto.randomUUID(), f.a1.warehouseId, retainedCustomer],
+    )
+    await expectDeleteRefusal(retainedCustomer, 'CUSTOMER_POS_DEFAULT')
     await f.pg.query(profileSql, [f.tenantId, f.openings[2].posProfileId, null])
     await f.pg.query(
       'update restaurant_orders set customer_id=$3,status=$4 where tenant_id=$1 and id=$2',
@@ -2227,22 +2299,7 @@ it('AC-09c guards: DELETE refuses blocked customers at zero debt and open/held c
     const allocatedCustomer = crypto.randomUUID()
     await f.pg.query(`insert into customers(tenant_id,id,name) values($1,$2,'Offline Exposure Customer')`,
       [f.tenantId, allocatedCustomer])
-    const generationId = (await f.pg.query<{ id: string }>(
-      `with d as (
-         update pos_offline_devices set active_generation_id=gen_random_uuid(), active_device_cap=10
-         where tenant_id=$1 and id=$2 returning active_generation_id
-       ) select active_generation_id::text as id from d`,
-      [f.tenantId, f.deviceId],
-    )).rows[0].id
-    await f.pg.query(
-      `insert into pos_offline_credit_allocations(id,tenant_id,branch_id,device_id,generation_id,grant_id,
-         customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
-       values($1,$2,$3,$4,$5,$6,$7,0,'KWD',10,10,5,$8)`,
-      [
-        crypto.randomUUID(), f.tenantId, f.scope.branchId, f.deviceId, generationId,
-        f.grantId, allocatedCustomer, f.policyManager,
-      ],
-    )
+    await allocateOffline(f, allocatedCustomer, 'KWD')
     await expectDeleteRefusal(allocatedCustomer, 'CUSTOMER_OPEN_ORDER')
     expect((await customerRow(f, allocatedCustomer)).archived_at).toBeNull()
   } finally {
