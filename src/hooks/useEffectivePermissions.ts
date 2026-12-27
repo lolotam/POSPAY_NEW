@@ -8,6 +8,34 @@ import type { Permission } from '@/lib/auth/roles'
 import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 
 /**
+ * The eight server capabilities of the delivery platforms. Only an object
+ * that carries all of them as booleans — and nothing else — is trusted; any
+ * other answer fails closed.
+ */
+const DELIVERY_PLATFORM_ACCESS_KEYS = [
+  'configure',
+  'takeOrders',
+  'settle',
+  'prepare',
+  'cancelSubmitted',
+  'refund',
+  'void',
+  'viewCommercialReports',
+] as const
+
+function trustedDeliveryPlatformAccess(value: unknown): Record<string, boolean> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  for (const key of DELIVERY_PLATFORM_ACCESS_KEYS) {
+    if (typeof record[key] !== 'boolean') return null
+  }
+  for (const key of Object.keys(record)) {
+    if (!(DELIVERY_PLATFORM_ACCESS_KEYS as readonly string[]).includes(key)) return null
+  }
+  return record as Record<string, boolean>
+}
+
+/**
  * How long a failed refresh waits before it is asked once more.
  *
  * The failure of a refresh that follows a change of the settings leaves a
@@ -164,6 +192,12 @@ export function useEffectivePermissions(failClosed = false) {
     canConfigureDelivery: boolean | null
     /** Server-computed single-order delivery exception capability. */
     canOverrideDelivery: boolean | null
+    /**
+     * The eight delivery platform capabilities of the server, kept only when
+     * the answer carries all of them as booleans and nothing more; a missing
+     * or untrusted object stays null and fails closed.
+     */
+    deliveryPlatformAccess: Record<string, boolean> | null
     loading: boolean
     /**
      * True when the map on the screen may not be the one of the server: the
@@ -183,6 +217,7 @@ export function useEffectivePermissions(failClosed = false) {
     canRecordRestaurantPickup: null,
     canConfigureDelivery: null,
     canOverrideDelivery: null,
+    deliveryPlatformAccess: null,
     loading: true,
     stale: false,
     failed: false,
@@ -215,6 +250,7 @@ export function useEffectivePermissions(failClosed = false) {
   const canRecordRestaurantPickup = isCurrent ? read.canRecordRestaurantPickup : null
   const canConfigureDelivery = isCurrent ? read.canConfigureDelivery : null
   const canOverrideDelivery = isCurrent ? read.canOverrideDelivery : null
+  const deliveryPlatformAccess = isCurrent ? read.deliveryPlatformAccess : null
   const loading = isCurrent ? read.loading : true
   const stale = isCurrent ? read.stale : false
   const failed = isCurrent ? read.failed : false
@@ -229,6 +265,7 @@ export function useEffectivePermissions(failClosed = false) {
         canRecordRestaurantPickup: null,
         canConfigureDelivery: null,
         canOverrideDelivery: null,
+        deliveryPlatformAccess: null,
         loading: false,
         stale: false,
         failed: false,
@@ -251,6 +288,7 @@ export function useEffectivePermissions(failClosed = false) {
       canRecordRestaurantPickup?: unknown
       canConfigureDelivery?: boolean
       canOverrideDelivery?: boolean
+      deliveryPlatformAccess?: unknown
     }>(
       { userId, tenantId },
       '/api/role-permissions/effective',
@@ -292,6 +330,7 @@ export function useEffectivePermissions(failClosed = false) {
         canRecordRestaurantPickup: typeof serverPickup === 'boolean' ? serverPickup : null,
         canConfigureDelivery: result.data.canConfigureDelivery ?? null,
         canOverrideDelivery: result.data.canOverrideDelivery ?? null,
+        deliveryPlatformAccess: trustedDeliveryPlatformAccess(result.data.deliveryPlatformAccess),
         loading: false,
         stale: false,
         failed: false,
@@ -323,6 +362,7 @@ export function useEffectivePermissions(failClosed = false) {
             canRecordRestaurantPickup: null,
             canConfigureDelivery: null,
             canOverrideDelivery: null,
+            deliveryPlatformAccess: null,
             loading: false,
             stale: markStale || failClosed,
             failed: true,
@@ -424,6 +464,7 @@ export function useEffectivePermissions(failClosed = false) {
     canRecordRestaurantPickup,
     canConfigureDelivery,
     canOverrideDelivery,
+    deliveryPlatformAccess,
     loading,
     hasPermission,
     refresh,

@@ -434,6 +434,11 @@ export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   // Station 022: kitchen station configuration and board readers verify the
   // branch of the caller's scope and filter the station rows by it.
   '@/lib/pos/kitchen-station-access',
+  // Station 023 slice 2: the delivery platform settings service takes the
+  // scope of the request, filters the owner catalogue by it (branchFilter on
+  // the branches and on restaurant_delivery_platform_branches) and checks
+  // every submitted branch with requireBranchAccess.
+  '@/lib/pos/delivery-platform-settings',
 ]
 
 /**
@@ -902,6 +907,17 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/restaurant-orders/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-tables/merge/[id]/route.ts#PUT': { d: 'C' },
   'src/app/api/restaurant-tables/merge/route.ts#POST': { d: 'C' },
+  // Station 5.8 (023 slice 2): the owner settings of the delivery platforms
+  // and the restricted cashier discovery. The three owner handlers gate on
+  // the fresh platform authority before any scope read, so a non-owner is
+  // answered `PLATFORM_SETTINGS_FORBIDDEN` whatever their branch scope is
+  // (AC-003); `/available` checks the branch with `requireBranchAccess` and
+  // exposes only the id and the name of the enabled platforms of one scoped
+  // branch — no commercial term reaches a cashier.
+  'src/app/api/restaurant/delivery-platforms/[id]/route.ts#PUT': { d: 'B', reason: 'Station 5.8: requireBranchAccess on every submitted branchId after the fresh owner gate refuses any non-owner.' },
+  'src/app/api/restaurant/delivery-platforms/available/route.ts#GET': { d: 'B', reason: 'Station 5.8: requireBranchAccess plus the branch eligibility read; the answer carries the id and the name of the enabled platforms only.' },
+  'src/app/api/restaurant/delivery-platforms/route.ts#GET': { d: 'F', reason: 'Station 5.8: the owner catalogue is branch-filtered on restaurant_delivery_platform_branches and reads no commercial field beyond the terms the owner manages.' },
+  'src/app/api/restaurant/delivery-platforms/route.ts#POST': { d: 'B', reason: 'Station 5.8: requireBranchAccess on every submitted branchId after the fresh owner gate refuses any non-owner.' },
   'src/app/api/sales-orders/[id]/create-invoice/route.ts#POST': { d: 'B' },
   'src/app/api/sales-orders/[id]/route.ts#DELETE': { d: 'W' },
   'src/app/api/sales-orders/[id]/route.ts#GET': { d: 'W' },

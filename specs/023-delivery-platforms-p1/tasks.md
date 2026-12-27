@@ -16,9 +16,9 @@ New filenames are proposed. Outside Slice 1 no implementation, migration or test
 
 ## Phase 1 — Setup and integration inventory
 
-- [ ] T001 Verify the integration head, owner decisions Q1–Q8 and the implementation boundaries of `specs/019-service-charge/plan.md`, `specs/020-delivery-zones-hours/plan.md` and `specs/023-delivery-platforms-p1/plan.md`.
-- [ ] T002 [P] Inventory all restaurant identity, payment defaults, return fallbacks, stock restoration, reporting, print and offline consumers in `src/app/api/sales/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts`, `src/lib/pos/offline/` and `src/lib/reports/sales.ts`. Record the implementation inventory in `specs/023-delivery-platforms-p1/plan.md`.
-- [ ] T003 [P] Review `AGENTS.md`, `.agents/skills/ui-sdk/SKILL.md`, the applicable `node_modules/next/dist/docs/` guides and ui-sdk documentation before implementation.
+- [x] T001 Verify the integration head, owner decisions Q1–Q8 and the implementation boundaries of `specs/019-service-charge/plan.md`, `specs/020-delivery-zones-hours/plan.md` and `specs/023-delivery-platforms-p1/plan.md`.
+- [x] T002 [P] Inventory all restaurant identity, payment defaults, return fallbacks, stock restoration, reporting, print and offline consumers in `src/app/api/sales/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts`, `src/lib/pos/offline/` and `src/lib/reports/sales.ts`. Record the implementation inventory in `specs/023-delivery-platforms-p1/plan.md`.
+- [x] T003 [P] Review `AGENTS.md`, `.agents/skills/ui-sdk/SKILL.md`, the applicable `node_modules/next/dist/docs/` guides and ui-sdk documentation before implementation.
 - [x] T004 [P] Establish shared two-tenant, two-branch fixtures in `src/lib/db/test-support/delivery-platform-fixture.ts`, extending `restaurant-fixture.ts`, `offline-fixture.ts` and `shift-checkout.ts` with roles, rates, stock, tax, accounting and historical orders. **Slice 1 — implemented 2026-12-26, pending CI/review**
 
 **Checkpoint**: The implementation baseline, supported permission behavior and fixture inventory are established.

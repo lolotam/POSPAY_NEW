@@ -9,6 +9,25 @@ jest.mock('@/components/pospay/CompanyScopeGuard', () => ({
   CompanyScopeGuard: ({ children }: { children: ReactNode }) => children,
 }))
 
+const mockPlatformAccess = {
+  configure: true,
+  takeOrders: true,
+  settle: true,
+  prepare: true,
+  cancelSubmitted: true,
+  refund: true,
+  void: true,
+  viewCommercialReports: true,
+}
+
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useResolvedPermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+  useCanDispatchDelivery: () => true,
+  useDeliveryPlatformAccess: () => mockPlatformAccess,
+}))
+
 jest.mock('@/hooks', () => {
   const { useEffect } = jest.requireActual<typeof import('react')>('react')
   return {
