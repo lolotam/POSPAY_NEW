@@ -1,0 +1,21 @@
+name: Prepare Jest
+description: Install the locked dependencies and restore content-keyed transforms
+inputs:
+  bucket:
+    required: true
+    description: Partition transform caches by suite group
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+    - shell: bash
+      run: npm ci
+    - uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/jest-cache/jest-transform-cache-*
+        key: jest-v1-${{ runner.os }}-24-${{ inputs.bucket }}-${{ hashFiles('package-lock.json','tsconfig*.json','jest.*') }}-${{ github.sha }}
+        restore-keys: |
+          jest-v1-${{ runner.os }}-24-${{ inputs.bucket }}-${{ hashFiles('package-lock.json','tsconfig*.json','jest.*') }}-

@@ -50,7 +50,7 @@ Responsive/UI cases cover 390, 820, 1024 and 1440 px in both directions with tou
 
 - **PGlite** (`*.pglite.test.ts`, node jest environment) is in-process Postgres for unit/integration work — no server, no secrets. **Real PostgreSQL 18.7** gates remain mandatory wherever policy requires them: concurrency, transaction rollback, grants, migration and tenant checks.
 - Never run `db:migrate`, `db:push`, `db:seed*`, `drizzle-kit`, `npm run dev` or `npm start` against anything but a local throwaway database; check `DATABASE_URL` first. `server.ts` exits without it.
-- E2E needs the `E2E_*` variables. The code CI gates are those in [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [PIPELINE stage 6](../pospay/PIPELINE.md); docs-only PRs skip code jobs while `ci-gate` still runs.
+- E2E needs the `E2E_*` variables. The code CI gates are those in [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [PIPELINE stage 6](../pospay/PIPELINE.md); follow [CI scope](../delivery-pipeline.md#ci-scope-owner-decision-2026-12-27) for Markdown, incremental, critical and background checks.
 
 See [commands](REFERENCE.md#commands) for the development, CI and verification entry points.
 
