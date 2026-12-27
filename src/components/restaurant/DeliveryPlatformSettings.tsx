@@ -222,13 +222,19 @@ export function DeliveryPlatformSettings() {
     if (!access.configure) clearCatalogue()
   }, [access.configure, clearCatalogue])
 
+  function isEditLocked(platformId: string): boolean {
+    return savingId === platformId || conflictedIds.has(platformId)
+  }
+
   function editPlatform(platformId: string, patch: Partial<Pick<PlatformState, 'name' | 'active'>>): void {
+    if (isEditLocked(platformId)) return
     setPlatforms((previous) => previous.map((platform) => (
       platform.id !== platformId ? platform : { ...platform, ...patch }
     )))
   }
 
   function editRow(platformId: string, branchId: string, patch: Partial<DeliveryPlatformBranchRow>): void {
+    if (isEditLocked(platformId)) return
     setPlatforms((previous) => previous.map((platform) => (
       platform.id !== platformId ? platform : {
         ...platform,
@@ -240,8 +246,7 @@ export function DeliveryPlatformSettings() {
   }
 
   function editPendingAdd(platformId: string, patch: Partial<PendingBranchAdd>): void {
-    // A lost revision race locks the whole add flow of the platform too.
-    if (conflictedIds.has(platformId)) return
+    if (isEditLocked(platformId)) return
     setPendingAdds((previous) => ({
       ...previous,
       [platformId]: { branchId: '', commissionPercent: '', ...previous[platformId], ...patch },
@@ -249,7 +254,7 @@ export function DeliveryPlatformSettings() {
   }
 
   function addPendingRow(platformId: string): void {
-    if (conflictedIds.has(platformId)) return
+    if (isEditLocked(platformId)) return
     const pending = pendingAdds[platformId]
     if (!pending?.branchId || !pending.commissionPercent) return
     const branchName = branches.find((branch) => branch.id === pending.branchId)?.name ?? pending.branchId
@@ -381,7 +386,7 @@ export function DeliveryPlatformSettings() {
         setPlatforms((previous) => previous.map((item) => (
           item.id !== accepted.id ? item : withBranchNames(accepted, names)
         )))
-        setPendingAdds((previous) => ({ ...previous, [accepted.id]: null }))
+        // addPendingRow clears submitted entries. The remaining draft was never sent.
         toast.success(t('deliveryPlatforms.saved'))
         return
       }
@@ -413,8 +418,6 @@ export function DeliveryPlatformSettings() {
   if (!access.configure) {
     return <p className="text-sm text-pp-fg-muted">{t('deliveryPlatforms.accessDenied')}</p>
   }
-
-  const conflicted = (platform: PlatformState): boolean => conflictedIds.has(platform.id)
 
   return (
     <div className="space-y-4" data-testid="delivery-platform-settings">
@@ -466,7 +469,8 @@ export function DeliveryPlatformSettings() {
         </div>
       )}
       {platforms.map((platform) => {
-        const locked = conflicted(platform)
+        const conflicted = conflictedIds.has(platform.id)
+        const locked = isEditLocked(platform.id)
         // AC-002: a branch is excluded only from the platforms it is already
         // configured on — including this platform's own disabled rows — so
         // branch A can carry Talabat AND Deliveroo at the same time.
@@ -491,7 +495,7 @@ export function DeliveryPlatformSettings() {
                 <Switch
                   aria-label={`${platform.name} ${t('deliveryPlatforms.active')}`}
                   checked={platform.active}
-                  disabled={locked || savingId === platform.id}
+                  disabled={locked}
                   onCheckedChange={(checked) => {
                     setStatus(null)
                     editPlatform(platform.id, { active: checked === true })
@@ -501,7 +505,7 @@ export function DeliveryPlatformSettings() {
                 </Switch>
               </label>
               <div className="flex items-center gap-2">
-                {locked && (
+                {conflicted && (
                   <Button
                     type="button"
                     onClick={() => void reload()}
@@ -513,7 +517,7 @@ export function DeliveryPlatformSettings() {
                 <Button
                   type="button"
                   onClick={() => void savePlatform(platform)}
-                  disabled={savingId === platform.id || locked}
+                  disabled={savingId !== null || conflicted}
                   className="min-h-[44px] xl:min-h-0 flex items-center px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {t('deliveryPlatforms.save', { name: platform.name })}
@@ -585,7 +589,7 @@ export function DeliveryPlatformSettings() {
                 </Button>
               </div>
             )}
-            {locked && (
+            {conflicted && (
               <p className="text-xs text-pp-fg-muted">{t('deliveryPlatforms.conflictHint')}</p>
             )}
           </div>

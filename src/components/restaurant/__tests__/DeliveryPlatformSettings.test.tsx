@@ -425,6 +425,13 @@ function expectLocked(control: HTMLElement): void {
   expect(locked).toBe(true)
 }
 
+function expectUnlocked(control: HTMLElement): void {
+  const locked = (control as HTMLButtonElement).disabled ||
+    control.getAttribute('aria-disabled') === 'true' ||
+    control.hasAttribute('data-disabled')
+  expect(locked).toBe(false)
+}
+
 describe('DeliveryPlatformSettings owner UI (T017)', () => {
   it('withholds every read and clears displayed commercial values when configure authority is lost', async () => {
     mockAccess = NO_ACCESS
@@ -1868,6 +1875,147 @@ describe('DeliveryPlatformSettings owner UI (T017)', () => {
     await user.click(chooser)
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(putBodies(fetchMock)).toHaveLength(1)
+  })
+
+  it.each([200, 500])('locks only the saving platform and retains unsent edits when PUT returns %i', async (status) => {
+    const user = userEvent.setup()
+    mockAccess = FULL_ACCESS
+    const saved = deferred<Response>()
+    let puts = 0
+    const catalogue = {
+      branches: [BRANCH_A, BRANCH_B],
+      platforms: [
+        { ...TALABAT, branches: [TALABAT.branches[0]] },
+        { ...DELIVEROO, branches: [DELIVEROO.branches[0]] },
+      ],
+    }
+    const fetchMock = mockCatalogueFetch((url, init) => {
+      if (url === '/api/restaurant/delivery-platforms' && !init?.method) {
+        return jsonResponse(catalogue)
+      }
+      if (url === '/api/restaurant/delivery-platforms/platform-talabat' && init?.method === 'PUT') {
+        puts += 1
+        return saved.promise
+      }
+      throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`)
+    })
+
+    renderWithIntl(<DeliveryPlatformSettings />)
+    await screen.findByRole('button', { name: 'Save Talabat' })
+    const talabatCard = platformCardFor('Talabat')
+    const deliverooCard = platformCardFor('Deliveroo')
+    const nameInput = within(talabatCard).getByRole('textbox', { name: 'Platform name' })
+    await user.click(within(talabatCard).getByRole('switch', { name: 'Talabat Active' }))
+    fireEvent.input(nameInput, { target: { value: 'Talabat Updated' } })
+    fireEvent.input(within(talabatCard).getByRole('textbox', {
+      name: 'Talabat Updated Main Branch commission percent',
+    }), { target: { value: '21.00' } })
+    await user.click(within(talabatCard).getByRole('combobox', { name: 'Choose a branch' }))
+    await user.click(await screen.findByRole('option', { name: BRANCH_B.name }))
+    fireEvent.input(within(talabatCard).getByRole('textbox', { name: 'commission percent' }), {
+      target: { value: '12.50' },
+    })
+    await user.click(within(talabatCard).getByRole('button', { name: 'Save Talabat Updated' }))
+
+    await waitFor(() => expect(puts).toBe(1))
+    expect(putBodies(fetchMock)[0]).toEqual({
+      expectedRevision: 1,
+      name: 'Talabat Updated',
+      active: false,
+      branches: [{
+        branchId: BRANCH_A.id,
+        expectedRevision: 1,
+        enabled: true,
+        commissionPercent: '21.00',
+      }],
+    })
+    const savingControls = [
+      within(talabatCard).getByRole('textbox', { name: 'Platform name' }),
+      within(talabatCard).getByRole('switch', { name: 'Talabat Updated Active' }),
+      within(talabatCard).getByRole('switch', { name: 'Talabat Updated Main Branch enabled' }),
+      within(talabatCard).getByRole('textbox', { name: 'Talabat Updated Main Branch commission percent' }),
+      within(talabatCard).getByRole('combobox', { name: 'Choose a branch' }),
+      within(talabatCard).getByRole('textbox', { name: 'commission percent' }),
+      within(talabatCard).getByRole('button', { name: 'Add branch' }),
+      within(talabatCard).getByRole('button', { name: 'Save Talabat Updated' }),
+    ]
+    for (const control of savingControls) expectLocked(control)
+    expect(savingControls[0]).toHaveValue('Talabat Updated')
+    expect(savingControls[1]).toHaveAttribute('aria-checked', 'false')
+    expect(savingControls[2]).toHaveAttribute('aria-checked', 'true')
+    expect(savingControls[3]).toHaveValue('21.00')
+    expect(savingControls[4]).toHaveTextContent(BRANCH_B.name)
+    expect(savingControls[5]).toHaveValue('12.50')
+    expect(screen.queryByRole('button', { name: /Reload/i })).toBeNull()
+    expect(screen.queryByText(/locked until you reload/i)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    const deliverooName = within(deliverooCard).getByRole('textbox', { name: 'Platform name' })
+    const deliverooRate = within(deliverooCard).getByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })
+    expectUnlocked(deliverooName)
+    expectUnlocked(deliverooRate)
+    fireEvent.input(deliverooRate, { target: { value: '16.00' } })
+    expect(deliverooRate).toHaveValue('16.00')
+
+    await act(async () => {
+      saved.resolve(status === 200 ? jsonResponse({
+        ...TALABAT,
+        name: 'Talabat Updated',
+        active: false,
+        revision: 2,
+        branches: [{
+          ...TALABAT.branches[0],
+          revision: 2,
+          commissionPercent: '21.00',
+        }],
+      }) : jsonResponse({ error: 'Saving failed' }, status))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    await waitFor(() => expectUnlocked(within(talabatCard).getByRole('button', {
+      name: 'Save Talabat Updated',
+    })))
+    const settledName = within(talabatCard).getByRole('textbox', { name: 'Platform name' })
+    const settledActive = within(talabatCard).getByRole('switch', { name: 'Talabat Updated Active' })
+    const settledRowSwitch = within(talabatCard).getByRole('switch', {
+      name: 'Talabat Updated Main Branch enabled',
+    })
+    const settledRate = within(talabatCard).getByRole('textbox', {
+      name: 'Talabat Updated Main Branch commission percent',
+    })
+    const settledChooser = within(talabatCard).getByRole('combobox', { name: 'Choose a branch' })
+    const settledPendingRate = within(talabatCard).getByRole('textbox', { name: 'commission percent' })
+    const settledAdd = within(talabatCard).getByRole('button', { name: 'Add branch' })
+    for (const control of [
+      settledName,
+      settledActive,
+      settledRowSwitch,
+      settledRate,
+      settledChooser,
+      settledPendingRate,
+      settledAdd,
+    ]) expectUnlocked(control)
+    expect(settledName).toHaveValue('Talabat Updated')
+    expect(settledActive).toHaveAttribute('aria-checked', 'false')
+    expect(settledRowSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(settledRate).toHaveValue('21.00')
+    expect(settledChooser).toHaveTextContent(BRANCH_B.name)
+    expect(settledPendingRate).toHaveValue('12.50')
+    expect(within(deliverooCard).getByRole('textbox', {
+      name: 'Deliveroo Main Branch commission percent',
+    })).toHaveValue('16.00')
+    expect(screen.queryByRole('button', { name: /Reload/i })).toBeNull()
+    expect(screen.queryByText(/locked until you reload/i)).toBeNull()
+    if (status === 200) expect(screen.queryByRole('alert')).toBeNull()
+    else expect(await screen.findByRole('alert')).toHaveTextContent('Saving the platform settings failed.')
+
+    await user.click(settledAdd)
+    expect(within(talabatCard).getByRole('textbox', {
+      name: 'Talabat Updated Salmiya Branch commission percent',
+    })).toHaveValue('12.50')
   })
 
   it('ignores a stale save response and protects a newer saving flag after a newer reload', async () => {
