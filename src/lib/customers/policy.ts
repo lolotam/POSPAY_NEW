@@ -146,6 +146,9 @@ export function policySnapshotFrom(row: {
   displayReason: string | null
   policyVersion: string
 }): PolicySnapshot {
+  if (row.displayReason !== null && row.displayReason !== 'contact_management' && row.displayReason !== 'payment_review') {
+    throw new CustomerError('CUSTOMER_COMMIT_FAILED')
+  }
   return {
     creditLimit: row.creditLimit,
     blockStatus: row.blockStatus,
@@ -155,7 +158,7 @@ export function policySnapshotFrom(row: {
 }
 
 export function nextPolicyVersion(current: string): string {
-  return (BigInt(current) + 1n).toString()
+  return (BigInt(current) + BigInt(1)).toString()
 }
 
 /** The resulting snapshot of one validated patch. The schema already enforces

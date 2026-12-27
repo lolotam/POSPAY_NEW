@@ -237,7 +237,6 @@ export async function DELETE(
           db.select({ id: allocations.deviceId }).from(allocations).where(active))))
         .orderBy(asc(posOfflineDevices.id)).for('no key update')
       const customer = and(eq(customers.tenantId, tenantId), eq(customers.id, id), isNull(customers.archivedAt))
-      let liveAllocation: { id: string } | undefined
       const [current] = await db.select({ id: customers.id, blockStatus: customers.blockStatus })
         .from(customers).where(customer).for('update')
       if (!current) {
@@ -344,13 +343,12 @@ export async function DELETE(
           { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' },
             headers: { 'Cache-Control': 'private, no-store' } })
       }
-      const [liveAllocationRow] = await db.select({ id: posOfflineCreditAllocations.id })
+      const [liveAllocation] = await db.select({ id: posOfflineCreditAllocations.id })
         .from(posOfflineCreditAllocations)
         .where(and(eq(posOfflineCreditAllocations.tenantId, tenantId),
           eq(posOfflineCreditAllocations.customerId, id),
           eq(posOfflineCreditAllocations.state, 'active')))
         .limit(1)
-      liveAllocation = liveAllocationRow
       const [bookings] = await db.select({ count: sql<number>`count(*)::int` }).from(serviceAppointments)
         .where(and(eq(serviceAppointments.tenantId, tenantId), eq(serviceAppointments.customerId, id)))
       if (bookings.count) {

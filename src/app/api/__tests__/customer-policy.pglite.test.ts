@@ -508,7 +508,7 @@ it('AC-09b: generic POST, PUT and import reject protected policy fields pre-stri
     await assertForbidden(await sendImport(importPreview, combined))
     await assertForbidden(await sendImport(importExecute, combined))
     expect(await f.effects()).toEqual(before)
-    expect((await f.pg.query(
+    expect((await f.pg.query<{ count: number }>(
       `select count(*)::int as count from customers where tenant_id=$1 and name='Alice'`,
       [f.tenantId],
     )).rows[0].count).toBe(0)
@@ -932,7 +932,7 @@ it('AC-11a: exposure moves 80 -> 50 -> 80 -> 0 through allocation/reversal/settl
       warning: 'CREDIT_EXPOSURE_ABOVE_LIMIT',
     })
     expect(cut.text).not.toContain(cutReason)
-    expect((await exposure()).debt).toBe('80.000')
+    expect(await exposure()).toMatchObject({ debt: '80.000' })
 
     // Allocate 30.000 by voiding the reversal sibling: only the +30.000 payment stays active -> D 50.000.
     await f.pg.query(
@@ -953,7 +953,7 @@ it('AC-11a: exposure moves 80 -> 50 -> 80 -> 0 through allocation/reversal/settl
         total: '0.001', paid: '0',
       })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
     })
-    expect((await exposure()).debt).toBe('50.000')
+    expect(await exposure()).toMatchObject({ debt: '50.000' })
 
     // Reverse payment: void the +30.000 row too -> D returns to 80.000.
     await f.pg.query(
@@ -992,7 +992,7 @@ it('AC-11a: exposure moves 80 -> 50 -> 80 -> 0 through allocation/reversal/settl
        from journal_entries where tenant_id=$1 and id=$2`,
       [f.tenantId, f.standaloneJournalId],
     )).rows).toEqual([{ total_debit: '4.000', total_credit: '4.000', status: 'submitted' }])
-    expect((await f.pg.query(
+    expect((await f.pg.query<{ count: number }>(
       `select count(*)::int as count from journal_entry_items
        where tenant_id=$1 and journal_entry_id=$2 and party_id=$3`,
       [f.tenantId, f.standaloneJournalId, f.policyCustomerId],
@@ -1001,7 +1001,7 @@ it('AC-11a: exposure moves 80 -> 50 -> 80 -> 0 through allocation/reversal/settl
       debt: '0.000', offline: '0.000', holds: '0.000', offlineConsumed: false, incompatible: false,
     })
     // No hidden side effect on the unrelated accounting ledger from policy operations.
-    expect((await f.pg.query(
+    expect((await f.pg.query<{ count: number }>(
       `select count(*)::int as count from gl_entries where tenant_id=$1`, [f.tenantId],
     )).rows[0].count).toBe(0)
   } finally {
@@ -1500,7 +1500,7 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
     })
     expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(1)
     expect(await policyEvents(f, f.archiveCustomerId)).toHaveLength(1)
-    expect((await f.pg.query(
+    expect((await f.pg.query<{ count: number }>(
       `select count(*)::int as count from pos_offline_credit_allocations
        where tenant_id=$1 and customer_id=$2`,
       [f.tenantId, f.archiveCustomerId],
@@ -1526,7 +1526,7 @@ it('AC-09c archive: retains policy events, removes tag links atomically, preserv
       response: { creditLimit: '12.000', blockStatus: 'active', displayReason: null, policyVersion: '1' },
     })
     expect(await tagLinkCount(f, f.archiveCustomerId)).toBe(0)
-    expect((await f.pg.query(
+    expect((await f.pg.query<{ count: number }>(
       `select count(*)::int as count from customer_tags where tenant_id=$1 and id=$2`,
       [f.tenantId, f.policyTagId],
     )).rows[0].count).toBe(1)
