@@ -11,6 +11,7 @@ import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { localUser, type Identity } from '@/lib/attendance/access'
 import { withPrivateNoStore } from '@/lib/payroll/transaction'
+import { readSlipAdjustments } from './payslip-selection'
 import { fromMinor, toMinor } from '@/lib/money'
 
 // The sanitized payslip projections of the salon payroll (033 T065 / 032 T038):
@@ -134,8 +135,6 @@ export interface PayslipTenantSource {
   currency: string
 }
 
-const DECIMAL_TEXT = /^-?\d+(?:\.\d+)?$/
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -144,12 +143,6 @@ function frozenText(evidence: unknown, key: string, fallback: string): string {
   if (!isPlainRecord(evidence)) return fallback
   const value = evidence[key]
   return typeof value === 'string' && value.length > 0 ? value : fallback
-}
-
-function frozenDecimal(evidence: unknown, key: string): string {
-  if (!isPlainRecord(evidence)) return '0.000'
-  const value = evidence[key]
-  return typeof value === 'string' && DECIMAL_TEXT.test(value) ? value : '0.000'
 }
 
 function isoPaidAt(value: Date | string | null): string | null {
@@ -213,11 +206,7 @@ export function buildMySalarySlipDetail(
     commissionAmount: slip.commissionAmount,
     advanceDeduction: slip.advanceDeduction,
     advanceRemainingBalance,
-    adjustments: {
-      absenceReduction: frozenDecimal(slip.evidence, 'absenceReduction'),
-      unpaidReduction: frozenDecimal(slip.evidence, 'unpaidReduction'),
-      overtimePay: frozenDecimal(slip.evidence, 'overtimePay'),
-    },
+    adjustments: readSlipAdjustments(slip.evidence),
     status: 'submitted',
     paidAt: isoPaidAt(slip.paidAt),
     components: components.map((component) => ({

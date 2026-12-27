@@ -9,6 +9,7 @@ import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { PayslipDownloadButton } from '@/components/payroll/PayslipDownloadButton'
+import { selectPayslipTableComponents } from '@/lib/payroll/payslip-selection'
 import { useStaffMonths } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import { Loader2, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
@@ -98,13 +99,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
   }
 
   const currency = slip.currency || companyCurrency
-  const earnings = slip.components.filter(
-    (c) => c.componentType === 'earning' && !c.isPayableByEmployer && !c.doNotIncludeInTotal,
-  )
-  const deductions = slip.components.filter(
-    (c) => c.componentType === 'deduction' && !c.isPayableByEmployer && !c.doNotIncludeInTotal,
-  )
-  const employerContributions = slip.components.filter((c) => c.isPayableByEmployer)
+  const { earnings, deductions, employerContributions } = selectPayslipTableComponents(slip.components)
   const adjustments = slip.adjustments
   const hasAbsenceReduction = Number(adjustments.absenceReduction) !== 0
   const hasUnpaidReduction = Number(adjustments.unpaidReduction) !== 0

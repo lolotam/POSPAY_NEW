@@ -12,6 +12,7 @@
     "src/app/api/account/companies/[id]/admins/route.ts": "account",
     "src/app/api/account/companies/[id]/switch/route.ts": "account",
     "src/app/api/account/companies/check-slug/route.ts": "account",
+    "src/app/api/account/companies/eligibility/route.ts": "account",
     "src/app/api/account/companies/route.ts": "account",
     "src/app/api/account/invites/[id]/resend/route.ts": "account",
     "src/app/api/account/invites/route.ts": "account",
