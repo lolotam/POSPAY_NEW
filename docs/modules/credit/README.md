@@ -32,7 +32,7 @@ Selected traces — src/lib/customers/credit-limit.ts:113 breaksCreditLimit
 
 Combine online debt and offline grants without exceeding limits or disclosing private reasons.
 
-**PARTIALLY-IMPLEMENTED** · core or shared dependency · medium confidence. Debt limit and exposure foundation
+**PARTIALLY-IMPLEMENTED** · core or shared dependency · medium confidence. Debt limit, exposure and policy writer with history and read-only summary. Full enforcement and end-user flow pending.
 
 Evidence status — ['candidate not verified', 'final acceptance pending', 'current execution unknown', 'tests present, scope to confirm']
 
@@ -48,7 +48,7 @@ Contract sources — [031](../../../specs/031-customer-credit-tags-block/spec.md
 
 Registry workPackages.CREDIT — 29 requirements, 34 original tasks and 72 criteria. Follow cross-links and source supplements in context.
 
-Entry leads — `src/app/c/[slug]/customers/page.tsx`, `src/app/api/customers/[id]/credit/route.ts`, `src/lib/customers/credit-limit.ts`, `src/lib/db/test-support/customer-credit.ts`
+Entry leads — `src/app/c/[slug]/customers/page.tsx`, `src/app/api/customers/[id]/credit/route.ts`, `src/app/api/customers/[id]/credit-policy/history/route.ts`, `src/app/api/customers/[id]/credit-policy/route.ts`, `src/lib/customers/credit-limit.ts`, `src/lib/db/test-support/customer-credit.ts`
 
 Tables — customer_credit_transactions, customer_order_operations, customer_policy_events, customer_source_reviews, customer_tag_links, customer_tags, customers, pos_offline_credit_allocations, pos_offline_credit_decisions, pos_offline_grants. SQL history — 0172_offline_pos_credit, 0173_offline_pos_credit_decisions, 0188_customer_credit_tags_block.
 

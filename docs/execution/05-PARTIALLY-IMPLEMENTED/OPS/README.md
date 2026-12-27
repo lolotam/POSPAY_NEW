@@ -4,7 +4,7 @@
 
 [Module](../../../modules/operations/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
+Candidate `79e1156edabf22529011ac90d6edc89c2636fe99` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Separate readiness from liveness, verify target ownership, restore rehearsal and rollback
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · No direct candidate receipt linked.
+Candidate receipts · src/__tests__/migrations-integrity.test.ts ('passed', {'passed': 4})
 
 ## Independent testing
 

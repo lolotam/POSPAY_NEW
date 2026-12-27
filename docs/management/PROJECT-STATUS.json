@@ -513,7 +513,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -537,9 +537,9 @@
    "scenario": "Compare a known and unknown email on two instances. Match public responses, inspect timing distributions and prove that only eligible accounts receive mail. Reuse a spent recovery token.",
    "sourceDelta": "Login and registration share a presentation frame. Check both locales, OTP, validation errors, session renewal and isolation across sign-in and sign-out. No backend authentication change in this delta.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -1084,7 +1084,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -1151,9 +1151,9 @@
    "scenario": "Accept an invitation while switching company, then reuse its expired link. Check the selected membership and ensure neither company inherits the other's grants.",
    "sourceDelta": "Executive dashboard plus five account designs, scoped local preference, overview summary, settings, account navigation and typography from PR #524 (account settings). Check switching users, blocked storage, narrow screens, bilingual navigation and authorized session behavior. No live acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -1630,7 +1630,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -1648,16 +1648,17 @@
     "src/app/api/account/companies/__tests__/eligibility.pglite.test.ts",
     "src/app/api/account/companies/eligibility/route.ts",
     "src/lib/billing/__tests__/company-eligibility.test.ts",
-    "src/lib/billing/company-eligibility.ts"
+    "src/lib/billing/company-eligibility.ts",
+    "src/__tests__/company-only-ratchet.test.ts"
    ],
    "caseDesign": [],
    "displayNameAr": "إعداد الشركات",
    "scenario": "Set different default currencies and business types on two tenants. Reload each through a new session and compare persisted values and module visibility.",
    "sourceDelta": "036 S1 read-only account eligibility. No write or history approval.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -1960,7 +1961,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -1975,9 +1976,9 @@
    "scenario": "Open two tabs on different branches, revoke one assignment and retry the older write. Require a refusal with no foreign inventory or customer change.",
    "sourceDelta": "Branch scope harness includes the selected schema. Recheck stale selection and activity plus branch grants.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -2148,8 +2149,8 @@
    "flags": [],
    "coverage": "Inspect linked assertions and supplement missing journey coverage before execution.",
    "testBreakdown": {
-    "PGlite": 4,
-    "unit or mixed": 2,
+    "PGlite": 5,
+    "unit or mixed": 4,
     "PG": 1
    },
    "blockedNow": false,
@@ -2195,7 +2196,10 @@
     "src/lib/auth/__tests__/restaurant-roles.test.ts",
     "src/app/api/__tests__/role-permissions-effective-unavailable.test.ts",
     "src/lib/auth/__tests__/require-fresh-permission.pglite.test.ts",
-    "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts"
+    "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts"
    ],
    "sharedBoundaries": [
     "Identity"
@@ -2275,7 +2279,10 @@
     "src/lib/auth/roles.ts",
     "src/lib/validation/schemas/role-permissions.ts",
     "src/lib/validation/schemas/users.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/hooks/useEffectivePermissions.ts",
+    "src/hooks/usePermission.ts",
+    "src/lib/pos/delivery-platform-access.ts"
    ],
    "stationContext": [],
    "applicability": "Related business context only. Tenant entitlement and feature switches control visibility.",
@@ -2283,21 +2290,29 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
     "T2"
    ],
-   "changedPaths": [],
+   "changedPaths": [
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/app/api/role-permissions/effective/route.ts",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/hooks/useEffectivePermissions.ts",
+    "src/hooks/usePermission.ts",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts",
+    "src/lib/pos/delivery-platform-access.ts"
+   ],
    "caseDesign": [],
    "displayNameAr": "الأدوار والصلاحيات",
    "scenario": "Revoke access between list and submit. Compare direct API, export, cached navigation and retry. A hidden button alone is insufficient.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -2788,7 +2803,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -2800,9 +2815,9 @@
    "scenario": "Enter and exit impersonation. Compare principal, effective tenant and immutable actor record on each side, including a rejected cross-tenant action.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -3241,7 +3256,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -3270,9 +3285,9 @@
    "scenario": "Replay one accepted renewal and one rejected callback. Reconcile plan dates, quota and billing wallet independently of shop currency.",
    "sourceDelta": "Read-only current quotes and plan facts. No approval for charging or credit changes.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -3416,7 +3431,7 @@
    "flags": [],
    "coverage": "Inspect linked assertions and supplement missing journey coverage before execution.",
    "testBreakdown": {
-    "unit or mixed": 68,
+    "unit or mixed": 69,
     "PGlite": 102,
     "PG": 6,
     "browser": 1
@@ -3879,7 +3894,8 @@
     "src/lib/uom/__tests__/sales-order-invoice-void.pglite.test.ts",
     "src/lib/uom/__tests__/serial-availability.pglite.test.ts",
     "src/lib/uom/__tests__/tenant-predicates.pglite.test.ts",
-    "src/lib/uom/__tests__/waste.pglite.test.ts"
+    "src/lib/uom/__tests__/waste.pglite.test.ts",
+    "src/__tests__/company-only-ratchet.test.ts"
    ],
    "sharedBoundaries": [
     "Identity"
@@ -3946,7 +3962,8 @@
     "src/lib/db/test-support/tenant-reference-fixtures.ts",
     "src/lib/validation/tenant-references.ts",
     "src/lib/websocket/broadcast.ts",
-    "src/__tests__/fixtures/tenant-isolation-allowlist.json"
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/lib/branches/scope-coverage.ts"
    ],
    "stationContext": [
     "007"
@@ -3956,7 +3973,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -3968,7 +3985,9 @@
     "src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts",
     "src/lib/db/test-support/app-user-grant-expectations.ts",
     "src/lib/db/test-support/offline-ledger.ts",
-    "src/__tests__/fixtures/tenant-isolation-allowlist.json"
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/__tests__/company-only-ratchet.test.ts",
+    "src/lib/branches/scope-coverage.ts"
    ],
    "caseDesign": [
     "واجهات الحفظ والجرد أولاً. لا تُستثنى الكتابة ذات الامتياز",
@@ -3978,9 +3997,9 @@
    "scenario": "Submit a stock count with one foreign reference at the end. Require whole-request rejection, generic validation where specified and unchanged balances for both tenants.",
    "sourceDelta": "Stock-take locked-variance and related branch coverage imported. Revalidate full set before writes and rollback across tenants.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -4322,7 +4341,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -4334,9 +4353,9 @@
    "scenario": "Run concurrent drawers with different opening cash, one rejected adjustment and a split sale. Reconcile expected cash to movements once per drawer and compare actual close.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -4626,7 +4645,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -4640,9 +4659,9 @@
    "scenario": "Lose the response after posting, then retry with the same key and again with changed lines. Require one invoice, matching tenders and no duplicate ledger or stock effects.",
    "sourceDelta": "Reconcile the imported write boundary with the sale, loyalty, commissions and reversal transaction. No credit for competing writers without a race receipt.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -4901,7 +4920,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -4913,9 +4932,9 @@
    "scenario": "Refund a partial line, retry it, then return the remainder. Prove total refund by original tender, restored quantity and final residual.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -5422,7 +5441,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -5434,9 +5453,9 @@
    "scenario": "Simulate unknown terminal completion followed by late success and duplicate advice. Compare provider reference, invoice paid amount, drawer and reversal.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -5658,7 +5677,7 @@
    "candidateOnlyTests": [],
    "originalCategory": null,
    "commercialMilestone": "R",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -5670,9 +5689,9 @@
    "scenario": "Obtain the approved sandbox and enabled adapters first. Reconcile duplicate, out-of-order and rejected callbacks with provider history. Do not use real charges.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -5716,7 +5735,10 @@
    "endpoints": [
     "src/app/api/customers/route.ts",
     "src/app/api/customers/[id]/route.ts",
-    "src/app/api/customers/[id]/credit/route.ts"
+    "src/app/api/customers/[id]/credit/route.ts",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts"
    ],
    "pages": [
     "src/app/c/[slug]/customers/page.tsx",
@@ -5800,7 +5822,7 @@
    "testBreakdown": {
     "PG": 2,
     "unit or mixed": 4,
-    "PGlite": 1,
+    "PGlite": 3,
     "browser": 1
    },
    "blockedNow": false,
@@ -5830,7 +5852,9 @@
     "src/lib/customers/__tests__/customer-form-modal-payload.test.ts",
     "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
     "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
-    "e2e/tests/critical/customer-crud.spec.ts"
+    "e2e/tests/critical/customer-crud.spec.ts",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/lib/db/__tests__/customer-policy.pglite.test.ts"
    ],
    "sharedBoundaries": [
     "Customer exposure"
@@ -5890,7 +5914,11 @@
     "src/lib/customers/credit-limit.ts",
     "src/lib/customers/policy.ts",
     "src/lib/validation/schemas/customers.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/lib/db/test-support/customer-credit.ts"
    ],
    "stationContext": [],
    "applicability": "Related business context only. Tenant entitlement and feature switches control visibility.",
@@ -5898,21 +5926,33 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
     "T2"
    ],
-   "changedPaths": [],
+   "changedPaths": [
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/app/api/customers/[id]/route.ts",
+    "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+    "src/lib/customers/credit-limit.ts",
+    "src/lib/customers/policy.ts",
+    "src/lib/db/__tests__/customer-policy.pglite.test.ts",
+    "src/lib/db/test-support/customer-credit.ts"
+   ],
    "caseDesign": [],
    "displayNameAr": "العملاء",
    "scenario": "Update a linked customer from a second branch with stale authority. Check scoped refusal, duplicate handling and unchanged issued documents.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -5944,7 +5984,7 @@
     "credit-guards",
     "customer-credit"
    ],
-   "implementation": "Debt limit and exposure foundation",
+   "implementation": "Debt limit, exposure and policy writer with history and read-only summary. Full enforcement and end-user flow pending.",
    "acceptance": "Complete D2 option 2, offline grant, policy controls, tags, block history and final-capacity race",
    "developerDays": 6.0,
    "testerDays": 3.0,
@@ -5961,7 +6001,11 @@
    "activeDevelopment": false,
    "currentOwner": null,
    "endpoints": [
-    "src/app/api/customers/[id]/credit/route.ts"
+    "src/app/api/customers/[id]/credit/route.ts",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/app/api/customers/[id]/route.ts"
    ],
    "pages": [
     "src/app/c/[slug]/customers/page.tsx"
@@ -6047,8 +6091,9 @@
    "coverage": "Inspect linked assertions and supplement missing journey coverage before execution.",
    "testBreakdown": {
     "PG": 1,
-    "PGlite": 10,
-    "unit or mixed": 2
+    "PGlite": 12,
+    "unit or mixed": 4,
+    "PostgreSQL": 1
    },
    "blockedNow": false,
    "counts": {
@@ -6227,7 +6272,12 @@
     "src/app/api/__tests__/service-deposit-carbon-r5.pglite.test.ts",
     "src/app/api/__tests__/service-deposit-sale.pglite.test.ts",
     "src/lib/appointments/__tests__/service-deposit-carbon-r4.pglite.test.ts",
-    "src/lib/pos/__tests__/offline-credit.test.ts"
+    "src/lib/pos/__tests__/offline-credit.test.ts",
+    "src/__tests__/company-only-ratchet.test.ts",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+    "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "sharedBoundaries": [
     "Sales commit",
@@ -6298,7 +6348,14 @@
     "src/lib/accounting/auto-post.ts",
     "src/lib/customers/credit-limit.ts",
     "src/lib/db/test-support/customer-credit.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/app/api/customers/[id]/route.ts",
+    "src/lib/branches/scope-coverage.ts",
+    "src/lib/customers/policy.ts"
    ],
    "stationContext": [
     "031"
@@ -6308,25 +6365,42 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
     "D1",
     "T3"
    ],
-   "changedPaths": [],
+   "changedPaths": [
+    "src/__tests__/company-only-ratchet.test.ts",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/app/api/__tests__/offline-credit.pglite.test.ts",
+    "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/app/api/customers/[id]/route.ts",
+    "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+    "src/lib/branches/scope-coverage.ts",
+    "src/lib/customers/credit-limit.ts",
+    "src/lib/customers/policy.ts",
+    "src/lib/db/__tests__/customer-policy.pglite.test.ts",
+    "src/lib/db/test-support/customer-credit.ts",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
+   ],
    "caseDesign": [
     "حساب التعرض من الفرعين والجهاز والحجوزات. تحقق من قيد البيانات القديمة قبل الاعتماد",
     "اقبل المساواة وارفض فلساً زائداً. اخصم المحفظة مرة واحدة"
    ],
    "displayNameAr": "الائتمان والديون",
    "scenario": "Use 031 AC-01a with both branch debts, device balance and assessed holds. Accept exact equality, reject one minor unit above and subtract redeemed wallet only once.",
-   "sourceDelta": "031 round three found D2 Option 2 internally consistent. This does not implement outstanding limits, tags, blocking or offline grants.",
+   "sourceDelta": "031 policy PATCH, history, summary GET and customer archive guards imported. Payment projections, wider writer enforcement, UI and release acceptance remain separate.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -6605,7 +6679,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -6619,9 +6693,9 @@
    "scenario": "Spend the same balance concurrently from two sessions, then void the accepted sale. Reconcile ledger, earned points, redemption and gift balance once.",
    "sourceDelta": "Imported loyalty-return fraction handling. Replay a linked partial reversal and prove the original award is never reversed twice.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -6994,7 +7068,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -7010,9 +7084,9 @@
    "scenario": "Place a sellable item after the first thousand entries. Compare search, full selector, barcode and export against tenant data. Check an inactive item separately.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -7444,7 +7518,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -7460,9 +7534,9 @@
    "scenario": "Enter ten 0.100 kg quantities on the documented fixture. Expect 1.000 kg and 1.200 KWD. Change a factor and prove historical evidence stays fixed.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -7746,7 +7820,7 @@
    ],
    "originalCategory": "01",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -7763,9 +7837,9 @@
    "scenario": "Submit a weighed item with repeated pack lines. Compare accepted conversion, discount residual, movement, drawer and printed units against the captured factor.",
    "sourceDelta": "The void and race suites and fulfilment paths changed after historical acceptance. Re-run exact stock, idempotency and ancestry controls.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -8027,7 +8101,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -8043,9 +8117,9 @@
    "scenario": "Preserve G3. Read legacy held carts after a factor change and attempt an unauthorized structured write. Check storage remains unchanged and no feature is enabled.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -8422,7 +8496,7 @@
    ],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -8450,9 +8524,9 @@
    "priorOwnerObservation": "[T3-store-Manager-phase 6](private-session-reference)",
    "priorActivityObservation": true,
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     -1,
@@ -8773,7 +8847,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -8794,9 +8868,9 @@
    "scenario": "Queue a versioned unit sale and linked return offline, edit the factor online and reconnect twice. Require original conversion or explicit controlled refusal, never a silent fallback.",
    "sourceDelta": "Fixture and station-document neighbors changed. This is not proof of commercial UOM replay.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -9128,7 +9202,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -9142,9 +9216,9 @@
    "scenario": "Race a transfer against a stale count. Reconcile both locations, physical movement history and rejected count without a partial write.",
    "sourceDelta": "Stock-take completion now uses the locked variance. Test intervening sale, refusal and all rows rolled back.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -9373,7 +9447,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -9385,9 +9459,9 @@
    "scenario": "Move stock between allowed warehouses then substitute another company's destination. Validate both legs, ownership and unchanged balances after refusal.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -9843,7 +9917,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -9861,9 +9935,9 @@
    "scenario": "Seed 025 FR-001 across two warehouses and two tenants. Sell two from T1/A, verify 8.000 there and unchanged T1/B and T2. Tie the position to immutable history.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -10470,7 +10544,7 @@
    ],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -10486,9 +10560,9 @@
    "scenario": "Receive dated lots plus a legacy unknown lot, sell over a tenant-local expiry boundary and then reverse. Check FEFO, authorized overrides and original lot restoration.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -11059,7 +11133,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -11075,9 +11149,9 @@
    "scenario": "Record loss twice under one request key, then reverse. Reconcile inventory, original disposal evidence and account 5500 without duplicating the deduction.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -11763,7 +11837,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -11781,9 +11855,9 @@
    "scenario": "Consume across two differently priced layers and partially reverse. Compare cumulative integer oracle, cost residual, warehouse sequence and balanced postings under contention.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -12223,7 +12297,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -12241,9 +12315,9 @@
    "scenario": "Confirm a shortage under Q7 option 2. Reserve only available units and record the deficit. Compare actual service use, interruption and one atomic production yield.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -12684,7 +12758,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -12702,9 +12776,9 @@
    "scenario": "Change the factor on a published variant per C12. Check old price invalidation, Q5 fallback, original invoice evidence and partial exchange math.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -13083,7 +13157,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -13099,9 +13173,9 @@
    "scenario": "Race final receipt with invoice conversion on separate approved PostgreSQL connections. Observe lock wait directly, verify 24/144/240 pieces and both excess refusals.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -13395,7 +13469,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -13407,9 +13481,9 @@
    "scenario": "Change vendor authority between draft and conversion. Check terms retention on approved documents and atomic rejection of a foreign vendor.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -14170,7 +14244,9 @@
     "src/lib/commissions/posting-tax.ts",
     "src/lib/commissions/posting.ts",
     "src/lib/validation/schemas/accounting.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "messages/ar/accounting.json",
+    "messages/en/accounting.json"
    ],
    "stationContext": [],
    "applicability": "Related business context only. Tenant entitlement and feature switches control visibility.",
@@ -14178,23 +14254,30 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
     "T2"
    ],
    "changedPaths": [
-    "src/lib/commissions/posting.ts"
+    "src/lib/commissions/posting.ts",
+    "messages/ar/accounting.json",
+    "messages/en/accounting.json",
+    "src/app/api/accounting/settings/route.ts",
+    "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+    "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+    "src/app/c/[slug]/accounting/settings/page.tsx",
+    "src/lib/validation/schemas/accounting.ts"
    ],
    "caseDesign": [],
    "displayNameAr": "المحاسبة",
    "scenario": "Attempt a sale during period close and inject posting failure. Require either a balanced journal for the right tenant and currency or full rollback. Include gift-only overpayment.",
    "sourceDelta": "Commission writer changed. Match original reversal amounts and the GL journal under repeated submission.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -14805,7 +14888,7 @@
    ],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -14821,9 +14904,9 @@
    "scenario": "Compare commercial quantities and base units on old sales after factor edits. Reconcile export, screen, cost layers and GL by period with restricted branch access.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -14972,7 +15055,8 @@
    "testBreakdown": {
     "unit or mixed": 29,
     "PGlite": 25,
-    "PG": 16
+    "PG": 15,
+    "PostgreSQL": 1
    },
    "blockedNow": false,
    "counts": {},
@@ -15191,7 +15275,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -15203,9 +15287,9 @@
    "scenario": "Round-trip fractional KWD amounts including a negative adjustment. Reconcile line sum and final residual without rounding stored quantity or provider unit cost to money precision.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -15877,7 +15961,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -15891,9 +15975,9 @@
    "scenario": "Have two operators claim the same table, withdraw a sent portion and retry settlement. Check one live bill, correct kitchen state and drawer movements.",
    "sourceDelta": "Updated kitchen migration test is adjacent evidence only. Verify settlement after the new order writers.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -16346,7 +16430,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -16360,9 +16444,9 @@
    "scenario": "Collect the final share and attempt a simultaneous void. Reconcile tip, tender and bill state on independent database connections before retrying.",
    "sourceDelta": "Split fixture changed. Verify split ancestry with void and competing transfers.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -16882,7 +16966,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -16894,9 +16978,9 @@
    "scenario": "Exercise charge removal then a linked partial return with missing historic posting. Require the refund from stored evidence and one durable exception marker.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -17315,7 +17399,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -17332,9 +17416,9 @@
    "scenario": "Interrupt a print dialog after submission and reconnect. No automatic replay of uncertain output. Confirm explicit COPY on paper in both languages.",
    "sourceDelta": "Station-scoped read and print behavior changed. See TEST-003 before accepting scoped ticket isolation.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -17994,7 +18078,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -18031,9 +18115,9 @@
    "priorOwnerObservation": "[T3-Resturant-Manager-phase 5](private-session-reference)",
    "priorActivityObservation": true,
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     -1,
@@ -18346,7 +18430,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -18376,9 +18460,9 @@
    "scenario": "Race two devices for one original and cancel after handoff. Inspect Arabic rendering, paper sizes and deliberate copies. A request stamp is not delivery evidence.",
    "sourceDelta": "Station original and reprint paths changed. No device acceptance. Reconcile station clock source before final proof.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -19041,7 +19125,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -19055,9 +19139,9 @@
    "scenario": "Revoke a paired display during an order and reconnect it. Observe stale data removal, no customer details and latency from committed change to visible pickup state.",
    "sourceDelta": "Customer display migration test changed. Device reconnect and privacy evidence pending.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -19306,7 +19390,8 @@
    "testBreakdown": {
     "browser": 3,
     "unit or mixed": 34,
-    "PGlite": 33
+    "PGlite": 34,
+    "PostgreSQL": 1
    },
    "blockedNow": false,
    "counts": {
@@ -19724,7 +19809,9 @@
     "src/lib/pos/__tests__/offline-sync.test.ts",
     "src/lib/pos/__tests__/offline-terminal.test.ts",
     "src/lib/pos/__tests__/offline-worker.test.ts",
-    "src/lib/validation/schemas/__tests__/sales-uom.test.ts"
+    "src/lib/validation/schemas/__tests__/sales-uom.test.ts",
+    "src/app/api/__tests__/offline-credit.pglite.test.ts",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "sharedBoundaries": [
     "POS shell",
@@ -19877,7 +19964,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -19885,16 +19972,18 @@
    ],
    "changedPaths": [
     "src/components/pos/OfflineTicket.tsx",
-    "src/lib/pos/offline/documents.ts"
+    "src/lib/pos/offline/documents.ts",
+    "src/app/api/__tests__/offline-credit.pglite.test.ts",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "caseDesign": [],
    "displayNameAr": "التشغيل دون اتصال",
    "scenario": "Disconnect immediately after payment. Replay twice with changed grants and verify one accepted effect or a visible recoverable conflict with the original cashier identity.",
    "sourceDelta": "Station print retries changed. Separate offline original ownership from payment replay and offline UOM.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -20134,7 +20223,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "01",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -20150,9 +20239,9 @@
    "scenario": "Interrupt offline reconciliation during operator transfer. Reopen in both languages and compare pending items, acknowledged conflicts and final drawer ownership.",
    "sourceDelta": "Offline print and reconnect interfaces changed after historical 4C. Include station replay and real devices.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -20708,7 +20797,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -20720,9 +20809,9 @@
    "scenario": "Compare quotes across two time zones at a band boundary. Race approval against a fee edit, preserving manual destination rules and server-calculated fees.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -20752,7 +20841,7 @@
     "platform-order",
     "restaurant-orders/route"
    ],
-   "implementation": "0192 schema, external identity, typed validation, isolation and refusal helpers. Manual channel workflow is incomplete.",
+   "implementation": "0192 foundation and 023-S2 settings, branch permissions and clearing configuration. Manual order workflow incomplete.",
    "acceptance": "Verify foundation first. Finish branch settings, manual intake, permanent duplicate prevention, pricing snapshot, commission clearing, cancellation, kitchen and GL proof. No live connector.",
    "developerDays": 16.0,
    "testerDays": 6.0,
@@ -20769,7 +20858,14 @@
    "activeDevelopment": null,
    "currentOwner": null,
    "endpoints": [
-    "src/app/api/restaurant-orders/route.ts"
+    "src/app/api/restaurant-orders/route.ts",
+    "src/app/api/accounting/settings/route.ts",
+    "src/app/api/activity-logs/route.ts",
+    "src/app/api/document-activity/route.ts",
+    "src/app/api/restaurant/delivery-platforms/[id]/route.ts",
+    "src/app/api/restaurant/delivery-platforms/available/route.ts",
+    "src/app/api/restaurant/delivery-platforms/route.ts",
+    "src/app/api/role-permissions/effective/route.ts"
    ],
    "pages": [
     "src/app/c/[slug]/restaurant/deliveries/page.tsx"
@@ -20827,8 +20923,8 @@
    ],
    "coverage": "Focused platform migration, validation and tenant isolation suites only. End-to-end acceptance missing.",
    "testBreakdown": {
-    "PGlite": 2,
-    "unit or mixed": 1
+    "PGlite": 4,
+    "unit or mixed": 6
    },
    "blockedNow": true,
    "counts": {
@@ -21209,7 +21305,14 @@
    "testPaths": [
     "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts",
     "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts",
-    "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts"
+    "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts",
+    "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+    "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+    "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts"
    ],
    "sharedBoundaries": [
     "Sales commit",
@@ -21235,7 +21338,7 @@
     "Migration sequence"
    ],
    "activeWorkReservation": "023-S2 handoff pending",
-   "coordinationStatus": "PM reconciliation required for 023-S2, shared writers and all scope beyond foundation.",
+   "coordinationStatus": "023-S2 code selected. Confirm remaining handoff and writer ownership. Keep B1 and 0192.",
    "futureRole": {
     "provisional": [
      "Developer 2",
@@ -21268,7 +21371,31 @@
     "src/lib/pos/delivery-platform.ts",
     "src/lib/validation/helpers.ts",
     "src/lib/validation/schemas/delivery-platforms.ts",
-    "src/lib/validation/schemas/sales.ts"
+    "src/lib/validation/schemas/sales.ts",
+    "docs/pospay/LOCK_ORDER.md",
+    "messages/ar/accounting.json",
+    "messages/ar/settings.json",
+    "messages/en/accounting.json",
+    "messages/en/settings.json",
+    "specs/023-delivery-platforms-p1/plan.md",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/app/api/accounting/settings/route.ts",
+    "src/app/api/activity-logs/route.ts",
+    "src/app/api/document-activity/route.ts",
+    "src/app/api/restaurant/delivery-platforms/[id]/route.ts",
+    "src/app/api/restaurant/delivery-platforms/available/route.ts",
+    "src/app/api/restaurant/delivery-platforms/route.ts",
+    "src/app/api/role-permissions/effective/route.ts",
+    "src/app/c/[slug]/accounting/settings/page.tsx",
+    "src/app/c/[slug]/settings/page.tsx",
+    "src/components/restaurant/DeliveryPlatformBranchTable.tsx",
+    "src/components/restaurant/DeliveryPlatformSettings.tsx",
+    "src/hooks/useEffectivePermissions.ts",
+    "src/hooks/usePermission.ts",
+    "src/lib/branches/scope-coverage.ts",
+    "src/lib/pos/delivery-platform-access.ts",
+    "src/lib/pos/delivery-platform-settings.ts",
+    "src/lib/validation/schemas/accounting.ts"
    ],
    "stationContext": [
     "023"
@@ -21329,7 +21456,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -21348,7 +21475,38 @@
     "src/lib/validation/helpers.ts",
     "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts",
     "src/lib/validation/schemas/delivery-platforms.ts",
-    "src/lib/validation/schemas/sales.ts"
+    "src/lib/validation/schemas/sales.ts",
+    "docs/pospay/LOCK_ORDER.md",
+    "messages/ar/accounting.json",
+    "messages/ar/settings.json",
+    "messages/en/accounting.json",
+    "messages/en/settings.json",
+    "specs/023-delivery-platforms-p1/plan.md",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts",
+    "src/app/api/accounting/settings/route.ts",
+    "src/app/api/activity-logs/route.ts",
+    "src/app/api/document-activity/route.ts",
+    "src/app/api/restaurant/delivery-platforms/[id]/route.ts",
+    "src/app/api/restaurant/delivery-platforms/available/route.ts",
+    "src/app/api/restaurant/delivery-platforms/route.ts",
+    "src/app/api/role-permissions/effective/route.ts",
+    "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+    "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+    "src/app/c/[slug]/accounting/settings/page.tsx",
+    "src/app/c/[slug]/settings/page.tsx",
+    "src/components/restaurant/DeliveryPlatformBranchTable.tsx",
+    "src/components/restaurant/DeliveryPlatformSettings.tsx",
+    "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/hooks/useEffectivePermissions.ts",
+    "src/hooks/usePermission.ts",
+    "src/lib/branches/scope-coverage.ts",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts",
+    "src/lib/pos/delivery-platform-access.ts",
+    "src/lib/pos/delivery-platform-settings.ts",
+    "src/lib/validation/schemas/accounting.ts"
    ],
    "caseDesign": [
     "إعداد المنصة والأسعار بالفرع وتسجيل المرجع يدوياً من موظف الطلبات مع حجب العمولة عن المطبخ",
@@ -21358,13 +21516,13 @@
    ],
    "displayNameAr": "طلبات منصات التوصيل",
    "scenario": "Enter the same external reference from two clients manually. Verify one entitlement, no cash fallback, commercial redaction and explicit refund refusal. No live adapter.",
-   "sourceDelta": "Only foundation from 023-1 imported. Preserve D2/T4 and milestone B. Recheck open settings work before claiming any writer.",
+   "sourceDelta": "023-S2 settings, branch availability, permissions and clearing selection imported. Reconcile manual intake, immutable snapshots, duplicate races, cancellation and GL. No live connector.",
    "priorOwnerObservation": "[T3-Delivery-Platforms-023](private-session-reference)",
    "priorActivityObservation": true,
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     -2,
@@ -22004,7 +22162,7 @@
    },
    "originalCategory": "04",
    "commercialMilestone": "B",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -22022,9 +22180,9 @@
    "scenario": "Rotate the table generation while two guests submit the first request. Check privacy and expiry after lock wait, price-increase reconfirmation, one bill and one dispatch.",
    "sourceDelta": "024 T001–003 align planning with billing and kitchen locks. No guest ordering implementation imported.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -22394,7 +22552,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -22406,9 +22564,9 @@
    "scenario": "Compare long-range staff statements with booking and payout records, then re-open as a restricted employee. Record latency and visibility separately.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -22764,7 +22922,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -22776,9 +22934,9 @@
    "scenario": "Race staff availability for one local-time slot. Check exactly one reservation, valid waitlist promotion and consistent calendar after cancellation.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -23311,7 +23469,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -23328,9 +23486,9 @@
    "scenario": "Change performer rates after posting. Partially reverse and pay out twice. Reconcile original allocations, cumulative caps and the employee statement.",
    "sourceDelta": "Commission posting and reversal now have fraction tests. Validate historical units, salon lock order and concurrency.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -23792,7 +23950,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -23804,9 +23962,9 @@
    "scenario": "Expire a booking deposit while a late callback arrives. Replay and dispute the outcome. Reconcile deposit balance, cash refund and cancellation rights.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -24350,7 +24508,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -24362,9 +24520,9 @@
    "scenario": "Replace a private staff document at quota, revoke the viewer and expire the old link. Check document version, usage and cross-tenant denial.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -25191,7 +25349,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -25203,9 +25361,9 @@
    "scenario": "Submit a rolling QR twice across its expiry with location denied. Check assistance and correction privacy, real device timing and no duplicate attendance.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -25709,7 +25867,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -25721,9 +25879,9 @@
    "scenario": "Approve leave concurrently with overtime, then cancel retroactively. Compare roster minutes, approvals and payroll inclusion across period boundaries.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -26186,7 +26344,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -26208,9 +26366,9 @@
    "scenario": "Freeze approved inputs, retry transfer and reverse one settlement path. Reconcile journal, employee net and exclusion of unapproved changes.",
    "sourceDelta": "033 HR, employee and PDF payslip selection reconciled. Payroll correctness and operator acceptance remain separate.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -27145,7 +27303,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -27167,9 +27325,9 @@
    "scenario": "Walk from booking through deposit and shift close into a staff statement and payroll. Match persisted identifiers and attach bilingual evidence on the same revision.",
    "sourceDelta": "033 upstream records 112/118. T033, T069, T100 and T116–118 still open upstream. Require receipts at this candidate before adopting any closure.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -27308,7 +27466,7 @@
    ],
    "coverage": "Inspect linked assertions and supplement missing journey coverage before execution.",
    "testBreakdown": {
-    "unit or mixed": 2,
+    "unit or mixed": 3,
     "PGlite": 2
    },
    "blockedNow": true,
@@ -27565,7 +27723,8 @@
     "src/lib/db/__tests__/restaurant-pg18-cli.test.ts",
     "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
     "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
-    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts"
+    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts",
+    "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts"
    ],
    "sharedBoundaries": [],
    "issueIds": [
@@ -27636,7 +27795,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -27646,7 +27805,8 @@
    "changedPaths": [
     "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
     "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
-    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts"
+    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts",
+    "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts"
    ],
    "caseDesign": [
     "في A الطلب والطاولة والشاشة وKDS المسموح. في B إدخال PLAT وQR دون تجاوز GUARD_034",
@@ -27654,11 +27814,11 @@
    ],
    "displayNameAr": "قبول المطعم",
    "scenario": "Approve a guest request and a manual platform order during an active service. Trace distinct tenders, kitchen dispatch, restricted display and close under the guard.",
-   "sourceDelta": "034 T008 pins PG paths and refusal boundaries. TEST-003 corrects a fixture only.",
+   "sourceDelta": "034 T008 synthetic service charge identity coverage only. No live supervised run, OD-2, Ops approval or T034.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -28166,7 +28326,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -28180,11 +28340,11 @@
    ],
    "displayNameAr": "قبول المتجر",
    "scenario": "Take a measured product from opening stock through receipt, sale, refund and period close. Tie source lines to all postings and verify integrated browser discovery is nonzero.",
-   "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
+   "sourceDelta": "035 T060 partial customer policy evidence only. Capacity races and full journeys require separate verification.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -28767,7 +28927,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "X",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -28779,9 +28939,9 @@
    "scenario": "Convert an estimate to a job, reserve a part and retry invoicing. Verify linked vehicle ownership, part usage and balanced posting with a nonempty journal.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -29250,7 +29410,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "X",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -29262,9 +29422,9 @@
    "scenario": "Attempt two allocations of one vehicle and reverse an accepted down payment. Compare approved funding, customer exposure and final vehicle status.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -29767,7 +29927,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -29781,9 +29941,9 @@
    "scenario": "Queue a notification, opt out before retry and change the working tenant. Confirm recipient and language selection and no duplicate external send.",
    "sourceDelta": "Conversation screen coverage is separate from job retry or notification transport proof.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -30250,7 +30410,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -30262,9 +30422,9 @@
    "scenario": "Revoke parent access after a signed download is issued. Test expiry and legacy URL handling under the private rollout policy without exposing content.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -30792,7 +30952,11 @@
     "src/app/globals.css",
     "src/components/layout/DashboardHeader.tsx",
     "src/components/layout/Navbar.tsx",
-    "src/components/pospay/TenantShell.tsx"
+    "src/components/pospay/TenantShell.tsx",
+    "messages/ar/accounting.json",
+    "messages/ar/settings.json",
+    "messages/en/accounting.json",
+    "messages/en/settings.json"
    ],
    "stationContext": [
     "i18n-2-7-formatting"
@@ -30802,7 +30966,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -30818,7 +30982,11 @@
     "src/components/layout/DashboardHeader.tsx",
     "src/components/layout/Navbar.tsx",
     "src/components/pospay/TenantShell.tsx",
-    "src/components/pospay/__tests__/help-version.test.tsx"
+    "src/components/pospay/__tests__/help-version.test.tsx",
+    "messages/ar/accounting.json",
+    "messages/ar/settings.json",
+    "messages/en/accounting.json",
+    "messages/en/settings.json"
    ],
    "caseDesign": [
     "الشاشات والرسائل والطباعة. رصد قبل الإصلاح",
@@ -30828,9 +30996,9 @@
    "scenario": "Switch between Arabic and English across phone, desktop and printed views. Check RTL, Latin digits, locale resolution and currency-specific precision separately.",
    "sourceDelta": "Arabic and English account messages and registration presentation changed. Recheck switching locale, focus, truncation, direction and account preferences.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -31043,7 +31211,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -31055,9 +31223,9 @@
    "scenario": "Interrupt a scheduled deposit job after persistence but before acknowledgement. Resume from the checkpoint and verify deduplication and backlog recovery.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -31302,7 +31470,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "03",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -31318,9 +31486,9 @@
    "scenario": "Compare liveness with a failed dependency, then rehearse recovery in an approved isolated target. Record actual ownership, alert delivery and rollback evidence.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -31544,7 +31712,7 @@
    "candidateOnlyTests": [],
    "originalCategory": null,
    "commercialMilestone": "R",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -31556,9 +31724,9 @@
    "scenario": "Obtain budget and workload approval. Compare cold and warm navigation, query counts, memory growth and p95 on a fixed revision with representative tenant size.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -31801,7 +31969,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -31813,9 +31981,9 @@
    "scenario": "Import a mixed-tenant batch containing one invalid row. Interrupt and resume, reconciling source identities, explicit rejections, applied totals and duplicates.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -32068,7 +32236,7 @@
    "candidateOnlyTests": [],
    "originalCategory": null,
    "commercialMilestone": "X",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -32080,9 +32248,9 @@
    "scenario": "Agree provider, retention and payload policy first. Verify denial without consent and inspect redacted diagnostics with synthetic input only.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -32596,7 +32764,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "X",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -32608,9 +32776,9 @@
    "scenario": "Check localized price and form submission on small and large displays, including retry, metadata and receipt at an authorized test sink.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -32892,7 +33060,7 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
@@ -32904,9 +33072,9 @@
    "scenario": "Take a partial payment, cancel and retry. Reconcile reserved units, deposit disposition and customer balance without releasing stock twice.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -33221,21 +33389,24 @@
    "candidateOnlyTests": [],
    "originalCategory": "02",
    "commercialMilestone": "A",
-   "currentCandidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "currentCandidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "independentAcceptance": "PENDING",
    "admittedOwner": null,
    "proposedLane": [
     "T2"
    ],
-   "changedPaths": [],
+   "changedPaths": [
+    "src/app/api/activity-logs/route.ts",
+    "src/app/api/document-activity/route.ts"
+   ],
    "caseDesign": [],
    "displayNameAr": "سجل التدقيق",
    "scenario": "Act under delegated authority then revoke it. Compare original actor, effective company, chronology and visibility to another branch.",
    "sourceDelta": "No direct product delta identified. Carry prior provisional classification, no new acceptance.",
    "currentVerification": {
-    "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+    "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
     "suiteReceipts": "docs/execution/evidence/reconciliation.json",
-    "scope": "Only identified tests. No package acceptance."
+    "scope": "Only listed suites. No package acceptance."
    },
    "effortAdjustment": [
     0,
@@ -453366,10 +453537,12 @@
    ],
    "packages": [
     "ACC",
-    "GL"
+    "GL",
+    "PLAT"
    ],
    "guards": [
-    "auth",
+    "authWithCompany",
+    "freshDeliveryPlatformAuthority",
     "requireCompanyScreen",
     "requirePermission",
     "withTenant"
@@ -453379,17 +453552,20 @@
     "ai/error-logger",
     "auth",
     "auth/roles",
+    "branches/errors",
     "branches/http",
     "branches/scope",
     "db",
     "db/schema",
+    "db/tenant-context",
     "errors/response",
+    "pos/delivery-platform-access",
+    "utils/activity-log",
     "validation/helpers",
     "validation/schemas/accounting",
     "websocket/broadcast"
    ],
    "persistence": [
-    "Data",
     "accountingSettings",
     "chartOfAccounts",
     "costCenters",
@@ -453397,8 +453573,8 @@
     "tenants"
    ],
    "writes": [
-    216,
-    223
+    347,
+    354
    ]
   },
   "src/app/api/accounting/setup/route.ts": {
@@ -453649,10 +453825,12 @@
     "GET"
    ],
    "packages": [
-    "AUDIT"
+    "AUDIT",
+    "PLAT"
    ],
    "guards": [
-    "auth",
+    "authWithCompany",
+    "freshDeliveryPlatformAuthority",
     "requireCompanyScreen",
     "requirePermission",
     "withTenant"
@@ -453665,11 +453843,13 @@
     "branches/scope",
     "db",
     "db/schema",
+    "pos/delivery-platform-access",
     "validation",
     "validation/schemas/users"
    ],
    "persistence": [
-    "activityLogs"
+    "activityLogs",
+    "users"
    ],
    "writes": []
   },
@@ -456988,11 +457168,13 @@
     "PUT"
    ],
    "packages": [
-    "CUS"
+    "CUS",
+    "CREDIT"
    ],
    "guards": [
-    "auth",
+    "authWithCompany",
     "requireCompanyScreen",
+    "requireFreshPermission",
     "requirePermission",
     "withTenant"
    ],
@@ -457000,6 +457182,7 @@
     "ai/error-logger",
     "appointments/booking/http",
     "auth",
+    "auth/require-fresh-permission",
     "auth/roles",
     "branches/http",
     "branches/scope",
@@ -457016,22 +457199,24 @@
    "persistence": [
     "allocations",
     "appointments",
+    "customerTagLinks",
     "customers",
-    "dAt",
     "layaways",
+    "posOfflineCreditAllocations",
     "posOfflineDevices",
     "posProfiles",
     "restaurantOrders",
     "sales",
+    "salesOrders",
     "serviceAppointments",
     "vehicles",
     "workOrders"
    ],
    "writes": [
-    90,
-    127,
-    359,
-    363
+    128,
+    397,
+    436,
+    440
    ]
   },
   "src/app/api/customers/route.ts": {
@@ -457454,9 +457639,12 @@
     "GET"
    ],
    "packages": [
-    "AUDIT"
+    "AUDIT",
+    "PLAT"
    ],
    "guards": [
+    "documentInScope",
+    "freshDeliveryPlatformAuthority",
     "withAuthTenant"
    ],
    "libraries": [
@@ -457466,10 +457654,12 @@
     "branches/scope",
     "db",
     "db/schema",
+    "pos/delivery-platform-access",
     "validation/helpers"
    ],
    "persistence": [
-    "activityLogs"
+    "activityLogs",
+    "users"
    ],
    "writes": []
   },
@@ -468185,15 +468375,20 @@
     "GET"
    ],
    "packages": [
-    "ACL"
+    "ACL",
+    "PLAT"
    ],
    "guards": [
-    "auth"
+    "authWithCompany",
+    "deliveryPlatformAccess",
+    "withTenant"
    ],
    "libraries": [
     "ai/error-logger",
     "auth",
     "auth/roles",
+    "db",
+    "pos/delivery-platform-access",
     "pos/delivery/access",
     "pos/restaurant-order-type-access"
    ],
@@ -475352,6 +475547,211 @@
    ],
    "writes": [],
    "boundary": "036 S1 signed-in owner read. Private no-store, generic error. Never infer authority for writes or history."
+  },
+  "src/app/api/customers/[id]/credit-policy/history/route.ts": {
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "url": "/api/customers/[id]/credit-policy/history",
+   "methods": [
+    "GET"
+   ],
+   "guards": [
+    "authWithCompany",
+    "requireCompanyScreen",
+    "requireCustomerAuthority",
+    "withTenant"
+   ],
+   "libraries": [
+    "ai/error-logger",
+    "auth",
+    "branches/http",
+    "branches/scope",
+    "customers/policy",
+    "db",
+    "db/schema",
+    "validation/helpers",
+    "validation/schemas/common"
+   ],
+   "writes": [],
+   "persistence": [
+    "customerPolicyEvents",
+    "customers"
+   ]
+  },
+  "src/app/api/customers/[id]/credit-policy/route.ts": {
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "url": "/api/customers/[id]/credit-policy",
+   "methods": [
+    "PATCH"
+   ],
+   "guards": [
+    "authWithCompany",
+    "requireCompanyScreen",
+    "requireCustomerAuthority",
+    "withTenant"
+   ],
+   "libraries": [
+    "ai/error-logger",
+    "auth",
+    "branches/http",
+    "branches/scope",
+    "customers/credit-limit",
+    "customers/policy",
+    "db",
+    "db/schema",
+    "errors/response",
+    "idempotency/server",
+    "money",
+    "validation/helpers",
+    "validation/schemas/common",
+    "validation/schemas/customers"
+   ],
+   "writes": [
+    217,
+    223
+   ],
+   "persistence": [
+    "customerPolicyEvents",
+    "customers",
+    "tenants"
+   ]
+  },
+  "src/app/api/customers/[id]/credit-summary/route.ts": {
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "url": "/api/customers/[id]/credit-summary",
+   "methods": [
+    "GET"
+   ],
+   "guards": [
+    "authWithCompany",
+    "requireAnyPermission",
+    "requireFreshPermission",
+    "withTenant"
+   ],
+   "libraries": [
+    "ai/error-logger",
+    "auth",
+    "auth/require-fresh-permission",
+    "auth/roles",
+    "branches/http",
+    "branches/scope",
+    "customers/credit-limit",
+    "customers/policy",
+    "db",
+    "db/schema",
+    "money",
+    "validation/helpers",
+    "validation/schemas/common"
+   ],
+   "writes": [],
+   "persistence": [
+    "customers",
+    "tenants"
+   ]
+  },
+  "src/app/api/restaurant/delivery-platforms/[id]/route.ts": {
+   "packages": [
+    "PLAT"
+   ],
+   "url": "/api/restaurant/delivery-platforms/[id]",
+   "methods": [
+    "PUT"
+   ],
+   "guards": [
+    "authWithCompany",
+    "freshDeliveryPlatformAuthority",
+    "requirePlatformSettingsAuthority",
+    "withTenant"
+   ],
+   "libraries": [
+    "ai/error-logger",
+    "auth",
+    "branches/http",
+    "branches/scope",
+    "db",
+    "db/tenant-context",
+    "idempotency",
+    "pos/delivery-platform",
+    "pos/delivery-platform-access",
+    "pos/delivery-platform-settings",
+    "validation/helpers",
+    "validation/schemas/common",
+    "validation/schemas/delivery-platforms"
+   ],
+   "writes": [],
+   "persistence": []
+  },
+  "src/app/api/restaurant/delivery-platforms/available/route.ts": {
+   "packages": [
+    "PLAT"
+   ],
+   "url": "/api/restaurant/delivery-platforms/available",
+   "methods": [
+    "GET"
+   ],
+   "guards": [
+    "authWithCompany",
+    "freshDeliveryPlatformAuthority",
+    "requireBranchAccess",
+    "withTenant"
+   ],
+   "libraries": [
+    "ai/error-logger",
+    "auth",
+    "branches/http",
+    "branches/scope",
+    "db",
+    "db/schema",
+    "idempotency",
+    "pos/delivery-platform",
+    "pos/delivery-platform-access",
+    "validation/schemas/delivery-platforms"
+   ],
+   "writes": [],
+   "persistence": [
+    "activities",
+    "branches"
+   ]
+  },
+  "src/app/api/restaurant/delivery-platforms/route.ts": {
+   "packages": [
+    "PLAT"
+   ],
+   "url": "/api/restaurant/delivery-platforms",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "guards": [
+    "authWithCompany",
+    "freshDeliveryPlatformAuthority",
+    "requirePlatformSettingsAuthority",
+    "withTenant"
+   ],
+   "libraries": [
+    "ai/error-logger",
+    "auth",
+    "branches/http",
+    "branches/scope",
+    "db",
+    "db/tenant-context",
+    "idempotency",
+    "pos/delivery-platform",
+    "pos/delivery-platform-access",
+    "pos/delivery-platform-settings",
+    "validation/helpers",
+    "validation/schemas/delivery-platforms"
+   ],
+   "writes": [],
+   "persistence": []
   }
  },
  "categories": {
@@ -477273,18 +477673,18 @@
   "openSupported": 604,
   "issues": 27,
   "releaseGates": 10,
-  "testInventory": 1857,
-  "documentation": 657,
+  "testInventory": 1864,
+  "documentation": 661,
   "pages": 352,
-  "handlers": 728,
+  "handlers": 734,
   "tables": 293,
   "journalEntries": 193,
-  "trackedFiles": 6041,
+  "trackedFiles": 6065,
   "unmappedTests": 50,
   "executionUnits": 2175,
   "additionalRequirements": 9,
   "noDirectTestOwner": 51,
-  "testDefinitions": 14487
+  "testDefinitions": 14612
  },
  "managementSources": [
   "[T3-PosPay-New-Manager](private-session-reference)",
@@ -514733,7 +515133,9 @@
   "src/__tests__/company-only-ratchet.test.ts": {
    "family": "unit or mixed",
    "packages": [
-    "ORG"
+    "ORG",
+    "SEC",
+    "CREDIT"
    ],
    "signals": [
     "tenant",
@@ -514745,38 +515147,38 @@
     "ledger"
    ],
    "cases": [
-    523,
-    531,
-    536,
-    546
+    526,
+    534,
+    539,
+    549
    ],
    "assertions": [
-    526,
-    527,
-    528,
-    532
+    529,
+    530,
+    531,
+    535
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
-     "line": 523,
+     "line": 526,
      "text": "the committed screens and routes are what the generator produces"
     },
     {
-     "line": 531,
+     "line": 534,
      "text": "the generator lists at least one screen and one route"
     },
     {
-     "line": 536,
+     "line": 539,
      "text": "the generator reads the requests of the components and hooks a page imports"
     },
     {
-     "line": 546,
+     "line": 549,
      "text": "the guarded role screen reads the owner picker and leave grant endpoints"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/__tests__/contact-modal-phone.test.tsx": {
    "family": "unit or mixed",
@@ -526595,7 +526997,8 @@
   "src/app/api/__tests__/offline-credit.pglite.test.ts": {
    "family": "PGlite",
    "packages": [
-    "CREDIT"
+    "CREDIT",
+    "OFF"
    ],
    "signals": [
     "tenant",
@@ -526611,7 +527014,7 @@
     15,
     42,
     69,
-    161
+    174
    ],
    "assertions": [
     32,
@@ -526620,7 +527023,7 @@
     38
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "assignment": "path/import lead",
    "staticLeads": [
     {
@@ -526636,11 +527039,11 @@
      "text": "releases only remaining credit on %s removal and retains immutable evidence"
     },
     {
-     "line": 161,
+     "line": 174,
      "text": "keeps a sibling grant active until its own removal and refuses a revoked assignment"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/app/api/__tests__/offline-delivery-confirm-kitchen.pglite.test.ts": {
    "family": "PGlite",
@@ -539590,6 +539993,7 @@
   "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts": {
    "family": "PGlite",
    "packages": [
+    "CREDIT",
     "CUS"
    ],
    "signals": [
@@ -539598,33 +540002,33 @@
     "replay"
    ],
    "cases": [
-    170,
-    179,
-    193
+    201,
+    210,
+    224
    ],
    "assertions": [
-    175,
-    176,
-    185,
-    186
+    206,
+    207,
+    216,
+    217
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
-     "line": 170,
+     "line": 201,
      "text": "answers the default request with exactly the body of the old contract"
     },
     {
-     "line": 179,
+     "line": 210,
      "text": "adds the descriptor of the outcome to the request that opts into the contract"
     },
     {
-     "line": 193,
+     "line": 224,
      "text": "answers an unsupported contract version with the body of the old contract"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/app/api/customers/[id]/credit/__tests__/route.test.ts": {
    "family": "unit or mixed",
@@ -540732,6 +541136,7 @@
    "family": "unit or mixed",
    "packages": [
     "GL",
+    "PLAT",
     "LANG"
    ],
    "signals": [
@@ -540741,38 +541146,38 @@
     "ledger"
    ],
    "cases": [
-    92,
     104,
-    112,
-    119
+    116,
+    124,
+    131
    ],
    "assertions": [
-    100,
-    101,
-    106,
-    115
+    112,
+    113,
+    118,
+    127
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
-     "line": 92,
+     "line": 104,
      "text": "keeps fractional stock-transfer quantities in %s"
     },
     {
-     "line": 104,
+     "line": 116,
      "text": "preserves fractions in item selector labels"
     },
     {
-     "line": 112,
+     "line": 124,
      "text": "uses the tenant date for warranty civil dates in %s"
     },
     {
-     "line": 119,
+     "line": 131,
      "text": "uses the tenant date and clock for settings log instants in %s"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/app/c/[slug]/accounting/__tests__/page.company-only.test.tsx": {
    "family": "unit or mixed",
@@ -541189,30 +541594,31 @@
   "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx": {
    "family": "unit or mixed",
    "packages": [
-    "GL"
+    "GL",
+    "PLAT"
    ],
    "signals": [
     "tenant",
     "ledger"
    ],
    "cases": [
-    23
+    42
    ],
    "assertions": [
-    40,
-    41,
-    43,
-    46
+    59,
+    60,
+    62,
+    65
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
-     "line": 23,
+     "line": 42,
      "text": "gives both automatic posting checkboxes 44px targets and toggles each by pointer and keyboard"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/app/c/[slug]/activity-log/__tests__/page.test.tsx": {
    "family": "unit or mixed",
@@ -541583,6 +541989,7 @@
   "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx": {
    "family": "unit or mixed",
    "packages": [
+    "CREDIT",
     "CUS"
    ],
    "signals": [
@@ -541594,38 +542001,38 @@
     "payment"
    ],
    "cases": [
-    292,
-    305,
-    317,
-    331
+    370,
+    383,
+    395,
+    409
    ],
    "assertions": [
-    300,
-    301,
-    311,
-    312
+    378,
+    379,
+    389,
+    390
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
-     "line": 292,
+     "line": 370,
      "text": "uses the guest term in the restaurant delete confirmation in %s"
     },
     {
-     "line": 305,
+     "line": 383,
      "text": "asks for the new representation and shows the outcome in English"
     },
     {
-     "line": 317,
+     "line": 395,
      "text": "shows the %s archive conflict in %s"
     },
     {
-     "line": 331,
+     "line": 409,
      "text": "says %s what happened to the customer: %j"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/app/c/[slug]/customers/__tests__/salon-labels.test.tsx": {
    "family": "unit or mixed",
@@ -568410,7 +568817,8 @@
   "src/lib/db/__tests__/customer-policy.pglite.test.ts": {
    "family": "PGlite",
    "packages": [
-    "CREDIT"
+    "CREDIT",
+    "CUS"
    ],
    "signals": [
     "tenant",
@@ -568427,7 +568835,8 @@
    "cases": [
     48,
     130,
-    598
+    598,
+    669
    ],
    "assertions": [
     59,
@@ -568436,7 +568845,7 @@
     74
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
      "line": 48,
@@ -568449,9 +568858,13 @@
     {
      "line": 598,
      "text": "matches 0187 -> 0188 Drizzle snapshot metadata and exact deltas"
+    },
+    {
+     "line": 669,
+     "text": "rejects no-op policy transitions, mismatched stored responses and duplicate (tenant, customer, version)"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/lib/db/__tests__/daily-counter-k5.pglite.test.ts": {
    "family": "PGlite",
@@ -576909,8 +577322,10 @@
    "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
   },
   "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts": {
-   "family": "PG",
+   "family": "PostgreSQL",
    "packages": [
+    "CREDIT",
+    "OFF",
     "MONEY"
    ],
    "signals": [
@@ -576937,7 +577352,7 @@
     62
    ],
    "skipOrTodo": [],
-   "execution": "unknown on pin",
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
    "staticLeads": [
     {
      "line": 36,
@@ -576956,7 +577371,7 @@
      "text": "serializes both production removals at the issuing device and releases exactly once"
     }
    ],
-   "coverageLimit": "Static declarations only. See REVIEW-042.json suites for boundaries, matchers, conditional and parse leads. Resolve helper assertions and runtime expansion before credit."
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof."
   },
   "src/lib/pos/__tests__/offline-credit.test.ts": {
    "family": "unit or mixed",
@@ -588159,6 +588574,290 @@
    ],
    "coverageLimit": "Scoped assertions only. Live access, isolation, devices and acceptance outstanding.",
    "skipOrTodo": []
+  },
+  "src/app/api/__tests__/customer-policy.pglite.test.ts": {
+   "family": "PGlite",
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "signals": [],
+   "cases": [
+    310,
+    427,
+    538,
+    662
+   ],
+   "assertions": [
+    75,
+    86,
+    87,
+    93
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 310,
+     "text": "AC-09a: enforces auth, company screen, fresh manageCustomerCredit, revocation before replay and tenant isolation"
+    },
+    {
+     "line": 427,
+     "text": "AC-09a/§6: enforces mandatory Idempotency-Key, strict PATCH body validation and outcome codes"
+    },
+    {
+     "line": 538,
+     "text": "AC-09b: generic POST, PUT and import reject protected policy fields pre-strip and omission preserves defaults"
+    },
+    {
+     "line": 662,
+     "text": "AC-10a: records immutable versioned transitions, preserves zero on profile edits, refuses no-op and clears explicitly"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
+  },
+  "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts": {
+   "family": "PGlite",
+   "packages": [
+    "PLAT",
+    "ACL"
+   ],
+   "signals": [],
+   "cases": [
+    374,
+    413,
+    521,
+    560
+   ],
+   "assertions": [
+    163,
+    223,
+    226,
+    227
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 374,
+     "text": "returns the server-computed capability object for every base role in the matrix"
+    },
+    {
+     "line": 413,
+     "text": "applies overrides and custom roles without widening Q1 or crossing tenant caches"
+    },
+    {
+     "line": 521,
+     "text": "fails effective permissions with 503 while overrides are unavailable and rechecks revocations"
+    },
+    {
+     "line": 560,
+     "text": "checks current owner identity, restaurant eligibility and tenant identity from the database"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
+  },
+  "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts": {
+   "family": "PGlite",
+   "packages": [
+    "PLAT"
+   ],
+   "signals": [],
+   "cases": [
+    409,
+    461,
+    586,
+    640
+   ],
+   "assertions": [
+    188,
+    372,
+    373,
+    412
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 409,
+     "text": "lists only the caller tenant and hides foreign platforms and branches"
+    },
+    {
+     "line": 461,
+     "text": "requires a freshly verified genuine owner inside a restaurant tenant"
+    },
+    {
+     "line": 586,
+     "text": "creates a complete platform, adds a branch and disables the platform"
+    },
+    {
+     "line": 640,
+     "text": "refuses a duplicate rename and treats a malformed platform id as not found"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
+  },
+  "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx": {
+   "family": "unit or mixed",
+   "packages": [
+    "PLAT"
+   ],
+   "signals": [],
+   "cases": [
+    436,
+    465,
+    516,
+    577
+   ],
+   "assertions": [
+    425,
+    432,
+    441,
+    442
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 436,
+     "text": "withholds every read and clears displayed commercial values when configure authority is lost"
+    },
+    {
+     "line": 465,
+     "text": "clears loaded commercial rows on configure revocation and requires a fresh read after restore"
+    },
+    {
+     "line": 516,
+     "text": "drops a late catalogue response that resolves after configure was revoked"
+    },
+    {
+     "line": 577,
+     "text": "drops an older generation after its JSON resolves behind a newer reload"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
+  },
+  "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx": {
+   "family": "unit or mixed",
+   "packages": [
+    "PLAT",
+    "ACL"
+   ],
+   "signals": [],
+   "cases": [
+    132,
+    156,
+    197,
+    235
+   ],
+   "assertions": [
+    141,
+    142,
+    143,
+    149
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 132,
+     "text": "returns false during loading and only exposes the eight server capabilities after resolution"
+    },
+    {
+     "line": 156,
+     "text": "fails closed when identity is missing or the capability object is omitted"
+    },
+    {
+     "line": 197,
+     "text": "intersects entry and settlement with allowed order types and resolved grants"
+    },
+    {
+     "line": 235,
+     "text": "fails closed on HTTP 503 and recovers on the existing retry cadence"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
+  },
+  "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts": {
+   "family": "unit or mixed",
+   "packages": [
+    "RESTQA"
+   ],
+   "signals": [],
+   "cases": [
+    216,
+    235,
+    276,
+    351
+   ],
+   "assertions": [
+    217,
+    222,
+    223,
+    224
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 216,
+     "text": "propagates the exact suite scope, 12-field lease and expiry from the CLI worker-env builder into a frozen context"
+    },
+    {
+     "line": 235,
+     "text": "hands a verified client to the suite only after live identity evidence matches the resolved lease exactly"
+    },
+    {
+     "line": 276,
+     "text": "drains a just-released client before ending the raw pool"
+    },
+    {
+     "line": 351,
+     "text": "refuses another allowed suite before constructing the service-charge pool"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
+  },
+  "src/lib/pos/__tests__/delivery-platform-access.test.ts": {
+   "family": "unit or mixed",
+   "packages": [
+    "PLAT",
+    "ACL"
+   ],
+   "signals": [],
+   "cases": [
+    114,
+    131,
+    172,
+    183
+   ],
+   "assertions": [
+    116,
+    126,
+    128,
+    132
+   ],
+   "execution": "Scoped result in docs/execution/evidence/reconciliation.json when recorded. No package acceptance.",
+   "staticLeads": [
+    {
+     "line": 114,
+     "text": "returns exactly the eight eligibility booleans and no commercial or catalogue value"
+    },
+    {
+     "line": 131,
+     "text": "maps base roles to the Q1 authority boundary"
+    },
+    {
+     "line": 172,
+     "text": "fails closed without a restaurant company or a current identity"
+    },
+    {
+     "line": 183,
+     "text": "honours explicit grants and denials without widening the role boundary"
+    }
+   ],
+   "coverageLimit": "Check actual guarded and parameterized case results against the candidate. No live service proof.",
+   "skipOrTodo": []
   }
  },
  "sharedBoundaries": {
@@ -597947,7 +598646,7 @@
     "Developer 1",
     "Tester 3"
    ],
-   "candidateTests": 13,
+   "candidateTests": 18,
    "developerDays": 6.0,
    "testerDays": 3.0,
    "id": "credit",
@@ -598025,7 +598724,13 @@
     "src/lib/validation/schemas/offline-pos.ts",
     "src/lib/validation/schemas/sales.ts",
     "src/lib/validation/tenant-references.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/app/api/customers/[id]/route.ts",
+    "src/lib/branches/scope-coverage.ts"
    ],
    "tests": [
     "src/__tests__/deadlock/r3-credit-limit-order.pg.test.ts",
@@ -598040,7 +598745,12 @@
     "src/app/api/__tests__/service-deposit-sale.pglite.test.ts",
     "src/lib/appointments/__tests__/service-deposit-carbon-r4.pglite.test.ts",
     "src/lib/db/__tests__/customer-policy.pglite.test.ts",
-    "src/lib/pos/__tests__/offline-credit.test.ts"
+    "src/lib/pos/__tests__/offline-credit.test.ts",
+    "src/__tests__/company-only-ratchet.test.ts",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+    "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "jobs": [],
    "planningReview": {
@@ -598263,7 +598973,7 @@
    "futureRoles": [
     "Tester 2"
    ],
-   "candidateTests": 8,
+   "candidateTests": 10,
    "developerDays": 0.0,
    "testerDays": 1.0,
    "id": "customers",
@@ -598303,7 +599013,11 @@
     "src/lib/customers/policy.ts",
     "src/lib/db/schema.ts",
     "src/lib/validation/schemas/customers.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/app/api/customers/[id]/credit-policy/history/route.ts",
+    "src/app/api/customers/[id]/credit-policy/route.ts",
+    "src/app/api/customers/[id]/credit-summary/route.ts",
+    "src/lib/db/test-support/customer-credit.ts"
    ],
    "tests": [
     "e2e/tests/critical/customer-crud.spec.ts",
@@ -598313,7 +599027,9 @@
     "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
     "src/app/c/[slug]/customers/__tests__/salon-labels.test.tsx",
     "src/lib/customers/__tests__/capacity.pg.test.ts",
-    "src/lib/customers/__tests__/customer-form-modal-payload.test.ts"
+    "src/lib/customers/__tests__/customer-form-modal-payload.test.ts",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/lib/db/__tests__/customer-policy.pglite.test.ts"
    ],
    "jobs": [],
    "planningReview": {
@@ -598664,7 +599380,7 @@
     "Tester 2",
     "Tester 4"
    ],
-   "candidateTests": 25,
+   "candidateTests": 32,
    "developerDays": 18.0,
    "testerDays": 8.0,
    "id": "delivery",
@@ -598868,7 +599584,19 @@
     "src/lib/websocket/broadcast.ts",
     "src/lib/db/test-support/delivery-platform-fixture.ts",
     "src/lib/pos/delivery-platform.ts",
-    "src/lib/validation/schemas/delivery-platforms.ts"
+    "src/lib/validation/schemas/delivery-platforms.ts",
+    "messages/ar/accounting.json",
+    "messages/en/accounting.json",
+    "messages/en/settings.json",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/app/api/restaurant/delivery-platforms/[id]/route.ts",
+    "src/app/api/restaurant/delivery-platforms/available/route.ts",
+    "src/app/api/restaurant/delivery-platforms/route.ts",
+    "src/components/restaurant/DeliveryPlatformBranchTable.tsx",
+    "src/components/restaurant/DeliveryPlatformSettings.tsx",
+    "src/lib/pos/delivery-platform-access.ts",
+    "src/lib/pos/delivery-platform-settings.ts",
+    "src/lib/validation/schemas/accounting.ts"
    ],
    "tests": [
     "src/app/api/__tests__/restaurant-delivery-acceptance.pglite.test.ts",
@@ -598892,7 +599620,14 @@
     "src/components/restaurant/__tests__/delivery-responsive.test.tsx",
     "src/lib/billing/__tests__/delete-tenant-restaurant-delivery.pglite.test.ts",
     "src/lib/db/__tests__/restaurant-delivery-policy-migration.pglite.test.ts",
-    "src/lib/db/__tests__/restaurant-delivery-policy-rls.pglite.test.ts"
+    "src/lib/db/__tests__/restaurant-delivery-policy-rls.pglite.test.ts",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts",
+    "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+    "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+    "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts"
    ],
    "jobs": [
     "src/app/c/[slug]/restaurant/kitchen/page.tsx",
@@ -599944,7 +600679,7 @@
     "Developer 1",
     "Tester 3"
    ],
-   "candidateTests": 177,
+   "candidateTests": 178,
    "developerDays": 9.0,
    "testerDays": 5.0,
    "id": "isolation",
@@ -600206,7 +600941,9 @@
     "src/lib/validation/schemas/insurance.ts",
     "src/lib/validation/schemas/work-orders.ts",
     "src/lib/validation/tenant-references.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/__tests__/fixtures/tenant-isolation-allowlist.json",
+    "src/lib/branches/scope-coverage.ts"
    ],
    "tests": [
     "e2e/tests/smoke/tenant-isolation.spec.ts",
@@ -600385,7 +601122,8 @@
     "src/lib/validation/__tests__/tenant-reference-errors.test.ts",
     "src/lib/validation/__tests__/tenant-references-concurrency.pg.test.ts",
     "src/lib/validation/__tests__/tenant-references.pglite.test.ts",
-    "src/lib/validation/__tests__/tenant-references.test.ts"
+    "src/lib/validation/__tests__/tenant-references.test.ts",
+    "src/__tests__/company-only-ratchet.test.ts"
    ],
    "jobs": [],
    "planningReview": {
@@ -601937,7 +602675,7 @@
     "Tester 1",
     "Tester 2"
    ],
-   "candidateTests": 75,
+   "candidateTests": 77,
    "developerDays": 0.0,
    "testerDays": 3.5,
    "id": "offline",
@@ -602378,7 +603116,9 @@
     "src/lib/pos/__tests__/offline-sync.test.ts",
     "src/lib/pos/__tests__/offline-terminal.test.ts",
     "src/lib/pos/__tests__/offline-worker.test.ts",
-    "src/lib/validation/schemas/__tests__/sales-uom.test.ts"
+    "src/lib/validation/schemas/__tests__/sales-uom.test.ts",
+    "src/app/api/__tests__/offline-credit.pglite.test.ts",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "jobs": [
     "src/app/c/[slug]/restaurant/kitchen/page.tsx",
@@ -603131,7 +603871,7 @@
    "futureRoles": [
     "Tester 2"
    ],
-   "candidateTests": 7,
+   "candidateTests": 10,
    "developerDays": 0.0,
    "testerDays": 1.5,
    "id": "permissions",
@@ -603208,7 +603948,10 @@
     "src/lib/validation/schemas/role-permissions.ts",
     "src/lib/validation/schemas/users.ts",
     "src/lib/validation/tenant-references.ts",
-    "src/lib/websocket/broadcast.ts"
+    "src/lib/websocket/broadcast.ts",
+    "src/hooks/useEffectivePermissions.ts",
+    "src/hooks/usePermission.ts",
+    "src/lib/pos/delivery-platform-access.ts"
    ],
    "tests": [
     "src/app/api/__tests__/role-permissions-effective-unavailable.test.ts",
@@ -603217,7 +603960,10 @@
     "src/app/api/__tests__/users-update-linked.pglite.test.ts",
     "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts",
     "src/lib/auth/__tests__/require-fresh-permission.pglite.test.ts",
-    "src/lib/auth/__tests__/restaurant-roles.test.ts"
+    "src/lib/auth/__tests__/restaurant-roles.test.ts",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts"
    ],
    "jobs": [],
    "planningReview": {
@@ -604769,7 +605515,7 @@
     "Tester 2",
     "Tester 3"
    ],
-   "candidateTests": 167,
+   "candidateTests": 168,
    "developerDays": 2.0,
    "testerDays": 9.5,
    "id": "restaurant",
@@ -605296,7 +606042,8 @@
     "src/lib/uom/__tests__/work-order-reservations.pglite.test.ts",
     "src/lib/utils/__tests__/shift-drawer-reserved-reference.test.ts",
     "src/lib/utils/__tests__/tax-exact.pglite.test.ts",
-    "src/lib/validation/schemas/__tests__/service-charge.test.ts"
+    "src/lib/validation/schemas/__tests__/service-charge.test.ts",
+    "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts"
    ],
    "jobs": [
     "src/app/c/[slug]/restaurant/kitchen/page.tsx",
@@ -607192,7 +607939,7 @@
   "phase": "Selective sync candidate",
   "organizationalRevision": "P04.2",
   "updated": "2026-12-27",
-  "head": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+  "head": "79e1156edabf22529011ac90d6edc89c2636fe99",
   "worktree": "<coordination-root>",
   "repository": "https://github.com/lolotam/POSPAY_NEW.git",
   "branch": "integration/product-5db1a9a1",
@@ -607202,7 +607949,7 @@
   "baselineRecord": "before.zip!/docs/reorganization-discovery/PROJECT-STATUS.json",
   "provenance": "Unchanged fields derive from the same ID in the frozen registry. Fields with equivalent names use baseline.keyMap. All other original keys remain addressable in that file.",
   "coverage": "Source and consumer paths are bounded Phase 01 associations plus role, scope and contract navigation. Check actual call chains before use. Derived indexes have no independent authority.",
-  "sourceRevision": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+  "sourceRevision": "79e1156edabf22529011ac90d6edc89c2636fe99",
   "isolation": {
    "independentClone": "<independent-git-dir>",
    "localMain": "b4dd35bfd3a7566efa26ebcd0abade1a5b9e53cf",
@@ -607212,7 +607959,7 @@
   },
   "testScope": "testFiles.packages is the broad discovery signal. workPackages.testPaths is the curated association. Eight candidate-only pairs are distinct from direct suite scope. Neither field attests successful execution.",
   "rowScope": "Task and requirement category is the original row-level proposal, including null for unresolved rows. workPackages.category alone drives the four execution indexes.",
-  "productEvidenceRevision": "SYNC-03",
+  "productEvidenceRevision": "SYNC-04",
   "phase03Changes": "Local documentation only. No assignment, policy or product status transitions.",
   "phase04Changes": "Management preparation only. No activation, grants, product changes or status transitions.",
   "phase041Annotation": "readinessReview supplements the frozen P04.1 seed. Source and grouping review only. No activation."
@@ -607400,6 +608147,11 @@
    "revision": "P04.2",
    "sourceRevision": "9c53972dc409988f5f174588d9b1f1caeadc4518",
    "operation": "2026-12-27 owner decision. Ordinary direct T3 assignments, two bounded checkpoints QR-COVER and X-LEAVE-013-T012a. Sole write paths are test design and regression test respectively. Planning status, original obligations, migration protections and release gates preserved."
+  },
+  {
+   "revision": "P04.2",
+   "sourceRevision": "79e1156edabf22529011ac90d6edc89c2636fe99",
+   "operation": "SYNC-04 · selective intake of 023-S2, 031/035 and 034 T008. No task, owner or release decision changed."
   }
  ],
  "releaseScope": {
@@ -610946,7 +611698,7 @@
    "package": "PLAT",
    "status": "Merged upstream and selected locally. No proof of an active session. Keep coordination boundary pending handoff.",
    "expected": "drizzle/0192_restaurant_delivery_platforms.sql, ORM schema, replay and scope helpers, fixture and migration/isolation tests, delivery-platforms, restaurant and sales schemas. Expected areas only, no local diff inspected.",
-   "handover": "Reconcile 023-S2 against the next approved snapshot. Preserve deployed migration history and confirm the current writer before any schema work.",
+   "handover": "023-S2 code selected at cef373a1. Confirm live ownership before shared writes. Preserve 0192, B1 and all outstanding approvals.",
    "openPR": "none observed at snapshot",
    "provenance": "management report only",
    "observed": "2026-12-26 21:17 +03:00",
@@ -626111,11 +626863,17 @@
    "role": "Supporting file",
    "packages": [
     "ATT",
-    "HR"
+    "HR",
+    "PLAT",
+    "CREDIT",
+    "SEC"
    ],
    "modules": [
     "attendance",
-    "staff"
+    "staff",
+    "delivery",
+    "credit",
+    "isolation"
    ],
    "association": {
     "HR": [
@@ -626123,6 +626881,15 @@
     ],
     "ATT": [
      "row lead"
+    ],
+    "PLAT": [
+     "mapped"
+    ],
+    "CREDIT": [
+     "mapped"
+    ],
+    "SEC": [
+     "mapped"
     ]
    },
    "shared": true,
@@ -634329,13 +635096,15 @@
     "CUS",
     "OFF",
     "SEC",
-    "STOREQA"
+    "STOREQA",
+    "CREDIT"
    ],
    "modules": [
     "customers",
     "inventory",
     "isolation",
-    "offline"
+    "offline",
+    "credit"
    ],
    "association": {
     "SEC": [
@@ -634350,6 +635119,9 @@
     ],
     "STOREQA": [
      "row lead"
+    ],
+    "CREDIT": [
+     "route association"
     ]
    },
    "shared": true,
@@ -666690,13 +667462,15 @@
     "DISPLAY",
     "FEE",
     "PLAT",
-    "QR"
+    "QR",
+    "ACL"
    ],
    "modules": [
     "customer-display",
     "delivery",
     "guest-ordering",
-    "restaurant"
+    "restaurant",
+    "permissions"
    ],
    "association": {
     "FEE": [
@@ -666713,6 +667487,9 @@
     ],
     "QR": [
      "row lead"
+    ],
+    "ACL": [
+     "mapped"
     ]
    },
    "shared": true,
@@ -666866,13 +667643,15 @@
     "DISPLAY",
     "FEE",
     "PLAT",
-    "QR"
+    "QR",
+    "ACL"
    ],
    "modules": [
     "customer-display",
     "delivery",
     "guest-ordering",
-    "restaurant"
+    "restaurant",
+    "permissions"
    ],
    "association": {
     "FEE": [
@@ -666889,6 +667668,9 @@
     ],
     "QR": [
      "row lead"
+    ],
+    "ACL": [
+     "mapped"
     ]
    },
    "shared": true,
@@ -672781,7 +673563,10 @@
     "STOREQA",
     "UNIT",
     "VAR",
-    "WASTE"
+    "WASTE",
+    "PLAT",
+    "CREDIT",
+    "SEC"
    ],
    "modules": [
     "appointments",
@@ -672797,7 +673582,9 @@
     "restaurant",
     "salon",
     "staff",
-    "units"
+    "units",
+    "credit",
+    "isolation"
    ],
    "association": {
     "BR": [
@@ -672859,6 +673646,15 @@
     ],
     "STOREQA": [
      "row lead"
+    ],
+    "PLAT": [
+     "mapped"
+    ],
+    "CREDIT": [
+     "mapped"
+    ],
+    "SEC": [
+     "mapped"
     ]
    },
    "shared": true,
@@ -675594,11 +676390,13 @@
    "role": "Replay helper",
    "packages": [
     "CREDIT",
-    "STOREQA"
+    "STOREQA",
+    "CUS"
    ],
    "modules": [
     "credit",
-    "inventory"
+    "inventory",
+    "customers"
    ],
    "association": {
     "CREDIT": [
@@ -675607,6 +676405,9 @@
     ],
     "STOREQA": [
      "row lead"
+    ],
+    "CUS": [
+     "mapped"
     ]
    },
    "shared": true,
@@ -687927,17 +688728,22 @@
    "role": "Validation",
    "packages": [
     "GL",
-    "LEDGER"
+    "LEDGER",
+    "PLAT"
    ],
    "modules": [
     "accounting",
-    "inventory"
+    "inventory",
+    "delivery"
    ],
    "association": {
     "LEDGER": [
      "row lead"
     ],
     "GL": [
+     "mapped"
+    ],
+    "PLAT": [
      "mapped"
     ]
    },
@@ -690235,6 +691041,216 @@
    ],
    "jobSignals": [],
    "risk": "confirm consumers before edits"
+  },
+  "src/app/api/customers/[id]/credit-policy/history/route.ts": {
+   "role": "GET /api/customers/[id]/credit-policy/history",
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "modules": [
+    "credit",
+    "customers"
+   ],
+   "association": {
+    "CREDIT": [
+     "route association"
+    ],
+    "CUS": [
+     "route association"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": true
+  },
+  "src/app/api/customers/[id]/credit-policy/route.ts": {
+   "role": "PATCH /api/customers/[id]/credit-policy",
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "modules": [
+    "credit",
+    "customers"
+   ],
+   "association": {
+    "CREDIT": [
+     "route association"
+    ],
+    "CUS": [
+     "route association"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": true
+  },
+  "src/app/api/customers/[id]/credit-summary/route.ts": {
+   "role": "GET /api/customers/[id]/credit-summary",
+   "packages": [
+    "CREDIT",
+    "CUS"
+   ],
+   "modules": [
+    "credit",
+    "customers"
+   ],
+   "association": {
+    "CREDIT": [
+     "route association"
+    ],
+    "CUS": [
+     "route association"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": true
+  },
+  "src/app/api/restaurant/delivery-platforms/[id]/route.ts": {
+   "role": "PUT /api/restaurant/delivery-platforms/[id]",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "route association"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": false
+  },
+  "src/app/api/restaurant/delivery-platforms/available/route.ts": {
+   "role": "GET /api/restaurant/delivery-platforms/available",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "route association"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": false
+  },
+  "src/app/api/restaurant/delivery-platforms/route.ts": {
+   "role": "GET, POST /api/restaurant/delivery-platforms",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "route association"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": false
+  },
+  "src/components/restaurant/DeliveryPlatformBranchTable.tsx": {
+   "role": "Supporting file",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "mapped"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": false
+  },
+  "src/components/restaurant/DeliveryPlatformSettings.tsx": {
+   "role": "Supporting file",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "mapped"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": false
+  },
+  "src/lib/pos/delivery-platform-access.ts": {
+   "role": "Supporting file",
+   "packages": [
+    "PLAT",
+    "ACL"
+   ],
+   "modules": [
+    "delivery",
+    "permissions"
+   ],
+   "association": {
+    "PLAT": [
+     "mapped"
+    ],
+    "ACL": [
+     "mapped"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": true
+  },
+  "src/lib/pos/delivery-platform-settings.ts": {
+   "role": "Supporting file",
+   "packages": [
+    "PLAT"
+   ],
+   "modules": [
+    "delivery"
+   ],
+   "association": {
+    "PLAT": [
+     "mapped"
+    ]
+   },
+   "boundaries": [],
+   "symbols": [],
+   "jobSignals": [],
+   "risk": "consumer drift",
+   "shared": false
   }
  },
  "readinessReview": {
@@ -769693,7 +770709,7 @@
  },
  "execution": {
   "format": "P04.2",
-  "sourceRevision": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+  "sourceRevision": "79e1156edabf22529011ac90d6edc89c2636fe99",
   "activation": false,
   "packages": {
    "ID": {
@@ -770205,7 +771221,10 @@
      "src/lib/auth/__tests__/restaurant-roles.test.ts",
      "src/app/api/__tests__/role-permissions-effective-unavailable.test.ts",
      "src/lib/auth/__tests__/require-fresh-permission.pglite.test.ts",
-     "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts"
+     "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts",
+     "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+     "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+     "src/lib/pos/__tests__/delivery-platform-access.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -770718,7 +771737,8 @@
      "src/lib/uom/__tests__/sales-order-invoice-void.pglite.test.ts",
      "src/lib/uom/__tests__/serial-availability.pglite.test.ts",
      "src/lib/uom/__tests__/tenant-predicates.pglite.test.ts",
-     "src/lib/uom/__tests__/waste.pglite.test.ts"
+     "src/lib/uom/__tests__/waste.pglite.test.ts",
+     "src/__tests__/company-only-ratchet.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -771346,7 +772366,9 @@
      "src/lib/customers/__tests__/customer-form-modal-payload.test.ts",
      "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
      "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
-     "e2e/tests/critical/customer-crud.spec.ts"
+     "e2e/tests/critical/customer-crud.spec.ts",
+     "src/app/api/__tests__/customer-policy.pglite.test.ts",
+     "src/lib/db/__tests__/customer-policy.pglite.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -771524,7 +772546,12 @@
      "src/app/api/__tests__/service-deposit-carbon-r5.pglite.test.ts",
      "src/app/api/__tests__/service-deposit-sale.pglite.test.ts",
      "src/lib/appointments/__tests__/service-deposit-carbon-r4.pglite.test.ts",
-     "src/lib/pos/__tests__/offline-credit.test.ts"
+     "src/lib/pos/__tests__/offline-credit.test.ts",
+     "src/__tests__/company-only-ratchet.test.ts",
+     "src/app/api/__tests__/customer-policy.pglite.test.ts",
+     "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+     "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+     "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -771583,7 +772610,8 @@
     "devDays": 6.0,
     "testDays": 3.0,
     "plannedProbe": "Use 031 AC-01a with both branch debts, device balance and assessed holds. Accept exact equality, reject one minor unit above and subtract redeemed wallet only once.",
-    "scopeReviewLeads": []
+    "scopeReviewLeads": [],
+    "sourceDelta": "031 policy PATCH, history, summary GET and customer archive guards imported. Payment projections, wider writer enforcement, UI and release acceptance remain separate."
    },
    "LOY": {
     "roles": [
@@ -776618,7 +777646,9 @@
      "src/lib/pos/__tests__/offline-sync.test.ts",
      "src/lib/pos/__tests__/offline-terminal.test.ts",
      "src/lib/pos/__tests__/offline-worker.test.ts",
-     "src/lib/validation/schemas/__tests__/sales-uom.test.ts"
+     "src/lib/validation/schemas/__tests__/sales-uom.test.ts",
+     "src/app/api/__tests__/offline-credit.pglite.test.ts",
+     "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -777266,7 +778296,14 @@
     "suites": [
      "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts",
      "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts",
-     "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts"
+     "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts",
+     "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+     "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts",
+     "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+     "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+     "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx",
+     "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+     "src/lib/pos/__tests__/delivery-platform-access.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -777310,7 +778347,8 @@
     "devDays": 16.0,
     "testDays": 6.0,
     "plannedProbe": "Enter the same external reference from two clients manually. Verify one entitlement, no cash fallback, commercial redaction and explicit refund refusal. No live adapter.",
-    "scopeReviewLeads": []
+    "scopeReviewLeads": [],
+    "sourceDelta": "023-S2 settings, branch availability, permissions and clearing selection imported. Reconcile manual intake, immutable snapshots, duplicate races, cancellation and GL. No live connector."
    },
    "QR": {
     "roles": [
@@ -779257,7 +780295,8 @@
      "src/lib/db/__tests__/restaurant-pg18-cli.test.ts",
      "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
      "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
-     "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts"
+     "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts",
+     "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts"
     ],
     "candidateOnly": [],
     "checks": [
@@ -779317,7 +780356,7 @@
     "testDays": 4.0,
     "plannedProbe": "Approve a guest request and a manual platform order during an active service. Trace distinct tenders, kitchen dispatch, restricted display and close under the guard.",
     "scopeReviewLeads": [],
-    "sourceDelta": "034 T008 pins PG paths and refusal boundaries. TEST-003 corrects a fixture only."
+    "sourceDelta": "034 T008 synthetic service charge identity coverage only. No live supervised run, OD-2, Ops approval or T034."
    },
    "STOREQA": {
     "roles": [
@@ -779437,7 +780476,8 @@
     "devDays": 3.0,
     "testDays": 5.0,
     "plannedProbe": "Take a measured product from opening stock through receipt, sale, refund and period close. Tie source lines to all postings and verify integrated browser discovery is nonzero.",
-    "scopeReviewLeads": []
+    "scopeReviewLeads": [],
+    "sourceDelta": "035 T060 partial customer policy evidence only. Capacity races and full journeys require separate verification."
    },
    "AUTO": {
     "roles": [
@@ -942063,12 +943103,12 @@
   "unresolved": "Record an investigation finding, indirect relationship, authorized deferral, owner decision or missing delivery evidence. Preserve original state until proven."
  },
  "synchronization": {
-  "source": "238c0866865690aed68d24f20f3791f04876434a",
-  "master": "e6ee3682628fdd7e1646d637f10ced99fa511d3c",
-  "candidate": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
-  "selectedAt": "2026-12-27T14:20:16+03:00",
+  "source": "cef373a130db6e1e61bd5dc1730d0397d45a8db6",
+  "master": "20c11ded64195f4f42bd10a643bece6585bb583e",
+  "candidate": "79e1156edabf22529011ac90d6edc89c2636fe99",
+  "selectedAt": "2026-12-27T20:42:48+03:00",
   "published": false,
-  "scope": "Frozen source delta including read-only S1 and payroll. 016/4.11 protected evidence excluded. TEST-003 changes the test only. Keep 0192, G3, GUARD_034 and release holds.",
+  "scope": "PM single intake of already integrated upstream work only. No active edits to producer workspaces. Retain 023-1, G3, 0192, 034 and all release holds. Offline credit on disposable PG18.7 required. Revert by scoped PR in reverse order. No release.",
   "originalTotals": {
    "modules": 52,
    "packages": 71,
@@ -942122,14 +943162,6 @@
   "ledger": "docs/execution/01-BASELINE-SYNC/manifest.json",
   "phaseRoot": "docs/execution/START-HERE.md",
   "activation": false,
-  "openAtCheck": {
-   "2026-12-27": {
-    "534": "023-S2 · draft platform settings, permissions and clearing. Do not duplicate or import.",
-    "535": "034-T008 · draft test admission",
-    "531": "033-T069/T117 · draft payroll parity",
-    "530": "036-S1 · draft eligibility and quotes"
-   }
-  },
   "inventoryScope": "36 original specifications and 38 plans, including the two legacy contracts and two supplemental plans. Add station 036 intake separately. No duplicate operational grants. Counts of checks are source declarations, not runtime results.",
   "packageSummary": {
    "02": 44,
@@ -942139,10 +943171,11 @@
    "04": 6
   },
   "priorSelection": {
-   "product": "6613847dab4890613798e88b46a9987d183c8380",
-   "revision": "dc084d0fb6c43dc4bd27fc7ae124961bc0078ec8",
-   "main": "936f001e1d936b365436dbf08a6c80e4c358c5d5",
-   "selectedAt": "2026-12-27T12:46:55+03:00"
+   "product": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+   "revision": "be45f641c2d07917250153644be171d34266d269",
+   "main": "238c0866865690aed68d24f20f3791f04876434a",
+   "selectedAt": "2026-12-27T14:20:16+03:00",
+   "master": "e6ee3682628fdd7e1646d637f10ced99fa511d3c"
   },
   "sourceIndexReconciliation": {
    "added": [
@@ -942160,8 +943193,22 @@
     "src/lib/validation/schemas/delivery-platforms.ts"
    ],
    "route": "src/app/api/account/companies/eligibility/route.ts",
-   "purpose": "Fill missing reverse joins only. No grant or acceptance implied."
-  }
+   "purpose": "Fill missing reverse joins only. No grant or acceptance implied.",
+   "sync04": {
+    "delta": 47,
+    "upstream": "cef373a130db6e1e61bd5dc1730d0397d45a8db6",
+    "referenceOnly": 4
+   }
+  },
+  "historicalOpenAtCheck": {
+   "2026-12-27": {
+    "534": "023-S2 · draft platform settings, permissions and clearing. Do not duplicate or import.",
+    "535": "034-T008 · draft test admission",
+    "531": "033-T069/T117 · draft payroll parity",
+    "530": "036-S1 · draft eligibility and quotes"
+   }
+  },
+  "openAtCheck": {}
  },
  "additionalStations": {
   "036": {

@@ -515,3 +515,13 @@ Protected 016 quickstart and historical 4.11 journey remain pinned together. The
 - [specs/036-owner-company-branches/spec.md](../../specs/036-owner-company-branches/spec.md)
 - [specs/036-owner-company-branches/tasks.md](../../specs/036-owner-company-branches/tasks.md)
 - [specs/033-salon-phase4-e2e-closure/payroll-corrections.md](../../specs/033-salon-phase4-e2e-closure/payroll-corrections.md)
+
+## Supplemental intake at cef373a1
+
+The [selection ledger](../execution/01-BASELINE-SYNC/manifest.json) records the 47 selected files and four upstream references below. This intake preserves the interactive workflow and all original task states. Authority remains with the specifications and current delivery gates.
+
+- [023-S2 integration and recovery](https://github.com/lolotam/POSPAY_NEW/blob/cef373a130db6e1e61bd5dc1730d0397d45a8db6/specs/023-delivery-platforms-p1/slice-2-integration.md) and [upstream setup checkboxes](https://github.com/lolotam/POSPAY_NEW/blob/cef373a130db6e1e61bd5dc1730d0397d45a8db6/specs/023-delivery-platforms-p1/tasks.md). Settings, permission checks and clearing selection are present. Upstream T001–T003 checks do not grant acceptance here. The [plan](../../specs/023-delivery-platforms-p1/plan.md) and journal supersede provisional 0188 labels for PLAT. Protect 0192. PM authorizes the integrated upstream changes only, including the shared credit fixture and accounting and delivery validation paths. Keep 023-1 holds, B1, G3 and shared-writer checks. No migration allocation or live adapter.
+- [031 and 035 policy boundaries](https://github.com/lolotam/POSPAY_NEW/blob/cef373a130db6e1e61bd5dc1730d0397d45a8db6/specs/031-customer-credit-tags-block/customer-policy-integration.md). Verify PATCH, history, summary GET and customer archival separately from projected payments, downstream enforcement and UI. Do not infer T059 closure or clearance of all 031 tasks. Follow [lock order](../pospay/LOCK_ORDER.md).
+- [034 T008 supervision evidence and open checks](https://github.com/lolotam/POSPAY_NEW/blob/cef373a130db6e1e61bd5dc1730d0397d45a8db6/specs/034-restaurant-phase5-e2e-closure/supervision-verification.md). Service-charge CLI to pool coverage uses synthetic inputs. Outstanding checks include the remaining station, delivery and QR paths, allowlist integrity and verifier records. Keep GUARD_034, OD-2, T034 and Operations approval separate from isolated credit tests.
+
+Upstream checkout references, review statements and rollout instructions are historical. No authority to run production migrations, release another writer or change activity flags. Recover through a reviewed revert of the selected changes in reverse order. Never rewrite applied migrations.

@@ -1,6 +1,6 @@
 {
  "format": "P04.2",
- "sourceRevision": "6ab399e143d1f5a3d0221fd940b2cd7f77fa3851",
+ "sourceRevision": "79e1156edabf22529011ac90d6edc89c2636fe99",
  "activation": false,
  "packages": {
   "ID": {
@@ -512,7 +512,10 @@
     "src/lib/auth/__tests__/restaurant-roles.test.ts",
     "src/app/api/__tests__/role-permissions-effective-unavailable.test.ts",
     "src/lib/auth/__tests__/require-fresh-permission.pglite.test.ts",
-    "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts"
+    "src/lib/auth/__tests__/require-fresh-permission-interleave.pg.test.ts",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -1025,7 +1028,8 @@
     "src/lib/uom/__tests__/sales-order-invoice-void.pglite.test.ts",
     "src/lib/uom/__tests__/serial-availability.pglite.test.ts",
     "src/lib/uom/__tests__/tenant-predicates.pglite.test.ts",
-    "src/lib/uom/__tests__/waste.pglite.test.ts"
+    "src/lib/uom/__tests__/waste.pglite.test.ts",
+    "src/__tests__/company-only-ratchet.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -1653,7 +1657,9 @@
     "src/lib/customers/__tests__/customer-form-modal-payload.test.ts",
     "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
     "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
-    "e2e/tests/critical/customer-crud.spec.ts"
+    "e2e/tests/critical/customer-crud.spec.ts",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/lib/db/__tests__/customer-policy.pglite.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -1831,7 +1837,12 @@
     "src/app/api/__tests__/service-deposit-carbon-r5.pglite.test.ts",
     "src/app/api/__tests__/service-deposit-sale.pglite.test.ts",
     "src/lib/appointments/__tests__/service-deposit-carbon-r4.pglite.test.ts",
-    "src/lib/pos/__tests__/offline-credit.test.ts"
+    "src/lib/pos/__tests__/offline-credit.test.ts",
+    "src/__tests__/company-only-ratchet.test.ts",
+    "src/app/api/__tests__/customer-policy.pglite.test.ts",
+    "src/app/api/customers/[id]/__tests__/error-contract.pglite.test.ts",
+    "src/app/c/[slug]/customers/__tests__/delete-error-contract.test.tsx",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -1890,7 +1901,8 @@
    "devDays": 6.0,
    "testDays": 3.0,
    "plannedProbe": "Use 031 AC-01a with both branch debts, device balance and assessed holds. Accept exact equality, reject one minor unit above and subtract redeemed wallet only once.",
-   "scopeReviewLeads": []
+   "scopeReviewLeads": [],
+   "sourceDelta": "031 policy PATCH, history, summary GET and customer archive guards imported. Payment projections, wider writer enforcement, UI and release acceptance remain separate."
   },
   "LOY": {
    "roles": [
@@ -6925,7 +6937,9 @@
     "src/lib/pos/__tests__/offline-sync.test.ts",
     "src/lib/pos/__tests__/offline-terminal.test.ts",
     "src/lib/pos/__tests__/offline-worker.test.ts",
-    "src/lib/validation/schemas/__tests__/sales-uom.test.ts"
+    "src/lib/validation/schemas/__tests__/sales-uom.test.ts",
+    "src/app/api/__tests__/offline-credit.pglite.test.ts",
+    "src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -7573,7 +7587,14 @@
    "suites": [
     "src/lib/db/__tests__/delivery-platform-isolation.pglite.test.ts",
     "src/lib/db/__tests__/delivery-platform-migration.pglite.test.ts",
-    "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts"
+    "src/lib/validation/schemas/__tests__/delivery-platforms.test.ts",
+    "src/app/api/__tests__/delivery-platform-permissions.pglite.test.ts",
+    "src/app/api/__tests__/delivery-platform-settings.pglite.test.ts",
+    "src/app/c/[slug]/accounting/__tests__/delivery-formatting.test.tsx",
+    "src/app/c/[slug]/accounting/settings/__tests__/checkbox-targets.test.tsx",
+    "src/components/restaurant/__tests__/DeliveryPlatformSettings.test.tsx",
+    "src/hooks/__tests__/useDeliveryPlatformAccess.test.tsx",
+    "src/lib/pos/__tests__/delivery-platform-access.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -7617,7 +7638,8 @@
    "devDays": 16.0,
    "testDays": 6.0,
    "plannedProbe": "Enter the same external reference from two clients manually. Verify one entitlement, no cash fallback, commercial redaction and explicit refund refusal. No live adapter.",
-   "scopeReviewLeads": []
+   "scopeReviewLeads": [],
+   "sourceDelta": "023-S2 settings, branch availability, permissions and clearing selection imported. Reconcile manual intake, immutable snapshots, duplicate races, cancellation and GL. No live connector."
   },
   "QR": {
    "roles": [
@@ -9564,7 +9586,8 @@
     "src/lib/db/__tests__/restaurant-pg18-cli.test.ts",
     "src/lib/db/__tests__/restaurant-pg18-allowlist.test.ts",
     "src/app/api/__tests__/kitchen-stations-print.pglite.test.ts",
-    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts"
+    "src/app/api/__tests__/kitchen-stations-submission-recovery.pglite.test.ts",
+    "src/lib/db/__tests__/restaurant-pg18-service-charge-wiring.test.ts"
    ],
    "candidateOnly": [],
    "checks": [
@@ -9624,7 +9647,7 @@
    "testDays": 4.0,
    "plannedProbe": "Approve a guest request and a manual platform order during an active service. Trace distinct tenders, kitchen dispatch, restricted display and close under the guard.",
    "scopeReviewLeads": [],
-   "sourceDelta": "034 T008 pins PG paths and refusal boundaries. TEST-003 corrects a fixture only."
+   "sourceDelta": "034 T008 synthetic service charge identity coverage only. No live supervised run, OD-2, Ops approval or T034."
   },
   "STOREQA": {
    "roles": [
@@ -9744,7 +9767,8 @@
    "devDays": 3.0,
    "testDays": 5.0,
    "plannedProbe": "Take a measured product from opening stock through receipt, sale, refund and period close. Tie source lines to all postings and verify integrated browser discovery is nonzero.",
-   "scopeReviewLeads": []
+   "scopeReviewLeads": [],
+   "sourceDelta": "035 T060 partial customer policy evidence only. Capacity races and full journeys require separate verification."
   },
   "AUTO": {
    "roles": [

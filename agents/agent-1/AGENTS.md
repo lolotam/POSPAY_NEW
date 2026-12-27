@@ -9,7 +9,7 @@ Read [root](../../AGENTS.md) and use the [interactive workflow](../shared/WORKFL
 | FIFO | Reconcile layer consumption and reversal against ledger | oversell races, rounding drift, double consumption |
 | PROD | Match finished output to authorized component consumption | insufficient materials or rollback leaving partial movement |
 | VAR | Resolve the selected variant and the channel price server-side | inactive combinations, stale basket price, scan ambiguity |
-| PLAT | Keep the 0192 foundation and coordinate 023-S2 before manual intake | duplicate external reference, cancellation, commission clearing. No live connector |
+| PLAT | Retain 0192 and 023-S2 settings. Verify handoff before manual intake | duplicate external reference, cancellation, commission clearing. No live connector |
 | QR | Prove guest token, published menu and accepted order through the shared restaurant writer | stale menu, cross-store token and replay. No unallocated migration |
 
 Run `python -B -X utf8 docs/management/execution/context.py D2` (T4 uses its own role). Resolve one allowed ID with [contract.py](../../docs/management/execution/contract.py). Confirm original station, amendments, source lines, acceptance IDs, gates and release lane. Empty leads require investigation. Ask PM to serialize stock, pricing, order and DDL writers.

@@ -4,7 +4,7 @@
 
 [Module](../../../modules/inventory/README.md) · [Rules](../../../engineering/BUSINESS-INVARIANTS.md) · [Delivery policy](../../../delivery-pipeline.md)
 
-Candidate `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
+Candidate `79e1156edabf22529011ac90d6edc89c2636fe99` · original 03 → Complete existing work · D1, T3 · milestone A · acceptance pending. Planning view.
 
 ## Boundary
 
@@ -12,7 +12,7 @@ Prove opening through sale, refund and close against both inventory and the book
 
 Recovery scope and customer foundation
 
-No direct product delta identified. Carry prior provisional classification, no new acceptance.
+035 T060 partial customer policy evidence only. Capacity races and full journeys require separate verification.
 
 Historical evidence only · No scoped pass credited here.
 
@@ -51,7 +51,7 @@ Where the cited specification is silent, deny new offline writes and seek an exp
 - [ ] Connect the scoped UI and services, handling stale state, concurrent writers and offline retry or explicit refusal per contract. Finish remaining integration fixtures and end-to-end stock to book reconciliation across all adopted decisions
 - [ ] Submit exact revision, diff, migration and recovery implications, independent review, integration and rollback evidence.
 
-Candidate receipts · No direct candidate receipt linked.
+Candidate receipts · src/app/api/__tests__/sales-credit-limit.pglite.test.ts ('passed', {'passed': 11})
 
 ## Independent testing
 
