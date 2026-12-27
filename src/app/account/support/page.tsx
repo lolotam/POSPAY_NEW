@@ -2,6 +2,10 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
+import { Textarea } from '@ui-sdk/react/textarea'
 import {
   HelpCircle,
   MessageSquare,
@@ -82,25 +86,25 @@ export default function SupportPage() {
   const resources = [
     {
       icon: Book,
-      color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
+      color: 'bg-pp-info-soft text-pp-info',
       title: t('support.resources.items.documentation.title'),
       description: t('support.resources.items.documentation.description'),
     },
     {
       icon: Video,
-      color: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400',
+      color: 'bg-pp-accent-soft text-pp-accent-soft-fg',
       title: t('support.resources.items.videoTutorials.title'),
       description: t('support.resources.items.videoTutorials.description'),
     },
     {
       icon: FileText,
-      color: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+      color: 'bg-pp-warning-soft text-pp-warning',
       title: t('support.resources.items.apiReference.title'),
       description: t('support.resources.items.apiReference.description'),
     },
     {
       icon: Zap,
-      color: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
+      color: 'bg-pp-success-soft text-pp-success',
       title: t('support.resources.items.releaseNotes.title'),
       description: t('support.resources.items.releaseNotes.description'),
     },
@@ -140,106 +144,108 @@ export default function SupportPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="text-center">
-        <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl mb-4">
-          <HelpCircle className="w-8 h-8 text-white" />
+      <div className="flex items-start gap-3">
+        <span className="account-icon-box account-icon-box-accent"><HelpCircle className="size-5" /></span>
+        <div>
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('support.title')}</h1>
+          <p className="mt-1 text-pp-sm text-pp-fg-muted">{t('support.subtitle')}</p>
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('support.title')}</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-2">{t('support.subtitle')}</p>
       </div>
 
       {/* Search */}
-      <div className="relative max-w-xl mx-auto">
-        <Search className="absolute start-5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
-        <input
+      <div className="relative max-w-xl">
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-pp-fg-muted" />
+        <Input
           type="text"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onValueChange={setSearchQuery}
+          aria-label={t('support.searchPlaceholder')}
           placeholder={t('support.searchPlaceholder')}
-          className="w-full ps-14 pe-5 py-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl text-lg dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 focus:border-transparent shadow-sm"
+          className="account-input ps-10"
         />
       </div>
 
       {/* Quick Contact */}
-      <div className="grid md:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
+      <div className="grid gap-3 md:grid-cols-3">
+        <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center flex-shrink-0">
-              <Mail className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+            <div className="account-icon-box">
+              <Mail className="size-5" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">{t('support.contact.emailTitle')}</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1"><bdi dir="ltr">{contactEmail}</bdi></p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">{t('support.contact.emailHint')}</p>
+              <h2 className="font-semibold text-pp-fg">{t('support.contact.emailTitle')}</h2>
+              <p className="mt-1 text-pp-sm text-pp-fg-soft wrap-anywhere"><bdi dir="ltr">{contactEmail}</bdi></p>
+              <p className="mt-2 text-pp-xs text-pp-fg-muted">{t('support.contact.emailHint')}</p>
             </div>
           </div>
         </div>
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
+        <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-md flex items-center justify-center flex-shrink-0">
-              <MessageSquare className="w-6 h-6 text-green-600 dark:text-green-400" />
+            <div className="account-icon-box">
+              <MessageSquare className="size-5" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">{t('support.contact.chatTitle')}</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{t('support.contact.chatHint')}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">{contactHours}</p>
+              <h2 className="font-semibold text-pp-fg">{t('support.contact.chatTitle')}</h2>
+              <p className="mt-1 text-pp-sm text-pp-fg-soft">{t('support.contact.chatHint')}</p>
+              <p className="mt-2 text-pp-xs text-pp-fg-muted wrap-anywhere">{contactHours}</p>
             </div>
           </div>
         </div>
         {contactPhone && (
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
+          <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs">
             <div className="flex items-start gap-4">
-              <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center flex-shrink-0">
-                <Phone className="w-6 h-6 text-purple-600 dark:text-purple-400" />
+              <div className="account-icon-box">
+                <Phone className="size-5" />
               </div>
               <div>
-                <h3 className="font-semibold text-gray-900 dark:text-white">{t('support.contact.phoneTitle')}</h3>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                  <a href={`tel:${toTelHref(contactPhone)}`} className="hover:underline">
+                <h2 className="font-semibold text-pp-fg">{t('support.contact.phoneTitle')}</h2>
+                <p className="mt-1 text-pp-sm text-pp-fg-soft wrap-anywhere">
+                  <a href={`tel:${toTelHref(contactPhone)}`} className="inline-flex min-h-[44px] items-center hover:underline xl:min-h-0">
                     <bdi dir="ltr">{contactPhone}</bdi>
                   </a>
                 </p>
-                <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">{t('support.contact.phoneHint')}</p>
+                <p className="mt-2 text-pp-xs text-pp-fg-muted">{t('support.contact.phoneHint')}</p>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-8">
+      <div className="grid gap-4 lg:grid-cols-2">
         {/* FAQs */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-            <div className="w-10 h-10 bg-amber-100 dark:bg-amber-900/30 rounded-md flex items-center justify-center">
-              <HelpCircle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+        <div className="min-w-0 rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
+          <div className="account-card-header justify-start">
+            <div className="account-icon-box account-icon-box-accent">
+              <HelpCircle className="size-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('support.faq.title')}</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <h2 className="text-pp-lg font-semibold">{t('support.faq.title')}</h2>
+              <p className="text-pp-sm text-pp-fg-muted">
                 {t('support.faq.resultsCount', { count: filteredFAQs.length, countText: String(filteredFAQs.length) })}
               </p>
             </div>
           </div>
           {filteredFAQs.length === 0 ? (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400">
-              <HelpCircle className="w-12 h-12 text-gray-200 dark:text-gray-600 mx-auto mb-3" />
+            <div className="p-8 text-center text-pp-fg-muted">
+              <HelpCircle className="mx-auto mb-3 size-8 text-pp-fg-muted" />
               <p>{t('support.faq.emptyTitle')}</p>
               <p className="text-sm mt-1">{t('support.faq.emptyHint')}</p>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-gray-700">
+            <div className="account-ledger-list overflow-clip rounded-b-pp-lg">
               {filteredFAQs.map((faq, index) => (
                 <div key={index}>
-                  <button
+                  <Button
                     onClick={() => setExpandedFAQ(expandedFAQ === index ? null : index)}
                     aria-expanded={expandedFAQ === index}
-                    className="w-full px-6 py-4 flex items-center justify-between gap-4 text-start hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                    data-variant="ghost"
+                    className="flex h-auto w-full min-h-[44px] items-center justify-between gap-3 px-4 py-2 text-start whitespace-normal focus-visible:-outline-offset-2 sm:px-5"
                   >
-                    <span className="font-medium text-gray-900 dark:text-white pe-4">{faq.question}</span>
+                    <span className="font-medium text-pp-fg">{faq.question}</span>
                     <div className={`w-8 h-8 rounded flex items-center justify-center flex-shrink-0 transition-colors ${
-                      expandedFAQ === index ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-700 text-gray-400'
+                      expandedFAQ === index ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'bg-pp-surface-2 text-pp-fg-muted'
                     }`}>
                       {expandedFAQ === index ? (
                         <ChevronUp className="w-5 h-5" />
@@ -247,9 +253,9 @@ export default function SupportPage() {
                         <ChevronDown className="w-5 h-5" />
                       )}
                     </div>
-                  </button>
+                  </Button>
                   {expandedFAQ === index && (
-                    <div className="px-6 pb-4 text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-700">
+                    <div className="bg-pp-surface-2 px-4 pb-4 text-pp-sm text-pp-fg-soft sm:px-5">
                       <p className="pt-2">{faq.answer}</p>
                     </div>
                   )}
@@ -260,51 +266,53 @@ export default function SupportPage() {
         </div>
 
         {/* Submit Ticket */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
-              <MessageSquare className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+        <div className="min-w-0 rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
+          <div className="account-card-header justify-start">
+            <div className="account-icon-box">
+              <MessageSquare className="size-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('support.ticket.title')}</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{t('support.ticket.subtitle')}</p>
+              <h2 className="text-pp-lg font-semibold">{t('support.ticket.title')}</h2>
+              <p className="text-pp-sm text-pp-fg-muted">{t('support.ticket.subtitle')}</p>
             </div>
           </div>
-          <div className="p-6">
+          <div className="p-4 sm:p-5">
             {submitted ? (
               <div className="text-center py-8">
-                <div className="w-16 h-16 bg-green-100 dark:bg-green-900/30 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                  <CheckCircle className="w-8 h-8 text-green-600 dark:text-green-400" />
+                <div className="account-icon-box mb-3 bg-pp-success-soft text-pp-success">
+                  <CheckCircle className="size-5" />
                 </div>
-                <h3 className="font-semibold text-gray-900 dark:text-white text-lg">{t('support.ticket.submittedTitle')}</h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                <h3 className="text-pp-lg font-semibold">{t('support.ticket.submittedTitle')}</h3>
+                <p className="mt-2 text-pp-sm text-pp-fg-muted">
                   {t('support.ticket.submittedHint')}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleSubmitTicket} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <Label htmlFor="support-subject" className="mb-2 block text-pp-sm font-medium">
                     {t('messages.conversation.subject')}
-                  </label>
-                  <input
+                  </Label>
+                  <Input
+                    id="support-subject"
                     type="text"
                     value={ticketForm.subject}
-                    onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })}
+                    onValueChange={(subject) => setTicketForm({ ...ticketForm, subject })}
                     required
                     placeholder={t('support.ticket.subjectPlaceholder')}
-                    className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400"
+                    className="account-input"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <Label htmlFor="support-category" className="mb-2 block text-pp-sm font-medium">
                       {t('messages.conversation.category')}
-                    </label>
+                    </Label>
                     <select
+                      id="support-category"
                       value={ticketForm.category}
                       onChange={(e) => setTicketForm({ ...ticketForm, category: e.target.value })}
-                      className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 bg-white dark:bg-gray-700 dark:text-white"
+                      className="account-input"
                     >
                       <option value="general">{t('messages.conversation.categories.general')}</option>
                       <option value="billing">{t('messages.conversation.categories.billing')}</option>
@@ -312,14 +320,15 @@ export default function SupportPage() {
                       <option value="account">{t('messages.conversation.categories.account')}</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <div className="min-w-0">
+                    <Label htmlFor="support-priority" className="mb-2 block text-pp-sm font-medium">
                       {t('messages.conversation.priority')}
-                    </label>
+                    </Label>
                     <select
+                      id="support-priority"
                       value={ticketForm.priority}
                       onChange={(e) => setTicketForm({ ...ticketForm, priority: e.target.value })}
-                      className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 bg-white dark:bg-gray-700 dark:text-white"
+                      className="account-input"
                     >
                       <option value="low">{t('messages.conversation.priorities.low')}</option>
                       <option value="normal">{t('messages.conversation.priorities.normal')}</option>
@@ -329,22 +338,24 @@ export default function SupportPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <Label htmlFor="support-message" className="mb-2 block text-pp-sm font-medium">
                     {t('messages.conversation.message')}
-                  </label>
-                  <textarea
+                  </Label>
+                  <Textarea
+                    id="support-message"
                     value={ticketForm.message}
-                    onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })}
+                    onValueChange={(message) => setTicketForm({ ...ticketForm, message })}
                     required
                     rows={4}
                     placeholder={t('support.ticket.messagePlaceholder')}
-                    className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 resize-none"
+                    className="account-input resize-none"
                   />
                 </div>
-                <button
+                <Button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 disabled:opacity-50 transition-colors font-medium"
+                  data-variant="primary"
+                  className="h-auto w-full min-h-[44px] xl:min-h-[36px]"
                 >
                   {submitting ? (
                     <>
@@ -357,7 +368,7 @@ export default function SupportPage() {
                       {t('support.ticket.submit')}
                     </>
                   )}
-                </button>
+                </Button>
               </form>
             )}
           </div>
@@ -365,32 +376,32 @@ export default function SupportPage() {
       </div>
 
       {/* Resources */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center">
-            <Book className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
+        <div className="account-card-header justify-start">
+          <div className="account-icon-box">
+            <Book className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('support.resources.title')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('support.resources.subtitle')}</p>
+            <h2 className="text-pp-lg font-semibold">{t('support.resources.title')}</h2>
+            <p className="text-pp-sm text-pp-fg-muted">{t('support.resources.subtitle')}</p>
           </div>
         </div>
-        <div className="p-6">
+        <div className="p-4 sm:p-5">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {resources.map((resource) => (
               <a
                 key={resource.title}
                 href="#"
-                className="group p-5 min-h-[44px] rounded-md border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 hover:shadow-lg transition-all"
+                className="account-card-link min-h-[44px] rounded-pp-md border border-pp-border p-4 hover:border-pp-border-strong hover:bg-pp-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring"
               >
-                <div className={`w-12 h-12 rounded-md flex items-center justify-center mb-4 ${resource.color}`}>
-                  <resource.icon className="w-6 h-6" />
+                <div className={`account-icon-box mb-2 ${resource.color}`}>
+                  <resource.icon className="size-5" />
                 </div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-semibold text-gray-900 dark:text-white group-hover:text-gray-700 dark:group-hover:text-gray-300">{resource.title}</h3>
-                  <ExternalLink className="w-4 h-4 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300 rtl:-scale-x-100" />
+                  <h3 className="font-semibold text-pp-fg">{resource.title}</h3>
+                  <ExternalLink className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" />
                 </div>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{resource.description}</p>
+                <p className="mt-1 text-pp-sm text-pp-fg-muted">{resource.description}</p>
               </a>
             ))}
           </div>
@@ -398,20 +409,20 @@ export default function SupportPage() {
       </div>
 
       {/* Status Banner */}
-      <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/30 dark:to-emerald-900/30 border border-green-200 dark:border-green-800 rounded-2xl p-5 flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-pp-lg border border-pp-border bg-pp-success-soft p-4">
         <div className="relative">
-          <div className="w-4 h-4 bg-green-500 rounded-full"></div>
-          <div className="absolute inset-0 w-4 h-4 bg-green-500 rounded-full animate-ping opacity-75"></div>
+          <div className="size-3 rounded-full bg-pp-success"></div>
+          <div className="absolute inset-0 size-3 rounded-full bg-pp-success opacity-75 motion-safe:animate-ping"></div>
         </div>
-        <div className="flex-1">
-          <p className="font-semibold text-green-900 dark:text-green-300">{t('support.status.allOperational')}</p>
-          <p className="text-sm text-green-700 dark:text-green-400">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-pp-success">{t('support.status.allOperational')}</p>
+          <p className="text-pp-sm text-pp-fg-soft">
             {t('support.status.lastUpdated', { time: t('common.time.justNow') })}
           </p>
         </div>
         <a
           href="#"
-          className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium text-green-700 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 hover:bg-green-100 dark:hover:bg-green-900/40 rounded-md transition-colors"
+          className="inline-flex min-h-[44px] items-center gap-2 px-2 text-pp-sm font-medium text-pp-success xl:min-h-[36px]"
         >
           {t('support.status.pageLink')}
           <ExternalLink className="w-4 h-4 rtl:-scale-x-100" />
