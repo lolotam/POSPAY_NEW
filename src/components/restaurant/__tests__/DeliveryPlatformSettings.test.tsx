@@ -23,10 +23,6 @@ jest.mock('@/hooks/usePermission', () => ({
   useDeliveryPlatformAccess: () => mockAccess,
 }))
 
-jest.mock('@/hooks/useEffectivePermissions', () => ({
-  useDeliveryPlatformAccess: () => mockAccess,
-}))
-
 const mockRealtime: {
   refresh: null | ((context?: { source: string; fresh?: boolean; since?: number }) => unknown)
 } = { refresh: null }
