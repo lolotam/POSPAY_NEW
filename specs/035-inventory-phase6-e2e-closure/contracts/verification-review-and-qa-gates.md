@@ -18,6 +18,8 @@ npx jest --ci
 
 ## K2 concurrency
 
+**035 T003 status at e1abd3478.** [Integration evidence](../integration-evidence.md) records PM70 accounting and payment ownership resolved by PR #435 (018-2D) and JOB #41. The historical JOB #38 pass does not establish deterministic contention or authorization to provision another T051 environment. T003 and the T025 barrier proof remain open.
+
 Only races impossible in PGlite may use `*.pg.test.ts`. Use isolated, disposable, local PostgreSQL 18 with no shared roles, data or volumes. Require explicit 018 T051 owner authorization before provisioning its container or evaluating its candidate in isolation. No production or shared connections. See [quickstart](../quickstart.md). Use separate sessions, controlled barriers, observed lock wait and independent final reads. Apply the [Phase 2 PM-confirmed test limits](../plan.md#workload-and-contention-checks) and test both acquisition orders where relevant. Reject deadlocks, hangs, missing overlap, skipped cases and duplicate effects.
 
 - **018 T051 and 018 T155**. In `src/lib/uom/__tests__/` run configuration-concurrency, receipt-concurrency, checkout-concurrency, stock-reversal-concurrency, return-concurrency and barcode-concurrency, each ending in `.pg.test.ts`. Record all 15 races including both imports, three independent stock writers and split void versus reissue. 018 T051 is included in the six files. Preserve exact winners and losers from [research](../research.md).
