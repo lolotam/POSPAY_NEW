@@ -14,7 +14,10 @@ import { GLFiscalYearNotFoundError } from '@/lib/accounting/gl'
 import * as autoPost from '@/lib/accounting/auto-post'
 import * as outstanding from '@/lib/sales/outstanding'
 import * as realtimeHooks from '@/lib/audit/realtime-hooks'
+import * as anomalyDetector from '@/lib/ai/anomaly-detector'
+import * as calcAuditor from '@/lib/ai/calculation-auditor'
 import { POST as vehicle } from '../vehicle-sales/route'
+import { POST as createSale } from '../sales/route'
 import { POST as createSalesOrderInvoice } from '../sales-orders/[id]/create-invoice/route'
 import { POST as createWorkOrderInvoice } from '../work-orders/[id]/invoice/route'
 import { POST as createCustomer } from '../customers/route'
@@ -1151,4 +1154,90 @@ it('replaces held credit on partial and full sales-order invoicing at exact limi
       tenantId, customerId: customerB, currency: 'KWD', mode: 'sale', limit: '30', increase: '0',
     }))).toMatchObject({ posted: '30.000', held: '0.000', remaining: '0.000' })
   } finally { await pg.close() }
+})
+
+it('AC-01: the 12.000 sale refuses at one minor unit above and passes at equality with 7.000 applied wallet, replaying identically', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, customerId, line, effects, scope } = f
+  // The sale route fires its post-commit analytics without awaiting them; on the
+  // one-connection test database those chains would interleave with the next
+  // transaction and drop its SET LOCAL ROLE, so they are stubbed here. They are
+  // not the behavior under test.
+  const anomalySpy = jest.spyOn(anomalyDetector, 'checkSaleAnomalies').mockImplementation(() => {})
+  const duplicateSpy = jest.spyOn(anomalyDetector, 'checkDuplicateTransaction').mockImplementation(() => {})
+  const calcSpy = jest.spyOn(calcAuditor, 'auditSaleCalculation').mockImplementation(() => {})
+  const integritySpy = jest.spyOn(realtimeHooks, 'auditSaleIntegrity').mockImplementation(() => {})
+  try {
+    await ledger(f, true)
+    // The sale writer validates the request warehouse against the open shift of
+    // the cashier, so the boundary sale is placed at the shift's own location.
+    const shift = (await pg.query(
+      `select id, warehouse_id from pos_opening_entries where tenant_id = $1 and user_id = $2 and status = 'open'
+       order by opening_time desc limit 1`,
+      [tenantId, scope.userId],
+    )).rows[0]
+    const warehouseId = shift.warehouse_id as string
+    await pg.query(
+      `insert into warehouse_stock(tenant_id, warehouse_id, item_id, current_stock) values($1,$2,$3,6)
+       on conflict(warehouse_id, item_id, tenant_id) do update set current_stock = 6`,
+      [tenantId, warehouseId, line.itemId],
+    )
+    // AC-01 Given: limit 100.000, branch debts 40.000 + 20.000, offline 10.000,
+    // sales and work holds 15.000 and 10.000, wallet 9.000, stock 6 (exposure 95.000).
+    const post = (key: string, payment: Record<string, unknown> = { amountPaid: 0, creditAmount: 7 }) =>
+      createSale(new NextRequest('https://kitchen-a.test/api/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify({
+          customerId,
+          warehouseId,
+          cartItems: [{ itemId: line.itemId, name: 'Boundary item', quantity: 2, unitPrice: 6 }],
+          subtotal: 12,
+          tax: 0,
+          total: 12,
+          paymentMethod: 'cash',
+          ...payment,
+        }),
+      }))
+    const key = crypto.randomUUID()
+    // One minor unit above the 5.000 remaining capacity: cash 6.999 defers 5.001.
+    const before = await effects()
+    const over = await post(crypto.randomUUID(), { amountPaid: 6.999 })
+    expect(over.status).toBe(409)
+    expect(await over.json()).toMatchObject({ code: 'CREDIT_LIMIT_EXCEEDED' })
+    expect(await effects()).toEqual(before)
+    const issued = await post(key)
+    const body = await issued.json()
+    expect(issued.status).toBe(200)
+    expect(typeof body.id).toBe('string')
+    // The applied 7.000 wallet share settles the cash share once: wallet 9.000 -> 2.000.
+    expect((await pg.query(
+      `select balance from customers where tenant_id = $1 and id = $2`,
+      [tenantId, customerId],
+    )).rows).toEqual([{ balance: '2.000' }])
+    // Deferred share is 5.000: paid 7.000 of the 12.000 total, stock 6 -> 4.
+    expect((await pg.query(
+      `select paid_amount from sales where tenant_id = $1 and id = $2`,
+      [tenantId, body.id],
+    )).rows).toEqual([{ paid_amount: '7.000' }])
+    expect((await pg.query(
+      `select current_stock from warehouse_stock where tenant_id = $1 and warehouse_id = $2 and item_id = $3`,
+      [tenantId, warehouseId, line.itemId],
+    )).rows).toEqual([{ current_stock: '4.000' }])
+    // Debt 65.000 (60.000 prior + 5.000), exposure 100.000, remaining 0.000.
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId, currency: 'KWD', mode: 'sale', limit: '100', increase: '0',
+    }))).toMatchObject({ posted: '65.000', held: '25.000', reserved: '10.000', remaining: '0.000' })
+    const after = await effects()
+    const replay = await post(key)
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toEqual(body)
+    expect(await effects()).toEqual(after)
+  } finally {
+    anomalySpy.mockRestore()
+    duplicateSpy.mockRestore()
+    calcSpy.mockRestore()
+    integritySpy.mockRestore()
+    await pg.close()
+  }
 })
