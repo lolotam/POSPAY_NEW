@@ -24,6 +24,17 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 jest.mock('@/hooks/useSelectedBranch', () => ({ useSelectedBranch: () => ({ branchId: null }) }))
+const mockPlatformAccess = {
+  configure: true,
+  takeOrders: true,
+  settle: true,
+  prepare: true,
+  cancelSubmitted: true,
+  refund: true,
+  void: true,
+  viewCommercialReports: true,
+}
+
 // The screen of the deliveries asks the permission to dispatch; the person of
 // this suite is the owner of the company, so the dispatch is his.
 jest.mock('@/hooks/usePermission', () => ({
@@ -31,6 +42,7 @@ jest.mock('@/hooks/usePermission', () => ({
   useResolvedPermission: () => true,
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
   useCanDispatchDelivery: () => true,
+  useDeliveryPlatformAccess: () => mockPlatformAccess,
 }))
 jest.mock('@/components/auth/PermissionGuard', () => ({ PermissionGuard: ({ children }: { children: React.ReactNode }) => children }))
 jest.mock('@/components/pospay/CompanyScopeGuard', () => ({ CompanyScopeGuard: ({ children }: { children: React.ReactNode }) => children }))
@@ -268,4 +280,56 @@ it.each([
   })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveLabel })) })
   expect(writes).toEqual([account.id, null])
+})
+
+it('keeps a stale platform clearing mapping visible and omits it from a legacy save', async () => {
+  let settings: Record<string, unknown> = {
+    id: 'settings',
+    platformClearingAccountId: 'stale-clearing',
+    autoPostSales: false,
+  }
+  const writes: Array<Record<string, unknown>> = []
+  globalThis.fetch = jest.fn(async (url, options) => {
+    if (options?.method === 'PUT') {
+      const payload = JSON.parse(String(options.body)) as Record<string, unknown>
+      writes.push(payload)
+      settings = { ...settings, ...payload }
+      return jsonResponse(settings)
+    }
+    if (url === '/api/accounting/accounts?all=true') return jsonResponse([
+      {
+        id: 'eligible',
+        name: 'Platform Clearing',
+        accountNumber: '1150',
+        rootType: 'asset',
+        accountType: 'current_asset',
+        isActive: true,
+        isGroup: false,
+      },
+    ])
+    if (url === '/api/accounting/settings') return jsonResponse(settings)
+    return jsonResponse([])
+  })
+
+  renderPage(<AccountingSettingsPage />, 'en')
+  const trigger = await screen.findByRole('combobox', { name: /platform clearing account/i })
+  expect(trigger).toHaveTextContent(/Not eligible for the platform clearing/i)
+
+  fireEvent.click(trigger)
+  const listbox = await screen.findByRole('listbox')
+  const staleOption = within(listbox).getByRole('option', {
+    name: /Not eligible for the platform clearing/i,
+  })
+  expect(
+    staleOption.hasAttribute('disabled') ||
+    staleOption.hasAttribute('data-disabled') ||
+    staleOption.getAttribute('aria-disabled') === 'true',
+  ).toBe(true)
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+  })
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).not.toHaveProperty('platformClearingAccountId')
+  expect(writes[0]).toMatchObject({ autoPostSales: false })
 })

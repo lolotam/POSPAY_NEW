@@ -68,23 +68,94 @@ jest.mock('@/lib/branches/scope', () => {
  */
 let mockDependencyCounts: number[] = []
 let mockArchiveConflict: 'profile' | 'order' | undefined
+let mockRetainedEvents = 0
+let mockRetainedLinks = 0
 
 jest.mock('@/lib/db', () => ({
   db: {},
-  withTenant: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-    cb({
+  withTenant: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+    let retainedRead = false
+    const customerExists = () =>
+      mockArchiveConflict !== undefined ||
+      mockDependencyCounts.length > 0 ||
+      mockRetainedEvents > 0 ||
+      mockRetainedLinks > 0
+    return cb({
+      execute: async (query: unknown) => {
+        const chunks = (query as { queryChunks?: unknown[] })?.queryChunks ?? []
+        const text = chunks.map(chunk => {
+          if (typeof chunk === 'string') return chunk
+          const value = (chunk as { value?: unknown })?.value
+          return Array.isArray(value) ? value.join('') : typeof value === 'string' ? value : ''
+        }).join(' ')
+        if (/WITH\s+params\s+AS/i.test(text)) {
+          return {
+            rows: [{
+              personal_grant: false,
+              valid_custom_role: false,
+              valid_staff_identity: false,
+              has_tenant: 1,
+              actor_count: 1,
+              candidate_count: 1,
+              actor_role: 'manager',
+              actor_custom_role_id: null,
+              effective_role: 'manager',
+              custom_denials: 0,
+              custom_grants: 0,
+              role_denials: 0,
+              role_grants: 0,
+              membership_active: true,
+              module_enabled: null,
+            }],
+          }
+        }
+        return { rows: [] }
+      },
       select: (fields: Record<string, unknown>) => ({
         from: (table: unknown) => ({
           where: () => {
             if ('count' in fields) return Promise.resolve([{ count: mockDependencyCounts.shift() ?? 0 }])
-            const { customers, posOfflineDevices, posOfflineCreditAllocations, posProfiles, restaurantOrders } =
-              jest.requireActual('@/lib/db/schema')
-            const match = mockArchiveConflict ? [{ id: MISSING_CUSTOMER_ID }] : []
+            const {
+              customers, posOfflineDevices, posOfflineCreditAllocations, posProfiles,
+              restaurantOrders, salesOrders, users, workOrders,
+            } = jest.requireActual('@/lib/db/schema')
+            if (table === users) {
+              return { limit: async () => [{ id: '55555555-5555-4555-8555-55555555555a', active: true }] }
+            }
             if (table === posOfflineDevices) return { orderBy: () => ({ for: async () => [] }) }
-            if (table === customers) return { for: async () => match }
-            if (table === posOfflineCreditAllocations) return { limit: async () => match }
-            if (table === posProfiles) return { limit: async () => mockArchiveConflict === 'profile' ? match : [] }
-            if (table === restaurantOrders) return { limit: async () => mockArchiveConflict === 'order' ? match : [] }
+            if (table === customers) {
+              if ('events' in fields || 'links' in fields) {
+                retainedRead = true
+                return {
+                  limit: async () => [{
+                    events: mockRetainedEvents,
+                    links: mockRetainedLinks,
+                  }],
+                }
+              }
+              return {
+                for: async () => customerExists()
+                  ? [{ id: MISSING_CUSTOMER_ID, blockStatus: 'active' }]
+                  : [],
+              }
+            }
+            if (table === salesOrders || table === workOrders) return { limit: async () => [] }
+            if (table === posOfflineCreditAllocations) {
+              if (!retainedRead) return { limit: async () => [] }
+              return {
+                limit: async () => customerExists() && (
+                  mockArchiveConflict !== undefined ||
+                  mockRetainedEvents > 0 ||
+                  mockRetainedLinks > 0
+                ) ? [{ id: MISSING_CUSTOMER_ID }] : [],
+              }
+            }
+            if (table === posProfiles) {
+              return { limit: async () => mockArchiveConflict === 'profile' ? [{ id: MISSING_CUSTOMER_ID }] : [] }
+            }
+            if (table === restaurantOrders) {
+              return { limit: async () => mockArchiveConflict === 'order' ? [{ id: MISSING_CUSTOMER_ID }] : [] }
+            }
             throw new Error('Unexpected customer dependency')
           },
         }),
@@ -94,8 +165,13 @@ jest.mock('@/lib/db', () => ({
           returning: async () => [],
         }),
       }),
+      update: () => ({
+        set: () => ({
+          where: async () => ({ rowCount: 1 }),
+        }),
+      }),
     })
-  ),
+  }),
 }))
 
 import { toast } from '@/components/ui/toast'
@@ -282,6 +358,8 @@ describe('the customers list and the contract of its errors', () => {
     deleteRequests = []
     mockDependencyCounts = []
     mockArchiveConflict = undefined
+    mockRetainedEvents = 0
+    mockRetainedLinks = 0
     ;(authWithCompany as jest.Mock).mockResolvedValue(SESSION)
   })
 

@@ -734,7 +734,12 @@ export const createDeliveryPlatformSchema = z.unknown().transform((raw, ctx): De
 /** The terms of one branch of a platform, as the owner changes them. */
 export interface PlatformBranchUpdateInput {
   branchId: string
-  expectedRevision: number
+  /**
+   * The revision the owner read. Absent, `null` or `0` marks an add: a branch
+   * row the platform did not have yet. The service turns an add intent on a
+   * branch that already has a row into a conflict.
+   */
+  expectedRevision: number | null
   enabled?: boolean
   commissionBps?: number
 }
@@ -751,7 +756,17 @@ const platformBranchUpdateInputSchema = z.unknown().transform((raw, ctx): Platfo
   }
   const branchId = readPlatformField(lowercaseUuidInput, raw.branchId, ctx, ['branchId'])
   if (branchId === undefined) return z.NEVER
-  const expectedRevision = readPlatformField(platformRevisionInput, raw.expectedRevision, ctx, ['expectedRevision'])
+  // An absent or null revision, or a literal 0, marks an add intent: the
+  // service inserts the row when the branch has none and conflicts when the
+  // branch already carries one (023 T014).
+  const expectedRevision = raw.expectedRevision === undefined || raw.expectedRevision === null
+    ? null
+    : readPlatformField(
+      z.union([platformRevisionInput, z.literal(0), z.literal('0').transform(() => 0)]),
+      raw.expectedRevision,
+      ctx,
+      ['expectedRevision'],
+    )
   if (expectedRevision === undefined) return z.NEVER
   if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') {
     refusePlatformShape(ctx, ['enabled'], 'enabled must be a boolean')
