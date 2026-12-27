@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -619,45 +619,76 @@ describe('accounting settings platform clearing UI (T017/T023)', () => {
   it('offers only eligible clearing accounts and saves set, explicit clear and unchanged mapping', async () => {
     mockAccess = FULL_ACCESS
     const fetchMock = setupAccountingFetch()
+    const user = userEvent.setup()
     renderAccountingPage()
 
-    const select = await screen.findByLabelText(/platform clearing account/i) as HTMLSelectElement
-    const optionOf = (id: string) =>
-      Array.from(select.options).find((option) => option.value === id)
+    const trigger = await screen.findByRole('combobox', {
+      name: /platform clearing account/i,
+    })
+    expect(trigger).toHaveTextContent(/Platform Clearing/i)
 
-    for (const id of [ACCOUNTING_IDS.clearing, ACCOUNTING_IDS.receivable, ACCOUNTING_IDS.temporary]) {
-      const option = optionOf(id)
-      expect(option).toBeDefined()
-      expect(option?.disabled).toBe(false)
-    }
-    for (const id of [
-      ACCOUNTING_IDS.cash,
-      ACCOUNTING_IDS.bank,
-      ACCOUNTING_IDS.stock,
-      ACCOUNTING_IDS.fixed,
-      ACCOUNTING_IDS.income,
-      ACCOUNTING_IDS.group,
-      ACCOUNTING_IDS.inactive,
+    const optionDisabled = (option: HTMLElement) =>
+      option.hasAttribute('disabled') ||
+      option.hasAttribute('data-disabled') ||
+      option.getAttribute('aria-disabled') === 'true'
+
+    await user.click(trigger)
+    const listbox = await screen.findByRole('listbox')
+    for (const name of [
+      /Platform Clearing/i,
+      /Platform Receivable/i,
+      /Platform Temporary/i,
     ]) {
-      const option = optionOf(id)
-      expect(option === undefined || option.disabled).toBe(true)
+      const option = within(listbox).queryByRole('option', { name })
+      expect(option).not.toBeNull()
+      expect(optionDisabled(option!)).toBe(false)
     }
+    for (const name of [
+      /Cash Drawer/i,
+      /Bank Account/i,
+      /Inventory Stock/i,
+      /Fixed Assets/i,
+      /Sales Revenue/i,
+      /Group Assets/i,
+      /Inactive Clearing/i,
+    ]) {
+      const option = within(listbox).queryByRole('option', { name })
+      expect(option === null || optionDisabled(option)).toBe(true)
+    }
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
 
     const save = screen.getByRole('button', { name: /Save Settings/i })
 
-    await userEvent.setup().click(save)
+    await user.click(save)
     await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1))
     expect(putBodies(fetchMock)[0]).not.toHaveProperty('platformClearingAccountId')
 
-    fireEvent.change(select, { target: { value: ACCOUNTING_IDS.receivable } })
-    await userEvent.setup().click(save)
+    await user.click(trigger)
+    const selectListbox = await screen.findByRole('listbox')
+    await user.click(within(selectListbox).getByRole('option', { name: /Platform Receivable/i }))
+    await waitFor(() => expect(trigger).toHaveTextContent(/Platform Receivable/i))
+    await user.click(save)
     await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(2))
     expect(putBodies(fetchMock)[1]).toMatchObject({
       platformClearingAccountId: ACCOUNTING_IDS.receivable,
     })
 
-    fireEvent.change(select, { target: { value: '' } })
-    await userEvent.setup().click(save)
+    await user.click(trigger)
+    const clearListbox = await screen.findByRole('listbox')
+    const notSet = within(clearListbox).queryByRole('option', {
+      name: /Not Set|No Default|None/i,
+    })
+    if (notSet) {
+      expect(optionDisabled(notSet)).toBe(false)
+      await user.click(notSet)
+    } else {
+      await user.keyboard('{Escape}')
+      await user.click(await screen.findByRole('button', { name: /clear/i }))
+    }
+    await waitFor(() => expect(trigger).toHaveTextContent(/Not Set|No Default|None/i))
+    await user.click(save)
     await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(3))
     expect(putBodies(fetchMock)[2]).toHaveProperty('platformClearingAccountId', null)
   })
