@@ -318,7 +318,7 @@ async function portionRows(batchId: string): Promise<PortionRow[]> {
 }
 
 async function batchRow(batchId: string): Promise<BatchRow> {
-  const { rows } = await pg.query<BatchRow>('select printed_at, printed_by, updated_at from kitchen_orders where id = $1', [batchId])
+  const { rows } = await pg.query<BatchRow>("select printed_at, printed_by, updated_at AT TIME ZONE 'UTC' AS updated_at from kitchen_orders where id = $1", [batchId])
   return rows[0]
 }
 
