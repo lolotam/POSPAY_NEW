@@ -11,7 +11,6 @@ import {
   type EligibilityMembershipFact,
   type EligibilityPlanFact,
 } from '@/lib/billing/company-eligibility'
-import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/account/companies/eligibility - the read-only answer that drives the
 // `/account` upgrade dialog, the blocked state of the new-company form and the
@@ -157,8 +156,12 @@ export async function GET() {
     return NextResponse.json(eligibility, {
       headers: { 'Cache-Control': 'private, no-store' },
     })
-  } catch (error) {
-    logError('api/account/companies/eligibility', error)
+  } catch {
+    // FR-017 (P2): the eligibility read stays read-only even when it fails. A raw
+    // exception can carry PII, and the shared logger persists to `ai_error_logs`,
+    // so this route answers with a fixed diagnostic — no caught error, no extra
+    // arguments, no persistence — and the generic private 500 below.
+    console.error('[api/account/companies/eligibility] read failed')
     return NextResponse.json({ error: 'Failed to load eligibility. Please try again.' }, {
       status: 500,
       headers: { 'Cache-Control': 'private, no-store' },

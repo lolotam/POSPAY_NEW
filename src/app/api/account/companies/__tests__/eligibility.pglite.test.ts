@@ -102,12 +102,9 @@ jest.mock('@/lib/auth/account-auth', () => ({
   accountAuth: jest.fn(),
 }))
 
-jest.mock('@/lib/ai/error-logger', () => ({
-  logError: jest.fn(),
-}))
-
 import { GET } from '@/app/api/account/companies/eligibility/route'
 import { accountAuth } from '@/lib/auth/account-auth'
+import * as errorLogger from '@/lib/ai/error-logger'
 
 function signInAs(accountId: string | null) {
   ;(accountAuth as unknown as jest.Mock).mockResolvedValue(
@@ -116,6 +113,7 @@ function signInAs(accountId: string | null) {
 }
 
 const COUNTED_TABLES = [
+  'ai_error_logs',
   'account_tenants',
   'subscriptions',
   'tenants',
@@ -159,6 +157,9 @@ async function snapshotMutableState() {
   const tenants = await pglite.query(
     'SELECT id, status, plan, plan_expires_at, currency, locked_at, locked_reason, updated_at FROM tenants ORDER BY id',
   )
+  const aiErrorLogs = await pglite.query(
+    'SELECT id, source, message, context FROM ai_error_logs ORDER BY id',
+  )
 
   return {
     counts,
@@ -167,6 +168,7 @@ async function snapshotMutableState() {
     plan: plan.rows,
     subscriptions: subscriptions.rows,
     tenants: tenants.rows,
+    aiErrorLogs: aiErrorLogs.rows,
   }
 }
 
@@ -377,6 +379,7 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
     await pglite.exec(`
       BEGIN;
       SET LOCAL session_replication_role = 'replica';
+      DELETE FROM ai_error_logs;
       DELETE FROM payment_deposits;
       DELETE FROM gateway_transactions;
       DELETE FROM credit_transactions;
@@ -404,6 +407,7 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
 
   afterEach(() => {
     nextReadFailure = null
+    jest.restoreAllMocks()
   })
 
   it('returns 401 Unauthorized and touches nothing without an account session', async () => {
@@ -437,8 +441,14 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
     expect(body).toEqual({ error: 'Account not found' })
   })
 
-  it('returns a generic 500 with private no-store headers on an unexpected read failure and restores the reader', async () => {
+  it('logs only the fixed safe marker on an unexpected read failure without logError or ai_error_logs writes, then restores the reader', async () => {
     await seedAccount({ id: ACCOUNT_ID, email: 'owner-email@example.com' })
+    const before = await snapshotMutableState()
+    expect(before.counts.ai_error_logs).toBe(0)
+    expect(before.aiErrorLogs).toEqual([])
+
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const logErrorSpy = jest.spyOn(errorLogger, 'logError')
     nextReadFailure = {
       match: /from\s+"?account_tenants"?\b/i,
       error: new Error(
@@ -447,18 +457,31 @@ describe('GET /api/account/companies/eligibility (PGlite)', () => {
     }
 
     try {
-      const failed = await readEligibility()
+      const response = await GET()
+      const body = await response.json()
+      await new Promise((resolve) => setImmediate(resolve))
 
-      expect(failed.response.status).toBe(500)
-      expect(failed.body).toEqual({
+      expect(response.status).toBe(500)
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
+      expect(body).toEqual({
         error: 'Failed to load eligibility. Please try again.',
       })
-      expect(JSON.stringify(failed.body)).not.toContain('sensitive-token')
-      expect(JSON.stringify(failed.body)).not.toContain('owner-email@example.com')
-      expect(JSON.stringify(failed.body)).not.toContain('SQLSTATE 42P01')
-      expect(JSON.stringify(failed.body)).not.toContain('tenant-secret-name')
+      expect(JSON.stringify(body)).not.toContain('sensitive-token')
+      expect(JSON.stringify(body)).not.toContain('owner-email@example.com')
+      expect(JSON.stringify(body)).not.toContain('SQLSTATE 42P01')
+      expect(JSON.stringify(body)).not.toContain('tenant-secret-name')
+
+      expect(consoleErrorSpy.mock.calls).toEqual([
+        ['[api/account/companies/eligibility] read failed'],
+      ])
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain('sensitive-token')
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain('owner-email@example.com')
+      expect(logErrorSpy).not.toHaveBeenCalled()
+      expect(await snapshotMutableState()).toEqual(before)
     } finally {
       nextReadFailure = null
+      logErrorSpy.mockRestore()
+      consoleErrorSpy.mockRestore()
     }
 
     const recovered = await readEligibility()

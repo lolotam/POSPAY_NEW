@@ -242,6 +242,97 @@ describe('deriveCompanyEligibility', () => {
     })
   })
 
+  it('collapses identical duplicate active owner facts for one tenant into one company', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [paidCompany(), paidCompany()],
+      }),
+    )
+
+    expect(result).toEqual({
+      canCreateCompany: true,
+      reason: 'none',
+      existingCompanies: [
+        {
+          tenantId: TENANT_PAID,
+          name: 'Paid Company',
+          slug: 'paid-company',
+          subscriptionStatus: 'active',
+          isPaid: true,
+          locked: false,
+          historicalPaidAmount: '40.000',
+          historicalCurrency: 'KWD',
+          upgradeQuote: null,
+        },
+      ],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: 'paid',
+      upgradeTargetTenantId: null,
+    })
+  })
+
+  it('fails closed when duplicate active owner facts for one tenant conflict', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          paidCompany(),
+          membershipFact({
+            tenantId: TENANT_PAID,
+            name: 'Paid Company',
+            slug: 'paid-company',
+            subscription: {
+              status: 'trial',
+              isPaid: false,
+              subscribedPriceYearly: null,
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
+  })
+
+  it('reports a zero paid historical snapshot literally without discounting the positive plan price', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ trialUsedAt: TRIAL_USED_AT }),
+        memberships: [
+          paidCompany({
+            subscription: {
+              status: 'active',
+              isPaid: true,
+              subscribedPriceYearly: '0.000',
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual({
+      canCreateCompany: true,
+      reason: 'none',
+      existingCompanies: [
+        {
+          tenantId: TENANT_PAID,
+          name: 'Paid Company',
+          slug: 'paid-company',
+          subscriptionStatus: 'active',
+          isPaid: true,
+          locked: false,
+          historicalPaidAmount: '0.000',
+          historicalCurrency: 'KWD',
+          upgradeQuote: null,
+        },
+      ],
+      nextCompanyCost: { amount: '50.000', currency: 'KWD', planVersion: 1 },
+      nextCompanyFlow: 'paid',
+      upgradeTargetTenantId: null,
+    })
+  })
+
   it('lists only active owned companies and ignores invitations and inactive owner links', () => {
     const result = deriveCompanyEligibility(
       facts({
@@ -383,10 +474,11 @@ describe('deriveCompanyEligibility', () => {
     expect(result.upgradeTargetTenantId).toBeNull()
   })
 
-  it('returns the superadmin refusal without granting a flow', () => {
+  it('keeps the superadmin refusal intact when the owned subscription facts are valid', () => {
     const result = deriveCompanyEligibility(
       facts({
         account: accountFact({ isSuperAdmin: true }),
+        memberships: [membershipFact()],
       }),
     )
 
@@ -398,6 +490,25 @@ describe('deriveCompanyEligibility', () => {
       nextCompanyFlow: null,
       upgradeTargetTenantId: null,
     })
+  })
+
+  it('fails closed before superadmin when an owned subscription is malformed', () => {
+    const result = deriveCompanyEligibility(
+      facts({
+        account: accountFact({ isSuperAdmin: true }),
+        memberships: [
+          membershipFact({
+            subscription: {
+              status: 'refunded',
+              isPaid: false,
+              subscribedPriceYearly: null,
+            },
+          }),
+        ],
+      }),
+    )
+
+    expect(result).toEqual(UNRESOLVED_RESULT)
   })
 
   it('fails closed when an owned company has no subscription row or the plan is unreadable', () => {
@@ -470,6 +581,8 @@ describe('deriveCompanyEligibility', () => {
 
   it.each([
     { scenario: 'more than three decimals', snapshot: '40.0000' },
+    { scenario: 'unscaled whole amount', snapshot: '40' },
+    { scenario: 'more than eleven integer digits', snapshot: '100000000000.000' },
     { scenario: 'negative amount', snapshot: '-40.000' },
     { scenario: 'non-numeric text', snapshot: 'forty' },
     { scenario: 'empty text', snapshot: '' },

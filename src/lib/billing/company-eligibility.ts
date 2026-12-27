@@ -103,15 +103,28 @@ export interface CompanyEligibility {
   upgradeTargetTenantId: string | null
 }
 
-/** A positive decimal amount with at most three decimals, written exactly. */
-function isDecimalAmount(value: unknown): value is string {
+/**
+ * A nonnegative exact decimal string: whole units with an optional fraction of at
+ * most three decimals — '0' and '0.000' included, never negative. Nonnegativity
+ * alone does not make an amount payable: the current plan price must additionally
+ * be strictly positive, while a recorded history may legitimately be zero.
+ */
+function isNonNegativeDecimalAmount(value: unknown): value is string {
   return typeof value === 'string' && /^\d+(\.\d{1,3})?$/.test(value)
 }
 
-/** A positive amount: the plan price must buy something (the table's own check). */
+/** A positive amount: the current plan price must buy something (the table's own check). */
 function isPositiveAmount(value: string): boolean {
   return compareMoneyExact(value, '0') > 0
 }
+
+/**
+ * The exact shape a paid snapshot takes out of `numeric(14,3)`: 1–11 integer
+ * digits and exactly 3 decimals, nonnegative — the literal '0.000' included.
+ * The snapshot is passed through verbatim: '0.000' and null are preserved as
+ * they are, never quoted, re-formed or synthesized.
+ */
+const PAID_SNAPSHOT_PATTERN = /^\d{1,11}\.\d{3}$/
 
 /**
  * The plan is usable only when it is present, priced in the platform billing
@@ -122,7 +135,10 @@ function isPositiveAmount(value: string): boolean {
 function isVerifiedPlan(plan: EligibilityPlanFact | null): plan is EligibilityPlanFact {
   if (!plan) return false
   if (plan.currency !== PLATFORM_BILLING_CURRENCY) return false
-  if (!isDecimalAmount(plan.priceYearly) || !isPositiveAmount(plan.priceYearly)) return false
+  // The current price is a quote: nonnegative shape, then strictly positive.
+  if (!isNonNegativeDecimalAmount(plan.priceYearly) || !isPositiveAmount(plan.priceYearly)) {
+    return false
+  }
   if (!Number.isSafeInteger(plan.version) || plan.version < 1) return false
   return true
 }
@@ -154,7 +170,7 @@ function hasTrustworthySubscription(subscription: EligibilitySubscriptionFact | 
   if (
     subscription.isPaid &&
     subscription.subscribedPriceYearly !== null &&
-    !isDecimalAmount(subscription.subscribedPriceYearly)
+    !PAID_SNAPSHOT_PATTERN.test(subscription.subscribedPriceYearly)
   ) {
     return false
   }
@@ -277,9 +293,11 @@ export function deriveCompanyEligibility(facts: CompanyEligibilityFacts): Compan
     planVersion: plan.version,
   }
 
-  // A super admin can never create companies (the existing refusal preserved). The
-  // refusal grants no flow and lists no companies: company facts are irrelevant to
-  // a role refusal, so the answer is the bare refusal with the current plan price.
+  // A super admin can never create companies (the existing refusal preserved).
+  // Neither this role refusal nor the upgrade refusal below grants a next-company
+  // flow — the flow stays null on every refusal. The role refusal is only reached
+  // for resolved data: the plan and every owned record have already passed the
+  // fail-closed checks above (P0-6), so the current plan price quoted here is real.
   if (facts.account.isSuperAdmin) {
     return {
       canCreateCompany: false,
