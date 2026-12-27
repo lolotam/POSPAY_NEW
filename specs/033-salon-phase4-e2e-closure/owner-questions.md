@@ -141,7 +141,7 @@ These govern scheduling, custody, operator disposition, numbering, writer locks 
 
 ## Operational Execution & Reconciliation Record (2026-12-26)
 
-The published results below do not replace missing original-operator receipts or grant a waiver.
+This table preserves the 2026-12-26 disposition. See the later [substitute evidence](owner-questions.md#owner-approved-substitute-evidence) for OQ-03, OQ-04 and OQ-09.
 
 | Gate | Verified execution and remaining evidence |
 | --- | --- |
@@ -152,3 +152,24 @@ The published results below do not replace missing original-operator receipts or
 | `OQ-06` | Sole-writer lock #3 on `src/app/api/sales/route.ts` ran PR #448 then PR #449 and was released after PR #449 merged. Neither PR changed `r36-knet-bank-only.pglite.test.ts`. |
 | `OQ-09` | T026 (`service-waitlist.pglite.test.ts`, PR #426) and T030 (`e2e/tests/salon/deposits.spec.ts`, PRs #426–#440) implemented CASE-01..CASE-18, the 01/03/02 waitlist order, separate STEP-07 (KWD 14.000 collected; drawer KWD 20.000 to 34.000), separate CASE-18 (24/24 viewports), and all nine `run-order.json` conflict resolutions (`SALON_411_CONFLICT_RESOLUTIONS`). QA JOB #28 (`c6ad6885`) live-verified the browser matrix. The external pre-transfer receipts `boundaryCheck03` and `waitlistSequence03` were not committed to `pospay/main` and were not redispatched. T013/T014 remain open pending those receipts or a recorded PM/owner supersession waiver. |
 | `OQ-10` | The [handoff archive record](../../docs/pospay/handoff/04-SALON.md#oq-10-real-device-archive) identifies `oq10-evidence-final-a20fbef.json` at build `a20fbefc7`: 85 functional punches, camera/location refusals and deferred chunk `011-SC-013` verified. The archive itself is not tracked in `pospay/main`. `timerMode: "server_only_unarmed"` leaves armed client-side SLA timing unverified; T100 remains partial. |
+
+## Owner-approved substitute evidence
+
+On 2026-12-27 the owner authorized individual replacements for T006, T009, T013 and T014 where the evidence matches. Keep gaps open. No pre-transfer request was repeated. Original provider outcomes and any unsaved work remain unknown. The dispositions below cover delivered behavior only. They confer no release authority.
+
+### T006 · OQ-03 · payroll
+
+Close by substitution for `biom5z5ca`. The [recovery inventory](research.md#412--recovery-inventory) at `073217eb` has seven modified and ten untracked paths. All 17 occur in the diff from the parent of [PR #425 (032)](https://github.com/lolotam/POSPAY_NEW/pull/425) to its squash `81c2eb2cb` after mapping only the proposed SQL and snapshot from 0185 to the assigned 0186. This matches scope, without attributing the merged implementation to the missing request. The unexecuted draft races receive no credit. At `1209ff84b`, JOB #73b passed 52/52 PostgreSQL 18.7 payroll cases and JOB #75 checked the 0186 upgrade through 0191 on two synthetic tenants. See the [receipts and remaining review gates](tasks.md#post-merge-verification-reconciliation-2026-12-27). T069 and T117 remain open.
+
+### T009 · OQ-04 · decisions 43 and 44
+
+Preserve the [27-path comparison](research.md#credit-recovery-inventory) against the intake snapshot at `54827868`. Rows 3, 4, 9, 21 and 27 were active. The other 20 identical and two comment-only entries stay classified at intake. All 27 paths exist at `b2b3e8ab9`. The separate NO_SALARY regression in row 18 landed later in the first release below and is outside those five deltas.
+
+- **`credit-lines`** — Close by substitution with [PR #448 (033)](https://github.com/lolotam/POSPAY_NEW/pull/448) at `652633434`. It released the FR-012 legacy single-tender cap and four test deltas covering receivables, change, money sales and service-deposit journal lines. The cap applies after the deposit and eligible tender. Retain the decision 179 return keys and the assertion releases recorded above.
+- **`credit-gift`** — Close separately with [PR #449 (033)](https://github.com/lolotam/POSPAY_NEW/pull/449) at `b2b3e8ab9`. FR-013 changed the posting predicate to `!isReturn && overpaymentCredited > 0`. The mixed gift-card regression covers a KWD 0.236 advance, replay, rollback and void. The FR-012 exclusion for new gift-card items remains in the cap calculation.
+
+At `1209ff84b` the cap and posting check occur in [the sales route](../../src/app/api/sales/route.ts) at lines 2726 and 6166. The four test files above are unchanged from `b2b3e8ab9`. JOB #77 rechecked three of them on this product revision, covering FR-012 and FR-013. The drawer file (row 4) was compared only. See the [suite totals](tasks.md#post-merge-verification-reconciliation-2026-12-27).
+
+### T013 and T014 · OQ-09
+
+Close each by its [matched browser evidence](quickstart.md#matched-browser-evidence). The two records identify distinct assertions in the same successful sequence. CASE-18 has a separate test. Count each execution once.

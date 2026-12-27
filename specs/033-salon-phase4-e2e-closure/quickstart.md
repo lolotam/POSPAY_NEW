@@ -100,7 +100,19 @@ $bookingRace = 'src/lib/appointments/booking/__tests__/booking.pg.test.ts'
 
 ## 4. 4.11 browser and payment matrices
 
-**2026-12-26 reconciliation.** T026 (`service-waitlist.pglite.test.ts`, PR #426) and T030 (`e2e/tests/salon/deposits.spec.ts`, PRs #426–#440) implemented CASE-01..CASE-18, the 01/03/02 waitlist order, separate STEP-07 (KWD 14.000 collected; drawer KWD 20.000 to 34.000), separate CASE-18 (24/24 viewports), and all nine `run-order.json` conflict resolutions (`SALON_411_CONFLICT_RESOLUTIONS`). QA JOB #28 (`c6ad6885`) live-verified the browser matrix. The external pre-transfer receipts `boundaryCheck03` and `waitlistSequence03` were not committed to `pospay/main` and were not redispatched. T013/T014 remain open pending those receipts or a recorded PM/owner supersession waiver. See the [execution record](owner-questions.md#operational-execution--reconciliation-record-2026-12-26).
+**2026-12-26 reconciliation.** T026 (`service-waitlist.pglite.test.ts`, PR #426) and T030 (`e2e/tests/salon/deposits.spec.ts`, PRs #426–#440) implemented CASE-01..CASE-18, the 01/03/02 waitlist order, separate STEP-07 (KWD 14.000 collected; drawer KWD 20.000 to 34.000), separate CASE-18 (24/24 viewports), and all nine `run-order.json` conflict resolutions (`SALON_411_CONFLICT_RESOLUTIONS`). QA JOB #28 (`c6ad6885`) live-verified the browser matrix. The external pre-transfer receipts `boundaryCheck03` and `waitlistSequence03` were not committed to `pospay/main` and were not redispatched. The 2026-12-27 [owner decision](owner-questions.md#owner-approved-substitute-evidence) supersedes that hold for the two matched items below. See the [execution record](owner-questions.md#operational-execution--reconciliation-record-2026-12-26).
+
+### Matched browser evidence
+
+JOB #65d ran the [deposit suite](../../e2e/tests/salon/deposits.spec.ts) on `58570c48ccba05722b4fcacdd027bd26c9d4ae5a` with PostgreSQL 18.7 and a local production build. All three tests passed. The suite is byte-identical at `1209ff84b`. Compare the [staged plans](research.md#qa-staging-under-the-same-root) with these executed assertions. The draft fixtures and absent receipts supply no additional passes.
+
+| Task and replaced request | Execution and result |
+| --- | --- |
+| T013 · `boundaryCheck03` | Lines 1297–1392, CASE-04. KWD 0.000, 2.000 and 12.000 were accepted. KWD 12.001 failed with 422 `DEPOSIT_QUOTE_CAP`. STEP-07 opened its own KWD 20.000 shift and collected 2.000 and 12.000 on separate bookings. The drawer assertion was 34.000. The 14.000 total is independent of the 12.000 per-booking limit and the CASE-05 cash shift. |
+| T014 · `waitlistSequence03` | Lines 1085–1218, STEP-02/03/04. CASE-01 queued 60/40/40 minutes. CASE-03 checked same-branch replay and cross-branch refusal before CASE-02 freed 40 minutes. Matching skipped the 60-minute request and retained FIFO for the two eligible rows. Missing consent and a stale version failed. Confirmed promotion created no outbound work. |
+| T014 · separate CASE-18 | Lines 2516 onward, STEP-24. The second test seeded each Arabic/English and 390/820/1024/1440 px combination independently. All 24 screen checks passed across eight layouts. |
+
+The first test covered the rest of the 24-step plan in the same run. STEP-01 covered CASE-06, STEP-05/06 covered CASE-05, STEP-08 through STEP-11 covered CASE-07/08/09 including return, STEP-12 through STEP-16 covered CASE-12/13/10/11/14 and STEP-17 through STEP-23 covered CASE-15/16/17. No numbered step remains unassigned. The third test covers the T032 provider simulation separately. The remaining station acceptance and release checks stay under T033.
 
 [GATED: OQ-12] For T032 verify the §1 simulation release and isolation evidence. Integrate OQ-09 receipts, reconcile UUIDs, mappings, CASE-11 and nine order conflicts before testing. Follow [016 manual and provider checks](../016-salon-waitlist-deposit-noshow/quickstart.md) and [operations](../016-salon-waitlist-deposit-noshow/contracts/operations.md). Use fresh independent cases for incompatible states. Log each CASE-01 through CASE-18 separately at every layout.
 
