@@ -219,13 +219,41 @@ describe('the account settings page in its language', () => {
       { locale: 'en' },
     )
 
+    const tabControl = (tab: (typeof TABS)[number]['tab']) =>
+      screen.getByRole('tab', { name: enMessages.settings.tabs[tab] })
+    const connectedPanel = (control: HTMLElement): HTMLElement => {
+      const controls = control.getAttribute('aria-controls')
+      expect(controls).toBeTruthy()
+      const panel = controls ? document.getElementById(controls) : null
+      expect(panel).not.toBeNull()
+      const target = panel as HTMLElement
+      expect(target).toHaveAttribute('role', 'tabpanel')
+      return target
+    }
+
+    await screen.findByRole('tab', { name: enMessages.settings.tabs.profile })
+    const mountedPanels = TABS.map(({ tab }) => connectedPanel(tabControl(tab)))
+    expect(new Set(mountedPanels.map((panel) => panel.id)).size).toBe(TABS.length)
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(TABS.length)
+
     for (const { tab, section } of TABS) {
-      const control = await screen.findByRole('tab', { name: enMessages.settings.tabs[tab] })
+      const control = tabControl(tab)
       await user.click(control)
       expect(control).toHaveAttribute('aria-selected', 'true')
+      const activePanel = connectedPanel(control)
       expect(
-        await screen.findByRole('heading', { name: SECTION_HEADINGS.en[section] }),
+        await within(activePanel).findByRole('heading', { name: SECTION_HEADINGS.en[section] }),
       ).toBeInTheDocument()
+
+      for (const { tab: otherTab } of TABS) {
+        const otherPanel = connectedPanel(tabControl(otherTab))
+        expect(otherPanel).toBeInTheDocument()
+        if (otherPanel !== activePanel) {
+          expect(otherPanel.textContent?.trim()).toBe('')
+          expect(within(otherPanel).queryByRole('heading')).not.toBeInTheDocument()
+        }
+      }
+      expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(TABS.length)
     }
 
     const designSection = enMessages.settings.preferences.dashboardDesign

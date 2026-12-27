@@ -626,6 +626,7 @@
       "settings": "الإعدادات"
     },
     "recentTitle": "النشاط الأخير",
+    "loadError": "تعذّر تحميل النشاط الأخير",
     "eventCount": "{count, plural, zero {لا توجد أحداث} one {حدث واحد} two {حدثان} few {{countText} أحداث} many {{countText} حدثاً} other {{countText} حدث}}",
     "emptyTitle": "لم يتم العثور على نشاط",
     "emptyFilteredHint": "جرّب عاملاً تصفية مختلفاً لرؤية مزيد من النشاط",

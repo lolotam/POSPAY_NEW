@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { renderWithIntl } from '@/test-utils/intl'
+import enAccount from '../../../../messages/en/account.json'
 import AccountOverview from '../page'
 
 // Behavioral acceptance tests of the /account overview refresh. Roles and
@@ -21,6 +22,12 @@ const SETTLE_PAYMENT = 'Settle the payment to restore access'
 const ACCESS_LOCKED = 'Company access is locked'
 const PASSWORD_LABEL = 'Enter your password to confirm'
 const TRY_AGAIN = 'Try Again'
+
+/** The localized copy of a failed recent-activity read. */
+function activityLoadErrorCopy(): string {
+  const activity = (enAccount as { activity?: { loadError?: unknown } }).activity
+  return typeof activity?.loadError === 'string' ? activity.loadError : ''
+}
 
 // The stand-in of the realtime hook does the mount read and keeps the latest
 // read reachable, so a test can trigger the later reads of a live update. It
@@ -792,8 +799,11 @@ describe('Account overview dashboard', () => {
     )
 
     it.each(['network-error', 'http-error'] as const)(
-      'ends the activity spinner with a fallback and the activity link when the activity read fails (%s)',
+      'ends the activity spinner with the localized error and retries into restored entries when the activity read fails (%s)',
       async (failure) => {
+        const loadError = activityLoadErrorCopy()
+        expect(loadError).toBe('Could not load recent activity')
+        const user = userEvent.setup({ delay: null })
         installFetch({ companies: [ALPHA], team: [], activity: failure })
         renderWithIntl(<AccountOverview />)
 
@@ -811,16 +821,23 @@ describe('Account overview dashboard', () => {
           'href',
           '/account/activity',
         )
-        const header = link.parentElement
-        const bodyText = Array.from(panel.children)
-          .filter((child) => child !== header)
-          .map((child) => child.textContent ?? '')
-          .join(' ')
-          .trim()
-        const extraLinks = within(panel)
-          .getAllByRole('link')
-          .filter((candidate) => candidate !== link)
-        expect(bodyText.length > 0 || extraLinks.length > 0).toBe(true)
+        const status = within(panel).getByRole('status')
+        expect(status).toHaveTextContent(loadError)
+        const retry = within(panel).getByRole('button', { name: TRY_AGAIN })
+        expect(retry).toBeInTheDocument()
+
+        installFetch({
+          companies: [ALPHA],
+          team: [],
+          activity: { activities: RECENT_ACTIVITIES, total: 2, limit: 5, offset: 0 },
+        })
+        await user.click(retry)
+
+        expect(await within(panel).findByText(RECENT_ACTIVITIES[0].description)).toBeInTheDocument()
+        expect(within(panel).getByText(RECENT_ACTIVITIES[1].description)).toBeInTheDocument()
+        expect(within(panel).queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument()
+        expect(within(panel).queryByRole('status')).not.toBeInTheDocument()
+        expect(panel.querySelector('.animate-spin')).toBeNull()
       },
     )
   })

@@ -153,7 +153,7 @@ export function ActivityPanel() {
            error words and a retry; the header link above stays the safe path. */
         <div className="flex flex-col items-center gap-2 p-8 text-center text-pp-fg-muted">
           <Activity className="size-8" aria-hidden="true" />
-          <p className="text-pp-sm" role="status">{tUi('errorBoundary.title')}</p>
+          <p className="text-pp-sm" role="status">{t('activity.loadError')}</p>
           <Button
             type="button"
             data-variant="secondary"

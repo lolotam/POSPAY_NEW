@@ -626,6 +626,7 @@
       "settings": "Settings"
     },
     "recentTitle": "Recent Activity",
+    "loadError": "Could not load recent activity",
     "eventCount": "{count, plural, one {{countText} event} other {{countText} events}}",
     "emptyTitle": "No activity found",
     "emptyFilteredHint": "Try a different filter to see more activity",

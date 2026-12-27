@@ -96,7 +96,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             id="tos-checkbox"
             checked={tosAccepted}
             onCheckedChange={(checked) => onTosChange(checked === true)}
-            className={`relative mt-1 ${touchCheckboxDark}`}
+            className={`relative mt-1 ${touchCheckboxDark} before:border-white/35! before:bg-white/10! data-checked:before:border-amber-300! data-checked:before:bg-amber-400! data-checked:text-slate-950! focus-visible:outline-amber-400!`}
           >
             <CheckboxIndicator className={touchCheckboxMarkDark}>
               <Check className="size-3.5" aria-hidden="true" />
@@ -108,8 +108,8 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
               role="button"
               tabIndex={0}
               onClick={(e) => { e.preventDefault(); openLegal('terms') }}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('terms') } }}
-              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-amber-300 hover:text-amber-200 hover:underline font-medium cursor-pointer"
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLegal('terms') } }}
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-amber-300 hover:text-amber-200 font-medium cursor-pointer"
             >
               {t('register.country.termsLink')}
             </span>
@@ -118,8 +118,8 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
               role="button"
               tabIndex={0}
               onClick={(e) => { e.preventDefault(); openLegal('privacy') }}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('privacy') } }}
-              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-amber-300 hover:text-amber-200 hover:underline font-medium cursor-pointer"
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLegal('privacy') } }}
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-amber-300 hover:text-amber-200 font-medium cursor-pointer"
             >
               {t('register.country.privacyLink')}
             </span>

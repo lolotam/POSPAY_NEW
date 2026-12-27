@@ -87,6 +87,13 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="obsid
   --pp-font-sans: var(--font-account-jakarta), var(--font-account-cairo), "PosPay Arabic", system-ui, sans-serif;
 }
 
+/* In Arabic the Arabic face leads: a next/font Latin face falls back to
+   Arial, which carries Arabic glyphs and would shadow the design's Arabic
+   face if the Latin face came first. */
+html[lang="ar"] .account-executive[data-account-design="obsidian"] {
+  --pp-font-sans: var(--font-account-cairo), var(--font-account-jakarta), "PosPay Arabic", system-ui, sans-serif;
+}
+
 /* The executive dark wash stays on the executive design only. */
 html[data-theme="pospay"].dark .account-executive[data-account-design="obsidian"],
 html[data-theme="pospay"].dark .account-executive[data-account-design="zest"],
@@ -94,32 +101,33 @@ html[data-theme="pospay"].dark .account-executive[data-account-design="ledger"] 
   background-image: none;
 }
 
-/* The wallet hero must win over the Card surface utilities. These rules sit
-   unlayered on purpose: unlayered author styles out-rank the layered Tailwind
-   utilities, which would otherwise beat the same values inside
-   account-executive.css @layer components and leave the hero unreadable. */
-.account-executive .account-hero-card {
+/* The wallet hero of the Executive design only. The other designs paint
+   their own hero below, so the executive ink/gradient never fights them for
+   the card or its labels. The rules stay unlayered: unlayered author styles
+   out-rank the layered Tailwind utilities, which would otherwise beat the
+   same values inside account-executive.css @layer components. */
+.account-executive[data-account-design="executive"] .account-hero-card {
   background-color: var(--pp-primary);
   color: var(--pp-primary-fg);
   border-color: transparent;
 }
 
-html[data-theme="pospay"].dark .account-executive .account-hero-card {
+html[data-theme="pospay"].dark .account-executive[data-account-design="executive"] .account-hero-card {
   background-color: #0f172a;
   background-image: linear-gradient(135deg, #172554 0%, #0f172a 56%, #1e1b4b 100%);
   color: #f8fafc;
   border-color: rgb(245 158 11 / 0.35);
 }
 
-.account-executive .account-hero-card .account-hero-muted {
+.account-executive[data-account-design="executive"] .account-hero-card .account-hero-muted {
   color: rgb(255 255 255 / 0.72);
 }
 
-.account-executive .account-hero-card .account-hero-label {
+.account-executive[data-account-design="executive"] .account-hero-card .account-hero-label {
   color: inherit;
 }
 
-html[data-theme="pospay"].dark .account-executive .account-hero-card .account-hero-label {
+html[data-theme="pospay"].dark .account-executive[data-account-design="executive"] .account-hero-card .account-hero-label {
   color: #fcd34d;
 }
 
@@ -194,8 +202,15 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="glass
   --pp-fg-muted: #a5b4fc;
   --pp-border: rgb(165 180 252 / 0.22);
   --pp-border-strong: rgb(165 180 252 / 0.45);
+  --pp-accent: #818cf8;
+  --pp-accent-hover: #a5b4fc;
+  --pp-ring: #818cf8;
   --pp-accent-soft: rgb(129 140 248 / 0.16);
   --pp-accent-soft-fg: #c7d2fe;
+}
+
+html[lang="ar"] .account-executive[data-account-design="glass"] {
+  --pp-font-sans: var(--font-account-tajawal), var(--font-account-outfit), "PosPay Arabic", system-ui, sans-serif;
 }
 
 .account-executive[data-account-design="glass"] {
@@ -263,7 +278,7 @@ html[data-theme="pospay"]:has(.account-executive[data-account-design="zest"]) {
   --pp-border-strong: #18181b;
   --pp-primary: #ff5a5f;
   --pp-primary-hover: #e0484d;
-  --pp-primary-fg: #ffffff;
+  --pp-primary-fg: #18181b;
   --pp-accent: #3a86ff;
   --pp-accent-hover: #1d4ed8;
   --pp-accent-fg: #ffffff;
@@ -308,6 +323,10 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"
   --pp-shadow-sm: 3px 3px 0 #fdf4e3;
   --pp-shadow-md: 4px 4px 0 #fdf4e3;
   --pp-shadow-lg: 6px 6px 0 #fdf4e3;
+}
+
+html[lang="ar"] .account-executive[data-account-design="zest"] {
+  --pp-font-sans: var(--font-account-alexandria), var(--font-account-space-grotesk), "PosPay Arabic", system-ui, sans-serif;
 }
 
 .account-executive[data-account-design="zest"] {
@@ -370,6 +389,22 @@ html:has(.account-executive[data-account-design="zest"]) [data-slot="button"][da
 html:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="secondary"] {
   border: 2px solid #18181b;
   box-shadow: 2px 2px 0 #18181b;
+}
+
+/* On the dark ink the tactile outline follows the cream, or it disappears
+   against the page. */
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="primary"] {
+  border-color: #fdf4e3;
+  box-shadow: 3px 3px 0 #fdf4e3;
+}
+
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="primary"]:hover {
+  box-shadow: 2px 2px 0 #fdf4e3;
+}
+
+html[data-theme="pospay"].dark:has(.account-executive[data-account-design="zest"]) [data-slot="button"][data-variant="secondary"] {
+  border-color: #fdf4e3;
+  box-shadow: 2px 2px 0 #fdf4e3;
 }
 
 html:has(.account-executive[data-account-design="zest"]) .account-hero-card {
@@ -451,6 +486,10 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledge
   --pp-ring: #14b8a6;
 }
 
+html[lang="ar"] .account-executive[data-account-design="ledger"] {
+  --pp-font-sans: "PosPay Noto Arabic", var(--font-inter), system-ui, sans-serif;
+}
+
 .account-executive[data-account-design="ledger"] {
   --pp-font-sans: var(--font-inter), "PosPay Noto Arabic", system-ui, sans-serif;
 }
@@ -481,10 +520,28 @@ html[data-theme="pospay"].dark:has(.account-executive[data-account-design="ledge
 }
 
 html:has(.account-executive[data-account-design="ledger"]) .account-hero-card .account-hero-muted {
-  color: rgb(255 255 255 / 0.72);
+  color: #dceeea;
 }
 
 /* ═══ Account settings layout ══════════════════════════════════════════ */
+
+/* The frosted wrapper is the decoration: inner surfaces clear their own
+   opaque background so the blur shows through. The panel itself keeps its
+   frosted coat — the rule only reaches descendants. */
+html:has(.account-executive[data-account-design="glass"]) .account-sidebar-panel :where(.bg-pp-surface, .bg-pp-surface-2) {
+  background: transparent;
+}
+
+/* A collapsed sidebar is a sliver: it keeps no border of its own. */
+.account-sidebar-panel[aria-hidden] {
+  border-inline-end-width: 0;
+}
+
+html:has(.account-executive[data-account-design="glass"]) .account-sidebar-panel[aria-hidden] {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
 
 /* The settings navigation reads as a side column on the desktop and as a
    horizontal strip on smaller screens; the page passes the ui-sdk tabs the

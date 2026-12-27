@@ -357,7 +357,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
   return (
     <Drawer open={drawerOpen} onOpenChange={(open) => setDrawerOpen(open)} side="start">
       <DrawerBackdrop className="bg-[color:var(--pp-overlay)]" />
-      <DrawerContent className="h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
+      <DrawerContent className="account-sidebar-panel h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
         <DrawerTitle className="sr-only">{tNav('account')}</DrawerTitle>
         {drawerContent}
       </DrawerContent>
