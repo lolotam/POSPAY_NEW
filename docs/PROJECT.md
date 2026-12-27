@@ -1,6 +1,8 @@
 # POSPAY_NEW
 
-Use the [execution view](execution/START-HERE.md) for the selected product candidate. This view is separate from the published baseline. Consult the issue exits and evidence limits before reusing historical findings.
+Start at [README](../README.md), [AGENTS](../AGENTS.md) and [request routing](../agents/shared/REQUEST-ROUTING.md). Compatibility entries [AGENT](../AGENT.md), [CODEX](../CODEX.md) and [CLAUDE](../CLAUDE.md) converge there.
+
+Use the [execution view](execution/START-HERE.md) for the selected product candidate. The displayed master is the historical comparison base. Check the remote tip independently. Publication is separate from acceptance. Consult the issue exits and evidence limits before reusing historical findings.
 
 Retail, supermarket, restaurant and salon operations share tenant-scoped products, documents, staff and accounts. Automotive and dealership functionality has separate acceptance. Follow [the release boundary](ROADMAP.md) before interpreting package completeness. The [agent entry](../AGENTS.md), [Claude adapter](../CLAUDE.md), [local setup](../README.md) and [contributor rules](../CONTRIBUTING.md) apply across modules.
 

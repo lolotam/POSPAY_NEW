@@ -11,10 +11,10 @@
 
 ## Skill entry map
 
+[Resolve the request](REQUEST-ROUTING.md) before selecting a portfolio. For product changes check the [quality gates](QUALITY-GATES.md), including browser, bundle, database, isolation and regression evidence.
+
 Read [engineering reference](../../docs/engineering/REFERENCE.md), [architecture](../../docs/engineering/ARCHITECTURE.md), [UI guide](../../docs/engineering/FRONTEND.md), [invariants](../../docs/engineering/BUSINESS-INVARIANTS.md) and [testing](../../docs/engineering/TESTING.md) as applicable. Resolve installed versions via package lock and local Next docs. Spec Kit commands are under `.claude/skills/speckit-*` with templates in `.specify`. UI SDK instructions are under `.agents/skills/ui-sdk` and `.claude/skills/ui-sdk`. Explicitly load the matching project resource when discovery is unavailable. Legacy delegation skills cannot override T3 routing. No global skill is a repository dependency.
 
 ## Conditional skill lookup
 
-Check the live host catalog and paths inside this checkout. The UI SDK instructions have matching Codex and Claude copies. Read one compatible copy with the installed SDK guide when working on UI. The Claude skill tree also carries Spec Kit (constitution, specify, clarify, plan, tasks, analyze and implement), grill-me and four provider helpers. Their presence does not prove automatic T3 discovery or authorize an alternative dispatcher. Choose the Spec Kit stage required by tier and work state. Respect existing contracts before creating new ones.
-
-For a missing provider skill, use the relevant engineering guides for [architecture](../../docs/engineering/ARCHITECTURE.md), [invariants](../../docs/engineering/BUSINESS-INVARIANTS.md), [frontend](../../docs/engineering/FRONTEND.md) and [testing](../../docs/engineering/TESTING.md). Use installed Next.js documentation when applicable. Follow the [quality gates](QUALITY-GATES.md) for browser, bundle, database, isolation and regression work and [recovery](RECOVERY.md) on interruption. Report a missing required capability before modifying its surface.
+Check the live host catalog and paths inside this checkout. The UI SDK instructions have matching Codex and Claude copies. Read one compatible copy with the installed SDK guide when working on UI. The Claude skill tree also carries Spec Kit (constitution, specify, clarify, plan, tasks, analyze and implement), grill-me and four provider helpers. Their presence does not prove automatic T3 discovery or authorize an alternative dispatcher. Choose the Spec Kit stage required by tier and work state. Respect existing contracts before creating new ones. Report a missing required capability before modifying its surface.

@@ -1,8 +1,10 @@
 # POSPAY · Execution
 
+[README](../../README.md) · [Instructions](../../AGENTS.md) · [Agent 1](../../agents/agent-1/AGENTS.md) · [Agent 2](../../agents/agent-2/AGENTS.md) · [Requests](../../agents/shared/REQUEST-ROUTING.md) · [Models](../../agents/shared/MODEL-ROUTING.md) · [Quality](../../agents/shared/QUALITY-GATES.md) · [Recovery](../../agents/shared/RECOVERY.md)
+
 [Interactive timeline](PROJECT-TIMELINE.html) · [Index](execution-index.json) · [Evidence](evidence/README.md) · [Registry](../management/PROJECT-STATUS.json) · [Agent entry](../PROJECT.md)
 
-Planning snapshot `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
+Planning snapshot `6ab399e143d1f5a3d0221fd940b2cd7f77fa3851`. The embedded master is the historical comparison base. Verify the remote and approved SHA separately. All work is unassigned. No package-wide or production acceptance. Never change a generated checkbox to claim progress. Resolve exact role, ID and evidence in the registry before work.
 
 ## Portfolio and contract review
 
