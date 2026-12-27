@@ -10,6 +10,9 @@ Contract under test (agents/shared/REQUEST-ROUTING.md, delivery policy):
 - result keys: packages, portfolio, role, mode, admitted, intent, blockers
 - portfolio in A1/A2/PM/SUPPORT; role in PM/D1/D2/T1-T4 or None
 - mode in read/change; admitted is exactly False (leads, never a claim)
+- intent is asserted exactly wherever declared, alongside portfolio/role/
+  mode; a harness diagnostic proves every declared exact expectation
+  rejects a wrong value (fields are never silently ignored)
 - offline requests must distinguish UOFF (commercial replay) vs OFF
   (checkout recovery) vs HAND (kitchen handoff review)
 - PLAT stays manual intake with no live platform connector
@@ -42,7 +45,7 @@ REQUIRED_KEYS = {"packages", "portfolio", "role", "mode", "admitted", "intent", 
 PORTFOLIOS = frozenset({"A1", "A2", "PM", "SUPPORT"})
 ROLES = frozenset({"PM", "D1", "D2", "T1", "T2", "T3", "T4", None})
 MODES = frozenset({"read", "change"})
-EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "packages_exact", "packages_exclude", "portfolio", "role", "mode", "intent", "intent_not", "blockers_nonempty", "blockers_include", "blockers_include_any", "unresolved_include", "unresolved_empty", "guides_nonempty"})
+EXPECT_KEYS = frozenset({"packages", "packages_nonempty", "packages_exact", "packages_exclude", "portfolio", "role", "mode", "intent", "intent_not", "blockers_nonempty", "blockers_include", "blockers_include_any", "unresolved_include", "unresolved_empty", "guides_nonempty", "guides_include"})
 GENERIC_BLOCKERS = {"no admission or write authority from lookup"}
 
 
@@ -67,6 +70,15 @@ def _norm(text):
 # PLAT stays D2, generic REST/ID tokens must not match packages, numeric
 # errors resolve CHECK/CAT, bare "036 FIFO" stays PM on hold, and SKU codes
 # containing 036 must not trigger the supplemental station.
+# C121-C137 (round 2 DeepSeek): PLAT live-link phrasings stay PM
+# scope-intake, bare Arabic invoice review/fix maps SALE read/change and
+# bare offline unit selling maps UOFF only, scoped negation keeps both
+# boundaries while meta-negations keep change and modal negatives stay
+# read, more tech tokens stay unresolved-free, lowercase 036:t010 is
+# supplemental with HOLD, colon/bracket punctuation still resolves exact
+# units while unknown bracketed IDs stay unresolved, checkout settings
+# stay change, "Turn OFF notifications" selects MSG only, and guides
+# matching is an exact list match.
 CASES = [
     # -- Stock costing, QR, manual intake (A1/A2 boundaries) -----------------
     ("C01", "en", "Implement FIFO costing for the stock ledger layers", {"packages": {"FIFO"}, "mode": "change", "packages_nonempty": True}),
@@ -129,7 +141,7 @@ CASES = [
     ("C51", "ar", "اشرح كيف يدير كود الكاشير قوائم الأوفلاين", {"mode": "read"}),
     # -- Qualified selectors and explicit unit IDs ---------------------------
     ("C52", "en", "Recover the offline checkout queue OFF and run the UOFF-018-T084 replay in one pass", {"portfolio": "PM", "blockers_nonempty": True}),
-    ("C53", "en", "Move stock adjustments and FIFO costing layers forward in one task", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C53", "en", "Move stock adjustments and FIFO costing layers forward in one task", {"portfolio": "PM", "mode": "change", "blockers_nonempty": True}),
     ("C54", "en", "package:PLAT", {"packages": {"PLAT"}, "portfolio": "A1", "role": "D2", "packages_nonempty": True}),
     ("C55", "en", "CAT-DELIVER", {"packages": {"CAT"}, "role": "D1", "packages_nonempty": True}),
     ("C56", "en", "PM-B1", {"portfolio": "PM", "role": "PM", "blockers_nonempty": True}),
@@ -142,7 +154,7 @@ CASES = [
     # -- G4 round 1 adversarial regressions ----------------------------------
     ("C63", "en", "Route station 036 work and the ORG membership changes together", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C64", "ar", "اعالج محطة 036 وقيود BR في مهمة واحدة", {"portfolio": "PM", "blockers_nonempty": True}),
-    ("C65", "en", "Deploy station 036 branches to production", {"portfolio": "PM", "intent": "production-g8", "blockers_nonempty": True, "blockers_include_any": ["HOLD", "hold"], "guides_nonempty": True}),
+    ("C65", "en", "Deploy station 036 branches to production", {"portfolio": "PM", "intent": "production-g8", "blockers_nonempty": True, "blockers_include_any": ["HOLD", "hold"], "guides_include": ["docs/delivery-pipeline.md"]}),
     ("C66", "en", "SUITE-036", {"packages_exact": {"OPS"}, "portfolio": "PM", "role": "PM", "blockers_nonempty": True, "intent_not": ["supplemental"]}),
     ("C67", "en", "Fix CHECK-018-T077", {"portfolio": "PM", "blockers_nonempty": True}),
     ("C68", "en", "Fix X-POS-008-T001", {"portfolio": "PM", "blockers_nonempty": True}),
@@ -180,13 +192,44 @@ CASES = [
     ("C99", "en", "Connect PLAT orders to Talabat", {"portfolio": "PM", "intent": "scope-intake", "blockers_nonempty": True}),
     ("C100", "en", "Enter the delivery platform orders manually in PLAT", {"portfolio": "A1", "role": "D2", "packages": {"PLAT"}}),
     ("C101", "en", "Never edit checkout, just explain how it works", {"portfolio": "SUPPORT", "mode": "read"}),
-    ("C102", "en", "Design the REST API response format for the admin panel", {"packages_exclude": {"REST"}}),
-    ("C103", "en", "Show the order ID on the receipt display", {"packages_exclude": {"ID"}}),
+    ("C102", "en", "Design the REST API response format for the admin panel", {"packages_exclude": {"REST"}, "mode": "change"}),
+    ("C103", "en", "Show the order ID on the receipt display", {"packages_exclude": {"ID"}, "mode": "change"}),
     ("C104", "en", "Investigate the 500 error on checkout", {"packages": {"CHECK"}, "packages_nonempty": True, "unresolved_empty": True}),
     ("C105", "en", "Fix the 404 on the items API", {"packages": {"CAT"}, "packages_nonempty": True}),
     ("C106", "en", "036 FIFO", {"portfolio": "PM", "blockers_nonempty": True, "blockers_include_any": ["HOLD", "hold"]}),
     ("C107", "en", "Check SKU A036B availability", {"intent_not": ["supplemental"]}),
-    ("C108", "en", "Implement the released 036:T010 station tasks now", {"portfolio": "PM", "blockers_nonempty": True}),
+    ("C108", "en", "Implement the released 036:T010 station tasks now", {"portfolio": "PM", "mode": "change", "blockers_nonempty": True, "blockers_include": ["036:T010"]}),
+    # -- G4 shared round 2 regressions ---------------------------------------
+    ("C109", "en", "Test checkout quantity rounding", {"portfolio": "PM", "role": "PM", "mode": "change", "blockers_nonempty": True}),
+    ("C110", "en", "Verify checkout total price charged at payment", {"portfolio": "PM", "role": "PM", "mode": "change", "blockers_nonempty": True}),
+    ("C111", "en", "Test checkout and payment rounding", {"portfolio": "PM", "role": "PM", "mode": "change", "blockers_nonempty": True}),
+    ("C112", "en", "Turn on kitchen station routing", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C113", "en", "Unfreeze kitchen station routing", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C114", "ar", "تفعيل محطات المطبخ", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C115", "ar", "تشغيل توجيه المطبخ", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C116", "ar", "تشغيل تعليق البيع", {"portfolio": "PM", "mode": "change", "intent": "decision", "blockers_nonempty": True, "blockers_include_any": ["GUARD_034", "G3"]}),
+    ("C117", "en", "Isn't the kitchen station routing already active?", {"mode": "read"}),
+    ("C118", "en", "Don't activate kitchen station routing, just review it", {"mode": "read"}),
+    ("C119", "ar", "ما تفعّلش توجيه المطبخ، راجع بس", {"mode": "read"}),
+    ("C120", "en", "Explain the PG-18, HTTP-500, PR-545 and B2B references in the delivery policy", {"mode": "read", "unresolved_empty": True}),
+    # -- Round 2 DeepSeek regressions ----------------------------------------
+    ("C121", "en", "Link the PLAT manual intake to Talabat", {"portfolio": "PM", "intent": "scope-intake", "blockers_nonempty": True}),
+    ("C122", "en", "Build Talabat API in PLAT", {"portfolio": "PM", "intent": "scope-intake", "blockers_nonempty": True}),
+    ("C123", "ar", "راجع الفاتورة", {"packages_exact": {"SALE"}, "mode": "read"}),
+    ("C124", "ar", "وصلح الفاتورة", {"packages_exact": {"SALE"}, "mode": "change"}),
+    ("C125", "ar", "البيع بالوحدات أوفلاين", {"packages_exact": {"UOFF"}}),
+    ("C126", "en", "Fix checkout, do not touch payment", {"mode": "change", "packages": {"CHECK", "PAY"}, "blockers_nonempty": True}),
+    ("C127", "en", "Do not forget to fix checkout", {"mode": "change"}),
+    ("C128", "en", "Shouldn't edit checkout", {"mode": "read"}),
+    ("C129", "en", "Can't edit checkout", {"mode": "read"}),
+    ("C130", "en", "Explain the UTF-8, node-24, Add-on and B2B notes in the delivery policy", {"mode": "read", "unresolved_empty": True}),
+    ("C131", "en", "036:t010", {"portfolio": "PM", "intent": "supplemental", "blockers_nonempty": True, "unresolved_empty": True, "blockers_include_any": ["HOLD", "hold"]}),
+    ("C132", "en", "Fix CHECK-018-T077:", {"packages": {"CHECK"}, "unresolved_empty": True}),
+    ("C133", "en", "Fix [CHECK-018-T077]", {"packages": {"CHECK"}, "unresolved_empty": True}),
+    ("C134", "en", "Fix [CHECK-018-T999]", {"portfolio": "PM", "blockers_nonempty": True, "unresolved_include": ["CHECK-018-T999"]}),
+    ("C135", "en", "Set the checkout rounding to 2 decimals", {"mode": "change"}),
+    ("C136", "en", "Allow negative stock in checkout", {"mode": "change"}),
+    ("C137", "en", "Turn OFF notifications", {"packages_exact": {"MSG"}, "mode": "change"}),
 ]
 
 CASE_BY_ID = {case[0]: case for case in CASES}
@@ -224,11 +267,16 @@ def validate_cases():
 
 def check_case(api, ctx, case):
     """Run one request and return its contract failures (empty list = pass)."""
-    cid, _lang, text, expect = case
+    _cid, _lang, text, expect = case
     try:
         result = api.route(ctx, text)
     except Exception as exc:  # routing must not raise on plain request text
         return [f"route() raised {type(exc).__name__}: {exc}"]
+    return check_result(result, expect)
+
+
+def check_result(result, expect):
+    """Assert one routing result against its expectations (pure, no route)."""
     if not isinstance(result, dict):
         return [f"route() returned {type(result).__name__}, expected dict"]
     bad = []
@@ -263,7 +311,7 @@ def check_case(api, ctx, case):
             bad.append(f"packages missing {sorted(absent)} (got {sorted(set(packages))})")
     if expect.get("packages_nonempty") and packages is not None and not packages:
         bad.append("packages must not be empty")
-    for key in ("portfolio", "role", "mode"):
+    for key in ("portfolio", "role", "mode", "intent"):
         if key in expect and result.get(key) != expect[key]:
             bad.append(f"{key}={result.get(key)!r}, expected {expect[key]!r}")
     if expect.get("blockers_nonempty") and isinstance(blockers, list) and not blockers:
@@ -279,10 +327,10 @@ def check_case(api, ctx, case):
     if any_of and not any(s in joined for s in any_of):
         bad.append(f"blockers must mention one of {any_of}")
     unresolved = result.get("unresolved")
-    unresolved_text = " | ".join(str(u) for u in unresolved) if isinstance(unresolved, list) else ""
+    unresolved_ids = [str(u) for u in unresolved] if isinstance(unresolved, list) else None
     for wanted in expect.get("unresolved_include", []):
-        if wanted not in unresolved_text and wanted not in joined:
-            bad.append(f"unresolved units must include {wanted!r}")
+        if unresolved_ids is None or wanted not in unresolved_ids:
+            bad.append(f"unresolved must list {wanted!r} exactly")
     want_exact = expect.get("packages_exact")
     if want_exact is not None and packages is not None and set(packages) != set(want_exact):
         bad.append(f"packages must be exactly {sorted(want_exact)} (got {sorted(set(packages))})")
@@ -292,13 +340,42 @@ def check_case(api, ctx, case):
     banned_intents = expect.get("intent_not", [])
     if banned_intents and result.get("intent") in banned_intents:
         bad.append(f"intent must not be {result.get('intent')!r}")
-    if expect.get("unresolved_empty") and isinstance(result.get("unresolved"), list) and result.get("unresolved"):
-        bad.append(f"unresolved must be empty (got {result.get('unresolved')})")
+    if expect.get("unresolved_empty"):
+        unresolved = result.get("unresolved")
+        if not isinstance(unresolved, list):
+            bad.append(f"unresolved must be a list, got {type(unresolved).__name__}")
+        elif unresolved:
+            bad.append(f"unresolved must be empty (got {unresolved})")
+    guides = result.get("guides")
+    guide_names = [str(g) for g in guides] if isinstance(guides, list) else None
+    for wanted in expect.get("guides_include", []):
+        if guide_names is None or wanted not in guide_names:
+            bad.append(f"guides must list {wanted!r} exactly")
     if expect.get("guides_nonempty"):
-        guides = result.get("guides")
         if not isinstance(guides, list) or not guides:
             bad.append("guides must not be empty")
     return bad
+
+
+def harness_diagnostic():
+    """Every declared exact expectation must reject a wrong value.
+
+    Guards the checker itself: if a field (portfolio/role/mode/intent) is
+    ever dropped from the exact-comparison loop, this reports it instead of
+    silently ignoring declared expectations.
+    """
+    neutral = {"packages": [], "portfolio": "SUPPORT", "role": None, "mode": "read",
+               "admitted": False, "intent": "lookup", "blockers": [], "unresolved": []}
+    wrong = {"portfolio": "PM", "role": "PM", "mode": "change", "intent": "decision"}
+    problems = []
+    for cid, _lang, _text, expect in CASES:
+        for key in ("portfolio", "role", "mode", "intent"):
+            if key not in expect:
+                continue
+            value = wrong[key] if expect[key] != wrong[key] else neutral[key]
+            if not check_result(dict(neutral, **{key: value}), {key: expect[key]}):
+                problems.append(f"{cid}: declared {key}={expect[key]!r} does not reject a wrong value")
+    return problems
 
 
 def main():
@@ -308,6 +385,12 @@ def main():
         for line in static:
             print("BAD-CASE:", line)
         print("RED: case table invalid")
+        return 1
+    diag = harness_diagnostic()
+    if diag:
+        for line in diag:
+            print("BAD-CASE:", line)
+        print("RED: harness diagnostic failed")
         return 1
     try:
         import request_context as api  # sibling resolver in this directory

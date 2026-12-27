@@ -21,6 +21,11 @@ def normalize(text):
     return " ".join(re.findall(r"[^\W_]+", text))
 
 
+def article(word):
+    """Compare Arabic dictionary words with or without the definite article."""
+    return re.sub(r"^ال(?=[ء-ي]{2,}$)", "", word)
+
+
 def load():
     r = read(REG)
     ix = read(INDEX)
@@ -32,7 +37,7 @@ def load():
     units = r["execution"]["units"]
     for key, p in r["workPackages"].items():
         for name in aliases[key] + [p["displayNameAr"]]:
-            phrases[normalize(name)].add(key)
+            phrases[" ".join(article(w) for w in normalize(name).split())].add(key)
         for field in ("sourcePaths", "testPaths", "endpoints", "pages"):
             for path in p[field]:
                 paths[path.casefold()].add(key)
@@ -49,13 +54,15 @@ def load():
     identifiers = {name.casefold(): name for group in (
         r["previousUnitMap"], r["requirements"], r["acceptanceDefinitions"], r["tasks"],
         sources, units) for name in group}
-    return r, ix, phrases, paths, sources, identifiers
+    # Derive namespaces for short forms like UI-001 from real issue and unit IDs.
+    prefixes = {key.partition("-")[0].upper() for key in (*r["issues"], *units)}
+    return r, ix, phrases, paths, sources, identifiers, prefixes
 
 
 # A qualified ID that fails resolution must not silently fall back to a word match.
 ID_LIKE = re.compile(
-    r"(?:\d{3}:|[\w-]+:(?:T|FR-|SC-|AC-)\d|T\d{3}|B\d+|"
-    r"(?:X|REQ|PM|INF|SUITE|ADD|AC)-|[a-z]+-(?:[a-z]+-)?\d+|"
+    r"(?:\d{3}:|[\w-]+:(?:T|FR-|SC-|AC-)\d|T\d{3}|B\d+\b|"
+    r"(?:X|REQ|PM|INF|SUITE|ADD|AC)-(?=[a-z-]*\d)|[a-z]+-\d{3}-(?:T|AC|FR|SC)|"
     r"[a-z]+-(?:ACCEPT|DELIVER|ASSESS)\b).*", re.I)
 STATION = re.compile(
     r"(?:(?<![\w-])(?:spec(?:ification)?|station|المحطة|محطة|مواصفة|المواصفة)[ #:-]*"
@@ -65,6 +72,8 @@ STATION = re.compile(
 def package_code(token, raw):
     """Qualified package:CODE selectors are handled separately and always win."""
     q = normalize(raw)
+    if token == "OFF" and re.search(r"\b(?:turn|switch|shut|power) (?:\w+ )?off\b", q):
+        return False
     if token == "QR" and re.search(r"attendance|حضور", q):
         return bool(re.search(r"guest|ضيف", q))
     if token == "REST" and re.search(r"\brest (?:api|endpoint|client|service)s?\b", q):
@@ -76,11 +85,13 @@ def package_code(token, raw):
 
 
 def references(ctx, raw):
-    r, _, _, paths, sources, identifiers = ctx
+    r, _, _, paths, sources, identifiers, prefixes = ctx
     packages, ids, exact, unknown = set(), set(), [], []
     supplemental = set()
     for token in re.findall(r"[\w.:/\\\[\]()@-]+", raw):
-        token = token.strip("(),.").replace("\\", "/")
+        token = token.strip("(),.:").replace("\\", "/")
+        if token.startswith("[") and token.endswith("]"):
+            token = token[1:-1]
         if "/" in token:
             packages.update(paths.get(token.casefold().removeprefix("./"), ()))
             continue
@@ -110,11 +121,15 @@ def references(ctx, raw):
             sid = token.partition(":")[0]
             supplemental.add(sid)
             station = r["additionalStations"][sid]
-            if token == sid or any(token in station[f] for f in ("tasks", "requirements", "acceptance")):
-                exact.append(token)
+            canonical = next((code for field in ("tasks", "requirements", "acceptance")
+                              for code in station[field] if code.casefold() == token.casefold()), None)
+            if token == sid or canonical:
+                exact.append(canonical or sid)
             else:
                 unknown.append(token)
-        elif ID_LIKE.fullmatch(token):
+        elif ID_LIKE.fullmatch(token) or (
+                token.partition("-")[0].upper() in prefixes
+                and re.fullmatch(r"(?i)[a-z]+-(?:[a-z]+-)?\d+.*", token)):
             unknown.append(token)
     for match in STATION.finditer(raw):
         sid = match[1]
@@ -132,7 +147,7 @@ def references(ctx, raw):
 
 def phrase_matches(phrases, query):
     """Keep longest spans, preserving other mentions even if their labels overlap."""
-    words = query.split()
+    words = [article(word) for word in query.split()]
     bound = max(len(p.split()) for p in phrases)
     found = set()
     start = 0
@@ -141,9 +156,9 @@ def phrase_matches(phrases, query):
         forms = {word}
         # Common Egyptian conjunctions and prepositions. Only accept dictionary hits.
         if re.fullmatch(r"[ء-ي]{4,}", word):
-            forms.add(re.sub(r"^و?[بل]", "", word))
-            forms.add(re.sub(r"^و?لل", "ال", word))
-            forms.add(word.removeprefix("و"))
+            bare = re.sub(r"^[وف]", "", word)
+            forms.update(article(form) for form in (bare, re.sub(r"^[بل]", "", bare),
+                                                    re.sub(r"^لل", "", bare)))
         for end in range(min(start + bound, len(words)), start, -1):
             matches = set()
             for form in forms:
@@ -176,13 +191,13 @@ def leads(ctx, raw, query):
             found.add("HAND")
     if "OFF" in found and re.search(r"checkout queue|queue recovery", query):
         found.discard("CHECK")
-    if re.search(r"\b(?:talabat|deliveroo|طلبات دوت كوم)\b", query) and CONNECTOR.search(query):
+    if re.search(r"\b(?:talabat|deliveroo|طلبات دوت كوم)\b", query) and external_connector(query):
         found.add("PLAT")
     if "ATT" in found and re.search("qr|حضور", query) and not re.search("guest|ضيف", query):
         found.difference_update({"QR", "POS"})
     for specific, generic in (("QR","REST"), ("SALQA","SALON"), ("RESTQA","REST"), ("PROV","PAY"),
                               ("PLAT","DEL"), ("LEDGER","STOCK"), ("FIFO","STOCK"),
-                              ("HAND","OFF"), ("UOFF","OFF"), ("UOFF","UNIT"),
+                              ("HAND","OFF"), ("UOFF","OFF"), ("UOFF","UNIT"), ("UOFF","CHECK"),
                               ("CHECK","POS")):
         if specific in found and not re.search("رصيد الدفتر|against|مع حركات", query) and not re.search(r"\b(and|vs|versus|or|مع|ولا|او|و)\b", query):
             found.discard(generic)
@@ -192,34 +207,59 @@ def leads(ctx, raw, query):
 
 
 # A test run needs execution authority. It is distinct from a production edit.
+ACTIVATION = re.compile(r"\b(?:activate|activation|enable|turn on|unfreeze|تفعيل|فعل|شغل|تشغيل)\b")
 EDIT = re.compile(
     r"\b(?:fix|repair|implement|complete|create|add|improve|update|build|edit|modify|change|write|"
+    r"move|design|set|allow|turn off|switch off|show (?:\w+ ){1,12}(?:on|in|inside) (?:\w+ ){0,5}(?:display|screen|page|receipt)|"
     r"delete|remove|disable|enable|skip|hide|show only|redact|mask|replace|refactor|rename|patch|"
     r"connect|integrate|link|activate|deactivate|toggle|adjust|migrate|configure|install|upgrade|"
-    r"صلح|اصلح|عدل|نفذ|كمل|اكمل|ضيف|اضف|حسن|حدث|غير|احذف|امسح|عطل|فعل|الغي|شيل|"
-    r"اربط|وصل|اخفي|بدل|استبدل)\b")
+    r"[وف]?(?:صلح|اصلح|عدل|نفذ|كمل|اكمل|ضيف|اضف|حسن|حدث|غير|احذف|امسح|عطل|فعل|الغي|شيل|"
+    r"اربط|وصل|اخفي|بدل|استبدل))\b")
 EXECUTE = re.compile(
     r"\b(?:reverse|retry|recover|reduce|record|deploy|release|pull|push|merge|run|execute|claim|"
     r"resume|continue|start|قلل|استانف|اعد محاولة|اعمل|شغل|انشر|ارفع|اسحب|ابدا)\b")
 TEST_COMMAND = re.compile(
     r"^(?:please |can you |could you |ممكن |لو سمحت )?(?:test|verify|retest|اختبر|جرب|تاكد)\b")
 CONNECTOR = re.compile(
-    r"\b(?:live|webhooks?|connectors?|connect|integrate|integration|sync|polling|"
+    r"\b(?:live|webhooks?|connectors?|connect(?:ed|ing)?|integrat(?:e|ed|ion)|sync|polling|"
+    r"link(?:ed|ing)?|third party|external api|provider api|ربط مباشر|جهة خارجية|طرف ثالث|"
     r"مباشر[ة]?|تلقائي[ة]?|ربط|اربط|وصل|تكامل|مزامنة)\b")
 
 
-def classify(q, has_package):
+def external_connector(query):
+    # A named provider API is external even if the request mentions manual intake.
+    if CONNECTOR.search(query):
+        return True
+    if re.search(r"\bapis?\b", query):
+        local = re.search(r"\b(?:manual|internal|يدوي|داخلي)\b", query)
+        return not local or bool(re.search(r"\b(?:talabat|deliveroo|طلبات دوت كوم)\b", query))
+    return False
+
+
+def classify(q, has_package, raw):
     def has(pattern):
         return re.search(r"\b(?:" + pattern + r")\b", q)
 
     question = re.match(
         r"^(?:please |can you |could you |ممكن |لو سمحت )?"
         r"(?:why|how|what|where|explain|describe|اشرح|اشرحلي|فهمني|ليه|ازاي|ايه|فين|هل|لماذا|كيف)\b", q)
-    question = question or has(
-        r"read only|without (?:changes|edits|modifying)|do not|dont|never|no edits|"
-        r"بدون تعديل|من غير تعديل|ما ?ت\w+ش|مت\w+ش|لا (?:تعدل|تنفذ|تغير|تكتب|تنشر)")
-    change = EDIT.search(q) or EXECUTE.search(q) or TEST_COMMAND.search(q)
-    mode = "read" if question or not change else "change"
+    read_only = question or has(r"read only|without (?:changes|edits|modifying)|no edits|بدون تعديل|من غير تعديل")
+    # Retain all package mentions, but only positive clauses can request changes.
+    change = False
+    for clause in re.split(r"[,،;؛.!?\n]|\b(?:but|لكن)\b", raw, flags=re.I):
+        action = normalize(clause)
+        action = re.sub(r"\bاعمل (?:مراجعة|فحص|تحليل)\b", "راجع", action)
+        action = re.sub(r"\badd on\b", "addon", action)
+        action = re.sub(r"\b(?:do not|dont|never) forget to\b", "", action).strip()
+        action = re.split(
+            r"\b(?:do not|dont|never|shouldnt|should not|cant|cannot|can not|mustnt|must not|"
+            r"wouldnt|wont|isnt|arent|couldnt|ما ?ت\w+ش|مت\w+ش|لا ت\w+)\b", action, maxsplit=1)[0]
+        activation = ACTIVATION.search(action) and not re.search(
+            r"\b(?:review|inspect|explain|راجع|افحص|اشرح|مراجعة|فحص)\b", action)
+        if EDIT.search(action) or EXECUTE.search(action) or TEST_COMMAND.search(action) or activation:
+            change = True
+            break
+    mode = "change" if change and not read_only else "read"
     rules = [
         ("production-g8", r"production(?! orders?\b)|deploy|prod server|go live|برودكشن|البرودكشن|انشر|سيرفر الانتاج"),
         ("reservation-conflict", "reserved|holds the reservation|locked file|concurrent edit|other writer|محجوز|محجوزة|بالتوازي"),
@@ -234,7 +274,7 @@ def classify(q, has_package):
         ("scope-intake", r"unapproved|new scope|new unrelated|unsupported feature|live(?: \w+){0,3} (?:connector|integration)s?|غير معتمد|غير معتمدة|ربط مباشر"),
         ("explain", "explain|architecture|how does|اشرح|فهمني"),
         ("verify", "test|tests|retest|verify|regression|اختبر|اختبار|جرب|تاكد"),
-        ("investigate", "review|inspect|investigate|debug|trace|bug|error|failed|inconsistency|راجع|افحص|حقق|مشكلة|خطا"),
+        ("investigate", "review|inspect|investigate|debug|trace|bug|error|failed|inconsistency|راجع|افحص|مراجعة|فحص|حقق|مشكلة|خطا"),
     ]
     for intent, pattern in rules:
         if has(pattern):
@@ -249,7 +289,7 @@ def guides(q, packages, intent):
     if packages or intent in {"change", "verify", "investigate", "explain"}:
         paths += [ENGINEERING + "ARCHITECTURE.md", ENGINEERING + "BUSINESS-INVARIANTS.md",
                   ENGINEERING + "TESTING.md", SHARED + "QUALITY-GATES.md"]
-    if re.search(r"\b(ui|ux|frontend|screen|page|dashboard|rtl|واجهة|شاشة|لوحة|الواجهة|الشاشة)\b", q):
+    if re.search(r"\b(ui|ux|frontend|screen|display|page|dashboard|rtl|واجهة|شاشة|لوحة|الواجهة|الشاشة)\b", q):
         paths += [ENGINEERING + "FRONTEND.md", ".agents/skills/ui-sdk/SKILL.md"]
     if intent == "scope-intake" or packages & {"UOFF","LEDGER","FIFO","PROD","VAR","PLAT","QR"}:
         paths += [".claude/skills/speckit-" + stage + "/SKILL.md"
@@ -278,7 +318,7 @@ def route(ctx, text):
         if (re.search(r"\b(and|or|vs|with|مع|ولا|او|و)\b", q) or "+" in raw
                 or ("UOFF" in other and keys == {"OFF"})):
             keys.update(other)
-    intent, mode = ("lookup", "read") if raw.casefold() in {s.casefold() for s in refs} else classify(q, bool(keys))
+    intent, mode = ("lookup", "read") if raw.casefold() in {s.casefold() for s in refs} else classify(q, bool(keys), raw)
     alerts = ["No admission or write authority from lookup"]
     if unknown:
         alerts.append("Unresolved ID. Confirm qualified source before selection.")
@@ -286,7 +326,8 @@ def route(ctx, text):
         if intent not in {"production-g8", "reservation-conflict"}:
             intent = "supplemental"
         for sid in supplemental:
-            alerts.append(r["additionalStations"][sid]["admission"])
+            held = [ref for ref in refs if ref.startswith(sid + ":")]
+            alerts.append(", ".join(held or [sid]) + " — " + r["additionalStations"][sid]["admission"])
     if intent in {"git-sync","documentation","status","next-eligible"} and not explicit:
         # Keep any applicable package guard even on support and continuation requests.
         keys = {key for key in keys if r["execution"]["packages"][key].get("restriction")}
@@ -296,10 +337,9 @@ def route(ctx, text):
     if intent in {"change", "lookup", "verify", "investigate", "explain"}:
         if "HOLD" in keys and mode == "change" and intent in {"change","verify","investigate"}:
             intent = "decision"
-        elif "STATION" in keys and mode == "change" and re.search(
-                r"\b(activate|activation|enable|turn on|unfreeze|تفعيل|فعل|شغل|تشغيل)\b", q):
+        elif "STATION" in keys and mode == "change" and ACTIVATION.search(q):
             intent = "decision"
-        elif "PLAT" in keys and CONNECTOR.search(q):
+        elif "PLAT" in keys and external_connector(q):
             intent = "scope-intake"
     if intent == "change" and not keys and not unknown:
         intent = "investigate" if re.search("fix|repair|صلح|اصلح|dashboard|شاشة", q) else "scope-intake"
@@ -321,6 +361,9 @@ def route(ctx, text):
                 elif intent == "verify" and role.startswith("D"):
                     alerts.append("Resolve separate independent test unit. No developer self-verification.")
                     role = "PM"
+            elif intent == "verify" and repair:
+                role = "PM"
+                alerts.append("Separate implementation and independent verification before assignment.")
             elif repair and role.startswith("T"):
                 role = "D2" if "D2" in roles else "D1"
                 alerts.append("Separate PM-admitted repair required. Preserve tester independence.")
@@ -328,7 +371,7 @@ def route(ctx, text):
                               if role in group), "PM")
         elif not keys and mode == "read" and intent == "lookup":
             portfolio, role = "SUPPORT", None
-    if len(keys) > 1 and intent in {"lookup","investigate","verify","change"} and not unknown and not ids:
+    if len(keys) > 1 and intent in {"lookup","investigate","change"} and not unknown and not ids:
         lanes = {tuple(r["execution"]["packages"][k]["roles"]) for k in keys}
         if (mode == "read" or keys <= {"CHECK","MONEY","PAY"}) and lanes and all(set(lane) <= set(r["primaryAgents"]["AGENT-2"]) for lane in lanes):
             portfolio, role = "A2", None if mode == "read" else "D1"
@@ -337,6 +380,8 @@ def route(ctx, text):
     if not keys and not unknown and intent == "investigate" and re.search(r"dashboard|لوحة التحكم|شاشة", q):
         portfolio, role = "A2", None
         alerts.append("Identify the existing screen and owning unit before assigning a role.")
+    if intent == "verify" and len(keys) > 1:
+        alerts.append("PM must split independent verification by package and tester role.")
     if len(keys) > 1:
         alerts.append("Multiple boundaries. Confirm interpretation, split work and serialize writers with PM.")
     if portfolio == "PM":
@@ -408,7 +453,7 @@ def packet(ctx, result):
 
 
 def check(ctx):
-    r, ix, _, _, sources, _ = ctx
+    r, ix, _, _, sources, _, _ = ctx
     assert ix["sourceHash"] == checksum(r)
     assert not r["execution"]["activation"]
     assert set(ix["units"]) == set(r["execution"]["units"])
