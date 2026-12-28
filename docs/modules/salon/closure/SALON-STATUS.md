@@ -1,5 +1,23 @@
 # Status at evidence capture
 
+## 2026-12-29 - Consolidated candidate readiness and joint financial verification
+
+Main remains at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). No new merge or deployment occurred. Zero of 17 phases, 0/68 acceptance entries and 0/9 packages are signed off. All production-triggering merges remain blocked behind explicit scoped G8 authorization.
+
+- **Ready for scoped G8 (dual-approved within normal 3-round budget, CI 22/22 passed):**
+  - [PR #566 (SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/566) at `f6c58b8b` — tenant `/privacy` and `/en/privacy` 307 landing redirect (`#` fragment guard, exact path match, CORS parity). R2/3 dual approved (Sol + Neon), 68/68 local, CI 22/22 passed. Separate selected-language `AnalyticsConsent` follow-up stays with the UI owner.
+  - [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at `38d5bd13` — invoice and work-order cancellation refusal under active accounting allocations (EN/AR UI toast + `app_user` RLS + SAR/draft/precedence coverage). R3/3 dual approved (Sol + Neon), 46/46 local, CI 22/22 passed. Hold merge behind integration order `#564 -> #563 -> #565`.
+- **Frozen candidates awaiting single-round owner review authorization (no extra review started without approval):**
+  - [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at `5ac68119` — atomic reconciliation rollback and precision guards. 19/19 local, CI 22/22 passed. Awaits R4 authorization.
+  - [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at `ab3cd164` — generalized `FOR NO KEY UPDATE` on `restaurant_orders`/`restaurant_bill_parts` and order-update-after-sale-lock across order, void and split-return writers. Real PostgreSQL 18.7 passed **21/21 (exit 0, zero `40P01`)**, 61/61 aligned SQL-log checks, CI 22/22 passed. Awaits R5 authorization.
+  - [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at `64df9d69` — unified gift face tax, issuance-evidence return refusal, preview/execution parity, locked bank revalidation, perpetual-inventory COGS on zero-total tracked-stock bills, unified commission rounding and negative-GL guard. 405/405 + 101/101 GL + 51/51 `b9-drawer-sale-finalisation` + `tsc --noEmit` 0, CI **22/22 passed**. Awaits R6 authorization.
+  - [PR #567 (SAL-P01/P02)](https://github.com/lolotam/POSPAY_NEW/pull/567) at `4a0120be` — `TrialBanner` expected-404 hygiene, `customers` sibling-fetch abort cleanup, and `usePaginatedData` abort hygiene with coalesced background realtime refreshes and abort-unblocked awaits. R3 split (Neon approved, Sol P2 fixed in `4a0120be`), 23/23 local, CI running. Awaits R4 authorization.
+- **Joint financial verification (`#564 5ac68119 + #563 ab3cd164 + #565 38d5bd13` overlaid cleanly onto `340ab11a`):** zero patch conflicts; 5/5 PGlite+UI suites passed **75/75**; real PostgreSQL 18.7 (`sysid 7724493064149399772`) passed **21/21 (exit 0, zero `40P01`, clean cluster disposal)**.
+- **Independent baseline QA audits on `340ab11a`:**
+  - Phases 01 & 02: 19 suites (273/273) + 13 suites (127/127) passed; browser console/abort issues isolated into PR #567.
+  - Phases 09 & 10: 98 suites (682 passed) + `MyLeave.test.tsx` (21/21) + `check-attendance-bundle.mjs` (7/7) + Kuwait UTC+3 working-date payroll-lock boundary (2/2) passed; 0 product defects (native PG, browser E2E and physical T100 remain honest holds).
+- **Separate / external holds unchanged:** [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) stays with the staff UI owner (at `56e26e3f`, CI green, R4 Sol P2 repair in progress); [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) (`d23c3d33`, dual approved, CI 22/22) stays held on unavailable Phase A staging.
+
 ## 2026-12-28 - Open changes after R3 was requested
 
 The first R3 reviewer requested changes on 1aefc42f. The accounting review record describes the separate source-balance case. Delivery blocked. See [accounting review](phases/12-accounting-reports/REVIEW.md).

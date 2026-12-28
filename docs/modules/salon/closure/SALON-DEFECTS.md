@@ -1,5 +1,14 @@
 # Finding register
 
+## 2026-12-29 - Resolved defect candidates and remaining holds
+
+- **SAL-P13-VIEW (tenant `/privacy` 404):** fixed on [PR #566](https://github.com/lolotam/POSPAY_NEW/pull/566) (`f6c58b8b`), R2/3 dual approved (Sol + Neon), 68/68 local, CI 22/22 passed; awaits scoped G8. Separate selected-language `AnalyticsConsent` href follow-up stays with the UI owner.
+- **SAL-P01/P02 (`TrialBanner` 404 console error and `clients` navigation aborts):** triaged on `340ab11a` (zero API/correctness blockers) and fixed on [PR #567](https://github.com/lolotam/POSPAY_NEW/pull/567) (`4a0120be`, 23/23 local); awaits owner R4 authorization after R3 split.
+- **06.07 PG 18.7 `40P01` deadlock:** root-caused to PG 18.7 generated-column `platform_source` + `0192` `BEFORE UPDATE` deferred-FK `KEY SHARE` lock upgrade; fixed on [PR #563](https://github.com/lolotam/POSPAY_NEW/pull/563) (`ab3cd164`) via generalized `FOR NO KEY UPDATE` and order-update-after-sale-lock (without touching applied migration `0192` or violating `LOCK_ORDER.md`). Standalone and joint real PG 18.7 each passed **21/21 (exit 0, zero `40P01`)**, CI 22/22 passed; awaits owner R5 authorization.
+- **SAL-P12-BOOKS / 06.07 reconciliation and cancellation allocations:** [PR #564](https://github.com/lolotam/POSPAY_NEW/pull/564) (`5ac68119`, CI 22/22, awaits R4 authorization) + [PR #565](https://github.com/lolotam/POSPAY_NEW/pull/565) (`38d5bd13`, R3/3 dual approved, CI 22/22) verified jointly with PR #563 on `340ab11a` (75/75 PGlite+UI + 21/21 real PG 18.7).
+- **SAL-P06-GIFT R5 findings:** fixed on [PR #553](https://github.com/lolotam/POSPAY_NEW/pull/553) (`64df9d69`, including negative debit/credit GL guard in `gl.ts` and perpetual-inventory COGS alignment on zero-total tracked-stock bills); awaits owner R6 authorization.
+- **Unchanged external holds:** Phase A staging parity for [PR #555](https://github.com/lolotam/POSPAY_NEW/pull/555) (`d23c3d33`), physical-device T100 (Phase 15), live payment providers, and full post-merge Salon operating-day journey (Phase 14).
+
 ## 2026-12-28 - Open review findings and observed host behavior
 
 [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.

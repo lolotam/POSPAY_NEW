@@ -1,5 +1,11 @@
 # SAL-P06-GIFT · STATUS
 
+## 2026-12-29 - PG 18.7 40P01 resolved and joint financial check green
+
+- [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at `ab3cd164` resolved the PG 18.7 `40P01` deadlock without modifying applied migration `0192`: standalone real PostgreSQL 18.7 passed **21/21 (exit 0, zero `40P01`)**, CI **22/22 passed**. Frozen awaiting owner R5 authorization.
+- Joint overlay (`#564 5ac68119 + #563 ab3cd164 + #565 38d5bd13` on `340ab11a`) passed **75/75** PGlite+UI checks and **21/21** real PostgreSQL 18.7 (`exit 0`, zero `40P01`). Keep integration order `#564 -> #563 -> #565`.
+- [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at `64df9d69` addressed all R5 findings (405/405 + 101/101 GL + 51/51 `b9-drawer-sale-finalisation` + `tsc --noEmit` 0). Frozen awaiting owner R6 authorization. No merge or deployment without scoped G8.
+
 ## 2026-12-28 - Financial corrections after main 340ab11a
 
 [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.

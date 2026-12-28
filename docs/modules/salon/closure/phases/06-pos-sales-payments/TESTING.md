@@ -1,5 +1,11 @@
 # SAL-P06-GIFT · TESTING
 
+## 2026-12-29 - PG 18.7 21/21 zero-40P01 pass and joint overlay verification
+
+- **PR #563 (`ab3cd164`):** real PostgreSQL 18.7 passed **21/21 (exit 0, zero `40P01`, `disposed True`)** on `restaurant-bill-split-concurrency.pg.test.ts` (including updated production lock-order sequence and new provider-vs-void concurrency race); 61/61 aligned SQL-log checks (`void.pglite.test.ts` 10/10, `b9-drawer-sale-finalisation.pglite.test.ts` 51/51); 91/91 adjacent checks; CI **22/22 passed**.
+- **Joint overlay (`#564 5ac68119 + #563 ab3cd164 + #565 38d5bd13` on `340ab11a`):** zero patch conflicts; **75/75** across 5 PGlite+UI suites; real PostgreSQL 18.7 (`sysid 7724493064149399772`) **21/21 passed (exit 0, zero `40P01`, `disposed True`)**.
+- **PR #553 (`64df9d69`):** **405/405** across 13 suites + **101/101** GL suites + **51/51** `b9-drawer-sale-finalisation.pglite.test.ts` (pinning exact `Dr COGS 3.000 / Cr Inventory 3.000` on zero-total tracked-stock bills) + `tsc --noEmit` 0.
+
 ## 2026-12-28 - Cancellation versus terminal protection
 
 A separate real PostgreSQL 18.7 test held the payment protection while the second connection waited. The protection committed (200). The cancellation returned 409 SPLIT_DELIVERY_VOID_PENDING and retained partial status and 0.250 KWD paid. One initial probe missed the NO KEY UPDATE lock, a corrected probe met the assertions but timed out in teardown, and the unchanged rerun passed with clean teardown. Synthetic terminal state only, no charge or provider test.

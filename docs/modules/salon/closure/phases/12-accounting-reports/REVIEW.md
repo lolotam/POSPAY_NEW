@@ -1,5 +1,11 @@
 # SAL-P12-BOOKS · REVIEW
 
+## 2026-12-29 - PR #565 R3 dual approval and frozen candidates
+
+- **[PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at `38d5bd13`:** **R3/3 DUAL APPROVED** (Sol APPROVED + Neon APPROVED, 0 P0/P1/P2 findings), CI **22/22 passed**, 46/46 local (incl. `draft` PE, 2-decimal SAR `0.001`/`0.000`, `SALE_HAS_ACTIVE_RETURN`/`SALE_ALREADY_VOIDED` precedence, and `app_user` RLS). Merge held behind `#564 -> #563 -> #565` order and scoped G8.
+- **[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at `5ac68119`:** R3 Sol findings fixed (19/19 local, CI **22/22 passed**, joint overlay 75/75 + 21/21 real PG 18.7). Frozen awaiting owner R4 authorization.
+- **[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at `64df9d69`:** R5 Sol + Neon findings fixed (including negative debit/credit GL guard in `gl.ts` and perpetual-inventory COGS alignment). Frozen awaiting owner R6 authorization.
+
 ## 2026-12-28 - R3 source balance and precision findings
 
 Sol requested changes on 1aefc42f. Verify a 12.000 KWD target with a 10.000 source split 6.000 + 5.000 for both PE and JE, including the boundary where the same request already consumed the source. No partial application. Preserve the no-op for a source exhausted before the request. Reject a manually entered 0.0005 before rounding, accept 0.001. Further formal review after R3 requires owner permission.

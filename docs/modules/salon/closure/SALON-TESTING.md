@@ -1,5 +1,18 @@
 # QA ledger
 
+## 2026-12-29 - Candidate verification, joint PG 18.7 check and baseline audits
+
+Each entry below is a distinct run; do not sum overlapping suites or transfer results across revisions.
+
+- **PR #566 (`f6c58b8b`, SAL-P13-VIEW):** RED 5 fail / 59 pass on `340ab11a`; GREEN **68/68** (`middleware-domain-redirect.test.ts`), ESLint 0, CI **22/22 passed**, R2/3 dual approved (Sol + Neon).
+- **PR #565 (`38d5bd13`, SAL-P12-BOOKS):** **46/46** (`sale-void-allocation.pglite.test.ts` 17/17, `money-work-orders.pglite.test.ts` 27/27 with `app_user` RLS, `cancel-allocation-error.test.tsx` 2/2 EN/AR), ESLint 0, CI **22/22 passed**, R3/3 dual approved (Sol + Neon).
+- **PR #564 (`5ac68119`, SAL-P12-BOOKS / 06.07):** RED 4 fail / 15 pass on `1aefc42f`; GREEN **19/19** (`reconciliation-sale-batch.pglite.test.ts`), ESLint 0, CI **22/22 passed**.
+- **PR #563 (`ab3cd164`, 06.07 PG 18.7):** real PostgreSQL 18.7 **21/21 passed (exit 0, zero `40P01`, clean teardown)** on `restaurant-bill-split-concurrency.pg.test.ts` (including new provider-vs-void race); 61/61 aligned SQL-log checks (`void.pglite.test.ts` 10/10 + `b9-drawer-sale-finalisation.pglite.test.ts` 51/51), 91/91 adjacent checks, ESLint 0, CI **22/22 passed**.
+- **Joint financial overlay (`#564 5ac68119 + #563 ab3cd164 + #565 38d5bd13` on `340ab11a`):** zero patch conflicts; 5/5 suites **75/75 passed** (`reconciliation-sale-batch`, `sale-void-allocation`, `money-work-orders`, `void`, `cancel-allocation-error`); real PostgreSQL 18.7 (`sysid 7724493064149399772`) **21/21 passed (exit 0, zero `40P01`, `disposed True`)**.
+- **PR #553 (`64df9d69`, SAL-P06-GIFT):** **405/405** across 13 suites + **101/101** GL suites + **51/51** `b9-drawer-sale-finalisation.pglite.test.ts` + `tsc --noEmit` 0 + ESLint 0, CI **22/22 passed**.
+- **PR #567 (`4a0120be`, SAL-P01/P02):** RED 5 fail / 2 pass on `340ab11a`; GREEN **23/23** across 4 suites (`TrialBanner`, `TrialBanner.errors`, `usePaginatedData.enabled`, `usePaginatedData.abort`), ESLint 0.
+- **Baseline `340ab11a` independent audits:** Phases 01 & 02 passed 19 suites (273/273) + 13 suites (127/127); Phases 09 & 10 passed 98 suites (682 passed) + `MyLeave.test.tsx` (21/21) + `check-attendance-bundle.mjs` (7/7) + Kuwait UTC+3 payroll-lock boundary (2/2).
+
 ## 2026-12-28 - Settlement and void concurrency evidence
 
 Real PostgreSQL 18.7, isolated overlay of 6f1acb37, 1aefc42f and 38ffde28. Original suite 19/20. The existing direct SQL test still fails with 40P01. A separate diagnostic on new 2.500 KWD delivery invoices with 0.250 paid reproduced the cycle for two updates in one transaction when the parent was updated or locked FOR UPDATE. All three single-update probes and the two-update FOR NO KEY UPDATE probe succeeded (4/6). The trace shows the deferred restaurant_orders FOR KEY SHARE wait. The tenant gateway writes sales once. This is evidence of a distinction between the synthetic sequence and that handler, not permission to discard the failed test.

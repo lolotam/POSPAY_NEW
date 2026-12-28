@@ -1,4 +1,12 @@
-# Salon checkpoint • 2026-12-28
+# Salon checkpoint • 2026-12-29
+
+## 2026-12-29 - Candidate freezes, dual approvals and joint PG 18.7 proof
+
+- Completed independent baseline QA audits on `340ab11a` for Phases 01/02 (400 tests, 0 correctness blockers; console/abort hygiene split to PR #567) and Phases 09/10 (682 + 21 + 7 + 2 Kuwait TZ boundary tests, 0 defects).
+- Shipped and obtained R2/3 dual approval + CI 22/22 on [PR #566](https://github.com/lolotam/POSPAY_NEW/pull/566) (`f6c58b8b`, SAL-P13-VIEW) and R3/3 dual approval + CI 22/22 on [PR #565](https://github.com/lolotam/POSPAY_NEW/pull/565) (`38d5bd13`, SAL-P12-BOOKS).
+- Completed cross-family Heavy plan challenge (Sol + Neon) and zero-migration PG 18.7 `40P01` fix on [PR #563](https://github.com/lolotam/POSPAY_NEW/pull/563) (`ab3cd164`), achieving 21/21 real PG 18.7 (zero `40P01`) and CI 22/22 passed; verified jointly with [PR #564](https://github.com/lolotam/POSPAY_NEW/pull/564) (`5ac68119`, CI 22/22) and [PR #565](https://github.com/lolotam/POSPAY_NEW/pull/565) (`38d5bd13`) on `340ab11a` (75/75 + 21/21 real PG 18.7).
+- Froze R5 fixes on [PR #553](https://github.com/lolotam/POSPAY_NEW/pull/553) (`64df9d69`) and R3 fixes on [PR #567](https://github.com/lolotam/POSPAY_NEW/pull/567) (`4a0120be`), preserving strict review-round caps and G8 separation.
+- Coordinated cleanly with sibling UI thread (`567d6f30`): PR #562 (`010:T077`) and separate `AnalyticsConsent` language follow-up remain exclusively with that thread; PR #566 (`f6c58b8b`) remains owned here.
 
 ## 2026-12-28 - Financial corrections after main 340ab11a
 

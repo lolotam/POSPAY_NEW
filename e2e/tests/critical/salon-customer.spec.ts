@@ -83,6 +83,12 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
     return page.locator('tbody tr').filter({ hasText: fullName })
   }
 
+  function clientDetailPane(page: Page) {
+    return page.locator('div[class~="w-1/2"]').filter({
+      has: page.getByRole('heading', { level: 2, name: fullName }),
+    })
+  }
+
   test('SALON-CUST-001 creates a client through the New Client dialog', async ({
     authenticatedPage: page,
     baseURL,
@@ -140,17 +146,53 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
 
     const searchBox = page.getByPlaceholder(/Name, email, phone/)
 
-    // Exact name search (GET /api/customers?search= searches name, phone, email).
-    await searchBox.fill(fullName)
+    async function searchClients(term: string) {
+      const responsePromise = page.waitForResponse((response) => {
+        if (response.request().method() !== 'GET') return false
+        const url = new URL(response.url())
+        return url.pathname === '/api/customers' && url.searchParams.get('search') === term
+      })
+      await searchBox.fill(term)
+      const response = await responsePromise
+      expect(response.status()).toBe(200)
+      const url = new URL(response.url())
+      expect(url.searchParams.getAll('search')).toEqual([term])
+      expect(url.searchParams.get('page')).toBe('1')
+      expect(url.searchParams.get('pageSize')).toMatch(/^\d+$/)
+      return (await response.json()) as {
+        data: Array<{ id: string; name: string; phone: string | null }>
+        pagination: { total: number }
+      }
+    }
+
+    // Exact name search: await the debounced GET, validate the payload, then
+    // assert the visible row hydrated from that matching response.
+    const byName = await searchClients(fullName)
+    expect(byName.data).toEqual([
+      expect.objectContaining({ id: customerId, name: fullName, phone }),
+    ])
+    expect(byName.pagination.total).toBe(1)
+    await expect(clientRow(page)).toHaveCount(1)
     await expect(clientRow(page)).toBeVisible()
+    await expect(clientRow(page)).toContainText(fullName)
     await expect(clientRow(page)).toContainText(phone)
 
-    // Phone search is part of the same API contract.
-    await searchBox.fill(phone)
+    // Phone search is an independent debounced GET with the same contract.
+    const byPhone = await searchClients(phone)
+    expect(byPhone.data).toEqual([
+      expect.objectContaining({ id: customerId, name: fullName, phone }),
+    ])
+    expect(byPhone.pagination.total).toBe(1)
+    await expect(clientRow(page)).toHaveCount(1)
     await expect(clientRow(page)).toBeVisible()
+    await expect(clientRow(page)).toContainText(fullName)
+    await expect(clientRow(page)).toContainText(phone)
 
-    // A term that matches nothing must actually clear the list.
-    await searchBox.fill(`${fullName} absent`)
+    // A term that matches nothing clears the list only after its own response.
+    const absentTerm = `${fullName} absent`
+    const absent = await searchClients(absentTerm)
+    expect(absent.data).toEqual([])
+    expect(absent.pagination.total).toBe(0)
     await expect(clientRow(page)).toHaveCount(0)
   })
 
@@ -168,8 +210,9 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
 
     // The right-hand details panel names the client and repeats the stored
     // phone in its header (the Contact Information card itself is collapsed).
-    await expect(page.getByRole('heading', { level: 2, name: fullName })).toBeVisible()
-    await expect(page.getByText(phone).first()).toBeVisible()
+    const detailPane = clientDetailPane(page)
+    await expect(detailPane.getByRole('heading', { level: 2, name: fullName })).toBeVisible()
+    await expect(detailPane.locator('div.mt-1')).toContainText(phone)
   })
 
   test('SALON-CUST-004 edits the phone safely and reads the change back', async ({

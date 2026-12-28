@@ -1,5 +1,9 @@
 # SAL-P03-FILE · REVIEW
 
+## 2026-12-29 - T077 PR #562 status (staff UI owner)
+
+[PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) at `56e26e3f` passed CI (22 checks, related skipped as designed). On owner-authorized R4, Neon approved while Sol flagged one P2 (stale GET vs read-all overlap, reproduced in Chromium and two red tests). Repair remains exclusively with the staff UI owner; R5 requires separate owner authorization and no G8/merge occurred.
+
 ## 2026-12-28 - T077 replacement candidate
 
 The staff owner reports fixes for ten R1 findings at efb32952. Require a fresh review disposition on that revision and check CI. See [test evidence](TESTING.md).
