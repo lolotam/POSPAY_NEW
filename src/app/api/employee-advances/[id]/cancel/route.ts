@@ -6,7 +6,12 @@ import { withTenantTransaction } from '@/lib/db'
 import { employeeAdvances, tenants } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { reverseGLEntries } from '@/lib/accounting/gl'
+import {
+  GLAccountInvalidError,
+  GLFiscalYearClosedError,
+  GLFiscalYearNotFoundError,
+  reverseGLEntries,
+} from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { cancelEmployeeAdvanceSchema } from '@/lib/validation/schemas/hr'
@@ -14,6 +19,37 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hasLiveAdvanceRecoveries } from '@/lib/payroll/recovery'
+
+const PRIVATE_NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' }
+
+/**
+ * Maps the ledger's typed refusals for this route only.
+ *
+ * The shared glRefusal() is a 400-only mapper and is not extended for the
+ * closed fiscal year (409). The transaction already rolled back before this
+ * runs, and the body carries the refusal's stable code and message.
+ */
+function typedGLRefusalResponse(error: unknown): NextResponse | null {
+  if (error instanceof GLFiscalYearClosedError) {
+    return NextResponse.json(
+      { error: error.message, code: error.code },
+      { status: 409, headers: PRIVATE_NO_STORE_HEADERS },
+    )
+  }
+  if (error instanceof GLFiscalYearNotFoundError) {
+    return NextResponse.json(
+      { error: error.message, code: error.code },
+      { status: 400, headers: PRIVATE_NO_STORE_HEADERS },
+    )
+  }
+  if (error instanceof GLAccountInvalidError) {
+    return NextResponse.json(
+      { error: error.message, code: error.code },
+      { status: 400, headers: PRIVATE_NO_STORE_HEADERS },
+    )
+  }
+  return null
+}
 
 export async function POST(
   request: NextRequest,
@@ -84,13 +120,13 @@ export async function POST(
         return NextResponse.json({ error: 'Advance cannot be cancelled in current status' }, { status: 400 })
       }
 
-      // Reverse GL entries if advance was disbursed (GL posted during disbursement)
+      // Reverse GL entries if advance was disbursed (GL posted during disbursement).
+      // A reversal that cannot be written is NOT swallowed: the error rolls the
+      // transaction back before the route answers, so the ledger never keeps the
+      // movement of an advance that reports cancelled. An empty reversal (already
+      // reversed, or disbursed without a posted voucher) is a legitimate no-op.
       if (advance.status === 'disbursed' || advance.status === 'partially_recovered') {
-        try {
-          await reverseGLEntries(db, session.user.tenantId, 'employee_advance', advance.id)
-        } catch (glError) {
-          logError('api/employee-advances/[id]/cancel/gl-reversal', glError)
-        }
+        await reverseGLEntries(db, session.user.tenantId, 'employee_advance', advance.id)
       }
 
       const [updated] = await db
@@ -106,7 +142,7 @@ export async function POST(
         .returning()
 
       cancelledId = id
-      return NextResponse.json(updated)
+      return NextResponse.json(updated, { headers: PRIVATE_NO_STORE_HEADERS })
     })
 
     if (cancelledId !== null) {
@@ -119,6 +155,10 @@ export async function POST(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+
+    // The ledger's typed refusals are mapped route-locally after the rollback.
+    const typedRefusal = typedGLRefusalResponse(error)
+    if (typedRefusal) return typedRefusal
 
     logError('api/employee-advances/[id]/cancel', error)
     return NextResponse.json({ error: 'Failed to cancel employee advance' }, { status: 500 })
