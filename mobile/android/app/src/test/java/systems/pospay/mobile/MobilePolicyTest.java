@@ -7,6 +7,18 @@ import org.junit.Test;
 
 public class MobilePolicyTest {
     @Test
+    public void onlyDraftOperationsUseTheDraftResponseProtocol() {
+        for (MobileTransport.Action action : MobileTransport.Action.values()) {
+            if (action == MobileTransport.Action.DRAFT_BIND || action == MobileTransport.Action.DRAFT_QUOTE
+                    || action == MobileTransport.Action.DRAFT_REVIEW) {
+                assertTrue(action.name(), action.draftProtocol);
+            } else {
+                assertFalse(action.name(), action.draftProtocol);
+            }
+        }
+    }
+
+    @Test
     public void acceptsOnlyTheExactFoundationQaOrigin() {
         assertTrue(MobilePolicy.acceptsOrigin("https://api.pospay.test"));
 

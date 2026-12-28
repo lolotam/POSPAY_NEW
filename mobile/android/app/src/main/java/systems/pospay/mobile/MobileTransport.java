@@ -32,7 +32,7 @@ final class MobileTransport {
         REGISTER("register", false), FORGOT_PASSWORD("forgot-password", false), RESET_PASSWORD("reset-password", false),
         ELIGIBILITY("eligibility", true), CREATE_COMPANY("create-company", true), ROLES("roles", true),
         INVITE("invite", true), CONTACT("contact", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true),
-        DRAFT_BIND, DRAFT_QUOTE, DRAFT_REVIEW;
+        DRAFT_BIND(true), DRAFT_QUOTE(true), DRAFT_REVIEW(true);
 
         final String accountPath;
         final boolean protectedAccount;
@@ -42,12 +42,16 @@ final class MobileTransport {
         final boolean draftProtocol;
 
         Action() {
+            this(false);
+        }
+
+        Action(boolean draftProtocol) {
             accountPath = null;
             protectedAccount = false;
             accountProtocol = false;
             salePath = null;
             saleProtocol = false;
-            draftProtocol = true;
+            this.draftProtocol = draftProtocol;
         }
 
         Action(String accountPath, boolean protectedAccount) {

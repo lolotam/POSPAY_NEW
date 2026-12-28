@@ -47,6 +47,19 @@ public final class PosPayDraft extends Plugin {
     private SessionVault cashier;
     private volatile Credential supervisor;
     private Call inFlight;
+    private long generation;
+    // Only the single worker updates this stamp, under the plugin lock.
+    private long workerGeneration;
+
+    synchronized void invalidateRequests() {
+        generation++;
+        if (inFlight != null) inFlight.cancel();
+        clearSupervisor();
+    }
+
+    private synchronized void requireCurrent() throws Failure {
+        if (destroyed || generation != workerGeneration) throw new Failure(0, "REQUEST_SUPERSEDED");
+    }
     private boolean destroyed;
 
     @Override
@@ -165,7 +178,10 @@ public final class PosPayDraft extends Plugin {
     public void reviewEnd(PluginCall call) {
         long document = takeDocument(call);
         if (!call.getData().has("draftId")) {
-            if (document != 0 && MobilePolicy.validInput(call)) submit(call, document, () -> endReview(null));
+            if (document != 0 && MobilePolicy.validInput(call)) {
+                invalidateRequests();
+                call.resolve(new JSObject().put("success", true));
+            }
             return;
         }
         String draftId = draftIdArgument(call);
@@ -177,8 +193,8 @@ public final class PosPayDraft extends Plugin {
         grants.clear();
     }
 
-    void invalidateContext() throws IOException, GeneralSecurityException {
-        clearSupervisor();
+    synchronized void invalidateContext() throws IOException, GeneralSecurityException {
+        invalidateRequests();
         store.clearBinding();
     }
 
@@ -186,7 +202,7 @@ public final class PosPayDraft extends Plugin {
 
     /** Active private state clears on explicit sign-out and on sign-in; sealed carts and disposal records stay. */
     synchronized void purgeActiveDrafts() {
-        clearSupervisor();
+        invalidateRequests();
         try {
             store.clearBinding();
             store.purgeActive();
@@ -205,13 +221,17 @@ public final class PosPayDraft extends Plugin {
         try {
             JSONObject data = draftExchange(Action.DRAFT_BIND, token, "/bind", body);
             JSObject validated = DraftProtocol.validatedResponse(Action.DRAFT_BIND, data);
-            store.saveInstallation(validated.getString("installationId"), new JSONObject()
+            JSONObject binding = new JSONObject()
                 .put("installationId", validated.getString("installationId"))
                 .put("binding", validated.getString("binding"))
                 .put("tenantId", validated.getString("tenantId"))
                 .put("branchId", validated.getString("branchId"))
                 .put("userId", validated.getString("userId"))
-                .put("issuedAt", System.currentTimeMillis()));
+                .put("issuedAt", System.currentTimeMillis());
+            synchronized (this) {
+                requireCurrent();
+                store.saveInstallation(validated.getString("installationId"), binding);
+            }
             return Outcome.result(new JSObject().put("bound", true));
         } catch (Failure failed) {
             if (failed.status == 403) store.markScopeState(DraftStore.STATE_SEALED);
@@ -299,14 +319,17 @@ public final class PosPayDraft extends Plugin {
     private Outcome supervisorLogin(String email, String password) throws IOException, JSONException, GeneralSecurityException {
         clearSupervisor();
         Call request = MobileTransport.request(Action.LOGIN, null, email, password);
-        JSONObject data = MobileTransport.exchange(Action.LOGIN, request);
+        JSONObject data = exchange(Action.LOGIN, request);
         Object issued = data.opt("token");
         Object expiry = data.opt("expiresAt");
         if (data.length() != 2 || !(issued instanceof String) || !(expiry instanceof String)
             || !MobilePolicy.validToken((String) issued) || ((String) expiry).length() > 32) throw INVALID;
         Credential credential = new Credential((String) issued, Instant.parse((String) expiry).toEpochMilli());
         if (credential.expired()) throw INVALID;
-        supervisor = credential;
+        synchronized (this) {
+            requireCurrent();
+            supervisor = credential;
+        }
         return Outcome.result(new JSObject().put("authenticated", true));
     }
 
@@ -380,8 +403,7 @@ public final class PosPayDraft extends Plugin {
     }
 
     private Outcome endReview(String draftId) {
-        if (draftId == null) clearSupervisor();
-        else grants.remove(draftId);
+        grants.remove(draftId);
         return Outcome.result(new JSObject().put("success", true));
     }
 
@@ -428,7 +450,10 @@ public final class PosPayDraft extends Plugin {
         long expiresAt = DraftProtocol.expiresAt(data);
         if (expiresAt <= System.currentTimeMillis()) throw INVALID;
         ReviewGrant grant = new ReviewGrant(data.getString("grant"), expiresAt);
-        grants.put(draftId, grant);
+        synchronized (this) {
+            requireCurrent();
+            grants.put(draftId, grant);
+        }
         return grant;
     }
 
@@ -437,10 +462,10 @@ public final class PosPayDraft extends Plugin {
             throws IOException, JSONException {
         if (scope == null || !DraftProtocol.scopeAuthorized(scopes, scope)) throw new Failure(403, "FORBIDDEN");
         JSObject context = AccountProtocol.response(Action.CONTEXT,
-            MobileTransport.exchange(Action.CONTEXT, MobileTransport.accountRequest(Action.CONTEXT, credential.token, null)));
+            exchange(Action.CONTEXT, MobileTransport.accountRequest(Action.CONTEXT, credential.token, null)));
         if (scope.optString("tenantId").equals(context.optString("tenantId"))
             && scope.optString("branchId").equals(context.optString("branchId"))) return;
-        MobileTransport.exchange(Action.SELECT_CONTEXT, MobileTransport.accountRequest(Action.SELECT_CONTEXT,
+        exchange(Action.SELECT_CONTEXT, MobileTransport.accountRequest(Action.SELECT_CONTEXT,
             credential.token, new JSONObject()
                 .put("tenantId", scope.optString("tenantId"))
                 .put("branchId", scope.optString("branchId"))));
@@ -486,7 +511,7 @@ public final class PosPayDraft extends Plugin {
     private JSONArray supervisorScopes(String token) throws IOException, JSONException, GeneralSecurityException {
         try {
             Call request = MobileTransport.accountRequest(Action.CONTEXT, token, null);
-            JSONObject data = MobileTransport.exchange(Action.CONTEXT, request);
+            JSONObject data = exchange(Action.CONTEXT, request);
             return DraftProtocol.authorizedScopes(AccountProtocol.response(Action.CONTEXT, data));
         } catch (Failure failed) {
             if (failed.status == 401) clearSupervisor();
@@ -508,11 +533,16 @@ public final class PosPayDraft extends Plugin {
                 String draftId = MobilePolicy.uuid(disposal.optString("draftId", ""));
                 String binding = disposal.optString("binding", "");
                 if (draftId == null || binding.isEmpty()) continue;
-                JSONObject data = MobileTransport.exchange(Action.DRAFT_REVIEW, MobileTransport.draftRequest(
-                    Action.DRAFT_REVIEW, token, "/" + draftId + "/review-access",
-                    DraftProtocol.reviewBody(installation, binding, disposal.optInt("revision", 0),
-                        disposal.optString("digest", ""), DraftProtocol.ACTION_EXPIRE, null)));
-                if (DraftProtocol.successResponse(data)) store.disposeReported(draftId);
+                try {
+                    JSONObject data = exchange(Action.DRAFT_REVIEW, MobileTransport.draftRequest(
+                        Action.DRAFT_REVIEW, token, "/" + draftId + "/review-access",
+                        DraftProtocol.reviewBody(installation, binding, disposal.optInt("revision", 0),
+                            disposal.optString("digest", ""), DraftProtocol.ACTION_EXPIRE, null)));
+                    if (DraftProtocol.successResponse(data)) store.disposeReported(draftId);
+                } catch (Failure refusal) {
+                    // A different issuer's record must not block this issuer's reports.
+                    if (refusal.status != 400 && refusal.status != 403 && refusal.status != 404) throw refusal;
+                }
             }
         } catch (IOException | JSONException | GeneralSecurityException | RuntimeException unreported) {
             // The disposal stays pending and is reported on a later authorized connection.
@@ -521,12 +551,18 @@ public final class PosPayDraft extends Plugin {
 
     private JSONObject draftExchange(Action action, String token, String path, JSONObject body)
             throws IOException, JSONException {
-        Call request = MobileTransport.draftRequest(action, token, path, body);
+        return exchange(action, MobileTransport.draftRequest(action, token, path, body));
+    }
+
+    private JSONObject exchange(Action action, Call request) throws IOException, JSONException {
         synchronized (this) {
+            requireCurrent();
             inFlight = request;
         }
         try {
-            return MobileTransport.exchange(action, request);
+            JSONObject response = MobileTransport.exchange(action, request);
+            requireCurrent();
+            return response;
         } finally {
             synchronized (this) {
                 inFlight = null;
@@ -558,12 +594,17 @@ public final class PosPayDraft extends Plugin {
         }
     }
 
-    private void submit(PluginCall call, long document, Task task) {
+    private synchronized void submit(PluginCall call, long document, Task task) {
+        long epoch = generation;
         try {
             if (worker.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
             worker.execute(() -> {
                 Outcome outcome;
                 try {
+                    synchronized (this) {
+                        workerGeneration = epoch;
+                        requireCurrent();
+                    }
                     outcome = task.run();
                 } catch (Failure failed) {
                     outcome = Outcome.refusal(failed);
@@ -572,18 +613,18 @@ public final class PosPayDraft extends Plugin {
                 } catch (JSONException | GeneralSecurityException | RuntimeException malformed) {
                     outcome = Outcome.refusal(INVALID);
                 }
-                complete(call, document, outcome);
+                complete(call, document, epoch, outcome);
             });
         } catch (RejectedExecutionException full) {
-            complete(call, document, Outcome.refusal(UNAVAILABLE));
+            complete(call, document, epoch, Outcome.refusal(UNAVAILABLE));
         }
     }
 
-    private void complete(PluginCall call, long document, Outcome outcome) {
+    private void complete(PluginCall call, long document, long epoch, Outcome outcome) {
         getBridge().executeOnMainThread(() -> {
             synchronized (this) {
                 if (destroyed || !((MainActivity) getActivity()).isCurrentDocument(document)) return;
-                if (!((MainActivity) getActivity()).isForeground()) {
+                if (epoch != generation || !((MainActivity) getActivity()).isForeground()) {
                     call.reject("Request superseded", "REQUEST_SUPERSEDED");
                 } else if (outcome.refusal == null) {
                     call.resolve(outcome.result);
