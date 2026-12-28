@@ -47,7 +47,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('aborts the superseded read, ignores its late answer and stays silent', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
     let releaseStale!: () => void
     const staleGate = new Promise<void>((resolve) => { releaseStale = resolve })
     const staleResponse = staleGate.then(() => pageOf([{ id: 'STALE' }]) as Response)
@@ -85,7 +85,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('keeps loading while the aborted older read rejects and the newer one is pending', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
     let releaseFresh!: () => void
     const freshGate = new Promise<void>((resolve) => { releaseFresh = resolve })
 
@@ -128,7 +128,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('aborts the in-flight read on unmount and stays silent without an error state', async () => {
-    let captured: AbortSignal | undefined
+    let captured: AbortSignal | null | undefined
     fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
       captured = init?.signal
       return new Promise<Response>((_resolve, reject) => {
@@ -154,7 +154,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('never writes the late answer of a read whose query was switched off', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
     let releaseJson!: () => void
     const jsonGate = new Promise<void>((resolve) => { releaseJson = resolve })
 
@@ -197,7 +197,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('keeps a superseded refresh waiting until the replacement chain finishes', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
     let releaseB!: () => void
     const gateB = new Promise<void>((resolve) => { releaseB = resolve })
 
@@ -258,7 +258,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('resolves a pending refresh promptly when the query is switched off', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
 
     fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
       signals.push(init?.signal)
@@ -300,7 +300,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('resolves a pending refresh promptly when the screen unmounts', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
 
     fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
       signals.push(init?.signal)
@@ -338,7 +338,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('coalesces realtime bursts during a refresh without aborting it', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
     let releaseRefresh!: () => void
     let releaseRealtime!: () => void
     const gateRefresh = new Promise<void>((resolve) => { releaseRefresh = resolve })
@@ -399,7 +399,7 @@ describe('usePaginatedData abort hygiene', () => {
   })
 
   it('resolves a pending refresh promptly on switch-off even when json() ignores the abort', async () => {
-    const signals: Array<AbortSignal | undefined> = []
+    const signals: Array<AbortSignal | null | undefined> = []
     let releaseJson!: () => void
     const gateJson = new Promise<void>((resolve) => { releaseJson = resolve })
 

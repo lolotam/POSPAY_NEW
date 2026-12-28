@@ -74,7 +74,7 @@ describe('TrialBanner console and abort hygiene', () => {
   })
 
   it('aborts the in-flight request on unmount and stays silent', async () => {
-    let captured: AbortSignal | undefined
+    let captured: AbortSignal | null | undefined
     global.fetch = jest.fn((_input: RequestInfo | URL, init?: RequestInit) => {
       captured = init?.signal
       return new Promise<Response>((_resolve, reject) => {
