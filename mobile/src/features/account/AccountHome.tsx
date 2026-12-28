@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/messages/en'
 import { useSession } from '../../session'
 import { BootScreen } from '../shell/BootScreen'
-import { BuildingIcon, LogOutIcon, ShieldCheckIcon } from '../shell/icons'
+import { BuildingIcon, LockIcon, LogOutIcon, ShieldCheckIcon } from '../shell/icons'
 import { Notice } from '../shell/Notice'
 import { Panel } from '../shell/Panel'
 import { ChoiceField } from './AccountFields'
@@ -14,6 +14,7 @@ import { CreateCompanyCard } from './CreateCompanyCard'
 import { TeamInvitations } from './TeamInvitations'
 import { accountError } from './useAccountTask'
 import { PosRegister } from '../pos/PosRegister'
+import { DraftReview } from '../pos/DraftReview'
 
 export function AccountHome({ preferencePending }: { preferencePending: boolean }) {
   const { t, setLocale } = useI18n()
@@ -21,6 +22,7 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
   const [request, setRequest] = useState<{ selection?: Selection }>({})
   const [context, setContext] = useState<BridgeResult<AccountContext> | null>(null)
   const [showTeam, setShowTeam] = useState(false)
+  const [showReview, setShowReview] = useState(false)
   const [success, setSuccess] = useState<MessageKey | null>(null)
 
   function load(selection?: Selection) {
@@ -67,6 +69,7 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
   const { companies, tenantId, branchId, landing, canManageUsers } = context.value
   const company = companies.find((item) => item.id === tenantId)
   const branch = company?.branches.find((item) => item.id === branchId)
+  if (showReview) return <DraftReview onBack={() => setShowReview(false)} />
   if (showTeam && canManageUsers && company && branch) {
     return <TeamInvitations company={company} branch={branch} onBack={() => { setShowTeam(false); load() }} />
   }
@@ -115,6 +118,11 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
             </Button>
           </Panel>
         )}
+        <Panel title={t('review.title')} description={t('review.entryNote')} icon={<LockIcon className="size-6" />} tone="orange">
+          <Button className="action action-primary self-start" onClick={() => setShowReview(true)} disabled={preferencePending}>
+            {t('review.open')}
+          </Button>
+        </Panel>
         {companies.length === 0 && <CreateCompanyCard onCreated={(message) => { setSuccess(message); load() }} />}
       </div>
     </div>

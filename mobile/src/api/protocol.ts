@@ -86,6 +86,48 @@ export interface PosPaySalePlugin {
   close(input: Versioned & { shiftId: string; countedCash: string }): Promise<unknown>
 }
 
+// Draft contract (specs/037-pospay-mobile/contracts/mobile.md, "Sealed cart
+// handoff"; 037c-contract.txt). Native alone holds the installation ID, the
+// binding secret, revisions and content digests; the page passes business
+// fields only. Sealed handles never appear in results and their contents only
+// surface through the supervisor review calls below.
+export interface DraftLineInput {
+  itemId: string
+  quantity: number
+  price: Money
+}
+
+export type DraftHandleState = 'editable' | 'locked'
+export type QuoteStatus = 'ready' | 'changed' | 'insufficient'
+
+export interface DraftSaveInput {
+  draftId?: string
+  shiftId: string
+  customerId?: string
+  lines: DraftLineInput[]
+}
+
+export interface DraftIdInput {
+  draftId: string
+}
+
+export interface PosPayDraftPlugin {
+  bind(input: Versioned): Promise<unknown>
+  list(input: Versioned): Promise<unknown>
+  save(input: Versioned & DraftSaveInput): Promise<unknown>
+  reveal(input: Versioned & DraftIdInput): Promise<unknown>
+  quote(input: Versioned & DraftIdInput): Promise<unknown>
+  discard(input: Versioned & DraftIdInput): Promise<unknown>
+  lock(input: Versioned & DraftIdInput): Promise<unknown>
+  seal(input: Versioned & DraftIdInput): Promise<unknown>
+  supervisorLogin(input: Versioned & SignInInput): Promise<unknown>
+  supervisorList(input: Versioned): Promise<unknown>
+  reviewOpen(input: Versioned & DraftIdInput): Promise<unknown>
+  reviewCheck(input: Versioned & DraftIdInput): Promise<unknown>
+  reviewDiscard(input: Versioned & DraftIdInput): Promise<unknown>
+  reviewEnd(input: Versioned & Partial<DraftIdInput>): Promise<unknown>
+}
+
 export const INPUT_LIMITS = {
   email: 254,
   password: 128,

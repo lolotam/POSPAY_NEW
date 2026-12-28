@@ -85,6 +85,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(PosPayDevice.class);
             registerPlugin(PosPayAccount.class);
             registerPlugin(PosPaySale.class);
+            registerPlugin(PosPayDraft.class);
             accountEnabled = true;
         }
         super.load();
@@ -129,6 +130,7 @@ public class MainActivity extends BridgeActivity {
 
             @Override
             public void onPageStarted(WebView webView, String url, Bitmap favicon) {
+                invalidateDraftRequests();
                 if (!localPage(Uri.parse(url))) {
                     document = 0;
                     PosPayApi session = accountSession();
@@ -169,6 +171,11 @@ public class MainActivity extends BridgeActivity {
 
     boolean isForeground() { return foreground; }
 
+    private void invalidateDraftRequests() {
+        PluginHandle handle = bridge == null ? null : bridge.getPlugin("PosPayDraft");
+        if (handle != null) ((PosPayDraft) handle.getInstance()).invalidateRequests();
+    }
+
     private PosPayApi accountSession() {
         if (bridge == null || !accountEnabled) return null;
         PluginHandle handle = bridge.getPlugin("PosPayApi");
@@ -198,6 +205,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         foreground = false;
+        invalidateDraftRequests();
         PosPayApi session = accountSession();
         if (session != null) {
             session.invalidateAccountRequests();
@@ -212,6 +220,14 @@ public class MainActivity extends BridgeActivity {
         if ("PosPayDevice".equals(plugin)) return "cameraPermission".equals(method);
         if ("PosPaySale".equals(plugin)) {
             return "state".equals(method) || "open".equals(method) || "sale".equals(method) || "close".equals(method);
+        }
+        if ("PosPayDraft".equals(plugin) && method instanceof String) {
+            switch ((String) method) {
+                case "bind": case "list": case "save": case "reveal": case "quote":
+                case "discard": case "lock": case "seal": case "supervisorLogin": case "supervisorList":
+                case "reviewOpen": case "reviewCheck": case "reviewDiscard": case "reviewEnd": return true;
+                default: return false;
+            }
         }
         if ("PosPayAccount".equals(plugin)) {
             return "context".equals(method) || "selectContext".equals(method) || "account".equals(method) || "pendingLink".equals(method);

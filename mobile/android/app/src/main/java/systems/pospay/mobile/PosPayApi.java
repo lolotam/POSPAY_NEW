@@ -3,6 +3,7 @@ package systems.pospay.mobile;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginHandle;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
@@ -112,6 +113,7 @@ public final class PosPayApi extends Plugin {
             }
         }
         boolean localCleared = clearLocal();
+        purgeDrafts();
         if (existing == null) {
             revocationUnconfirmed = remoteRequired;
             finishLogout(call, document, epoch, localCleared, remoteRequired, false);
@@ -173,6 +175,12 @@ public final class PosPayApi extends Plugin {
         }
     }
 
+    /** Active draft carts are private state of the signed-in session: clear them at sign-out and sign-in (037-C). */
+    private void purgeDrafts() {
+        PluginHandle handle = getBridge() == null ? null : getBridge().getPlugin("PosPayDraft");
+        if (handle != null) ((PosPayDraft) handle.getInstance()).purgeActiveDrafts();
+    }
+
     private synchronized void prepare(PluginCall call, long document, Action action, String first, String second) {
         if (!currentDocument(document)) return;
         if (!configured()) {
@@ -186,6 +194,7 @@ public final class PosPayApi extends Plugin {
         try {
             if (login) {
                 if (!clearLocal()) throw UNAVAILABLE;
+                purgeDrafts();
             } else {
                 if (storageBlocked) throw UNAVAILABLE;
                 existing = vault.read();
@@ -299,6 +308,10 @@ public final class PosPayApi extends Plugin {
         long accountEpoch = accountGeneration;
         try {
             if (!configured()) throw UNAVAILABLE;
+            if (action == Action.SELECT_CONTEXT) {
+                PluginHandle handle = getBridge().getPlugin("PosPayDraft");
+                if (handle != null) ((PosPayDraft) handle.getInstance()).invalidateContext();
+            }
             if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
             Credential credential = null;
             if (action.protectedAccount) {

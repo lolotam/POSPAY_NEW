@@ -7,6 +7,7 @@ export const MOBILE_POS_PATH = '/api/mobile/pos'
 export const MOBILE_POS_OPEN_PATH = '/api/mobile/pos/open'
 export const MOBILE_POS_SALE_PATH = '/api/mobile/pos/sale'
 export const MOBILE_POS_CLOSE_PATH = '/api/mobile/pos/close'
+export const MOBILE_DRAFTS_BIND_PATH = '/api/mobile/drafts/bind'
 
 export const MOBILE_VERSION_HEADER = 'X-PosPay-Mobile-Version'
 export const MOBILE_CONTRACT_VERSION = '1'
