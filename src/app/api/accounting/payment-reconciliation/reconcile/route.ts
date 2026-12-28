@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries, tenants, restaurantBillParts } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { addMoney, compareMoney, subMoney, toDbAmount } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
 import { applyPurchasePayment, purchaseBalanceDue, purchaseOverpayment } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
@@ -114,6 +115,67 @@ export async function POST(request: NextRequest) {
         for (const row of lockedRows) lockedPurchases.set(row.id.toLowerCase(), row)
       }
 
+      // Pre-existing allocations of the locked sources, grouped by source and
+      // target. They are read before this batch inserts any reference so the
+      // exhausted-source replay skip can match only the same prior allocation.
+      const priorPaymentEntryIds = [...new Set(sources)]
+      const priorSourceJeItemIds = [...new Set(allocations.flatMap(row =>
+        row.sourceJeItemId ? [row.sourceJeItemId] : []))]
+      const priorPeTargetRemaining = new Map<string, string>()
+      const priorJeTargetRemaining = new Map<string, string>()
+      if (priorPaymentEntryIds.length) {
+        const priorPeRows = await tx
+          .select({
+            paymentEntryId: paymentEntryReferences.paymentEntryId,
+            referenceType: paymentEntryReferences.referenceType,
+            referenceId: paymentEntryReferences.referenceId,
+            allocated: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+          })
+          .from(paymentEntryReferences)
+          .where(and(
+            eq(paymentEntryReferences.tenantId, tenantId),
+            inArray(paymentEntryReferences.paymentEntryId, priorPaymentEntryIds),
+          ))
+          .groupBy(
+            paymentEntryReferences.paymentEntryId,
+            paymentEntryReferences.referenceType,
+            paymentEntryReferences.referenceId,
+          )
+        for (const row of priorPeRows) {
+          if (!row.paymentEntryId) continue
+          priorPeTargetRemaining.set(
+            `${row.paymentEntryId.toLowerCase()}:${row.referenceType}:${row.referenceId.toLowerCase()}`,
+            row.allocated,
+          )
+        }
+      }
+      if (priorSourceJeItemIds.length) {
+        const priorJeRows = await tx
+          .select({
+            sourceJeItemId: paymentEntryReferences.sourceJeItemId,
+            referenceType: paymentEntryReferences.referenceType,
+            referenceId: paymentEntryReferences.referenceId,
+            allocated: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+          })
+          .from(paymentEntryReferences)
+          .where(and(
+            eq(paymentEntryReferences.tenantId, tenantId),
+            inArray(paymentEntryReferences.sourceJeItemId, priorSourceJeItemIds),
+          ))
+          .groupBy(
+            paymentEntryReferences.sourceJeItemId,
+            paymentEntryReferences.referenceType,
+            paymentEntryReferences.referenceId,
+          )
+        for (const row of priorJeRows) {
+          if (!row.sourceJeItemId) continue
+          priorJeTargetRemaining.set(
+            `${row.sourceJeItemId.toLowerCase()}:${row.referenceType}:${row.referenceId.toLowerCase()}`,
+            row.allocated,
+          )
+        }
+      }
+
       type LockedSaleForBatch = {
         id: string
         branchId: string | null
@@ -221,6 +283,32 @@ export async function POST(request: NextRequest) {
         )
       }
 
+      function refuseJournalTargetOverconsumption(allocatedText: string, outstanding: string): never {
+        throw NextResponse.json(
+          {
+            error: `Allocated amount (${allocatedText}) exceeds what is still due on the journal entry (${moneyText(outstanding, currency)})`,
+            code: 'AMOUNT_OVER_OUTSTANDING',
+            outstanding: moneyText(outstanding, currency),
+          },
+          { status: 400 },
+        )
+      }
+
+      function consumePriorReplay(
+        remainingByTarget: Map<string, string>,
+        key: string,
+        allocatedText: string,
+        replayCurrency: string,
+      ): boolean {
+        const available = remainingByTarget.get(key)
+        if (available === undefined || compareMoney(available, allocatedText, replayCurrency) < 0) {
+          return false
+        }
+        remainingByTarget.set(key, subMoney(available, allocatedText, replayCurrency))
+        return true
+      }
+
+      const batchTouchesSale = allocations.some((allocation) => allocation.referenceType === 'sale')
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
@@ -299,8 +387,14 @@ export async function POST(request: NextRequest) {
           }
           const sourceInsufficient = compareMoney(pe.unallocatedAmount, allocatedText, currency) < 0
           // The exact replay of a receipt already drained by an earlier batch
-          // keeps its silent success (200, reconciled 0, no effects).
-          if (sourceInsufficient && compareMoney(openingRemaining, '0', currency) <= 0) continue
+          // keeps its silent success (200, reconciled 0, no effects) only when
+          // it repeats the same prior source-to-target allocation.
+          const replayKey = `${sourceKey}:${referenceType}:${referenceId.toLowerCase()}`
+          if (
+            sourceInsufficient &&
+            compareMoney(openingRemaining, '0', currency) <= 0 &&
+            consumePriorReplay(priorPeTargetRemaining, replayKey, allocatedText, currency)
+          ) continue
 
           partyType = pe.partyType as 'customer' | 'supplier'
           partyId = pe.partyId
@@ -316,8 +410,8 @@ export async function POST(request: NextRequest) {
             preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
           }
           if (sourceInsufficient) {
-            if (referenceType === 'sale') {
-              refuseSaleSourceOverconsumption(allocatedText, pe.unallocatedAmount)
+            if (referenceType === 'sale' || batchTouchesSale) {
+              refuseSaleSourceOverconsumption(allocatedText, moneyText(pe.unallocatedAmount, currency))
             }
             continue
           }
@@ -356,7 +450,10 @@ export async function POST(request: NextRequest) {
             outstandingAmount = subMoney(jeAmount, alreadyAllocated, currency)
           }
 
-          if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) continue
+          if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) {
+            if (batchTouchesSale) refuseJournalTargetOverconsumption(allocatedText, outstandingAmount)
+            continue
+          }
 
           // Create payment entry reference
           await tx.insert(paymentEntryReferences).values({
@@ -425,15 +522,20 @@ export async function POST(request: NextRequest) {
             openingJournalItemRemaining.set(sourceKey, openingRemaining)
           }
           const sourceInsufficient = compareMoney(remaining, allocatedText, currency) < 0
-          if (sourceInsufficient && compareMoney(openingRemaining, '0', currency) <= 0) continue
+          const replayKey = `${sourceKey}:${referenceType}:${referenceId.toLowerCase()}`
+          if (
+            sourceInsufficient &&
+            compareMoney(openingRemaining, '0', currency) <= 0 &&
+            consumePriorReplay(priorJeTargetRemaining, replayKey, allocatedText, currency)
+          ) continue
 
           let preparedSale: Awaited<ReturnType<typeof prepareSaleAllocation>> | null = null
           if (referenceType === 'sale') {
             preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
           }
           if (sourceInsufficient) {
-            if (referenceType === 'sale') {
-              refuseSaleSourceOverconsumption(allocatedText, remaining)
+            if (referenceType === 'sale' || batchTouchesSale) {
+              refuseSaleSourceOverconsumption(allocatedText, moneyText(remaining, currency))
             }
             continue
           }
@@ -468,7 +570,10 @@ export async function POST(request: NextRequest) {
             outstandingAmount = subMoney(jeAmount, invAllocated?.total || '0', currency)
           }
 
-          if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) continue
+          if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) {
+            if (batchTouchesSale) refuseJournalTargetOverconsumption(allocatedText, outstandingAmount)
+            continue
+          }
 
           // Create payment entry reference with sourceJeItemId
           await tx.insert(paymentEntryReferences).values({
