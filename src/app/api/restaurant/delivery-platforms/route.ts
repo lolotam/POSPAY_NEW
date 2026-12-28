@@ -58,7 +58,7 @@ function failure(error: unknown): NextResponse {
 }
 
 /** The catalogue of the tenant: its eligible branches and every platform with its branch rows. */
-export async function GET(_request?: NextRequest) {
+export async function GET() {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
