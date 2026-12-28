@@ -1,5 +1,5 @@
 import { Button } from '@ui-sdk/react/button'
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { accountBridge, type StaffMember } from '../../api/account'
 import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/messages/en'
@@ -11,9 +11,11 @@ import { useAccountTask } from './useAccountTask'
 // 7–15 digit total, so the form cannot submit what the bridge would refuse.
 const PHONE_PATTERN = /^[+0-9(). -]+$/
 
-export function StaffContacts({ tenantId, staff, onUpdated }: {
+export function StaffContacts({ tenantId, staff, disabled = false, onBusy, onUpdated }: {
   tenantId: string
   staff: StaffMember[]
+  disabled?: boolean
+  onBusy?: (busy: boolean) => void
   onUpdated: (userId: string, phone: string | null) => void
 }) {
   const { t } = useI18n()
@@ -21,6 +23,10 @@ export function StaffContacts({ tenantId, staff, onUpdated }: {
   const [notice, setNotice] = useState<MessageKey | null>(null)
   const { run, pending, error, setError } = useAccountTask()
   const phoneInput = useRef<HTMLInputElement>(null)
+  const working = pending || disabled
+
+  // The parent keeps its invite actions idle while a contact save is in flight.
+  useEffect(() => { onBusy?.(pending) }, [onBusy, pending])
 
   // Focus the open editor even when its row sits far down the list.
   useLayoutEffect(() => {
@@ -35,7 +41,7 @@ export function StaffContacts({ tenantId, staff, onUpdated }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!editing || pending) return
+    if (!editing || working) return
     const phone = readText(new FormData(event.currentTarget), 'phone')
     const digits = phone.replaceAll(/\D/g, '').length
     if (phone !== '' && (!PHONE_PATTERN.test(phone) || digits < 7 || digits > 15)) {
@@ -66,16 +72,16 @@ export function StaffContacts({ tenantId, staff, onUpdated }: {
                 {editor ? (
                   <form className="staff-editor" autoComplete="off" onSubmit={submit}>
                     <TextField ref={phoneInput} name="phone" label={t('workspace.staffPhone')} hint={t('workspace.contactHint')}
-                      maxLength={20} dir="ltr" inputMode="tel" defaultValue={editor.phone ?? ''} disabled={pending} />
+                      maxLength={20} dir="ltr" inputMode="tel" defaultValue={editor.phone ?? ''} disabled={working} />
                     <div className="account-secondary-actions">
-                      <SubmitAction pending={pending}>{t('workspace.saveContact')}</SubmitAction>
-                      <Button type="button" className="action action-secondary" disabled={pending} onClick={() => setEditing(null)}>
+                      <SubmitAction pending={pending} disabled={disabled}>{t('workspace.saveContact')}</SubmitAction>
+                      <Button type="button" className="action action-secondary" disabled={working} onClick={() => setEditing(null)}>
                         {t('common.cancel')}
                       </Button>
                     </div>
                   </form>
                 ) : (
-                  <Button className="action action-secondary" disabled={pending} onClick={() => open(member)}>
+                  <Button className="action action-secondary" disabled={working} onClick={() => open(member)}>
                     {t('workspace.editContact')}
                   </Button>
                 )}

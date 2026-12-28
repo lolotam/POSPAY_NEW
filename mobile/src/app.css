@@ -490,7 +490,7 @@
     background: var(--pm-surface-2);
   }
   .staff-name { font-weight: 650; min-inline-size: 0; }
-  .staff-phone { color: var(--color-pm-ink-muted); font-size: .875rem; }
+  .staff-phone { color: var(--pm-fg-muted); font-size: .875rem; }
   .staff-row > .action { margin-inline-start: auto; }
   .staff-row.is-editing { border-color: var(--pm-primary); background: var(--pm-teal-soft); }
   .staff-editor {

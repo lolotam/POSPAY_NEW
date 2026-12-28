@@ -22,10 +22,12 @@ export function TeamInvitations({ company, branch, onBack }: {
   const [roleId, setRoleId] = useState<string | null>(null)
   const [inviteUrl, setInviteUrl] = useState<string | null>(null)
   const [copyState, setCopyState] = useState<'copied' | 'manual' | null>(null)
+  const [contactsBusy, setContactsBusy] = useState(false)
   const copyField = useRef<HTMLInputElement>(null)
   const { run, pending, error } = useAccountTask()
   const role = team?.ok ? team.value.roles.find((entry) => roleKey(entry) === roleId) : undefined
-  useNativeBack(true, () => { if (!pending) onBack() })
+  // Backing out must not unmount a contact save before its result arrives.
+  useNativeBack(true, () => { if (!pending && !contactsBusy) onBack() })
 
   function updateStaff(userId: string, phone: string | null) {
     setTeam((current) => current?.ok
@@ -47,7 +49,7 @@ export function TeamInvitations({ company, branch, onBack }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!role || pending) return
+    if (!role || pending || contactsBusy) return
     const email = readText(new FormData(event.currentTarget), 'email')
     setInviteUrl(null)
     setCopyState(null)
@@ -95,9 +97,9 @@ export function TeamInvitations({ company, branch, onBack }: {
             ) : (
               <form className="grid min-w-0 gap-4" autoComplete="off" onSubmit={submit}>
                 {error && <Notice tone="error" message={t(error)} />}
-                <EmailField disabled={pending} label={t('workspace.inviteEmail')} />
+                <EmailField disabled={pending || contactsBusy} label={t('workspace.inviteEmail')} />
                 <ChoiceField label={t('workspace.inviteRole')} placeholder={t('workspace.chooseRole')} value={roleId}
-                  onChange={setRoleId} disabled={pending} items={team.value.roles.map((entry) => ({
+                  onChange={setRoleId} disabled={pending || contactsBusy} items={team.value.roles.map((entry) => ({
                     value: roleKey(entry),
                     label: entry.customRoleId ? `${t(`role.${entry.role}`)} · ${t('workspace.customRole')} (${entry.customRoleId.slice(0, 8)})` : t(`role.${entry.role}`),
                   }))} />
@@ -107,11 +109,12 @@ export function TeamInvitations({ company, branch, onBack }: {
                     <ul>{role.permissions.map((permission) => <li key={permission}><bdi dir="ltr">{permission}</bdi></li>)}</ul>
                   </div>
                 )}
-                <SubmitAction pending={pending} disabled={!role} confirm={t('workspace.invite')}>{t('workspace.invite')}</SubmitAction>
+                <SubmitAction pending={pending} disabled={contactsBusy || !role} confirm={t('workspace.invite')}>{t('workspace.invite')}</SubmitAction>
               </form>
             )}
-      {team?.ok && !inviteUrl && <StaffContacts tenantId={company.id} staff={team.value.staff} onUpdated={updateStaff} />}
-      <Button className="action action-secondary justify-self-start" disabled={pending} onClick={onBack}>{t('account.back')}</Button>
+      {team?.ok && <StaffContacts tenantId={company.id} staff={team.value.staff} disabled={pending}
+        onBusy={setContactsBusy} onUpdated={updateStaff} />}
+      <Button className="action action-secondary justify-self-start" disabled={pending || contactsBusy} onClick={onBack}>{t('account.back')}</Button>
     </section>
   )
 }
