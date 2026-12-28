@@ -413,3 +413,189 @@ describe('forwarded x-pathname request header', () => {
     expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
   })
 })
+
+/**
+ * SAL-P13-VIEW: the consent banner of a tenant site links /privacy, but the
+ * privacy page only exists on the public landing host. The old router served
+ * the link by rewriting /privacy into the workspace (/c/acme/privacy, which
+ * is a 404) after looking the tenant up. The regression pins the target
+ * behavior: the EXACT landing privacy paths only (a trailing slash or any
+ * other suffix is a different path) redirect safely to the configured landing
+ * host with an explicit empty fragment — no query, no tenant data lookup, no
+ * rewrite — while every other tenant path and the payment pages keep their
+ * current routing.
+ */
+describe('tenant privacy links (SAL-P13-VIEW)', () => {
+  it.each(['/privacy', '/en/privacy'])('redirects the consent link %s on a valid tenant to the landing host without a tenant lookup or query', async path => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ id: 't1', slug: 'acme' })
+    jest.mocked(edgeDb.getTenantBySlug).mockClear()
+
+    const response = await middleware(
+      new NextRequest(`https://acme.pospay.test${path}?utm_source=consent&token=JWT`))
+
+    // The privacy link is answered with a redirect, never an error or a pass-through.
+    const status = response.status
+    expect(status).toBeGreaterThanOrEqual(300)
+    expect(status).toBeLessThan(400)
+    // The redirect target is the configured landing host at the same path,
+    // with an explicit empty fragment that blocks browser fragment carryover.
+    // (The raw header string is the pin: URL parsing collapses `#` away.)
+    const location = response.headers.get('location')
+    expect(location).toBe(`https://www.pospay.test${path}#`)
+    // No query travels with the redirect.
+    expect(new URL(location as string).search).toBe('')
+    // The privacy link is not rewritten into the workspace.
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull()
+    // No workspace pathname is exposed for the privacy link: neither as a
+    // response header, nor as a forwarded request header, nor is the request
+    // header pipeline touched at all.
+    expect(response.headers.get('x-pathname')).toBeNull()
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBeNull()
+    expect(response.headers.get('x-middleware-override-headers')).toBeNull()
+    // The privacy redirect adds no CORS headers of its own: none are needed
+    // when the browser sent no Origin.
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
+    // No tenant data is looked up for the privacy link.
+    expect(jest.mocked(edgeDb.getTenantBySlug)).not.toHaveBeenCalled()
+  })
+
+  it('keeps the landing privacy pages working on www with no redirect', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockClear()
+
+    for (const path of ['/privacy', '/en/privacy']) {
+      const response = await middleware(new NextRequest(`https://www.pospay.test${path}`))
+      // www is served as landing content and is not redirected.
+      expect(response.headers.get('x-middleware-next')).toBe('1')
+      expect(response.headers.get('location')).toBeNull()
+    }
+    // www needs no tenant data.
+    expect(jest.mocked(edgeDb.getTenantBySlug)).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['/privacy/x', '/c/acme/privacy/x'],
+    ['/privacy-policy', '/c/acme/privacy-policy'],
+    ['/en/privacyz', '/c/acme/en/privacyz'],
+    ['/en/privacy/x', '/c/acme/en/privacy/x'],
+    ['/privacy//', '/c/acme/privacy//'],
+    ['/%70rivacy', '/c/acme/%70rivacy'],
+  ])('never redirects the non-privacy tenant path %s', async (path, rewritePath) => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ id: 't1', slug: 'acme' })
+
+    const response = await middleware(new NextRequest(`https://acme.pospay.test${path}`))
+
+    expect(response.headers.get('x-middleware-rewrite')).toBe(`https://acme.pospay.test${rewritePath}`)
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('keeps the payment page and the payment entries page untouched by the privacy redirect', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockClear()
+
+    const pay = await middleware(new NextRequest('https://acme.pospay.test/pay/abc?x=1'))
+    // The payment page passes through untouched.
+    expect(pay.headers.get('x-middleware-next')).toBe('1')
+    // The payment page is never redirected by the privacy rule.
+    expect(pay.headers.get('location')).toBeNull()
+    // The payment page needs no tenant data.
+    expect(jest.mocked(edgeDb.getTenantBySlug)).not.toHaveBeenCalled()
+
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ id: 't1', slug: 'acme' })
+    const entries = await middleware(
+      new NextRequest('https://acme.pospay.test/accounting/payment-entries/new'))
+    expect(entries.headers.get('x-middleware-rewrite')).toBe(
+      'https://acme.pospay.test/c/acme/accounting/payment-entries/new')
+    expect(entries.headers.get('location')).toBeNull()
+  })
+
+  it.each([
+    ['/privacy/', '/c/acme/privacy/'],
+    ['/en/privacy/', '/c/acme/en/privacy/'],
+  ])('never redirects the trailing-slash path %s: it keeps normal tenant handling', async (path, rewritePath) => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ id: 't1', slug: 'acme' })
+
+    const response = await middleware(
+      new NextRequest(`https://acme.pospay.test${path}?utm_source=consent&token=JWT`))
+
+    // Only the EXACT privacy path is redirected: a trailing slash names a
+    // different path and falls through to the normal tenant rewrite, which
+    // drops the request query (no parameter rule exists for this path).
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.headers.get('x-middleware-rewrite')).toBe(`https://acme.pospay.test${rewritePath}`)
+    expect(jest.mocked(edgeDb.getTenantBySlug)).toHaveBeenCalled()
+  })
+
+  it('redirects a HEAD request for the tenant privacy link to the landing host', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockClear()
+
+    const response = await middleware(
+      new NextRequest('https://acme.pospay.test/privacy', { method: 'HEAD' }))
+
+    // The explicit empty fragment and no-query rules hold for HEAD too.
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('https://www.pospay.test/privacy#')
+    expect(new URL(response.headers.get('location') as string).search).toBe('')
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull()
+    expect(response.headers.get('x-pathname')).toBeNull()
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBeNull()
+    expect(response.headers.get('x-middleware-override-headers')).toBeNull()
+    expect(jest.mocked(edgeDb.getTenantBySlug)).not.toHaveBeenCalled()
+  })
+
+  it('adds subdomain CORS headers to the privacy redirect for a same-site origin', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockClear()
+
+    const response = await middleware(new NextRequest('https://acme.pospay.test/privacy?token=JWT', {
+      headers: { origin: 'https://acme.pospay.test' },
+    }))
+
+    // The redirect itself is unchanged by the origin; only the CORS headers
+    // are added so RSC/prefetch requests can follow it cross-subdomain.
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('https://www.pospay.test/privacy#')
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://acme.pospay.test')
+    expect(response.headers.get('access-control-allow-credentials')).toBe('true')
+    expect(jest.mocked(edgeDb.getTenantBySlug)).not.toHaveBeenCalled()
+  })
+
+  it('does not redirect a POST request for the tenant privacy link and keeps normal tenant handling', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ id: 't1', slug: 'acme' })
+
+    const response = await middleware(
+      new NextRequest('https://acme.pospay.test/privacy?utm_source=consent', { method: 'POST' }))
+
+    // A non-GET/HEAD method is never redirected by the privacy rule: it falls
+    // through to the normal tenant handling, which rewrites into the workspace.
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.headers.get('x-middleware-rewrite')).toBe('https://acme.pospay.test/c/acme/privacy')
+    expect(jest.mocked(edgeDb.getTenantBySlug)).toHaveBeenCalled()
+  })
+
+  it('still answers the invalid-subdomain error for /privacy on a malformed tenant host', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockClear()
+
+    const response = await middleware(new NextRequest('https://bad_sub.pospay.test/privacy'))
+
+    // The invalid-subdomain error takes precedence over the privacy redirect.
+    expect(response.headers.get('location')).toBe('https://app.pospay.test/error?code=invalid-subdomain')
+    expect(response.headers.get('location')).not.toContain('www.pospay.test')
+    expect(jest.mocked(edgeDb.getTenantBySlug)).not.toHaveBeenCalled()
+  })
+})

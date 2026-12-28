@@ -128,6 +128,13 @@ function isGuestDisplayPath(pathname: string): boolean {
   return pathname === GUEST_DISPLAY_PATH
 }
 
+/** The landing path of a privacy page, matching the exact path only. */
+function privacyLandingPath(pathname: string): '/privacy' | '/en/privacy' | null {
+  if (pathname === '/privacy') return '/privacy'
+  if (pathname === '/en/privacy') return '/en/privacy'
+  return null
+}
+
 /**
  * The uncached pass-through response of the standalone guest display. The
  * internal route marker lets forwardPathname identify this response exactly;
@@ -398,6 +405,21 @@ async function routeRequest(request: NextRequest) {
     const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/ // lowercase, numbers, hyphens
     if (!slugRegex.test(subdomain)) {
       return NextResponse.redirect(`${protocol}://${APP_DOMAIN}/error?code=invalid-subdomain`)
+    }
+
+    // Privacy pages are landing pages, not tenant workspace routes. A GET/HEAD
+    // request for the exact page on a valid tenant host goes to the configured
+    // landing host with its locale; no request query or token travels, and an
+    // explicit empty fragment `#` prevents browser fragment carryover.
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const privacyPath = privacyLandingPath(pathname)
+      if (privacyPath) {
+        const privacyRedirect = NextResponse.redirect(`${protocol}://${LANDING_DOMAIN}${privacyPath}#`)
+        if (requestOrigin && isOurOrigin(requestOrigin)) {
+          addSubdomainCors(privacyRedirect, requestOrigin)
+        }
+        return privacyRedirect
+      }
     }
 
     // The standalone guest display is served on every valid tenant subdomain
