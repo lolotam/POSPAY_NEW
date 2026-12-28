@@ -17,6 +17,7 @@ import {
   Loader2,
   ExternalLink,
 } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { useRelativeTime } from './relative-time'
 import { isStaffReminderLink } from '@/lib/staff-documents/notification-copy'
 import { STAFF_DOCUMENT_NOTIFICATION_TYPE } from '@/lib/staff-documents/types'
@@ -52,6 +53,7 @@ const notificationColors: Record<string, { bg: string; icon: string }> = {
 export function NotificationDropdown() {
   const router = useRouter()
   const t = useTranslations('account')
+  const tCommon = useTranslations('common')
   const relativeTime = useRelativeTime()
   const [isOpen, setIsOpen] = useState(false)
   const [notifications, setNotifications] = useState<Notification[]>([])
@@ -59,7 +61,15 @@ export function NotificationDropdown() {
   const now = useListReferenceTime(notifications)
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [markAllPending, setMarkAllPending] = useState(false)
+  const requestIdRef = useRef(0)
+  const requestInFlightRef = useRef(false)
+  const pendingMarkIdsRef = useRef<Set<string>>(new Set())
+  const markingAllRef = useRef(false)
+  const navigatingRef = useRef(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
 
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
@@ -77,60 +87,77 @@ export function NotificationDropdown() {
   // Real-time unread count via WebSocket
   useRealtimeData(fetchUnreadCount, { entityType: 'account-notification' })
 
-  // Fetch notifications when dropdown opens
   const fetchNotifications = useCallback(async () => {
+    if (requestInFlightRef.current) return
+    requestInFlightRef.current = true
+    const requestId = ++requestIdRef.current
     setLoading(true)
+    setLoadFailed(false)
     try {
       const res = await fetch('/api/account/notifications?limit=10')
-      if (res.ok) {
-        const data = await res.json()
-        setNotifications(data.notifications || [])
-        setUnreadCount(data.unreadCount)
-      }
+      if (!res.ok) throw new Error('load-failed')
+      const data = await res.json()
+      if (requestId !== requestIdRef.current) return
+      setNotifications(data.notifications || [])
+      setUnreadCount(data.unreadCount)
     } catch {
-      // Silently fail
+      if (requestId === requestIdRef.current) setLoadFailed(true)
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) {
+        requestInFlightRef.current = false
+        setLoading(false)
+      }
     }
   }, [])
 
   useEffect(() => {
-    if (isOpen) {
-      fetchNotifications()
+    if (!isOpen) return
+    navigatingRef.current = false
+    fetchNotifications()
+    return () => {
+      requestIdRef.current += 1
+      requestInFlightRef.current = false
     }
   }, [isOpen, fetchNotifications])
 
-  // Click outside to close
+  const handleOpenChange = useCallback((open: boolean) => {
+    if (open) navigatingRef.current = false
+    setIsOpen(open)
+  }, [])
+
   useEffect(() => {
     if (!isOpen) return
-
-    function handleClickOutside(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsOpen(false)
-      }
+    function handleMouseDown(event: MouseEvent) {
+      const target = event.target as Node
+      if (triggerRef.current?.contains(target) || contentRef.current?.contains(target)) return
+      setIsOpen(false)
     }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('mousedown', handleMouseDown)
+    return () => document.removeEventListener('mousedown', handleMouseDown)
   }, [isOpen])
 
   const markAsRead = async (id: string) => {
+    if (markingAllRef.current) return false
     try {
       const res = await fetch('/api/account/notifications', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notificationIds: [id] }),
       })
-      if (res.ok) {
-        setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n))
-        setUnreadCount(prev => Math.max(0, prev - 1))
-      }
+      if (!res.ok) return false
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n))
+      setUnreadCount(prev => Math.max(0, prev - 1))
+      return true
     } catch {
       // Silently fail
+      return false
     }
   }
 
   const markAllAsRead = async () => {
+    if (markingAllRef.current || pendingMarkIdsRef.current.size > 0 || unreadCount <= 0) return
+    markingAllRef.current = true
+    setMarkAllPending(true)
     try {
       const res = await fetch('/api/account/notifications', {
         method: 'PUT',
@@ -143,14 +170,20 @@ export function NotificationDropdown() {
       }
     } catch {
       // Silently fail
+    } finally {
+      markingAllRef.current = false
+      setMarkAllPending(false)
     }
   }
 
   const handleNotificationClick = async (notification: Notification) => {
-    if (!notification.isRead) {
-      await markAsRead(notification.id)
-    }
-    if (notification.link && notification.link.startsWith('/')) {
+    if (pendingMarkIdsRef.current.has(notification.id)) return
+    pendingMarkIdsRef.current.add(notification.id)
+    try {
+      if (!notification.isRead && !markingAllRef.current) {
+        await markAsRead(notification.id)
+      }
+      if (!notification.link || !notification.link.startsWith('/')) return
       // A reminder of the staff file carries ONE approved destination: the
       // protected entry of the file of the company. Any other link is
       // refused, so a record that was tampered with opens nothing.
@@ -160,117 +193,147 @@ export function NotificationDropdown() {
       ) {
         return
       }
+      if (navigatingRef.current) return
+      navigatingRef.current = true
       setIsOpen(false)
       router.push(notification.link)
+    } finally {
+      pendingMarkIdsRef.current.delete(notification.id)
     }
   }
 
+  const handleViewAll = () => {
+    if (navigatingRef.current) return
+    navigatingRef.current = true
+    setIsOpen(false)
+    router.push('/account/notifications')
+  }
+
   return (
-    <div className="relative" ref={dropdownRef}>
-      {/* Bell Button */}
-      <button
+    <Popover open={isOpen} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
         aria-label={t('notifications.title')}
         className="relative flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
       >
-        <Bell className="h-5 w-5" />
+        <Bell className="h-5 w-5" aria-hidden="true" />
         {unreadCount > 0 && (
           <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] flex items-center justify-center px-1 text-[10px] font-bold text-white bg-red-500 rounded-full">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
-      </button>
+      </PopoverTrigger>
 
-      {/* Dropdown */}
-      {isOpen && (
-        <div className="fixed inset-x-4 top-14 sm:absolute sm:inset-x-auto sm:top-auto sm:end-0 mt-2 sm:w-96 max-w-[calc(100vw-2rem)] bg-white dark:bg-gray-800 rounded-md shadow-xl border border-gray-200 dark:border-gray-700 z-50">
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-            <h3 className="font-semibold text-gray-900 dark:text-white">{t('notifications.title')}</h3>
-            <div className="flex items-center gap-2">
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllAsRead}
-                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  {t('notifications.markAllRead')}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Notification List */}
-          <div className="max-h-[400px] overflow-y-auto">
-            {loading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-5 h-5 animate-spin text-gray-400 dark:text-gray-500" />
-              </div>
-            ) : notifications.length === 0 ? (
-              <div className="py-10 text-center">
-                <Bell className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t('notifications.empty')}</p>
-              </div>
-            ) : (
-              <div>
-                {notifications.map(notification => {
-                  const Icon = notificationIcons[notification.type] || Bell
-                  const colors = notificationColors[notification.type] || { bg: 'bg-gray-100 dark:bg-gray-700', icon: 'text-gray-600 dark:text-gray-400' }
-
-                  return (
-                    <button
-                      key={notification.id}
-                      onClick={() => handleNotificationClick(notification)}
-                      className={`w-full text-start px-4 py-3 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors ${
-                        !notification.isRead ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''
-                      }`}
-                    >
-                      <div className={`w-8 h-8 rounded flex items-center justify-center flex-shrink-0 ${colors.bg}`}>
-                        <Icon className={`w-4 h-4 ${colors.icon}`} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className={`text-sm truncate ${!notification.isRead ? 'font-semibold text-gray-900 dark:text-white' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
-                            {notification.title}
-                          </p>
-                          {!notification.isRead && (
-                            <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
-                          {notification.message}
-                        </p>
-                        <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                          {relativeTime(notification.createdAt, now)}
-                        </p>
-                      </div>
-                      {notification.link && (
-                        <ExternalLink className="w-3.5 h-3.5 text-gray-300 dark:text-gray-600 flex-shrink-0 mt-1 rtl:-scale-x-100" />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
+      <PopoverContent
+        ref={contentRef}
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        collisionPadding={16}
+        className="w-[min(24rem,calc(100vw-2rem))] max-w-[var(--available-width)] max-h-[min(32rem,var(--available-height))] bg-white dark:bg-gray-800 rounded-md shadow-xl border border-gray-200 dark:border-gray-700 z-50 p-0 gap-0 flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <PopoverTitle className="sr-only">{t('notifications.list.allTitle')}</PopoverTitle>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
+          <h3 className="font-semibold text-gray-900 dark:text-white">
+            {t('notifications.title')}
+          </h3>
+          <div className="flex items-center gap-2">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllAsRead}
+                aria-busy={markAllPending || undefined}
+                aria-disabled={markAllPending || undefined}
+                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 gap-1"
+              >
+                <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                {t('notifications.markAllRead')}
+              </button>
             )}
           </div>
-
-          {/* Footer */}
-          <div className="border-t border-gray-200 dark:border-gray-700 px-4 py-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false)
-                router.push('/account/notifications')
-              }}
-              className="w-full inline-flex items-center justify-center min-h-[44px] xl:min-h-0 text-center text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium"
-            >
-              {t('notifications.viewAll')}
-            </button>
-          </div>
         </div>
-      )}
-    </div>
+
+        {/* Notification List */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-8" role="status">
+              <Loader2 className="w-5 h-5 animate-spin text-gray-400 dark:text-gray-500" aria-hidden="true" />
+              <span className="sr-only">{tCommon('loading')}</span>
+            </div>
+          ) : loadFailed ? (
+            <div className="py-10 px-4 text-center" role="alert">
+              <AlertCircle className="w-8 h-8 text-red-400 dark:text-red-500 mx-auto mb-2" aria-hidden="true" />
+              <p className="text-sm text-gray-500 dark:text-gray-400">{tCommon('errorCaptureProvider.unexpected')}</p>
+              <button
+                type="button"
+                onClick={() => { void fetchNotifications() }}
+                className="mt-3 inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 text-sm font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+              >
+                {tCommon('errorCaptureProvider.retry')}
+              </button>
+            </div>
+          ) : notifications.length === 0 ? (
+            <div className="py-10 text-center">
+              <Bell className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-2" aria-hidden="true" />
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('notifications.empty')}</p>
+            </div>
+          ) : (
+            <div>
+              {notifications.map(notification => {
+                const Icon = notificationIcons[notification.type] || Bell
+                const colors = notificationColors[notification.type] || { bg: 'bg-gray-100 dark:bg-gray-700', icon: 'text-gray-600 dark:text-gray-400' }
+
+                return (
+                  <button
+                    key={notification.id}
+                    type="button"
+                    onClick={() => handleNotificationClick(notification)}
+                    className={`w-full text-start px-4 py-3 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors ${
+                      !notification.isRead ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''
+                    }`}
+                  >
+                    <div className={`w-8 h-8 rounded flex items-center justify-center flex-shrink-0 ${colors.bg}`}>
+                      <Icon className={`w-4 h-4 ${colors.icon}`} aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className={`text-sm truncate ${!notification.isRead ? 'font-semibold text-gray-900 dark:text-white' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
+                          {notification.title}
+                        </p>
+                        {!notification.isRead && (
+                          <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0" />
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
+                        {notification.message}
+                      </p>
+                      <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                        {relativeTime(notification.createdAt, now)}
+                      </p>
+                    </div>
+                    {notification.link && (
+                      <ExternalLink className="w-3.5 h-3.5 text-gray-300 dark:text-gray-600 flex-shrink-0 mt-1 rtl:-scale-x-100" aria-hidden="true" />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="border-t border-gray-200 dark:border-gray-700 px-4 py-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleViewAll}
+            className="w-full inline-flex items-center justify-center min-h-[44px] xl:min-h-0 text-center text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium"
+          >
+            {t('notifications.viewAll')}
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

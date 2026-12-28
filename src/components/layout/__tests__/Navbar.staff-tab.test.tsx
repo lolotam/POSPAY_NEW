@@ -1,14 +1,42 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
 
+// jsdom has no Web Animations API, no CSS.supports surface and no
+// ResizeObserver; the ui-sdk drawer sheet and the alert fetching code ask for
+// them (same stubs as ui-sdk-panels.test.tsx).
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+})
+
 let mockPathname = '/c/acme/items'
 const mockUseMyScope = jest.fn()
 const mockHasPermission = jest.fn((permission: string) => mockGrants[permission] === true)
 const mockGrants: Record<string, boolean> = {}
+const mockIsModuleEnabled = jest.fn<boolean, [string]>(() => true)
 
 jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
@@ -28,9 +56,31 @@ jest.mock('next-auth/react', () => ({
   signOut: jest.fn(),
 }))
 
-jest.mock('../Sidebar', () => ({
-  useSidebar: () => ({ mobileOpen: false, setMobileOpen: jest.fn() }),
-}))
+jest.mock('../Sidebar', () => {
+  const React = jest.requireActual<typeof import('react')>('react')
+  const SidebarMockContext = React.createContext<{
+    mobileOpen: boolean
+    setMobileOpen: (open: boolean) => void
+  } | null>(null)
+
+  // A stateful stand-in for the context of the sidebar: the hamburger of the
+  // Navbar and the drawer of the ModuleSidebar share one real state, so the
+  // tests assert what a person on a phone sees through the DOM.
+  function SidebarProvider({ children }: { children: ReactNode }) {
+    const [mobileOpen, setMobileOpen] = React.useState(false)
+    return React.createElement(
+      SidebarMockContext.Provider,
+      { value: { mobileOpen, setMobileOpen } },
+      children,
+    )
+  }
+
+  function useSidebar() {
+    return React.useContext(SidebarMockContext) ?? { mobileOpen: false, setMobileOpen: () => {} }
+  }
+
+  return { useSidebar, SidebarProvider }
+})
 jest.mock('../GlobalSearch', () => ({ GlobalSearch: () => null }))
 jest.mock('../CompanySwitcher', () => ({ CompanySwitcher: () => null }))
 jest.mock('../AlertBell', () => ({ AlertBell: () => <div data-testid="alert-bell" /> }))
@@ -43,7 +93,7 @@ jest.mock('@/lib/stores/chat-store', () => ({
 }))
 jest.mock('@/hooks/useResponsive', () => ({ useBreakpoint: () => true }))
 jest.mock('@/hooks/useModuleAccess', () => ({
-  useModuleAccess: () => ({ isModuleEnabled: () => true, loaded: true, loadError: false }),
+  useModuleAccess: () => ({ isModuleEnabled: mockIsModuleEnabled, loaded: true, loadError: false }),
 }))
 jest.mock('@/hooks/useMyScope', () => ({ useMyScope: () => mockUseMyScope() }))
 
@@ -63,6 +113,7 @@ jest.mock('@/hooks/useEffectivePermissions', () => ({
 
 import { ModuleSidebar } from '@/components/layout/ModuleSidebar'
 import { Navbar } from '@/components/layout/Navbar'
+import { SidebarProvider } from '../Sidebar'
 
 const COMPANY: CompanyContext = {
   userId: 'user-1',
@@ -85,17 +136,22 @@ function renderNavbar() {
   )
 }
 
+/** The switcher of the applications of the Navbar holds the module tabs. */
+function openSwitcher(): void {
+  fireEvent.click(screen.getByLabelText('Open app switcher'))
+}
+
+/** The setup every describe of this file shares. */
+function resetNavigationState(): void {
+  jest.clearAllMocks()
+  mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
+  for (const key of Object.keys(mockGrants)) delete mockGrants[key]
+}
+
 describe('the tab of the staff file in the Navbar (station 4.13, P3-4)', () => {
   beforeEach(() => {
-    jest.clearAllMocks()
-    mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
-    for (const key of Object.keys(mockGrants)) delete mockGrants[key]
+    resetNavigationState()
   })
-
-  /** The switcher of the applications of the Navbar holds the module tabs. */
-  function openSwitcher(): void {
-    fireEvent.click(screen.getByLabelText('Open app switcher'))
-  }
 
   it('shares one permission lookup between the HR sidebar and tab, and never starts it on inventory', async () => {
     const original = global.fetch
@@ -169,5 +225,256 @@ describe('the tab of the staff file in the Navbar (station 4.13, P3-4)', () => {
 
     const link = screen.getByText('HR').closest('a')
     expect(link?.getAttribute('href')).toBe('/c/acme/hr')
+  })
+})
+
+describe('the panel of the app switcher (station 010, T077)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+  })
+
+  it('reports the open state of the switcher on the trigger', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderNavbar()
+    const trigger = screen.getByLabelText('Open app switcher')
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens the switcher from the keyboard', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderNavbar()
+    const trigger = screen.getByLabelText('Open app switcher')
+
+    trigger.focus()
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
+  })
+
+  it('closes the switcher with Escape from inside and restores the focus to the trigger', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderNavbar()
+    const trigger = screen.getByLabelText('Open app switcher')
+
+    await user.click(trigger)
+    const link = await screen.findByRole('link', { name: 'Dashboard' })
+    link.focus()
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
+    })
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('closes the switcher with Escape while the focus never left the trigger', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderNavbar()
+    const trigger = screen.getByLabelText('Open app switcher')
+
+    await user.click(trigger)
+    await screen.findByRole('link', { name: 'Dashboard' })
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
+    })
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('closes the switcher on a press outside', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <div data-testid="outside">Outside</div>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+    )
+    const trigger = screen.getByLabelText('Open app switcher')
+
+    await user.click(trigger)
+    await screen.findByRole('link', { name: 'Dashboard' })
+    await user.click(screen.getByTestId('outside'))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('draws the entry of the staff module in the language of the user', async () => {
+    mockGrants.manageStaffDocuments = true
+
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+    fireEvent.click(screen.getByLabelText('فتح مبدّل التطبيقات'))
+
+    const link = await screen.findByRole('link', { name: 'الموارد البشرية' })
+    expect(link).toHaveAttribute('href', '/c/acme/hr')
+    expect(screen.queryByRole('link', { name: 'HR' })).toBeNull()
+  })
+
+  it('gives the phone toggles a target of at least 44 px', () => {
+    renderNavbar()
+
+    // The bell of the notifications carries the same below-desktop target.
+    for (const label of ['Toggle sidebar', 'Open app switcher']) {
+      const trigger = screen.getByLabelText(label)
+      expect(trigger).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    }
+  })
+})
+
+describe('the grants of the staff file in the Navbar (station 010)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+  })
+
+  it('hides the entry again when the company takes the grant away', () => {
+    mockGrants.manageStaffDocuments = true
+    const view = renderNavbar()
+    openSwitcher()
+    expect(screen.getByText('HR')).toBeInTheDocument()
+    view.unmount()
+
+    delete mockGrants.manageStaffDocuments
+    renderNavbar()
+    openSwitcher()
+
+    expect(screen.queryByText('HR')).toBeNull()
+  })
+
+  it('keeps the entry closed when the company closes the module', () => {
+    mockGrants.manageStaffDocuments = true
+    mockIsModuleEnabled.mockImplementation((moduleKey: string) => moduleKey !== 'hr')
+    try {
+      renderNavbar()
+      openSwitcher()
+
+      expect(screen.queryByText('HR')).toBeNull()
+    } finally {
+      mockIsModuleEnabled.mockImplementation(() => true)
+    }
+  })
+
+  it('hides the entry from a person limited to branches even with the grant', () => {
+    mockGrants.manageStaffDocuments = true
+    mockUseMyScope.mockReturnValue({ scope: { mode: 'scoped' }, loading: false })
+
+    renderNavbar()
+    openSwitcher()
+
+    expect(screen.queryByText('HR')).toBeNull()
+  })
+})
+
+describe('the mobile drawer of the sidebar (station 010, T077)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+    mockPathname = '/c/acme/hr/staff-documents'
+  })
+
+  afterEach(() => {
+    mockPathname = '/c/acme/items'
+    delete (global as { fetch?: unknown }).fetch
+  })
+
+  /** The shell on a phone: the Navbar and the drawer share one sidebar state. */
+  function renderMobileShell() {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    })
+    return renderWithIntl(
+      <SidebarProvider>
+        <CompanyContextProvider value={COMPANY}>
+          <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+          <ModuleSidebar companySlug="acme" />
+        </CompanyContextProvider>
+      </SidebarProvider>,
+    )
+  }
+
+  /** The drawer of the modules, while it is open. */
+  function drawer(): HTMLElement {
+    return screen.getByRole('dialog', { name: 'Module navigation' })
+  }
+
+  it('opens the drawer from the hamburger and offers the file of the staff alone', async () => {
+    mockGrants.manageStaffDocuments = true
+    const user = userEvent.setup({ delay: null })
+    renderMobileShell()
+    const hamburger = screen.getByLabelText('Toggle sidebar')
+
+    expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
+    hamburger.focus()
+    await user.keyboard('{Enter}')
+
+    const panel = await screen.findByRole('dialog', { name: 'Module navigation' })
+    for (const link of within(panel).getAllByRole('link', { name: 'Staff File' })) {
+      expect(link).toHaveAttribute('href', '/c/acme/hr/staff-documents')
+    }
+    expect(within(panel).queryByRole('link', { name: 'Employees' })).toBeNull()
+    expect(hamburger).toHaveAttribute('aria-expanded', 'true')
+    expect(hamburger).toHaveAttribute('aria-controls', 'mobile-module-sidebar')
+  })
+
+  it('dismisses the drawer from its close button', async () => {
+    mockGrants.manageStaffDocuments = true
+    const user = userEvent.setup({ delay: null })
+    renderMobileShell()
+    const hamburger = screen.getByLabelText('Toggle sidebar')
+
+    await user.click(hamburger)
+    await screen.findByRole('dialog', { name: 'Module navigation' })
+
+    await user.click(within(drawer()).getByRole('button', { name: 'Close menu' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('dismisses the drawer from the backdrop', async () => {
+    mockGrants.manageStaffDocuments = true
+    const user = userEvent.setup({ delay: null })
+    renderMobileShell()
+    const hamburger = screen.getByLabelText('Toggle sidebar')
+
+    await user.click(hamburger)
+    await screen.findByRole('dialog', { name: 'Module navigation' })
+    const backdrop = document.querySelector('[data-slot="drawer-backdrop"]')
+    expect(backdrop).not.toBeNull()
+
+    await user.click(backdrop as Element)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('dismisses the drawer with Escape and restores the focus to the hamburger', async () => {
+    mockGrants.manageStaffDocuments = true
+    const user = userEvent.setup({ delay: null })
+    renderMobileShell()
+    const hamburger = screen.getByLabelText('Toggle sidebar')
+
+    await user.click(hamburger)
+    await screen.findByRole('dialog', { name: 'Module navigation' })
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).not.toBeInTheDocument()
+    })
+    expect(document.activeElement).toBe(hamburger)
   })
 })

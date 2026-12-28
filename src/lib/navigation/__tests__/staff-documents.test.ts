@@ -15,11 +15,17 @@
  *     never sees it, and a person whose scope is not known yet never sees
  *     it either;
  *   - it leaves every other entry of the product exactly as it was.
+ *
+ * Station 010, T033: the tab of the module follows the same effective
+ * permissions. A grant the company takes away closes the entry again, a
+ * person limited to some branches never sees the tab even with the grant,
+ * and at company level the tab leads to the landing of the module.
  */
 
 import {
   MODULE_TABS,
   getModuleSidebar,
+  getModuleTabHref,
   isModuleTabVisible,
   type EffectivePermissionResolver,
 } from '@/lib/navigation/module-sidebar'
@@ -28,6 +34,12 @@ const STAFF_FILE = '/hr/staff-documents'
 
 function hrefsOf(sections: ReturnType<typeof getModuleSidebar>): string[] {
   return sections.flatMap((section) => section.items.map((item) => item.href))
+}
+
+function staffTab() {
+  const tab = MODULE_TABS.find((candidate) => candidate.key === 'hr')
+  expect(tab).toBeDefined()
+  return tab!
 }
 
 describe('the navigation of the staff file (station 4.13)', () => {
@@ -136,5 +148,33 @@ describe('the navigation of the staff file (station 4.13)', () => {
 
     expect(entry).toBeDefined()
     expect(entry?.label).toBe('Staff File')
+  })
+
+  it('hides the file and the tab again when the company takes the permission away', () => {
+    const never: EffectivePermissionResolver = () => false
+    const tab = staffTab()
+
+    expect(
+      hrefsOf(getModuleSidebar('hr', 'salon', 'owner', undefined, { mode: 'company' }, never)),
+    ).not.toContain(STAFF_FILE)
+    expect(isModuleTabVisible(tab, 'salon', 'owner', undefined, { mode: 'company' }, never)).toBe(false)
+  })
+
+  it('keeps the tab away from a person limited to branches even when the permission is granted', () => {
+    const granted: EffectivePermissionResolver = (permission) =>
+      permission === 'manageStaffDocuments'
+    const tab = staffTab()
+
+    expect(isModuleTabVisible(tab, 'salon', 'owner', undefined, { mode: 'scoped' }, granted)).toBe(false)
+    expect(isModuleTabVisible(tab, 'salon', 'owner', undefined, undefined, granted)).toBe(false)
+    expect(isModuleTabVisible(tab, 'salon', 'owner', undefined, { mode: 'company' }, granted)).toBe(true)
+  })
+
+  it('leads the tab to the landing of the module at company level', () => {
+    const granted: EffectivePermissionResolver = (permission) =>
+      permission === 'manageStaffDocuments'
+    const tab = staffTab()
+
+    expect(getModuleTabHref(tab, 'salon', 'cashier', undefined, { mode: 'company' }, granted)).toBe('/hr')
   })
 })

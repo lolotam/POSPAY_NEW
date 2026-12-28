@@ -37,6 +37,8 @@ import { useMyScope } from '@/hooks/useMyScope'
 import { getTerms } from '@/lib/terminology'
 import { ICON_MAP } from '@/components/workspace/icon-map'
 import { cn } from '@/lib/utils'
+import { translateNavLabel } from '@/i18n/nav-label'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 
 interface NavbarProps {
   tenantName: string
@@ -47,6 +49,8 @@ interface NavbarProps {
 
 export function Navbar({ tenantName, userEmail, appVersion, companySlug }: NavbarProps) {
   const t = useTranslations('layout')
+  const tNav = useTranslations('nav')
+  const navLabel = useCallback((english: string) => translateNavLabel(tNav, english), [tNav])
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
@@ -69,8 +73,6 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const chatStore = useChatStore()
   const userMenuRef = useRef<HTMLDivElement>(null)
   const helpMenuRef = useRef<HTMLDivElement>(null)
-  const mobileMenuRef = useRef<HTMLDivElement>(null)
-  const appSwitcherRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const isDesktop = useBreakpoint('lg', 'up')
   const isCompact = !isDesktop
@@ -90,12 +92,6 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       }
       if (helpMenuRef.current && !helpMenuRef.current.contains(event.target as Node)) {
         setHelpMenuOpen(false)
-      }
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
-        setMobileMenuOpen(false)
-      }
-      if (appSwitcherRef.current && !appSwitcherRef.current.contains(event.target as Node)) {
-        setAppSwitcherOpen(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -132,10 +128,6 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
   function handleMobileToggle() {
     setMobileOpen(!mobileOpen)
-  }
-
-  function handleMobileMenuToggle() {
-    setMobileMenuOpen(!mobileMenuOpen)
   }
 
   function handleSearchToggle() {
@@ -194,7 +186,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       effectivePermission,
     )
     if (href === null) return null
-    return { ...tab, href, label: moduleTabLabelOverrides[tab.key] || tab.label }
+    return { ...tab, href, label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label) }
   }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
   // Current module label for the navbar
@@ -246,59 +238,66 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       <div className="flex items-center gap-1 shrink-0 px-3">
         {/* Mobile sidebar toggle (below lg) */}
         <button
+          id="mobile-sidebar-toggle"
           type="button"
           onClick={handleMobileToggle}
-          className="p-1.5 rounded transition-colors lg:hidden"
+          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] shrink-0 rounded transition-colors lg:hidden"
           style={{ color: 'var(--navbar-text-muted)' }}
           onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
           onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
           aria-label={t('navbar.toggle')}
+          aria-expanded={mobileOpen}
+          aria-controls="mobile-module-sidebar"
         >
-          <Menu size={18} />
+          <Menu size={18} aria-hidden="true" />
         </button>
 
         {/* App Switcher Button (Odoo hamburger grid) */}
-        <div ref={appSwitcherRef} className="relative">
-          <button
+        <Popover open={appSwitcherOpen} onOpenChange={setAppSwitcherOpen}>
+          <PopoverTrigger
             type="button"
-            onClick={() => setAppSwitcherOpen(!appSwitcherOpen)}
-            className="p-1.5 rounded transition-colors hidden lg:flex items-center"
+            className="p-1.5 rounded transition-colors hidden lg:flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
             style={{ color: 'var(--navbar-text-muted)' }}
             onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
             onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
             aria-label={t('navbar.switcher')}
           >
-            <Grid3X3 size={18} />
-          </button>
+            <Grid3X3 size={18} aria-hidden="true" />
+          </PopoverTrigger>
 
           {/* App Switcher Dropdown */}
-          {appSwitcherOpen && (
-            <div className="absolute left-0 top-full mt-1 w-[320px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 p-4 animate-dropdown">
-              <div className="grid grid-cols-3 gap-1">
-                {visibleTabs.map((tab) => {
-                  const isActive = currentModule === tab.key
-                  const TabIcon = ICON_MAP[tab.icon]
-                  return (
-                    <Link
-                      key={tab.key}
-                      href={`${basePath}${tab.href}`}
-                      onClick={() => setAppSwitcherOpen(false)}
-                      className={cn(
-                        "flex flex-col items-center gap-1.5 p-3 rounded transition-colors text-center",
-                        isActive
-                          ? "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300"
-                          : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
-                      )}
-                    >
-                      {TabIcon && <TabIcon size={22} />}
-                      <span className="text-xs font-medium leading-tight">{tab.label}</span>
-                    </Link>
-                  )
-                })}
-              </div>
+          <PopoverContent
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+            className="w-[min(320px,calc(100vw-2rem))] max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 p-4"
+          >
+            <PopoverTitle className="sr-only">{t('navbar.switcher')}</PopoverTitle>
+            <div className="grid grid-cols-3 gap-1">
+              {visibleTabs.map((tab) => {
+                const isActive = currentModule === tab.key
+                const TabIcon = ICON_MAP[tab.icon]
+                return (
+                  <Link
+                    key={tab.key}
+                    href={`${basePath}${tab.href}`}
+                    onClick={() => setAppSwitcherOpen(false)}
+                    className={cn(
+                      "flex flex-col items-center gap-1.5 p-3 rounded transition-colors text-center",
+                      isActive
+                        ? "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300"
+                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    )}
+                  >
+                    {TabIcon && <TabIcon size={22} />}
+                    <span className="text-xs font-medium leading-tight">{tab.label}</span>
+                  </Link>
+                )
+              })}
             </div>
-          )}
-        </div>
+          </PopoverContent>
+        </Popover>
 
         {/* Logo */}
         <Link href={`${basePath}/dashboard`} className="shrink-0" aria-label={t('navbar.dashboardAlt')}>
@@ -547,22 +546,28 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
         {/* Compact menu toggle (mobile + tablet, below lg) */}
         {isCompact && !searchExpanded && (
-          <div ref={mobileMenuRef} className="relative">
-            <button
+          <Popover open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+            <PopoverTrigger
               type="button"
-              onClick={handleMobileMenuToggle}
-              className="flex items-center gap-2 p-1 rounded transition-colors"
+              aria-label={tNav('moreActions')}
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded transition-colors"
               style={{ color: 'var(--navbar-text-muted)' }}
               onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
               onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
             >
-              <MoreVertical size={20} />
-            </button>
+              <MoreVertical size={20} aria-hidden="true" />
+            </PopoverTrigger>
 
             {/* Mobile menu dropdown */}
-            {mobileMenuOpen && (
-              <div className="absolute right-0 top-full mt-1 w-64 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1 animate-dropdown">
-                {/* User info */}
+            <PopoverContent
+              side="bottom"
+              align="end"
+              sideOffset={4}
+              collisionPadding={8}
+              className="w-64 max-w-[calc(100vw-2rem)] max-h-[var(--available-height)] overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1"
+            >
+              <PopoverTitle className="sr-only">{tNav('moreActions')}</PopoverTitle>
+              {/* User info */}
                 <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-700">
                   <div className="flex items-center gap-3">
                     {session?.user?.avatarUrl ? (
@@ -688,9 +693,8 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                     <p className="text-xs text-gray-500 dark:text-gray-400">V1</p>
                   </div>
                 )}
-              </div>
-            )}
-          </div>
+            </PopoverContent>
+          </Popover>
         )}
       </div>
 
