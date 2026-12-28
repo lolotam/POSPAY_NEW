@@ -35,7 +35,7 @@ final class MobileTransport {
         DRAFT_BIND(true), DRAFT_QUOTE(true), DRAFT_REVIEW(true),
         OPERATION_RESERVE(OperationTag.OPERATIONS), OPERATION_DISCOVER(OperationTag.OPERATIONS),
         OPERATION_STATUS(OperationTag.OPERATIONS), OPERATION_CLOSE(OperationTag.OPERATIONS),
-        OPERATION_EXTERNAL(OperationTag.OPERATIONS);
+        OPERATION_EXTERNAL(OperationTag.OPERATIONS), OPERATION_CONFIRM(OperationTag.OPERATIONS);
 
         /** Distinguishes the operation-protocol constructor from the draft one. */
         enum OperationTag { OPERATIONS }
@@ -255,6 +255,7 @@ final class MobileTransport {
         if (operationId != null) path.append('/').append(operationId);
         if (action == Action.OPERATION_CLOSE) path.append("/close");
         if (action == Action.OPERATION_EXTERNAL) path.append("/external");
+        if (action == Action.OPERATION_CONFIRM) path.append("/confirm");
         Request.Builder request = new Request.Builder()
             .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + path)
             .tag(AtomicBoolean.class, new AtomicBoolean())

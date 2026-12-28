@@ -240,7 +240,8 @@ public class MainActivity extends BridgeActivity {
         if ("PosPayOperations".equals(plugin) && method instanceof String) {
             switch ((String) method) {
                 case "reserve": case "status": case "discover": case "close":
-                case "externalStart": case "externalRecord": case "forget": return true;
+                case "externalStart": case "externalRecord": case "forget":
+                case "confirm": case "pending": return true;
                 default: return false;
             }
         }

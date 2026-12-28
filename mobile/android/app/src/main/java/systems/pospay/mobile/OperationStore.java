@@ -17,6 +17,7 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -289,5 +290,28 @@ final class OperationStore {
         store().optJSONObject("operations").remove(entry.optString("proposedOperationId"));
         persist();
         return true;
+    }
+
+    /**
+     * The unresolved identities of one scope, for the recovery flow's
+     * one-by-one status reads. Identity only: state, work reference and the
+     * last authoritative update — never cart contents or references.
+     */
+    synchronized JSONArray pendingEntries(JSONObject scope) throws IOException, GeneralSecurityException, JSONException {
+        JSONArray out = new JSONArray();
+        JSONObject operations = store().optJSONObject("operations");
+        Iterator<String> ids = operations.keys();
+        while (ids.hasNext()) {
+            JSONObject entry = operations.optJSONObject(ids.next());
+            if (entry == null || !scopeMatches(scope, entry) || !unresolved(entry.optString("state"))) continue;
+            String canonical = entry.isNull("operationId")
+                ? entry.optString("proposedOperationId") : entry.optString("operationId");
+            out.put(new JSONObject()
+                .put("operationId", canonical)
+                .put("state", entry.optString("state"))
+                .put("workRef", entry.optString("workRef"))
+                .put("updatedAt", entry.optLong("updatedAt", 0)));
+        }
+        return out;
     }
 }

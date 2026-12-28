@@ -1,6 +1,6 @@
 import { hasFields, invoke, isRecord, stripControlCharacters, type BridgeResult } from './bridge'
 import { hasNativePlugin, PosPayOperations } from './plugins'
-import { INPUT_LIMITS, normalizeKwd, normalizeUuid } from './protocol'
+import { INPUT_LIMITS, normalizeKwd, normalizeUuid, type OperationTenderInput } from './protocol'
 
 // Operation bridge (037-D T026, server contracts of T023/T024). Every native
 // reply is validated here before the UI reads a field. The page only ever
@@ -33,6 +33,14 @@ import { INPUT_LIMITS, normalizeKwd, normalizeUuid } from './protocol'
 //       attempt: { attemptKey, state, attemptRevision },
 //       evidence: { legIndex, outcome, reference, actualAmount, currency, approvalCode? } }
 //   operationsBridge.forget(operationId) -> { success: true }
+//   operationsBridge.confirm(operationId, tenders) ->
+//     { operationId, state: 'committed', revision, generation, resultRef,
+//       receipt: { saleId, receiptNo, total, payment:'simulated', lines },
+//       tenders: [{ method, amount, change }], cashKept, change,
+//       outputIntent: { kind:'receipt', documentId, revision, state, created },
+//       settledAttempt: { attemptKey, state, attemptRevision } | null }
+//   operationsBridge.pending() ->
+//     { operations: [{ operationId, state, workRef, updatedAt }] }
 //   supportsOperations() -> boolean
 // Every method resolves BridgeResult<T>; failures carry the shared BridgeFailure
 // codes: 'not-found' on an unknown or foreign id, 'conflict' on blocked or
@@ -108,6 +116,36 @@ export interface OperationExternalRecord {
     currency: string
     approvalCode?: string
   }
+}
+
+// The locally pending identities the recovery flow checks one by one after a
+// restart, a reconnect or a lost response. Identity only: `state` mirrors the
+// last authoritative answer and may still be the pre-network `proposed`.
+export interface OperationPendingEntry {
+  operationId: string
+  state: OperationState | 'proposed' | 'review_required'
+  workRef: string
+  updatedAt: number
+}
+
+export interface OperationConfirmation {
+  operationId: string
+  state: 'committed'
+  revision: number
+  generation: number
+  resultRef: string
+  receipt: {
+    saleId: string
+    receiptNo: string
+    total: string
+    payment: 'simulated'
+    lines: { itemId: string; name: string; quantity: number; price: string; subtotal: string }[]
+  }
+  tenders: { method: 'cash' | 'knet' | 'card' | 'credit'; amount: string; change: string }[]
+  cashKept: string
+  change: string
+  outputIntent: { kind: 'receipt'; documentId: string; revision: number; state: string; created: boolean }
+  settledAttempt: { attemptKey: string; state: string; attemptRevision: number } | null
 }
 
 const MAX_REVISION = 2_147_483_647
@@ -336,6 +374,118 @@ function parseSuccess(value: unknown): { success: true } | undefined {
   return hasFields(value, 'success') && value.success === true ? { success: true } : undefined
 }
 
+const TENDER_METHODS = ['cash', 'knet', 'card', 'credit'] as const
+const MAX_EPOCH = 4_102_444_800_000 // 2100-01-01, keeps updatedAt sane
+const MAX_RECEIPT_LINES = 200
+
+function parsePending(value: unknown): { operations: OperationPendingEntry[] } | undefined {
+  if (!hasFields(value, 'operations') || !Array.isArray(value.operations) || value.operations.length > 50) {
+    return undefined
+  }
+  const operations: OperationPendingEntry[] = []
+  for (const entry of value.operations) {
+    const fields = exactFields(entry, ['operationId', 'state', 'workRef', 'updatedAt'])
+    if (fields === undefined) return undefined
+    const operationId = id(fields.operationId)
+    const workRef = id(fields.workRef)
+    const updatedAt = typeof fields.updatedAt === 'number' && Number.isInteger(fields.updatedAt)
+      && fields.updatedAt > 0 && fields.updatedAt <= MAX_EPOCH ? fields.updatedAt : undefined
+    const entryState = typeof fields.state === 'string' && (fields.state === 'proposed'
+      || fields.state === 'review_required' || OPERATION_STATES.includes(fields.state as OperationState))
+      ? fields.state as OperationPendingEntry['state'] : undefined
+    if (operationId === undefined || workRef === undefined || updatedAt === undefined || entryState === undefined) {
+      return undefined
+    }
+    operations.push({ operationId, state: entryState, workRef, updatedAt })
+  }
+  return { operations }
+}
+
+function parseReceipt(value: unknown): OperationConfirmation['receipt'] | undefined {
+  const fields = exactFields(value, ['saleId', 'receiptNo', 'total', 'payment', 'lines'])
+  if (fields === undefined || fields.payment !== 'simulated') return undefined
+  const saleId = id(fields.saleId)
+  const receiptNo = boundedText(fields.receiptNo, 32)
+  const total = typeof fields.total === 'string' && KWD_ECHO.test(fields.total) ? fields.total : undefined
+  if (saleId === undefined || receiptNo === undefined || total === undefined || !Array.isArray(fields.lines)
+    || fields.lines.length === 0 || fields.lines.length > MAX_RECEIPT_LINES) {
+    return undefined
+  }
+  const lines: OperationConfirmation['receipt']['lines'] = []
+  for (const entry of fields.lines) {
+    const lineFields = exactFields(entry, ['itemId', 'name', 'quantity', 'price', 'subtotal'])
+    if (lineFields === undefined) return undefined
+    const itemId = id(lineFields.itemId)
+    const name = boundedText(lineFields.name, 200)
+    const quantity = typeof lineFields.quantity === 'number' && Number.isInteger(lineFields.quantity)
+      && lineFields.quantity >= 1 && lineFields.quantity <= 99999 ? lineFields.quantity : undefined
+    const price = typeof lineFields.price === 'string' && KWD_ECHO.test(lineFields.price) ? lineFields.price : undefined
+    const subtotal = typeof lineFields.subtotal === 'string' && KWD_ECHO.test(lineFields.subtotal)
+      ? lineFields.subtotal : undefined
+    if (itemId === undefined || name === undefined || quantity === undefined
+      || price === undefined || subtotal === undefined) {
+      return undefined
+    }
+    lines.push({ itemId, name, quantity, price, subtotal })
+  }
+  return { saleId, receiptNo, total, payment: 'simulated', lines }
+}
+
+function parseConfirmation(value: unknown): OperationConfirmation | undefined {
+  const fields = exactFields(value, ['operationId', 'state', 'revision', 'generation', 'resultRef', 'receipt',
+    'tenders', 'cashKept', 'change', 'outputIntent', 'settledAttempt'])
+  if (fields === undefined || fields.state !== 'committed') return undefined
+  const operationId = id(fields.operationId)
+  const resultRef = id(fields.resultRef)
+  const acceptedRevision = revision(fields.revision)
+  const generation = revision(fields.generation)
+  const cashKept = typeof fields.cashKept === 'string' && KWD_ECHO.test(fields.cashKept) ? fields.cashKept : undefined
+  const change = typeof fields.change === 'string' && KWD_ECHO.test(fields.change) ? fields.change : undefined
+  const receipt = parseReceipt(fields.receipt)
+  if (operationId === undefined || resultRef === undefined || acceptedRevision === undefined || generation === undefined
+    || cashKept === undefined || change === undefined || receipt === undefined || !Array.isArray(fields.tenders)
+    || fields.tenders.length === 0 || fields.tenders.length > 20 || !isRecord(fields.outputIntent)) {
+    return undefined
+  }
+  const tenders: OperationConfirmation['tenders'] = []
+  for (const entry of fields.tenders) {
+    const tenderFields = exactFields(entry, ['method', 'amount', 'change'])
+    if (tenderFields === undefined || !TENDER_METHODS.includes(tenderFields.method as 'cash')) return undefined
+    const amount = typeof tenderFields.amount === 'string' && KWD_ECHO.test(tenderFields.amount)
+      ? tenderFields.amount : undefined
+    const tenderChange = typeof tenderFields.change === 'string' && KWD_ECHO.test(tenderFields.change)
+      ? tenderFields.change : undefined
+    if (amount === undefined || tenderChange === undefined) return undefined
+    tenders.push({ method: tenderFields.method as 'cash', amount, change: tenderChange })
+  }
+  const intentFields = exactFields(fields.outputIntent, ['kind', 'documentId', 'revision', 'state', 'created'])
+  if (intentFields === undefined || intentFields.kind !== 'receipt') return undefined
+  const documentId = id(intentFields.documentId)
+  const intentRevision = revision(intentFields.revision)
+  const intentState = boundedText(intentFields.state, 32)
+  if (documentId === undefined || intentRevision === undefined || intentState === undefined
+    || typeof intentFields.created !== 'boolean') {
+    return undefined
+  }
+  let settledAttempt: OperationConfirmation['settledAttempt'] = null
+  if (fields.settledAttempt !== null) {
+    if (!isRecord(fields.settledAttempt)) return undefined
+    const attemptFields = exactFields(fields.settledAttempt, ['attemptKey', 'state', 'attemptRevision'])
+    if (attemptFields === undefined) return undefined
+    const attemptKey = id(attemptFields.attemptKey)
+    const attemptRevision = revision(attemptFields.attemptRevision)
+    const attemptState = boundedText(attemptFields.state, 32)
+    if (attemptKey === undefined || attemptRevision === undefined || attemptState === undefined) return undefined
+    settledAttempt = { attemptKey, state: attemptState, attemptRevision }
+  }
+  return {
+    operationId, state: 'committed', revision: acceptedRevision, generation, resultRef, receipt, tenders,
+    cashKept, change,
+    outputIntent: { kind: 'receipt', documentId, revision: intentRevision, state: intentState, created: intentFields.created },
+    settledAttempt,
+  }
+}
+
 function unavailable<T>(): Promise<BridgeResult<T>> {
   return Promise.resolve({ ok: false, failure: 'bridge-unavailable' })
 }
@@ -380,6 +530,10 @@ export interface OperationsBridge {
     approvalCode?: string
   }): Promise<BridgeResult<OperationExternalRecord>>
   forget(operationId: string): Promise<BridgeResult<{ success: true }>>
+  /** Explicit confirmation of the frozen reservation; the legs must collect the total exactly. */
+  confirm(operationId: string, tenders: OperationTenderInput[]): Promise<BridgeResult<OperationConfirmation>>
+  /** The scoped locally pending identities the recovery flow checks one by one. */
+  pending(): Promise<BridgeResult<{ operations: OperationPendingEntry[] }>>
 }
 
 export const operationsBridge: OperationsBridge = {
@@ -500,6 +654,40 @@ export const operationsBridge: OperationsBridge = {
     if (!hasNativePlugin('PosPayOperations')) return unavailable()
     return invoke((version) => PosPayOperations.forget({ ...version, operationId: checked }), parseSuccess)
   },
+
+  confirm(operationId, tenders) {
+    const checked = checkedId(operationId)
+    if (checked === null || !validTenders(tenders)) {
+      return Promise.resolve({ ok: false, failure: 'bad-request' as const })
+    }
+    if (!hasNativePlugin('PosPayOperations')) return unavailable()
+    return invoke((version) => PosPayOperations.confirm({
+      ...version,
+      operationId: checked,
+      tenders: tenders.map(({ method, amount, change }) => ({
+        method,
+        amount: normalizeKwd(amount) as string,
+        ...(change !== undefined ? { change: normalizeKwd(change) as string } : {}),
+      })),
+    }), (value) => {
+      const parsed = parseConfirmation(value)
+      return parsed !== undefined && parsed.operationId === checked ? parsed : undefined
+    })
+  },
+
+  pending() {
+    if (!hasNativePlugin('PosPayOperations')) return unavailable()
+    return invoke((version) => PosPayOperations.pending(version), parsePending)
+  },
+}
+
+/** Tender legs as typed locally: empty means the replay/settlement answer; every amount KWD-normalizable. */
+function validTenders(tenders: OperationTenderInput[]): boolean {
+  if (!Array.isArray(tenders) || tenders.length > 20) return false
+  return tenders.every(({ method, amount, change }) =>
+    TENDER_METHODS.includes(method)
+    && normalizeKwd(amount) !== null
+    && (change === undefined || normalizeKwd(change) !== null))
 }
 
 export function supportsOperations(): boolean {

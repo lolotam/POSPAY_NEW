@@ -164,6 +164,16 @@ export interface OperationExternalEvidenceInput {
   approvalCode?: string
 }
 
+// The tender legs of one explicit confirmation. Cash carries the optional
+// change handed back; knet/card are simulated terminal tenders and credit is
+// the on-account tender of a named customer. The legs must collect the total
+// exactly.
+export interface OperationTenderInput {
+  method: 'cash' | 'knet' | 'card' | 'credit'
+  amount: Money
+  change?: Money
+}
+
 export interface PosPayOperationsPlugin {
   reserve(input: Versioned & OperationReserveInput): Promise<unknown>
   status(input: Versioned & OperationIdInput): Promise<unknown>
@@ -172,6 +182,8 @@ export interface PosPayOperationsPlugin {
   externalStart(input: Versioned & OperationIdInput & OperationExternalStartInput): Promise<unknown>
   externalRecord(input: Versioned & OperationIdInput & OperationExternalEvidenceInput): Promise<unknown>
   forget(input: Versioned & OperationIdInput): Promise<unknown>
+  confirm(input: Versioned & OperationIdInput & { tenders: OperationTenderInput[] }): Promise<unknown>
+  pending(input: Versioned): Promise<unknown>
 }
 
 export const INPUT_LIMITS = {

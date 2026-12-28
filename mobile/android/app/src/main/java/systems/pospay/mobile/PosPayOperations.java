@@ -174,6 +174,40 @@ public final class PosPayOperations extends Plugin {
         if (document != 0 && operationId != null) submit(call, document, () -> forget(operationId));
     }
 
+    /**
+     * Explicit confirmation (037-D T025) of one reserved operation. The
+     * frozen terms — revision, generation, fingerprint, shift, customer and
+     * cart lines — come from the native entry and draft only; the page
+     * supplies the tender legs it collected. A repeated matching
+     * confirmation returns the stored receipt, so a lost response is
+     * recovered by confirming the same operation again.
+     */
+    @PluginMethod
+    public void confirm(PluginCall call) {
+        long document = takeDocument(call);
+        String operationId = operationIdArgument(call);
+        if (document == 0 || operationId == null) return;
+        JSObject data = call.getData();
+        if (!MobilePolicy.validVersion(data.opt("version"))) {
+            call.reject("Unsupported mobile version", "MOBILE_VERSION_UNSUPPORTED");
+            return;
+        }
+        data.remove("version");
+        JSONArray tenders = data.optJSONArray("tenders");
+        if (data.length() != 1 || tenders == null) {
+            MobilePolicy.badInput(call);
+            return;
+        }
+        submit(call, document, () -> confirm(operationId, cleanTenders(tenders)));
+    }
+
+    /** The scoped locally pending identities the recovery flow checks one by one after a loss. */
+    @PluginMethod
+    public void pending(PluginCall call) {
+        long document = takeDocument(call);
+        if (document != 0 && MobilePolicy.validInput(call)) submit(call, document, this::pending);
+    }
+
     // ---- tasks ----
 
     private Outcome reserve(String draftId, String proposedOperationId)
@@ -369,6 +403,70 @@ public final class PosPayOperations extends Plugin {
     private Outcome forget(String operationId) throws IOException, JSONException, GeneralSecurityException {
         if (!index.forget(operationId, currentScopeIfReadable())) throw BAD_INPUT;
         return Outcome.result(new JSObject().put("success", true));
+    }
+
+    /**
+     * Confirms the frozen reservation. The entry must hold the canonical id
+     * and the active generation, and the draft must still be exactly the
+     * reviewed cart: a changed draft refuses before anything is sent. The
+     * answer mirrors into the index and the receipt reaches the page.
+     */
+    private Outcome confirm(String operationId, JSONArray tenders)
+            throws IOException, JSONException, GeneralSecurityException {
+        PosPayDraft drafts = draftPlugin();
+        JSONObject scope = currentScope(drafts);
+        JSONObject entry = index.byAnyId(operationId, scope);
+        if (entry == null || !operationId.equals(entry.optString("operationId", ""))
+            || OperationStore.terminal(entry.optString("state"))) {
+            throw BAD_INPUT;
+        }
+        Integer generation = entry.has("generation") && !entry.isNull("generation")
+            ? Integer.valueOf(entry.optInt("generation")) : null;
+        String workRef = entry.optString("workRef");
+        JSONObject draft = workRef.isEmpty() ? null : drafts.draftStore().draft(workRef);
+        if (generation == null || draft == null
+            || draft.optInt("revision", 0) != entry.optInt("revision", -1)
+            || !draft.optString("digest", "").equals(entry.optString("termsFingerprint"))) {
+            // The cart changed after the reservation: nothing here may confirm different terms.
+            throw BAD_INPUT;
+        }
+        String installation = drafts.draftStore().installation();
+        JSONObject body = OperationProtocol.confirmBody(
+            installation == null ? "" : installation,
+            draft.optString("binding", ""),
+            entry.optInt("revision"), generation, entry.optString("termsFingerprint"),
+            draft, cleanTenders(tenders));
+        if (body == null) throw BAD_INPUT;
+        String token = cashierToken();
+        JSONObject data = exchange(Action.OPERATION_CONFIRM,
+            MobileTransport.operationRequest(Action.OPERATION_CONFIRM, token, operationId, body));
+        JSObject validated = OperationProtocol.validatedResponse(Action.OPERATION_CONFIRM, data);
+        if (!validated.getString("operationId").equals(entry.optString("operationId"))) throw INVALID;
+        requireCurrent();
+        index.canonicalize(entry.optString("proposedOperationId"), validated.getString("operationId"),
+            validated.getString("state"), validated.getInt("revision"), validated.getInt("generation"));
+        return Outcome.result(validated);
+    }
+
+    /** Strips anything but the contract fields from the presented tender legs before they travel; empty stays empty. */
+    private static JSONArray cleanTenders(JSONArray tenders) throws JSONException {
+        JSONArray clean = new JSONArray();
+        for (int i = 0; i < tenders.length(); i++) {
+            JSONObject tender = tenders.optJSONObject(i);
+            if (tender == null) return new JSONArray();
+            JSONObject leg = new JSONObject()
+                .put("method", tender.optString("method"))
+                .put("amount", tender.optString("amount"));
+            if (tender.has("change")) leg.put("change", tender.optString("change"));
+            clean.put(leg);
+        }
+        return clean;
+    }
+
+    /** The unresolved identities of the current scope; identity only, never cart contents. */
+    private Outcome pending() throws IOException, JSONException, GeneralSecurityException {
+        JSONArray entries = index.pendingEntries(currentScopeIfReadable());
+        return Outcome.result(new JSObject().put("operations", entries));
     }
 
     // ---- helpers ----
