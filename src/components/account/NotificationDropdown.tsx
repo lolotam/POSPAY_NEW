@@ -71,7 +71,6 @@ export function NotificationDropdown() {
   const confirmedReadIdsRef = useRef<Set<string>>(new Set())
   const notificationsRef = useRef<Notification[]>([])
   const unreadCountRef = useRef(0)
-  const bulkReadVersionRef = useRef(0)
   const activeWritesRef = useRef(0)
   const writeEpochRef = useRef(0)
   const writeCompletionSeqRef = useRef(0)
@@ -120,6 +119,7 @@ export function NotificationDropdown() {
       if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
       const activeWrites = activeWritesRef.current
       if (activeWrites > 0) refreshCountAfterWritesRef.current = true
+      if (activeWrites > 1) return
       setUnreadCount(data.unreadCount)
       if (activeWrites === 1 && readWriteMetaRef.current.size === 1 && data.unreadCount < unreadCountRef.current) {
         const meta = readWriteMetaRef.current.values().next().value
@@ -170,7 +170,6 @@ export function NotificationDropdown() {
     const requestId = ++requestIdRef.current
     const epochAtStart = writeEpochRef.current
     const writesAtStart = activeWritesRef.current
-    const bulkVersionAtStart = bulkReadVersionRef.current
     setLoading(true)
     setLoadFailed(false)
     try {
@@ -178,9 +177,8 @@ export function NotificationDropdown() {
       if (!res.ok) throw new Error('load-failed')
       const data = await res.json()
       if (requestId !== requestIdRef.current) return
-      const bulkChanged = bulkReadVersionRef.current !== bulkVersionAtStart
       const nextNotifications: Notification[] = (data.notifications || []).map((notification: Notification) => (
-        bulkChanged || confirmedReadIdsRef.current.has(notification.id)
+        confirmedReadIdsRef.current.has(notification.id)
           ? { ...notification, isRead: true }
           : notification
       ))
@@ -188,8 +186,7 @@ export function NotificationDropdown() {
       const overlapped =
         writesAtStart > 0 ||
         activeWritesRef.current > 0 ||
-        epochAtStart !== writeEpochRef.current ||
-        bulkChanged
+        epochAtStart !== writeEpochRef.current
       if (overlapped) {
         refreshCountAfterWritesRef.current = true
         scheduleCountRefresh()
@@ -263,6 +260,7 @@ export function NotificationDropdown() {
     if (markAllRef.current && document.activeElement === markAllRef.current) {
       contentRef.current?.focus()
     }
+    const scopeIds = new Set(notificationsRef.current.map(notification => notification.id))
     markingAllRef.current = true
     setMarkAllPending(true)
     beginWrite()
@@ -273,9 +271,10 @@ export function NotificationDropdown() {
         body: JSON.stringify({ markAllRead: true }),
       })
       if (!res.ok) return
-      bulkReadVersionRef.current += 1
-      notificationsRef.current.forEach(notification => rememberConfirmedRead(notification.id))
-      setNotifications(prev => prev.map(notification => ({ ...notification, isRead: true })))
+      scopeIds.forEach(rememberConfirmedRead)
+      setNotifications(prev => prev.map(notification => (
+        scopeIds.has(notification.id) ? { ...notification, isRead: true } : notification
+      )))
       setUnreadCount(0)
     } catch {
       // Silently fail

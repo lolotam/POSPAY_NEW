@@ -384,7 +384,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 type="text"
                 aria-label={t('search.label')}
                 placeholder={t('navbar.searchPlaceholder')}
-                className="w-full h-auto ps-10 pe-16 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="w-full h-auto min-h-[44px] ps-10 pe-16 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/90! focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
               <Button
                 type="button"

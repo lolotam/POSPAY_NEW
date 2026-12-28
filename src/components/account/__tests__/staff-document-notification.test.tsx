@@ -107,6 +107,7 @@ const APPROVED_LINK = `/c/${SLUG}/login?destination=staff-documents&company=${CO
 const APPROVED_LINK_B = `/c/${SLUG}/login?destination=staff-documents&company=${COMPANY_B}`
 const STAFF_TITLE = 'The certificate of the staff file expires soon'
 const STAFF_TITLE_B = 'The license of the staff file expires soon'
+const STAFF_TITLE_C = 'The health certificate of the staff file expires soon'
 
 // The words of the inbox, exactly as the catalogs of the product carry them.
 const BELL_EN = 'Notifications'
@@ -320,6 +321,64 @@ function installRaceInbox(listAnswer: Record<string, unknown>) {
     /** Releases the NEWEST pending count read with the given value. */
     releaseLatestCount(unreadCount: number) {
       countResolvers.pop()!(jsonResponse({ unreadCount }))
+    },
+    /** How many count reads are still waiting for their answer. */
+    pendingCounts: () => countResolvers.length,
+  }
+}
+
+/**
+ * A stand-in whose list reads, writes and count reads all stay pending until
+ * the test releases them, so a test stages what the server commits and when
+ * each answer arrives.
+ */
+function installBulkInbox(firstList: ListAnswer) {
+  let answer = firstList
+  const listResolvers: Array<(response: unknown) => void> = []
+  const putResolvers: Array<(response: unknown) => void> = []
+  const putBodies: string[] = []
+  const countResolvers: Array<(response: unknown) => void> = []
+  const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/account/notifications/count')) {
+      return new Promise((resolve) => {
+        countResolvers.push(resolve)
+      })
+    }
+    if (url.startsWith('/api/account/notifications')) {
+      if (init?.method === 'PUT') {
+        putBodies.push(String(init.body))
+        return new Promise((resolve) => {
+          putResolvers.push(resolve)
+        })
+      }
+      return new Promise((resolve) => {
+        listResolvers.push(resolve)
+      })
+    }
+    return jsonResponse({ success: true })
+  })
+  global.fetch = fetchMock as unknown as typeof fetch
+  return {
+    fetchMock,
+    setListAnswer(next: ListAnswer) {
+      answer = next
+    },
+    /** Releases the oldest pending list read with the current answer. */
+    releaseList() {
+      listResolvers.shift()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
+    },
+    /** How many list reads are still waiting for their answer. */
+    pendingLists: () => listResolvers.length,
+    putCount: () => putBodies.length,
+    putBody: (index: number) => JSON.parse(putBodies[index]) as Record<string, unknown>,
+    /** Releases the oldest pending write with an OK answer. */
+    releasePut() {
+      putResolvers.shift()!(jsonResponse({ success: true }))
+    },
+    /** Releases the oldest pending count read with the given value. */
+    releaseCount(unreadCount: number) {
+      countResolvers.shift()!(jsonResponse({ unreadCount }))
     },
     /** How many count reads are still waiting for their answer. */
     pendingCounts: () => countResolvers.length,
@@ -894,6 +953,157 @@ describe('the retry through its states (station 010 R1, finding 4)', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(document.activeElement).toBe(bell)
+  })
+})
+
+describe('two writes settling against one fresh count (station 010 R3, case 1)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('never empties the badge between the fresh count and the settling writes', async () => {
+    const server = installBulkInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined }),
+        staffNotification({ id: 'notification-c', title: STAFF_TITLE_C, link: undefined }),
+      ],
+      unreadCount: 3,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe('3')
+
+    // Two writes of linkless rows are in flight.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    await waitFor(() => expect(server.putCount()).toBe(2))
+
+    // A real-time refresh reflects both writes on the server before either
+    // response returns. Its answer reaches the badge first; the product may
+    // defer it while the writes are ambiguous, so the test pins no
+    // intermediate value before the writes settle.
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(1)
+    })
+
+    // The first write settles: the badge still counts the untouched rows.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(bell.textContent).toMatch(/[12]/)
+
+    // The second settles before the scheduled refresh is answered: the badge
+    // still counts the untouched row.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(bell.textContent).toBe('1')
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+
+    // The authoritative refresh the writes scheduled is answered 1.
+    if (server.pendingCounts() > 0) {
+      await act(async () => {
+        server.releaseCount(1)
+      })
+    }
+    expect(bell.textContent).toBe('1')
+    expect(server.putCount()).toBe(2)
+  })
+})
+
+describe('a fresh list against a late bulk write (station 010 R3, case 2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  /** Opens the inbox, starts the bulk read, and reopens with a fresh list staged. */
+  async function startBulkReadAndReopen(server: ReturnType<typeof installBulkInbox>) {
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(screen.getByText('2')).toBeInTheDocument()
+
+    // The bulk read is in flight, and the person closes and reopens.
+    fireEvent.click(screen.getByRole('button', { name: MARK_ALL_EN }))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    expect(server.putBody(0)).toEqual({ markAllRead: true })
+    const user = userEvent.setup({ delay: null })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // The server committed the bulk read, and a new row arrives unread.
+    fireEvent.click(bell)
+    server.setListAnswer({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined, isRead: true }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined, isRead: true }),
+        staffNotification({ id: 'notification-c', title: STAFF_TITLE_C, link: undefined }),
+      ],
+      unreadCount: 1,
+    })
+  }
+
+  /** Answers every list read still pending with the authoritative rows. */
+  async function settleLists(server: ReturnType<typeof installBulkInbox>) {
+    while (server.pendingLists() > 0) {
+      await act(async () => {
+        server.releaseList()
+      })
+    }
+  }
+
+  it.each([
+    ['the fresh list answers before the write response', 'list-first'],
+    ['the write response answers before the fresh list', 'put-first'],
+  ] as const)('keeps the row that arrived unread and marks only it once settled when %s', async (_name, order) => {
+    const server = installBulkInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined }),
+      ],
+      unreadCount: 2,
+    })
+    await startBulkReadAndReopen(server)
+
+    // The late bulk response and the fresh list settle in either order.
+    if (order === 'put-first') {
+      await act(async () => {
+        server.releasePut()
+      })
+    }
+    await settleLists(server)
+    if (order === 'list-first') {
+      await act(async () => {
+        server.releasePut()
+      })
+    }
+    await settleLists(server)
+    if (server.pendingCounts() > 0) {
+      await act(async () => {
+        server.releaseCount(1)
+      })
+    }
+
+    // Settled: the new row is still unread, and marking it sends its id alone.
+    fireEvent.click(notificationRow(STAFF_TITLE_C))
+    await waitFor(() => expect(server.putCount()).toBe(2))
+    expect(server.putBody(1)).toEqual({ notificationIds: ['notification-c'] })
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(screen.queryByText('1')).not.toBeInTheDocument())
   })
 })
 
