@@ -91,6 +91,8 @@ let operationsPost: Handler
 let operationsGet: Handler
 let statusGet: IdHandler
 let closePost: IdHandler
+let externalPost: IdHandler
+let resolvePost: IdHandler
 
 interface CartLine {
   itemId: string
@@ -218,6 +220,18 @@ function status(token: string, id: string) {
 
 function close(token: string, id: string) {
   return closePost(request(`${OPERATIONS}/${id}/close`, { method: 'POST', token }), { params: Promise.resolve({ id }) })
+}
+
+function external(token: string, id: string, body: unknown) {
+  return externalPost(request(`${OPERATIONS}/${id}/external`, { method: 'POST', token, body }), {
+    params: Promise.resolve({ id }),
+  })
+}
+
+function resolveOp(token: string, id: string, body: unknown) {
+  return resolvePost(request(`${OPERATIONS}/${id}/resolve`, { method: 'POST', token, body }), {
+    params: Promise.resolve({ id }),
+  })
 }
 
 async function expectDiscovery(token: string, expected: DiscoveryExpectation[]) {
@@ -357,6 +371,42 @@ async function operationCount(tenantId?: string): Promise<number> {
   return result.rows[0].count
 }
 
+interface AttemptRow {
+  id: string
+  branch_id: string
+  actor: string
+  attempt_key: string
+  state: string
+  version: number
+  amount: string
+  currency: string
+  terms: { operation?: string; operationId?: string; payments?: Array<{ method: string; amount: string; terminalId?: string; businessDate?: string }> }
+  results: {
+    evidence?: Record<number, { outcome: string; reference: string; actualAmount: string; currency: string; approvalCode?: string }>
+    resolution?: { decision: string; decisionId: string; expectedAttemptRevision: number }
+    commands?: Record<number, string>
+  }
+  sale_id: string | null
+  resolved_by: string | null
+  resolved_at: Date | null
+}
+
+async function attemptRow(id: string): Promise<AttemptRow> {
+  const result = await database.query<AttemptRow>(
+    `SELECT id, branch_id, actor, attempt_key, state, version, amount::text AS amount, currency, terms, results,
+            sale_id, resolved_by, resolved_at
+       FROM pos_payment_attempts WHERE id = $1`, [id])
+  return result.rows[0]
+}
+
+async function attemptCount(tenantId?: string): Promise<number> {
+  const result = tenantId
+    ? await database.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM pos_payment_attempts WHERE tenant_id = $1', [tenantId])
+    : await database.query<{ count: number }>('SELECT count(*)::int AS count FROM pos_payment_attempts')
+  return result.rows[0].count
+}
+
 async function insertOperation(row: {
   tenantId: string
   id?: string
@@ -430,6 +480,8 @@ beforeAll(async () => {
   const operationsModule = '@/app/api/mobile/operations/route'
   const statusModule = '@/app/api/mobile/operations/[id]/route'
   const closeModule = '@/app/api/mobile/operations/[id]/close/route'
+  const externalModule = '@/app/api/mobile/operations/[id]/external/route'
+  const resolveModule = '@/app/api/mobile/operations/[id]/resolve/route'
   sessionHandlers = await import(sessionModule)
   contextHandlers = await import(contextModule)
   bindPost = (await import(bindModule)).POST
@@ -438,6 +490,8 @@ beforeAll(async () => {
   operationsGet = operationsRoute.GET
   statusGet = (await import(statusModule)).GET
   closePost = (await import(closeModule)).POST
+  externalPost = (await import(externalModule)).POST
+  resolvePost = (await import(resolveModule)).POST
 }, 240_000)
 
 beforeEach(async () => {
@@ -1074,5 +1128,297 @@ describe('037-D T023 scoped sale operations', () => {
     await expectError(await status(token, proposedId), 401, 'UNAUTHENTICATED')
     await expectError(await close(token, proposedId), 401, 'UNAUTHENTICATED')
     await expectError(await discover(token), 401, 'UNAUTHENTICATED')
+  }, 60_000)
+})
+
+const TERMINAL = { terminalId: 'TERM-01', businessDate: '2026-12-28' }
+const CAPTURED_AT = '2026-12-28T10:00:00Z'
+
+function startBody(attemptKey: string, amount: string, method: 'knet' | 'card' = 'knet') {
+  return { action: 'start', attemptKey, method, amount, ...TERMINAL }
+}
+
+function evidenceBody(attemptKey: string, expectedAttemptRevision: number, overrides: Record<string, unknown> = {}) {
+  return {
+    action: 'record_terminal_evidence', attemptKey, expectedAttemptRevision,
+    legIndex: 0, ...TERMINAL, currency: 'KWD', reference: '000101', actualAmount: '1.500',
+    outcome: 'approved', capturedAt: CAPTURED_AT, ...overrides,
+  }
+}
+
+function resolutionBody(attemptKey: string, expectedAttemptRevision: number, decision: string, overrides: Record<string, unknown> = {}) {
+  return {
+    action: 'resolve_terminal_payment', attemptKey, expectedAttemptRevision,
+    decisionId: randomUUID(), decision,
+    evidenceReference: 'Terminal slip', reason: 'Verified against terminal receipt',
+    terminalResults: [], ...overrides,
+  }
+}
+
+describe('037-D T024 external collection and review', () => {
+  async function setupOperation() {
+    const cashierToken = await login(STAFF.email)
+    await bindContext(cashierToken)
+    const binding = await bound(cashierToken)
+    const shiftId = await openShift(ALPHA.id, ALPHA.branchId, STAFF.userId)
+    const lines: CartLine[] = [{ itemId: ITEM_A, quantity: 1, price: '1.500' }]
+    const proposedOperationId = randomUUID()
+    const reserved = await reserve(cashierToken, reserveBody(binding, {
+      shiftId, lines, workRef: randomUUID(), proposedOperationId,
+    }))
+    expect(reserved.status).toBe(200)
+    return { cashierToken, binding, shiftId, lines, operationId: proposedOperationId }
+  }
+
+  async function startExternal(cashierToken: string, operationId: string, attemptKey = randomUUID()) {
+    const response = await external(cashierToken, operationId, startBody(attemptKey, '1.500'))
+    expect(response.status).toBe(200)
+    expectPrivate(response)
+    const body = await response.json()
+    expect(body).toEqual({
+      operationId, operationState: 'reserved', generation: 1,
+      attempt: {
+        attemptKey, state: 'pending', attemptRevision: 1, amount: '1.500', currency: 'KWD', created: true,
+      },
+    })
+    return { attemptKey, body }
+  }
+
+  async function seedManager() {
+    const manager = await seedMember({
+      email: uniqueEmail('terminal-manager'), tenantId: ALPHA.id, role: 'manager', branchIds: [ALPHA.branchId],
+    })
+    const managerToken = await login(manager.email)
+    await bindContext(managerToken)
+    return { manager, managerToken }
+  }
+
+  it('records one simulated external attempt, blocks repeat collection, and keeps approval as manual_review without any sale or stock effect', async () => {
+    const { cashierToken, operationId } = await setupOperation()
+    const before = await businessCounts()
+    const stockBefore = await demoStock(ITEM_A)
+
+    const attemptKey = randomUUID()
+    const { body: started } = await startExternal(cashierToken, operationId, attemptKey)
+    expect(started.operationState).toBe('reserved')
+
+    // The pending attempt is linked to the operation and durably records exposure before any terminal.
+    const linked = await operationRow(operationId)
+    expect(linked.payment_attempt_id).toBeTruthy()
+    expect(linked.state).toBe('reserved')
+    const attempt = await attemptRow(linked.payment_attempt_id as string)
+    expect(attempt).toMatchObject({
+      branch_id: ALPHA.branchId, actor: STAFF.userId, attempt_key: attemptKey, state: 'pending', version: 1,
+      amount: '1.500', currency: 'KWD', sale_id: null, resolved_by: null, resolved_at: null,
+    })
+    expect(attempt.terms).toMatchObject({
+      operation: 'mobile_external', operationId, operationRevision: 1, operationGeneration: 1,
+      currency: 'KWD', payments: [{ method: 'knet', amount: '1.500', terminalId: 'TERM-01', businessDate: '2026-12-28' }],
+    })
+
+    // Repeating the same attempt key replays the current attempt and operation state.
+    const replay = await external(cashierToken, operationId, startBody(attemptKey, '1.500'))
+    expect(replay.status).toBe(200)
+    expectPrivate(replay)
+    expect(await replay.json()).toEqual({
+      operationId, operationState: 'reserved', generation: 1,
+      attempt: { attemptKey, state: 'pending', attemptRevision: 1, amount: '1.500', currency: 'KWD', created: false },
+    })
+    expect(await attemptCount(ALPHA.id)).toBe(1)
+
+    // A different attempt key while an attempt is open is refused: no repeat collection.
+    await expectError(await external(cashierToken, operationId, startBody(randomUUID(), '1.500')),
+      400, 'EXTERNAL_COLLECTION_BLOCKED')
+    expect(await attemptCount(ALPHA.id)).toBe(1)
+    expect(await operationRow(operationId)).toMatchObject({ state: 'reserved', payment_attempt_id: linked.payment_attempt_id })
+
+    // An exposed pending generation cannot be closed without effect.
+    await expectError(await close(cashierToken, operationId), 400, 'OPERATION_NOT_CLOSABLE')
+
+    // Approved evidence with the matching reference is recorded once and flags manual_review.
+    const recorded = await external(cashierToken, operationId, evidenceBody(attemptKey, 1, { approvalCode: 'A123' }))
+    expect(recorded.status).toBe(200)
+    expectPrivate(recorded)
+    expect(await recorded.json()).toEqual({
+      operationId, operationState: 'manual_review', generation: 1,
+      attempt: { attemptKey, state: 'approved', attemptRevision: 2 },
+      evidence: {
+        legIndex: 0, outcome: 'approved', reference: '000101', actualAmount: '1.500', currency: 'KWD', approvalCode: 'A123',
+      },
+    })
+    const approved = await attemptRow(linked.payment_attempt_id as string)
+    expect(approved).toMatchObject({ state: 'approved', version: 2 })
+    expect(approved.results.evidence?.[0]).toMatchObject({ outcome: 'approved', reference: '000101', actualAmount: '1.500' })
+    expect(await operationRow(operationId)).toMatchObject({
+      state: 'manual_review', result_ref: null, payment_attempt_id: linked.payment_attempt_id,
+    })
+
+    // Status and discovery carry the review block and the linked attempt pointer.
+    expect(await (await status(cashierToken, operationId)).json()).toMatchObject({
+      operationId, state: 'manual_review', resultRef: null, paymentAttemptId: linked.payment_attempt_id, generation: 1,
+    })
+    await expectDiscovery(cashierToken, [{ operationId, kind: 'sale', workRef: linked.work_ref, revision: 1, generation: 1, state: 'manual_review' }])
+
+    // A second evidence for the same leg, repeat collection and closure are all refused;
+    // a close of the manual-review generation reports that outcome unchanged.
+    await expectError(await external(cashierToken, operationId, evidenceBody(attemptKey, 1)),
+      400, 'OPERATION_RESOLUTION_REFUSED')
+    await expectError(await external(cashierToken, operationId, startBody(randomUUID(), '1.500')),
+      400, 'EXTERNAL_COLLECTION_BLOCKED')
+    const closeReview = await close(cashierToken, operationId)
+    expect(closeReview.status).toBe(200)
+    expect(await closeReview.json()).toEqual({
+      operationId, status: 'manual_review', generation: 1, resultRef: null,
+    })
+    expect(await operationRow(operationId)).toMatchObject({ state: 'manual_review', result_ref: null })
+
+    // The approval is evidence of exposure, not a settled invoice: the single attempt row
+    // is the only write, and there is no sale, stock or settlement effect.
+    expect(await businessCounts()).toEqual({ ...before, attempts: 1 })
+    expect(await demoStock(ITEM_A)).toBe(stockBefore)
+    expect((await attemptRow(linked.payment_attempt_id as string)).sale_id).toBeNull()
+  }, 60_000)
+
+  it('refuses a cashier resolution and allows the same-branch manager to settle only once with an auditable decision', async () => {
+    const { cashierToken, operationId } = await setupOperation()
+    const { attemptKey } = await startExternal(cashierToken, operationId)
+    expect((await external(cashierToken, operationId, evidenceBody(attemptKey, 1))).status).toBe(200)
+    const linked = await operationRow(operationId)
+    const attemptId = linked.payment_attempt_id as string
+    const { managerToken } = await seedManager()
+    const before = await businessCounts()
+    const stockBefore = await demoStock(ITEM_A)
+
+    const verified = resolutionBody(attemptKey, 2, 'verified_approved', {
+      terminalResults: [{
+        legIndex: 0, ...TERMINAL, currency: 'KWD', reference: '000101', method: 'knet', amount: '1.500', result: 'approved',
+      }],
+    })
+
+    // The initiating cashier lacks manageSales: resolution is refused and nothing is recorded.
+    await expectError(await resolveOp(cashierToken, operationId, verified), 403, 'MOBILE_NOT_ALLOWED')
+    expect(await attemptRow(attemptId)).toMatchObject({ state: 'approved', version: 2, resolved_by: null, resolved_at: null })
+    expect((await attemptRow(attemptId)).results.resolution).toBeUndefined()
+
+    // The manager settles once: verified_approved keeps the operation blocked in manual_review.
+    const decided = await resolveOp(managerToken, operationId, verified)
+    expect(decided.status).toBe(200)
+    expectPrivate(decided)
+    expect(await decided.json()).toEqual({
+      operationId, operationState: 'manual_review', generation: 1, decision: 'verified_approved',
+      attempt: { attemptKey, state: 'approved', attemptRevision: 3 },
+    })
+    const settled = await attemptRow(attemptId)
+    expect(settled).toMatchObject({ state: 'approved', version: 3, resolved_by: expect.any(String) })
+    expect(settled.resolved_at?.getTime()).toBeGreaterThan(0)
+    expect(settled.results.resolution).toEqual(verified)
+    expect(settled.results.commands?.[2]).toEqual(expect.any(String))
+    expect(await operationRow(operationId)).toMatchObject({ state: 'manual_review', result_ref: null })
+
+    // An identical authorized replay acknowledges the recorded disposition without writing again.
+    const replay = await resolveOp(managerToken, operationId, verified)
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toEqual({
+      operationId, operationState: 'manual_review', generation: 1, decision: 'verified_approved',
+      attempt: { attemptKey, state: 'approved', attemptRevision: 3 },
+    })
+    expect(await attemptRow(attemptId)).toEqual(settled)
+
+    // A changed decision can never replace the settled verified_approved outcome.
+    for (const decision of ['review_required', 'verified_declined', 'verified_compensated']) {
+      await expectError(await resolveOp(managerToken, operationId, resolutionBody(attemptKey, 3, decision, {
+        terminalResults: [{ legIndex: 0, ...TERMINAL, currency: 'KWD', reference: '000101', method: 'knet', amount: '1.500', result: 'declined' }],
+        ...(decision === 'verified_compensated'
+          ? { cashReceived: '0.000', cashReturned: '0.000' }
+          : decision === 'verified_declined' ? { cashReceived: '0.000' } : {}),
+      })), 400, 'OPERATION_RESOLUTION_REFUSED')
+    }
+    expect(await attemptRow(attemptId)).toEqual(settled)
+    expect(await operationRow(operationId)).toMatchObject({ state: 'manual_review', result_ref: null })
+    expect(await businessCounts()).toEqual(before)
+    expect(await demoStock(ITEM_A)).toBe(stockBefore)
+  }, 60_000)
+
+  it('resolves an unresolved review_required to verified_declined and closes the generation, refusing any replacement', async () => {
+    const { cashierToken, operationId } = await setupOperation()
+    const { attemptKey } = await startExternal(cashierToken, operationId)
+    const { managerToken } = await seedManager()
+
+    // An unknown outcome keeps the review block.
+    const unknown = await external(cashierToken, operationId, evidenceBody(attemptKey, 1, {
+      outcome: 'unknown', actualAmount: '1.500',
+    }))
+    expect(unknown.status).toBe(200)
+    expect(await unknown.json()).toMatchObject({
+      operationId, operationState: 'manual_review', generation: 1,
+      attempt: { attemptKey, state: 'review', attemptRevision: 2 },
+      evidence: { legIndex: 0, outcome: 'unknown', reference: '000101', actualAmount: '1.500', currency: 'KWD' },
+    })
+    const linked = await operationRow(operationId)
+    const attemptId = linked.payment_attempt_id as string
+    expect(await attemptRow(attemptId)).toMatchObject({ state: 'review', version: 2 })
+
+    // The manager first marks the review as still required: the operation stays blocked in manual_review.
+    const stillRequired = resolutionBody(attemptKey, 2, 'review_required', {
+      evidenceReference: 'Terminal log pending', reason: 'Terminal log not yet readable',
+    })
+    const marked = await resolveOp(managerToken, operationId, stillRequired)
+    expect(marked.status).toBe(200)
+    expect(await marked.json()).toEqual({
+      operationId, operationState: 'manual_review', generation: 1, decision: 'review_required',
+      attempt: { attemptKey, state: 'review', attemptRevision: 3 },
+    })
+    expect(await attemptRow(attemptId)).toMatchObject({ state: 'review', version: 3 })
+    expect(await operationRow(operationId)).toMatchObject({ state: 'manual_review', result_ref: null })
+
+    // The same replay is acknowledged without rewriting.
+    const replay = await resolveOp(managerToken, operationId, stillRequired)
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toEqual({
+      operationId, operationState: 'manual_review', generation: 1, decision: 'review_required',
+      attempt: { attemptKey, state: 'review', attemptRevision: 3 },
+    })
+
+    // The unresolved review can then be resolved to verified_declined, which seals the generation.
+    const declined = resolutionBody(attemptKey, 3, 'verified_declined', {
+      evidenceReference: 'Terminal slip declined', reason: 'Terminal confirmed the collection did not complete',
+      cashReceived: '0.000',
+      terminalResults: [{
+        legIndex: 0, ...TERMINAL, currency: 'KWD', reference: '000101', method: 'knet', amount: '0.000', result: 'declined',
+      }],
+    })
+    const closed = await resolveOp(managerToken, operationId, declined)
+    expect(closed.status).toBe(200)
+    expectPrivate(closed)
+    expect(await closed.json()).toEqual({
+      operationId, operationState: 'closed_no_effect', generation: 1, decision: 'verified_declined',
+      attempt: { attemptKey, state: 'declined', attemptRevision: 4 },
+    })
+    const finalAttempt = await attemptRow(attemptId)
+    expect(finalAttempt).toMatchObject({
+      state: 'declined', version: 4, resolved_by: expect.any(String), sale_id: null,
+    })
+    expect(finalAttempt.resolved_at?.getTime()).toBeGreaterThan(0)
+    expect(finalAttempt.results.resolution).toEqual(declined)
+    expect(await operationRow(operationId)).toMatchObject({ state: 'closed_no_effect', result_ref: null })
+
+    // The operation is terminal: a changed decision or replay cannot replace the outcome or reopen it.
+    for (const decision of ['verified_approved', 'verified_compensated', 'review_required']) {
+      await expectError(await resolveOp(managerToken, operationId, resolutionBody(attemptKey, 4, decision, {
+        terminalResults: [{ legIndex: 0, ...TERMINAL, currency: 'KWD', reference: '000101', method: 'knet', amount: '1.500', result: 'approved' }],
+        ...(decision === 'verified_compensated' ? { cashReceived: '0.000', cashReturned: '0.000' } : {}),
+      })), 400, 'OPERATION_RESOLUTION_REFUSED')
+    }
+    expect(await attemptRow(attemptId)).toEqual(finalAttempt)
+    expect(await operationRow(operationId)).toMatchObject({ state: 'closed_no_effect', result_ref: null })
+
+    // The same-branch reviewer of a closed generation still sees the terminal answer, never a rewrite.
+    expect(await (await status(cashierToken, operationId)).json()).toMatchObject({
+      operationId, state: 'closed_no_effect', resultRef: null, paymentAttemptId: attemptId,
+    })
+    await expectDiscovery(cashierToken, [])
+    expect(await businessCounts()).toMatchObject({
+      sales: 0, saleItems: 0, kitchen: 0, orders: 0, demoSales: 0, demoSaleLines: 0,
+    })
   }, 60_000)
 })
