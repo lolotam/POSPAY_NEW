@@ -128,11 +128,10 @@ function isGuestDisplayPath(pathname: string): boolean {
   return pathname === GUEST_DISPLAY_PATH
 }
 
-/** The canonical landing path of a privacy page, after optional trailing-slash normalization. */
+/** The landing path of a privacy page, matching the exact path only. */
 function privacyLandingPath(pathname: string): '/privacy' | '/en/privacy' | null {
-  const normalized = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
-  if (normalized === '/privacy') return '/privacy'
-  if (normalized === '/en/privacy') return '/en/privacy'
+  if (pathname === '/privacy') return '/privacy'
+  if (pathname === '/en/privacy') return '/en/privacy'
   return null
 }
 
@@ -410,11 +409,16 @@ async function routeRequest(request: NextRequest) {
 
     // Privacy pages are landing pages, not tenant workspace routes. A GET/HEAD
     // request for the exact page on a valid tenant host goes to the configured
-    // landing host with its locale; no request query, token or fragment travels.
+    // landing host with its locale; no request query or token travels, and an
+    // explicit empty fragment `#` prevents browser fragment carryover.
     if (request.method === 'GET' || request.method === 'HEAD') {
       const privacyPath = privacyLandingPath(pathname)
       if (privacyPath) {
-        return NextResponse.redirect(`${protocol}://${LANDING_DOMAIN}${privacyPath}`)
+        const privacyRedirect = NextResponse.redirect(`${protocol}://${LANDING_DOMAIN}${privacyPath}#`)
+        if (requestOrigin && isOurOrigin(requestOrigin)) {
+          addSubdomainCors(privacyRedirect, requestOrigin)
+        }
+        return privacyRedirect
       }
     }
 
