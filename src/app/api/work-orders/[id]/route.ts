@@ -793,9 +793,6 @@ export async function PUT(
             scopeOf(session),
           )
           await assertNoActiveReturn(tx, { tenantId: session.user.tenantId, originalSaleId: sale.id })
-          const instant = await sampleOperationClock(tx)
-          eventTime = new Date(instant)
-          preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
         }
       }
       const saleAlreadyVoided = sale?.status === 'void'
@@ -805,7 +802,12 @@ export async function PUT(
       if (sale && !saleAlreadyVoided) {
         // Owner decision 06.07: the same guard as the direct void of an
         // invoice blocks the work-order cancellation while an allocation is active.
+        // The read-only salon reversal preparation runs after the guards, as on
+        // the direct void, so an integrity refusal never hides the active guard.
         await assertNoActiveAccountingAllocations(tx, sale)
+        const instant = await sampleOperationClock(tx)
+        eventTime = new Date(instant)
+        preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
       }
 
       // Spec 007 (T043): the rows a cancellation consumes are validated against
