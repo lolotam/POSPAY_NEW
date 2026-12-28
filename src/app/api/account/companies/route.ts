@@ -19,6 +19,7 @@ import { collectTenantFileKeys, deleteTenantFileKeys } from '@/lib/files/storage
 import { validateBody } from '@/lib/validation/helpers'
 import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schemas/account'
 import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
+import { getCurrentPlan } from '@/lib/billing/plan'
 import { isFreeSubscription } from '@/lib/billing/pricing'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { createCompanyForAccount } from '@/lib/billing/create-company'

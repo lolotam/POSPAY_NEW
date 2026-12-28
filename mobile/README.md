@@ -2,6 +2,12 @@
 
 The mobile package builds a local React client, not the Next.js server. The server and PostgreSQL stay outside the app. Follow the [foundation contract](../specs/037-pospay-mobile/contracts/mobile.md#foundation-protocol-037-a) and [validation runbook](../specs/037-pospay-mobile/quickstart.md). This is not a distributable release.
 
+## Station 037
+
+- [Specification](../specs/037-pospay-mobile/spec.md), [requirements checklist](../specs/037-pospay-mobile/checklists/requirements.md) and [acceptance criteria](../specs/037-pospay-mobile/acceptance.md)
+- [Research](../specs/037-pospay-mobile/research.md), [data model](../specs/037-pospay-mobile/data-model.md), [tasks](../specs/037-pospay-mobile/tasks.md) and [readiness](../specs/037-pospay-mobile/readiness.md)
+- [Deferred iOS package](ios/App/CapApp-SPM/README.md)
+
 ## Reproduce the local build
 
 From the worktree root on Node 24, run:

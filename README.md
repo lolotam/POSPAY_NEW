@@ -78,6 +78,7 @@ See [quality gates](agents/shared/QUALITY-GATES.md), [delivery evidence](docs/ma
 | [docs](docs/) · [project](docs/PROJECT.md) · [engineering](docs/engineering/) | Navigation, architecture, invariants, frontend and verification |
 | [management](docs/management/) · [tools](docs/management/execution/) | Canonical planning records, local contracts, coordination and checks |
 | [modules](docs/modules/) · [status](docs/status/) · [execution](docs/execution/) | Module boundaries, implementation classes and generated views |
+| [PosPay Mobile](mobile/README.md) · [037 plan](specs/037-pospay-mobile/plan.md) | Android demo setup and delivery criteria |
 | [station history](docs/pospay/) · [specs](specs/) · [Spec Kit](.specify/) | Original requirements, plans, policy and templates |
 | [agent skills](.agents/skills/) · [Claude skills](.claude/skills/) | UI SDK, Spec Kit and provider helpers subject to current routing |
 | [app](src/app/) · [API](src/app/api/) · [components](src/components/) | Screens, handlers and shared UI |

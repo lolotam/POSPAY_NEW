@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: 'Account created successfully. Please sign in.',
-      accountId: result.id,
+      accountId: result.accountId,
     })
   } catch (error) {
     logError('api/register', error)
