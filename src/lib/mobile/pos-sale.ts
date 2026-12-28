@@ -63,6 +63,7 @@ export async function recordDemoSale(tx: TenantDb, input: DemoSaleInput): Promis
     return { ok: true, value: await readStoredReceipt(tx, input.ctx.tenantId, replayed[0].id) }
   }
 
+  if (locked.value.status !== 'open') return { ok: false, kind: 'invalid', code: 'SHIFT_NOT_OPEN' }
   if (input.customerId && !(await demoCustomerExists(tx, input.ctx, input.customerId))) {
     return { ok: false, kind: 'invalid', code: 'INVALID_REQUEST' }
   }
@@ -171,19 +172,7 @@ async function commitDemoSale(
   await tx.update(demoShifts)
     .set({ expectedCash: sql`${demoShifts.expectedCash} + ${total}::numeric` })
     .where(eq(demoShifts.id, input.shiftId))
-  return {
-    saleId,
-    receiptNo,
-    lines: lines.map((line) => ({
-      itemId: line.itemId,
-      name: line.name,
-      quantity: line.quantity,
-      price: formatKwdMills(line.priceMills),
-      subtotal: formatKwdMills(line.subtotalMills),
-    })),
-    total,
-    payment: 'simulated',
-  }
+  return readStoredReceipt(tx, input.ctx.tenantId, saleId)
 }
 
 /** Rebuilds the contract receipt of an already committed sale from the stored rows. */
@@ -200,7 +189,7 @@ async function readStoredReceipt(tx: TenantDb, tenantId: string, saleId: string)
     subtotal: demoSaleLines.subtotal,
   }).from(demoSaleLines).where(and(
     eq(demoSaleLines.tenantId, tenantId), eq(demoSaleLines.saleId, saleId),
-  )).orderBy(asc(demoSaleLines.id))
+  )).orderBy(asc(demoSaleLines.itemId))
   return {
     saleId: sale.id,
     receiptNo: sale.receiptNo,

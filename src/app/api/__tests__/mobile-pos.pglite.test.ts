@@ -368,6 +368,11 @@ describe('Android demo sale contract', () => {
     expect(closed.status).toBe(200)
     expectPrivate(closed)
     expect(await closed.json()).toEqual({ expectedCash: '15.250', countedCash: '14.750', variance: '-0.500' })
+    const afterClose = await sell(token, key, cart)
+    expect(afterClose.status).toBe(200)
+    expect(await afterClose.json()).toEqual(receipt)
+    expect(await counts()).toEqual({ sales: 1, lines: 2 })
+    expect(await stockPair()).toEqual([8, 4])
     expect((await (await readPos(token)).json()).shift).toBeNull()
   })
 

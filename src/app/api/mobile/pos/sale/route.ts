@@ -35,9 +35,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     if (!parsed.success || !idempotencyKey) return mobileRefusal(400, 'INVALID_REQUEST')
     const clientTotalMills = parseKwdMills(parsed.data.total)
     if (clientTotalMills === null) return mobileRefusal(400, 'INVALID_REQUEST')
-    const guard = await withCurrentMobileSession(session, async () => true)
-    if (guard.kind !== 'ok') return mobileRefusal(401, 'UNAUTHENTICATED')
-    const outcome = await withMobilePosContext(session, actor, binding, async (tx, person, ctx) => {
+    const execute = () => withMobilePosContext(session, actor, binding, async (tx, person, ctx) => {
       requireBranchAccess(scopeOf(person), ctx.branchId)
       return recordDemoSale(tx, {
         ctx,
@@ -49,7 +47,9 @@ export async function POST(request: NextRequest): Promise<Response> {
         clientTotalMills,
       })
     })
-    return mobilePosResponse(outcome)
+    const guard = await withCurrentMobileSession(session, execute)
+    if (guard.kind !== 'ok') return mobileRefusal(401, 'UNAUTHENTICATED')
+    return mobilePosResponse(guard.value)
   } catch {
     return mobileUnavailableRefusal('demo sale')
   }

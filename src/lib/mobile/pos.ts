@@ -257,17 +257,16 @@ function isUniqueViolation(error: unknown): boolean {
 
 /**
  * Locks the cashier's own demo shift of the bound branch for update. A shift
- * of another user, branch or tenant answers like a foreign context (denied),
- * a closed one like a bad request — the answer never proves which ids exist.
+ * of another user, branch or tenant is denied. Callers check status after
+ * the sale writer has had a chance to replay a committed receipt.
  */
-export async function lockDemoShift(tx: TenantDb, ctx: DemoPosContext, shiftId: string): Promise<DemoPosStep<{ id: string; expectedCash: string }>> {
+export async function lockDemoShift(tx: TenantDb, ctx: DemoPosContext, shiftId: string): Promise<DemoPosStep<{ id: string; expectedCash: string; status: string }>> {
   const [shift] = await tx.select({ id: demoShifts.id, status: demoShifts.status, expectedCash: demoShifts.expectedCash })
     .from(demoShifts).where(and(
       eq(demoShifts.tenantId, ctx.tenantId), eq(demoShifts.branchId, ctx.branchId),
       eq(demoShifts.userId, ctx.userId), eq(demoShifts.id, shiftId),
     )).for('update')
   if (!shift) return { ok: false, kind: 'denied' }
-  if (shift.status !== 'open') return { ok: false, kind: 'invalid', code: 'SHIFT_NOT_OPEN' }
   return { ok: true, value: shift }
 }
 
@@ -280,6 +279,7 @@ export async function closeDemoShift(
 ): Promise<DemoPosStep<MobileDemoShiftClose>> {
   const locked = await lockDemoShift(tx, ctx, shiftId)
   if (!locked.ok) return locked
+  if (locked.value.status !== 'open') return { ok: false, kind: 'invalid', code: 'SHIFT_NOT_OPEN' }
   const expectedMills = parseKwdMills(locked.value.expectedCash)
   if (expectedMills === null) throw new Error('DEMO_SHIFT_TOTAL_UNREADABLE')
   const varianceMills = countedCashMills - expectedMills
