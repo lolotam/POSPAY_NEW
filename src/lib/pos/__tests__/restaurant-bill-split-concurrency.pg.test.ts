@@ -32,11 +32,6 @@ let mockAfterOrderLock: ((pid: number) => Promise<void>) | undefined
 // the pid capture survives a lock-strength change, and it never shares state
 // with mockAfterOrderLock or mockRemoveLock.
 let mockOrderLockProbe:((pid:number)=>Promise<void>)|undefined
-// One-shot backend pid probe of the first tenant transaction: the split sale
-// void may park while it is still getting the parent order row, before any
-// order lock query completes, so its pid is captured at BEGIN instead. Inert
-// unless armed; never shares state with the order lock probe.
-let mockBeginProbe:((pid:number)=>Promise<void>)|undefined
 // The reconciliation regression holds the accounting transaction after its
 // sales writes and before its COMMIT reaches the server, so the later
 // collection races a written-but-uncommitted receipt batch.
@@ -53,12 +48,6 @@ jest.mock('@/lib/db/pool', () => ({
         async query(query: string | QueryConfig, values?: unknown[]) {
           
           const text = typeof query === 'string' ? query : query.text
-          if(mockBeginProbe&&/^begin/i.test(text)){
-            const probe=mockBeginProbe
-            mockBeginProbe=undefined
-            const {rows}=await client.query<{pid:number}>('select pg_backend_pid() as pid')
-            await probe(rows[0].pid)
-          }
           if(mockCommitGate){
             if(/^update "sales"/i.test(text))mockSalesUpdates++
             else if(/^commit/i.test(text)&&mockSalesUpdates>0){
@@ -732,6 +721,8 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     let protectPid=0
     let parked=false
     let contender!:Promise<{status:number;body?:unknown;code?:string}>
+    let monitorFailed=false
+    let monitorError:unknown
     const ownerMock=authWithCompany as jest.Mock
     const previousImplementation=ownerMock.getMockImplementation()
     try{
@@ -743,12 +734,12 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
           `authCalls=${(authWithCompany as jest.Mock).mock.calls.length}`)
       }
       // The contender starts only once the receipts sit uncommitted at the
-      // commit gate, and its backend is identified before it can park: the
-      // order lock probe answers the protection and the collection, while the
-      // split sale void is captured at BEGIN, because it may already wait
-      // while getting the parent order row. Both hooks are inert unless armed.
-      if(kind==='void')mockBeginProbe=async pid=>{protectPid=pid}
-      else mockOrderLockProbe=async pid=>{protectPid=pid}
+      // commit gate, and its actual transaction backend is identified by the
+      // order lock probe, the way every peer captures it: the query carries
+      // the real transaction of the writer, and matches the protection and
+      // collection FOR UPDATE as well as the void FOR UPDATE / FOR NO KEY
+      // UPDATE of the parent row. The probe fires only when armed.
+      mockOrderLockProbe=async pid=>{protectPid=pid}
       mockAfterOrderLock=undefined
       const attemptKey=randomUUID()
       if(kind!=='protect'){
@@ -794,14 +785,24 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
           [protectPid,'Lock',reconcilePid])).rows[0].parked
         if(!parked)await sleep(10)
       }
+    }catch(error){
+      // A failed monitor query (or any other throw) must never strand the two
+      // started writers, and must never swallow the original error.
+      monitorFailed=true
+      monitorError=error
     }finally{
       release()
       mockCommitGate=undefined
       mockSalesUpdates=0
       mockOrderLockProbe=undefined
-      mockBeginProbe=undefined
       mockAfterOrderLock=undefined
       if(previousImplementation)ownerMock.mockImplementation(previousImplementation)
+    }
+    if(monitorFailed){
+      // Drain both writers only after the commit is released: neither can
+      // settle while the gate still holds it.
+      await Promise.allSettled([contender,accounting])
+      throw monitorError
     }
     const [contenderOutcome,bookkeeping]=await Promise.all([contender,accounting])
     expect(reconcilePid).toBeGreaterThan(0)
