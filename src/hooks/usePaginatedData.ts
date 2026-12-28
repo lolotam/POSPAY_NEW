@@ -136,6 +136,13 @@ export function usePaginatedData<T>({
   const currentRequestRef = useRef(0)
   const activeControllerRef = useRef<AbortController | null>(null)
   const activePromiseRef = useRef<Promise<void> | null>(null)
+  const enabledRef = useRef(enabled)
+  enabledRef.current = enabled
+  const mountedRef = useRef(true)
+  const realtimeQueuedRef = useRef(false)
+  const fetchDataRef = useRef<() => Promise<void>>(() => Promise.resolve())
+  const nextFetchIsBackgroundRef = useRef(false)
+  const backgroundWaitableRef = useRef<Promise<void> | null>(null)
 
   // Debounce search
   const debouncedSearch = useDebouncedValue(search, searchDebounce)
@@ -198,6 +205,8 @@ export function usePaginatedData<T>({
     // Increment request counter and capture it for this request
     const thisRequest = ++requestCounterRef.current
     currentRequestRef.current = thisRequest
+    const isBackground = nextFetchIsBackgroundRef.current
+    nextFetchIsBackgroundRef.current = false
 
     activeControllerRef.current?.abort()
     activePromiseRef.current = null
@@ -205,7 +214,8 @@ export function usePaginatedData<T>({
     activeControllerRef.current = controller
 
     let settled = false
-    let runPromise: Promise<void> | null = null
+    let onAbort: (() => void) | null = null
+    let waitable: Promise<void> | null = null
     const run = (async () => {
       try {
         setError(null)
@@ -265,30 +275,64 @@ export function usePaginatedData<T>({
         }
       } finally {
         settled = true
+        if (onAbort) controller.signal.removeEventListener('abort', onAbort)
         // Only clear loading if this is still the current request
         if (currentRequestRef.current === thisRequest && !controller.signal.aborted) {
           setLoading(false)
         }
-        if (activeControllerRef.current === controller) {
+        const wasActiveController = activeControllerRef.current === controller
+        if (wasActiveController) {
           activeControllerRef.current = null
         }
-        if (runPromise && activePromiseRef.current === runPromise) {
+        if (waitable && activePromiseRef.current === waitable) {
           activePromiseRef.current = null
+        }
+        if (waitable && backgroundWaitableRef.current === waitable) {
+          backgroundWaitableRef.current = null
+        }
+        if (
+          wasActiveController &&
+          realtimeQueuedRef.current &&
+          enabledRef.current &&
+          mountedRef.current &&
+          !controller.signal.aborted
+        ) {
+          realtimeQueuedRef.current = false
+          queueMicrotask(() => {
+            if (!enabledRef.current || !mountedRef.current) return
+            if (activeControllerRef.current) {
+              realtimeQueuedRef.current = true
+              return
+            }
+            nextFetchIsBackgroundRef.current = true
+            void fetchDataRef.current()
+          })
         }
       }
     })()
-    runPromise = run
+    const aborted = new Promise<void>((resolve) => {
+      if (controller.signal.aborted) {
+        resolve()
+        return
+      }
+      onAbort = () => resolve()
+      controller.signal.addEventListener('abort', onAbort, { once: true })
+    })
+    waitable = Promise.race([run, aborted])
     if (!settled) {
-      activePromiseRef.current = run
+      activePromiseRef.current = waitable
+      if (isBackground) backgroundWaitableRef.current = waitable
     }
 
-    let awaited: Promise<void> = run
+    let awaited: Promise<void> = waitable
     await awaited
     while (activePromiseRef.current && activePromiseRef.current !== awaited) {
+      if (activePromiseRef.current === backgroundWaitableRef.current) break
       awaited = activePromiseRef.current
       await awaited
     }
   }, [endpoint, buildQueryString])
+  fetchDataRef.current = fetchData
 
   // Initial fetch and fetch on dependencies change
   useEffect(() => {
@@ -296,6 +340,8 @@ export function usePaginatedData<T>({
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
       activePromiseRef.current = null
+      backgroundWaitableRef.current = null
+      realtimeQueuedRef.current = false
       setLoading(false)
       return
     }
@@ -305,15 +351,28 @@ export function usePaginatedData<T>({
 
   // Abort any in-flight request on unmount
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
+      realtimeQueuedRef.current = false
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
       activePromiseRef.current = null
+      backgroundWaitableRef.current = null
     }
   }, [])
 
+  const realtimeRefresh = useCallback(() => {
+    if (!enabledRef.current || !mountedRef.current) return
+    if (activeControllerRef.current) {
+      realtimeQueuedRef.current = true
+      return
+    }
+    void fetchDataRef.current()
+  }, [])
+
   // Real-time updates
-  const { isRealtime } = useRealtimeData(fetchData, {
+  const { isRealtime } = useRealtimeData(realtimeRefresh, {
     entityType,
     enabled: realtimeEnabled && enabled,
     refreshOnMount: false, // We handle initial fetch above

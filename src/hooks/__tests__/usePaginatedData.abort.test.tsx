@@ -11,9 +11,13 @@ import { act, renderHook } from '@testing-library/react'
 import { usePaginatedData } from '../usePaginatedData'
 
 const fetchMock = jest.fn()
+let mockRealtimeRefresh: (() => void) | null = null
 
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: () => ({ isRealtime: false }),
+  useRealtimeData: (callback: () => void) => {
+    mockRealtimeRefresh = callback
+    return { isRealtime: false }
+  },
 }))
 
 const pageOf = (rows: Array<{ id: string }>) => ({
@@ -32,6 +36,7 @@ describe('usePaginatedData abort hygiene', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
+    mockRealtimeRefresh = null
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
     global.fetch = fetchMock as unknown as typeof fetch
   })
@@ -330,6 +335,123 @@ describe('usePaginatedData abort hygiene', () => {
     expect(errorSpy).not.toHaveBeenCalled()
     // Nothing else ever answers: the list stays empty.
     expect(result.current.data).toEqual([])
+  })
+
+  it('coalesces realtime bursts during a refresh without aborting it', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+    let releaseRefresh!: () => void
+    let releaseRealtime!: () => void
+    const gateRefresh = new Promise<void>((resolve) => { releaseRefresh = resolve })
+    const gateRealtime = new Promise<void>((resolve) => { releaseRealtime = resolve })
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      const call = fetchMock.mock.calls.length
+      if (call === 1) return Promise.resolve(pageOf([]) as Response)
+      if (call === 2) return gateRefresh.then(() => pageOf([{ id: 'ROW_FROM_REFRESH' }]) as Response)
+      return gateRealtime.then(() => pageOf([{ id: 'ROW_FROM_REALTIME' }]) as Response)
+    })
+
+    const { result } = renderHook(() =>
+      usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+    )
+    await act(async () => {})
+    expect(result.current.data).toEqual([])
+
+    let settled = false
+    await act(async () => {
+      void result.current.refresh().then(() => { settled = true })
+    })
+    expect(signals[1]).toBeDefined()
+
+    // Two rapid WebSocket bursts while the read of the caller is in flight.
+    await act(async () => {
+      mockRealtimeRefresh?.()
+      mockRealtimeRefresh?.()
+    })
+    await act(async () => {})
+
+    // The bursts coalesce behind the in-flight read: it is not aborted, and
+    // no follow-up starts while the foreground read is still running.
+    expect(signals[1]?.aborted).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(settled).toBe(false)
+
+    await act(async () => { releaseRefresh() })
+    await act(async () => {})
+    await act(async () => {})
+
+    // The caller resolves as soon as its own read settles — while exactly one
+    // coalesced follow-up read is still running.
+    expect(settled).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(signals[2]?.aborted).toBe(false)
+    expect(result.current.data.map((row) => row.id)).toEqual(['ROW_FROM_REFRESH'])
+
+    await act(async () => { releaseRealtime() })
+    await act(async () => {})
+    await act(async () => {})
+
+    expect(result.current.data.map((row) => row.id)).toEqual(['ROW_FROM_REALTIME'])
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it('resolves a pending refresh promptly on switch-off even when json() ignores the abort', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+    let releaseJson!: () => void
+    const gateJson = new Promise<void>((resolve) => { releaseJson = resolve })
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      const call = fetchMock.mock.calls.length
+      if (call === 1) return Promise.resolve(pageOf([]) as Response)
+      // The body of this answer ignores the abort signal: json() stays
+      // pending until the test releases it, the way a wedged body reader
+      // would.
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => gateJson.then(() => ({
+          data: [{ id: 'LATE_IGNORED' }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })),
+      } as Response)
+    })
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer', enabled }),
+      { initialProps: { enabled: true } },
+    )
+    await act(async () => {})
+    expect(result.current.data).toEqual([])
+
+    let settled = false
+    await act(async () => {
+      void result.current.refresh().then(() => { settled = true })
+    })
+    expect(signals[1]).toBeDefined()
+
+    rerender({ enabled: false })
+    await act(async () => {})
+    await act(async () => {})
+
+    // The caller must not wait for the wedged body: the abort race settles it.
+    expect(signals[1]?.aborted).toBe(true)
+    expect(settled).toBe(true)
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    await act(async () => { releaseJson() })
+    await act(async () => {})
+    await act(async () => {})
+
+    // The late rows of the cancelled read stay unseen.
+    expect(result.current.data).toEqual([])
+    expect(errorSpy).not.toHaveBeenCalled()
   })
 
   it('keeps a genuine network failure loud and sets the error state', async () => {
