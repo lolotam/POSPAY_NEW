@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { usePathname } from 'next/navigation'
@@ -9,6 +10,13 @@ jest.mock('next/navigation', () => ({
 }))
 
 const mockedUsePathname = jest.mocked(usePathname)
+
+// Marks the anchor next/link renders, so tests can tell a landing Next Link
+// from the native anchor the app pages get for the cross-host privacy link.
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: (props: ComponentProps<'a'>) => <a {...props} data-next-link="true" />,
+}))
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -200,5 +208,67 @@ describe('AnalyticsConsent', () => {
     expect(screen.getByRole('region', { name: /cookie|ملفات/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Decline' }))
     expect(screen.queryByRole('region')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['/login', 'en', 'Cookie consent', 'ltr', '/en/privacy', 'Privacy policy'],
+    ['/dashboard', 'en', 'Cookie consent', 'ltr', '/en/privacy', 'Privacy policy'],
+    ['/login', 'ar', 'الموافقة على ملفات تعريف الارتباط', 'rtl', '/privacy', 'سياسة الخصوصية'],
+    ['/dashboard', 'ar', 'الموافقة على ملفات تعريف الارتباط', 'rtl', '/privacy', 'سياسة الخصوصية'],
+  ] as const)(
+    'on app path %s the banner follows appLocale %s with %s copy in %s direction and a %s link',
+    (pathname, appLocale, label, dir, privacyHref, privacyLabel) => {
+      mockedUsePathname.mockReturnValue(pathname)
+      render(<AnalyticsConsent measurementId="G-TEST1234" appLocale={appLocale} />)
+
+      const dialog = screen.getByRole('region', { name: label })
+      expect(dialog).toHaveAttribute('dir', dir)
+      expect(dialog).toHaveAttribute('lang', appLocale)
+      expect(screen.getByRole('link', { name: privacyLabel })).toHaveAttribute('href', privacyHref)
+    },
+  )
+
+  it('renders the privacy policy through next/link on landing and as a native anchor in the app', () => {
+    mockedUsePathname.mockReturnValue('/en/pricing')
+    const landing = render(<AnalyticsConsent measurementId="G-TEST1234" />)
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
+      'data-next-link',
+      'true',
+    )
+    landing.unmount()
+
+    mockedUsePathname.mockReturnValue('/login')
+    render(<AnalyticsConsent measurementId="G-TEST1234" appLocale="en" />)
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).not.toHaveAttribute('data-next-link')
+  })
+
+  it('switches the banner language live when the app locale changes on /login', () => {
+    mockedUsePathname.mockReturnValue('/login')
+    const { rerender } = render(<AnalyticsConsent measurementId="G-TEST1234" appLocale="ar" />)
+
+    expect(
+      screen.getByRole('region', { name: 'الموافقة على ملفات تعريف الارتباط' }),
+    ).toHaveAttribute('lang', 'ar')
+
+    rerender(<AnalyticsConsent measurementId="G-TEST1234" appLocale="en" />)
+
+    expect(screen.getByRole('region', { name: 'Cookie consent' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
+  })
+
+  it('keeps following the landing pathname across client transitions when no appLocale is passed', () => {
+    mockedUsePathname.mockReturnValue('/')
+    const { rerender } = render(<AnalyticsConsent measurementId="G-TEST1234" />)
+
+    expect(
+      screen.getByRole('region', { name: 'الموافقة على ملفات تعريف الارتباط' }),
+    ).toHaveAttribute('lang', 'ar')
+    expect(screen.getByRole('link', { name: 'سياسة الخصوصية' })).toHaveAttribute('href', '/privacy')
+
+    mockedUsePathname.mockReturnValue('/en/features')
+    rerender(<AnalyticsConsent measurementId="G-TEST1234" />)
+
+    expect(screen.getByRole('region', { name: 'Cookie consent' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
   })
 })
