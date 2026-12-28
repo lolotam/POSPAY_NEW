@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences } from '@/lib/db/schema'
-import { eq, and, sql, ne } from 'drizzle-orm'
+import { paymentEntries, sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences, restaurantBillParts } from '@/lib/db/schema'
+import { eq, and, sql, ne, inArray, isNull, isNotNull, or } from 'drizzle-orm'
 import { compareMoney, subMoney } from '@/lib/money'
 import { purchaseBalanceDue } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -10,7 +10,8 @@ import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { paymentReconciliationQuerySchema } from '@/lib/validation/schemas/accounting'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 
 // GET: Fetch unreconciled data for a party
 export async function GET(request: NextRequest) {
@@ -117,28 +118,65 @@ export async function GET(request: NextRequest) {
       }> = []
 
       if (partyType === 'customer') {
-        // Outstanding sales invoices
+        // Outstanding sales invoices. The header of the sale may be stale and
+        // the returns already took a part of the receivable down, so the live
+        // money of the batch is read with saleOutstanding below. A split part
+        // with a pending verification or without its exact part row is not
+        // proposed.
         const outstandingSales = await db.select({
           id: sales.id,
           invoiceNo: sales.invoiceNo,
           createdAt: sales.createdAt,
           total: sales.total,
           paidAmount: sales.paidAmount,
-        }).from(sales).where(and(
-          eq(sales.customerId, partyId),
-          ne(sales.status, 'void'),
-          sql`CAST(${sales.total} AS numeric) > CAST(${sales.paidAmount} AS numeric)`,
-          eq(sales.isReturn, false),
-        ))
+          status: sales.status,
+          voidedAt: sales.voidedAt,
+        })
+          .from(sales)
+          .leftJoin(restaurantBillParts, and(
+            eq(restaurantBillParts.tenantId, sales.tenantId),
+            eq(restaurantBillParts.branchId, sales.branchId),
+            eq(restaurantBillParts.orderId, sales.restaurantOrderId),
+            eq(restaurantBillParts.id, sales.restaurantBillPartId),
+          ))
+          .where(and(
+            eq(sales.tenantId, session.user.tenantId),
+            eq(sales.customerId, partyId),
+            inArray(sales.status, ['pending', 'partial', 'completed']),
+            eq(sales.isReturn, false),
+            sql`CAST(${sales.total} AS numeric) > 0`,
+            or(
+              isNull(sales.restaurantBillPartId),
+              and(isNotNull(restaurantBillParts.id), isNull(restaurantBillParts.pendingAttemptKey)),
+            ),
+          ))
+
+        const allocationsBySale = await readSalePaymentAllocationsBatch(
+          COMPANY_SCOPE,
+          db,
+          session.user.tenantId,
+          outstandingSales.map((sale) => ({
+            id: sale.id,
+            paidAmount: sale.paidAmount,
+            status: sale.status,
+            voidedAt: sale.voidedAt,
+            createdAt: sale.createdAt,
+          })),
+          currency,
+        )
 
         for (const sale of outstandingSales) {
+          const allocations = allocationsBySale.get(sale.id)
+          if (!allocations) continue
+          const { outstanding } = saleOutstanding(moneyText(sale.total, currency), allocations, currency)
+          if (compareMoney(outstanding, '0', currency) <= 0) continue
           invoices.push({
             referenceType: 'sale',
             referenceId: sale.id,
             referenceNumber: sale.invoiceNo,
             postingDate: new Date(sale.createdAt).toISOString().split('T')[0],
             totalAmount: moneyNumber(sale.total, currency),
-            outstandingAmount: moneyNumber(subMoney(sale.total, sale.paidAmount, currency), currency),
+            outstandingAmount: moneyNumber(outstanding, currency),
           })
         }
 

@@ -31,6 +31,16 @@
  *    outstanding, the one-fils over is detected on the FIRST line across a
  *    two-line batch whose repeated ids are spelled in mixed case, and each
  *    written reference carries the outstanding snapshot of its own moment.
+ * 8. A mixed payment-entry + journal-entry batch against the SAME legacy
+ *    invoice is refused on its second line (one fils over), and the exact
+ *    retry writes two references, consumes the receipt delta exactly and
+ *    writes both ledger rows.
+ * 9. The screen flow GET → allocate FIFO → execute settles only the
+ *    return-reduced due (10 invoiced, 2 paid, 3 credit note ⇒ 5 due, not the
+ *    stale 8), leaves the extra 3.000 of an 8.000 receipt unallocated,
+ *    reloads the settled invoice as absent, keeps the credit note a negative
+ *    row, and suggests nothing positive for a sale whose split part is
+ *    pending its terminal amount.
  *
  * Every refusal carries the contracted status and code — 400 SALE_NOT_PAYABLE,
  * 400 AMOUNT_OVER_OUTSTANDING, 409 PAYMENT_VERIFICATION_PENDING — with a
@@ -43,6 +53,8 @@ import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
+import { POST as planAllocations } from '@/app/api/accounting/payment-reconciliation/allocate/route'
+import { GET as reconciliationSnapshot } from '@/app/api/accounting/payment-reconciliation/route'
 
 type Row = Record<string, unknown>
 type Rows = (sql: string, args?: unknown[]) => Promise<Row[]>
@@ -138,6 +150,25 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
   const receiptOf = (rows: Rows, id: string) => rows(
     'select unallocated_amount::text as unallocated, total_allocated_amount::text as allocated ' +
     'from payment_entries where id=$1', [id])
+
+  /** A submitted journal entry carrying money received from a customer on its credit side. */
+  async function customerJournalReceipt(db: SplitDb, tenantId: string, cashier: string, fiscalYearId: string,
+    receivable: string, cash: string, customerId: string, amount: string, entryNumber: string) {
+    const entryId = crypto.randomUUID()
+    await db.insert(schema.journalEntries).values({
+      id: entryId, tenantId, entryNumber, postingDate: '2026-12-16',
+      totalDebit: amount, totalCredit: amount, status: 'submitted',
+      fiscalYearId, createdBy: cashier, submittedAt: new Date(), submittedBy: cashier,
+    })
+    await db.insert(schema.journalEntryItems).values({
+      tenantId, journalEntryId: entryId, accountId: cash, debit: amount, credit: '0',
+    })
+    const [source] = await db.insert(schema.journalEntryItems).values({
+      tenantId, journalEntryId: entryId, accountId: receivable, debit: '0', credit: amount,
+      partyType: 'customer', partyId: customerId,
+    }).returning()
+    return { entryId, sourceJeItemId: source.id }
+  }
 
   it('rolls back a first valid allocation when a later line of the same sale exceeds the live outstanding by one fils', async () => {
     const { db, f, rows } = await freshSplitScenario()
@@ -360,23 +391,9 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
 
     // Two submitted customer receipts posted as journal entries (credit side
     // of the customer), each with 1.000 to allocate.
-    const sourceOf = await Promise.all(['JE-SALEBATCH-1', 'JE-SALEBATCH-2'].map(async (entryNumber) => {
-      const entryId = crypto.randomUUID()
-      await db.insert(schema.journalEntries).values({
-        id: entryId, tenantId: f.a.tenantId, entryNumber, postingDate: '2026-12-16',
-        totalDebit: '1.000', totalCredit: '1.000', status: 'submitted',
-        fiscalYearId: f.accounts.fiscalYearId, createdBy: f.cashier,
-        submittedAt: new Date(), submittedBy: f.cashier,
-      })
-      await db.insert(schema.journalEntryItems).values({
-        tenantId: f.a.tenantId, journalEntryId: entryId, accountId: cash, debit: '1.000', credit: '0',
-      })
-      const [source] = await db.insert(schema.journalEntryItems).values({
-        tenantId: f.a.tenantId, journalEntryId: entryId, accountId: receivable, debit: '0', credit: '1.000',
-        partyType: 'customer', partyId: f.unlimited.id,
-      }).returning()
-      return { entryId, sourceJeItemId: source.id }
-    }))
+    const sourceOf = await Promise.all(['JE-SALEBATCH-1', 'JE-SALEBATCH-2'].map(entryNumber =>
+      customerJournalReceipt(db, f.a.tenantId, f.cashier, f.accounts.fiscalYearId,
+        receivable, cash, f.unlimited.id, '1.000', entryNumber)))
 
     // 1.000 + 0.501 = 1.501: the second line is one fils over the 0.500 that
     // remains after the first line of the same batch.
@@ -520,5 +537,189 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
         { ref: legacySale.id, outstanding: '1.000' },
         { ref: exactSale.id, outstanding: '0.500' },
       ])
+  }, 120000)
+
+  it('rejects a mixed PE and JE batch one fils over the same legacy invoice, then retries with exact deltas, snapshots and ledger rows', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    // The legacy invoice owes exactly 1.000: 2.000 total minus the 1.000 of
+    // header-only money no row carries.
+    const legacySale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '2.000')
+    await rows(`update sales set paid_amount='1.000', status='partial' where id=$1`, [legacySale.id])
+    const pe = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.400')
+    const { entryId, sourceJeItemId } = await customerJournalReceipt(
+      db, f.a.tenantId, f.cashier, f.accounts.fiscalYearId, receivable, cash,
+      f.unlimited.id, '0.601', 'JE-SALEBATCH-3')
+
+    // 0.400 + 0.601 = 1.001: the second line, against the SAME sale spelled
+    // in the other letter case, is one fils over what is still due.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: pe.id, referenceType: 'sale', referenceId: legacySale.id, allocatedAmount: '0.400' },
+      {
+        sourceJeItemId: sourceJeItemId.toUpperCase(), referenceType: 'sale',
+        referenceId: legacySale.id.toUpperCase(), allocatedAmount: '0.601',
+      },
+    ]))
+    await expectWholeBatchRefused(response, 'mixed sources one fils over the same legacy invoice',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'mixed sources one fils over the same legacy invoice')
+
+    expect(await saleOf(rows, legacySale.id)).toEqual([{ total: '2.000', paid: '1.000', status: 'partial' }])
+    expect(await receiptOf(rows, pe.id)).toEqual([{ unallocated: '0.400', allocated: '0.000' }])
+    expect(await rows(
+      'select id from payment_entry_references where payment_entry_id=$1 or source_je_item_id=$2',
+      [pe.id, sourceJeItemId]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id in ($1,$2)', [pe.id, entryId]))
+      .toEqual([])
+
+    // The exact retry settles the same invoice from both sources: two
+    // references, each carrying the outstanding of its own moment.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: pe.id, referenceType: 'sale', referenceId: legacySale.id, allocatedAmount: '0.400' },
+      {
+        sourceJeItemId: sourceJeItemId.toUpperCase(), referenceType: 'sale',
+        referenceId: legacySale.id.toUpperCase(), allocatedAmount: '0.600',
+      },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, legacySale.id)).toEqual([{ total: '2.000', paid: '2.000', status: 'completed' }])
+    // The receipt delta is exact: the 0.400 is fully consumed.
+    expect(await receiptOf(rows, pe.id)).toEqual([{ unallocated: '0.000', allocated: '0.400' }])
+    expect(await rows(
+      'select allocated_amount::text as allocated, outstanding_amount::text as outstanding ' +
+      'from payment_entry_references where reference_id=$1 order by allocated_amount',
+      [legacySale.id]))
+      .toEqual([
+        { allocated: '0.400', outstanding: '1.000' },
+        { allocated: '0.600', outstanding: '0.600' },
+      ])
+    expect(await rows(
+      'select voucher_id::text as voucher, amount::text as amount from payment_ledger ' +
+      'where voucher_id in ($1,$2) order by payment_ledger.amount desc',
+      [pe.id, entryId]))
+      .toEqual([
+        { voucher: pe.id, amount: '-0.400' },
+        { voucher: entryId, amount: '-0.600' },
+      ])
+  }, 120000)
+
+  it('flows GET → allocate FIFO → execute and settles only the return-reduced due, leaving the extra receipt money unallocated', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    // 10.000 invoiced, 2.000 paid at the header, and a 3.000 credit-note
+    // return: only 5.000 is still due. The customer's receipt carries 8.000 —
+    // exactly the stale amount the header alone would suggest — so a stale
+    // FIFO demonstrably proposes too much, and after the real due is loaded
+    // the settled invoice reloads as absent with 3.000 of the receipt left.
+    const mainSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '10.000')
+    await rows(`update sales set paid_amount='2.000', status='partial' where id=$1`, [mainSale.id])
+    const creditNote = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '3.000')
+    await rows('update sales set is_return=true, return_against=$1, original_branch_id=$2 where id=$3',
+      [mainSale.id, f.a1.branchId, creditNote.id])
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '8.000')
+
+    const snapshotResponse = await reconciliationSnapshot(new NextRequest(
+      `http://localhost/api/accounting/payment-reconciliation?partyType=customer&partyId=${f.unlimited.id}`))
+    expect(snapshotResponse.status).toBe(200)
+    const snapshot = await snapshotResponse.json() as {
+      payments: Array<{ id: string; sourceType: string; unallocatedAmount: string; postingDate: string }>
+      invoices: Array<{
+        referenceType: string; referenceId: string; referenceNumber: string
+        postingDate: string; totalAmount: number; outstandingAmount: number
+      }>
+    }
+
+    // The suggested due carries the credit note: 5.000, not the stale 8.000.
+    const mainRow = snapshot.invoices.find(row => row.referenceId === mainSale.id)
+    expect(mainRow).toBeDefined()
+    expect(mainRow!.outstandingAmount).toBe(5)
+    // The credit note is still reported as a negative row.
+    const creditRow = snapshot.invoices.find(row => row.referenceId === creditNote.id)
+    expect(creditRow).toBeDefined()
+    expect(creditRow).toMatchObject({ totalAmount: -3, outstandingAmount: -3 })
+
+    // The screen plans the FIFO allocation from exactly what GET returned…
+    const paymentRow = snapshot.payments.find(row => row.id === receipt.id)
+    expect(paymentRow).toBeDefined()
+    const planResponse = await planAllocations(new NextRequest(
+      'http://localhost/api/accounting/payment-reconciliation/allocate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payments: [{
+            id: paymentRow!.id,
+            sourceType: paymentRow!.sourceType,
+            unallocatedAmount: paymentRow!.unallocatedAmount,
+            postingDate: paymentRow!.postingDate,
+          }],
+          invoices: [{
+            referenceId: mainRow!.referenceId,
+            referenceType: mainRow!.referenceType,
+            referenceNumber: mainRow!.referenceNumber,
+            outstandingAmount: mainRow!.outstandingAmount,
+            postingDate: mainRow!.postingDate,
+          }],
+        }),
+      }))
+    expect(planResponse.status).toBe(200)
+    const plan = await planResponse.json() as { allocations: Array<Record<string, unknown>> }
+    // The FIFO plan is capped at the real due — never the stale 8.000.
+    expect(plan.allocations).toEqual([{
+      paymentEntryId: receipt.id,
+      sourceJeItemId: null,
+      referenceType: 'sale',
+      referenceId: mainSale.id,
+      referenceNumber: mainRow!.referenceNumber,
+      allocatedAmount: 5,
+    }])
+
+    // …and the execution settles exactly the return-reduced due.
+    const executed = await reconcilePayments(reconcileRequest(plan.allocations))
+    expect(executed.status).toBe(200)
+    expect(await executed.json()).toMatchObject({ success: true, reconciled: 1 })
+    expect(await saleOf(rows, mainSale.id)).toEqual([{ total: '10.000', paid: '7.000', status: 'completed' }])
+    // The 3.000 the customer paid beyond the due stays on the receipt.
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '3.000', allocated: '5.000' }])
+    expect(await rows(
+      'select outstanding_amount::text as outstanding from payment_entry_references where payment_entry_id=$1',
+      [receipt.id]))
+      .toEqual([{ outstanding: '5.000' }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([{ amount: '-5.000' }])
+
+    // A reload of the screen no longer suggests the settled invoice.
+    const reloaded = await reconciliationSnapshot(new NextRequest(
+      `http://localhost/api/accounting/payment-reconciliation?partyType=customer&partyId=${f.unlimited.id}`))
+    expect(reloaded.status).toBe(200)
+    const reloadedSnapshot = await reloaded.json() as typeof snapshot
+    expect(reloadedSnapshot.invoices.some(row => row.referenceId === mainSale.id)).toBe(false)
+  }, 120000)
+
+  it('suggests nothing positive for a sale whose split part is pending its terminal amount', async () => {
+    const { f, confirm, sale, split } = await freshSplitScenario()
+    const { body } = await confirm(f.unlimited.id)
+    const invoice = await (await sale({ ...body, amountPaid: '1.000' })).json()
+    const attemptKey = crypto.randomUUID()
+    const protect = await split({
+      action: 'protect_payment', operation: 'later_collection', attemptKey, saleId: invoice.id,
+      currency: 'KWD', allocationDigest: body.allocationDigest, expectedOutstanding: '2.250', total: '2.250',
+      posOpeningEntryId: f.openings[0].id,
+      payments: [{ method: 'card', terminalId: 'T7-SALEBATCH', businessDate: '2026-12-16', amount: '2.250' }],
+    })
+    expect(protect.status).toBe(200)
+
+    const snapshotResponse = await reconciliationSnapshot(new NextRequest(
+      `http://localhost/api/accounting/payment-reconciliation?partyType=customer&partyId=${f.unlimited.id}`))
+    expect(snapshotResponse.status).toBe(200)
+    const snapshot = await snapshotResponse.json() as {
+      invoices: Array<{ referenceId: string; outstandingAmount: number }>
+    }
+    expect(snapshot.invoices.some(row =>
+      row.referenceId === invoice.id && Number(row.outstandingAmount) > 0)).toBe(false)
   }, 120000)
 })
