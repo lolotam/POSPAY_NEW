@@ -1,0 +1,118 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { allowMobileRequest } from '@/lib/mobile/ingress'
+
+export const MOBILE_SESSION_PATH = '/api/mobile/session'
+export const MOBILE_BRANCH_PATH = '/api/mobile/branch'
+
+export const MOBILE_VERSION_HEADER = 'X-PosPay-Mobile-Version'
+export const MOBILE_CONTRACT_VERSION = '1'
+
+export type MobileErrorCode =
+  | 'NOT_FOUND'
+  | 'MOBILE_VERSION_UNSUPPORTED'
+  | 'INVALID_REQUEST'
+  | 'INVALID_CREDENTIALS'
+  | 'MOBILE_NOT_ALLOWED'
+  | 'TOO_MANY_ATTEMPTS'
+  | 'UNAUTHENTICATED'
+  | 'BRANCH_DENIED'
+  | 'VALIDATION_UNAVAILABLE'
+  | 'COMPANY_CREATION_DENIED'
+  | 'INVITE_INVALID'
+  | 'INVITE_ACCEPT_FAILED'
+  | 'INVITE_ALREADY_PENDING'
+  | 'RESET_LINK_INVALID'
+  | 'COUNTRY_NOT_SUPPORTED'
+  | 'EMAIL_ALREADY_REGISTERED'
+  | 'MOBILE_ALREADY_REGISTERED'
+
+export type MobileRefusalStatus = 400 | 401 | 403 | 404 | 429 | 503
+
+const NO_STORE_HEADERS: Record<string, string> = { 'Cache-Control': 'private, no-store' }
+
+export function mobileJson(body: unknown, status = 200, headers?: Record<string, string>): NextResponse {
+  return NextResponse.json(body, { status, headers: { ...NO_STORE_HEADERS, ...headers } })
+}
+
+export function mobileRefusal(
+  status: MobileRefusalStatus,
+  code: MobileErrorCode,
+  headers?: Record<string, string>,
+): NextResponse {
+  return mobileJson({ error: code }, status, headers)
+}
+
+export function mobileIngressRefusal(request: NextRequest, path: string): NextResponse | null {
+  try {
+    const url = new URL(request.url)
+    const host = request.headers.get('host')
+    const configured = (process.env.MOBILE_API_HOST ?? '').trim().toLowerCase()
+    const onConfiguredHost = configured !== '' && host !== null && host.trim().toLowerCase() === configured
+    const served =
+      onConfiguredHost &&
+      url.pathname === path &&
+      allowMobileRequest(host ?? undefined, `${url.pathname}${url.search}`, request.headers.get('upgrade') !== null)
+    if (!served) return mobileRefusal(404, 'NOT_FOUND')
+  } catch {
+    return mobileRefusal(404, 'NOT_FOUND')
+  }
+
+  if (request.headers.get(MOBILE_VERSION_HEADER) !== MOBILE_CONTRACT_VERSION) {
+    return mobileRefusal(400, 'MOBILE_VERSION_UNSUPPORTED')
+  }
+  return null
+}
+
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery'
+
+export function mobileValidationUnavailable(operation: MobileOperation) {
+  // Database exceptions may include bound values, so log only the fixed operation name.
+  console.error(`[mobile] ${operation} is unavailable`)
+  return { ok: false, status: 503, code: 'VALIDATION_UNAVAILABLE' } as const
+}
+
+export function mobileUnavailableRefusal(operation: MobileOperation): NextResponse {
+  const { status, code } = mobileValidationUnavailable(operation)
+  return mobileRefusal(status, code)
+}
+
+const BEARER_PATTERN = /^Bearer (\S+)$/i
+
+export function mobileBearerCredential(request: NextRequest): string | null {
+  const header = request.headers.get('authorization')
+  if (header === null) return null
+  return BEARER_PATTERN.exec(header)?.[1] ?? null
+}
+
+const MAX_LOGIN_BODY_BYTES = 4096
+
+export function loginBodyWithinLimit(request: NextRequest, limit = MAX_LOGIN_BODY_BYTES): boolean {
+  const declared = request.headers.get('content-length')
+  if (declared === null) return true
+  return /^\d{1,10}$/.test(declared) && Number(declared) <= limit
+}
+
+export function withBoundedLoginBody(request: NextRequest, limit = MAX_LOGIN_BODY_BYTES): NextRequest {
+  if (request.body === null) return request
+  const reader = request.body.getReader()
+  let received = 0
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (done) {
+        controller.close()
+        return
+      }
+      received += value.byteLength
+      // Content-Length is optional and cannot enforce the limit for streamed requests.
+      if (received > limit) {
+        controller.error(new Error('LOGIN_BODY_TOO_LARGE'))
+        void reader.cancel().catch(() => {})
+        return
+      }
+      controller.enqueue(value)
+    },
+    cancel: (reason) => reader.cancel(reason),
+  })
+  return new NextRequest(request.url, { method: request.method, headers: request.headers, body })
+}

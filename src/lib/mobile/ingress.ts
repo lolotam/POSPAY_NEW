@@ -1,0 +1,64 @@
+import type { ServerResponse } from 'node:http'
+
+const MOBILE_PATHS = new Set([
+  '/api/mobile/session',
+  '/api/mobile/branch',
+  '/api/mobile/context',
+  '/api/mobile/account/register',
+  '/api/mobile/account/forgot-password',
+  '/api/mobile/account/reset-password',
+  '/api/mobile/account/eligibility',
+  '/api/mobile/account/create-company',
+  '/api/mobile/account/roles',
+  '/api/mobile/account/invite',
+  '/api/mobile/account/accept-invite',
+  '/api/mobile/account/preferences',
+])
+
+export function handleMobileRequestFailure(res: Pick<ServerResponse, 'headersSent' | 'writeHead' | 'end' | 'destroy'>): void {
+  if (res.headersSent) {
+    res.destroy()
+    return
+  }
+  res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' })
+  res.end('{"error":"VALIDATION_UNAVAILABLE"}')
+}
+
+const BARE_HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i
+
+const MOBILE_API_PATH = /^\/api\/mobile(?:\/|$)/i
+
+function mobileApiHost(): string | undefined {
+  const configured = process.env.MOBILE_API_HOST
+  return typeof configured === 'string' && BARE_HOSTNAME.test(configured) ? configured.toLowerCase() : undefined
+}
+
+function namesApiHost(host: string, mobileHost: string): boolean {
+  const pattern = `(^|[^a-z0-9-])${mobileHost.replace(/\./g, '\\.')}($|[^a-z0-9-])`
+  return new RegExp(pattern, 'i').test(host)
+}
+
+function namesMobileApi(path: string): boolean {
+  // Ordinary web requests need no URL parsing; encoded or noncanonical paths can be rewritten.
+  if (path.startsWith('/') && !/[%.\\]/.test(path) && !path.includes('//')) return MOBILE_API_PATH.test(path)
+  const forms = [path]
+  try {
+    const { pathname } = new URL(path, 'http://target.invalid')
+    forms.push(pathname)
+    forms.push(decodeURIComponent(pathname.replace(/%2f|%5c/gi, '/')))
+  } catch {
+    // A target that cannot be decoded is judged on the readings made so far.
+  }
+  return forms.some((form) => MOBILE_API_PATH.test(form.replace(/\/+/g, '/')))
+}
+
+// Only the raw Host header can identify the dedicated API, never a forwarding header.
+export function allowMobileRequest(host: string | undefined, url: string, upgrade = false): boolean {
+  const mobileHost = mobileApiHost()
+  const path = url.split('?', 1)[0]
+
+  if (typeof host !== 'string') return !namesMobileApi(path)
+  if (host === mobileHost) return !upgrade && MOBILE_PATHS.has(path)
+  if (mobileHost !== undefined && namesApiHost(host, mobileHost)) return false
+  return !namesMobileApi(path)
+}

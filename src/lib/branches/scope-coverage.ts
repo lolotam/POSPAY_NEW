@@ -267,6 +267,10 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The resolution of the person of a session may run without a tenant user.
   'src/lib/auth/index.ts',
   'src/lib/auth/resolve-user.ts',
+  // Account-to-staff resolution precedes the actor-scoped branch transaction.
+  'src/lib/auth/reset-password.ts',
+  'src/lib/auth/schedule-password-recovery.ts',
+  'src/lib/mobile/company-access.ts',
   // The tenant transaction itself reads the context of the transaction.
   'src/lib/db/tenant-context.ts',
 
@@ -741,6 +745,13 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/layaways/route.ts#POST': { d: 'C' },
   'src/app/api/loyalty-transactions/route.ts#GET': { d: 'C', reason: 'Codex final review P0 #5: the balance after a movement is the balance of the company, and the difference of two visible snapshots tells the net of the hidden movements.' },
   'src/app/api/my/commissions/route.ts#GET': { d: 'T', reason: 'A person\'s own rows: the route filters by the session user, so it never shows the rows of another person.' },
+  'src/app/api/mobile/account/[action]/route.ts#POST': { d: 'B', reason: 'Account entry has no branch. Staff grants require fresh authority and allowed branches in the linked company.' },
+  'src/app/api/mobile/context/route.ts#GET': { d: 'B', reason: 'Lists only accepted memberships and active branches visible to the linked user.' },
+  'src/app/api/mobile/context/route.ts#POST': { d: 'B', reason: 'Validates the selected branch against fresh actor scope before binding the session.' },
+  'src/app/api/mobile/branch/route.ts#GET': { d: 'B', reason: 'The exact branch is checked against the current linked actor scope before projecting its name.' },
+  'src/app/api/mobile/session/route.ts#POST': { d: 'T', reason: 'Authenticates a global account and issues a mobile-only session; no branch data.' },
+  'src/app/api/mobile/session/route.ts#GET': { d: 'T', reason: 'Validates the current mobile session without returning business data.' },
+  'src/app/api/mobile/session/route.ts#DELETE': { d: 'T', reason: 'Revokes only the authenticated mobile account session.' },
   'src/app/api/my/scope/route.ts#GET': { d: 'T', reason: 'The scope of the caller; no branch data of another person.' },
   'src/app/api/pos-closing-entries/[id]/route.ts#GET': { d: 'D' },
   'src/app/api/pos-closing-entries/[id]/route.ts#PUT': { d: 'B' },

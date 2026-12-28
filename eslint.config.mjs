@@ -88,6 +88,7 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Knowledge-graph output, not source
     "graphify-out/**",
+    "mobile/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",

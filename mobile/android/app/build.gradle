@@ -1,0 +1,88 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+def mobileApiOrigin = providers.gradleProperty('POSPAY_MOBILE_API_ORIGIN').getOrElse('')
+def qaOrigin = 'https://api.pospay.test'
+def releaseOrigin = 'https://api.pospay.systems'
+if (!(mobileApiOrigin in ['', qaOrigin, releaseOrigin])) {
+    throw new GradleException('POSPAY_MOBILE_API_ORIGIN must be empty or an approved exact HTTPS origin')
+}
+
+def checkReleaseMobileOrigin = tasks.register('checkReleaseMobileOrigin') {
+    doLast {
+        if (mobileApiOrigin != releaseOrigin) {
+            throw new GradleException('Release requires -PPOSPAY_MOBILE_API_ORIGIN=https://api.pospay.systems')
+        }
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn(checkReleaseMobileOrigin) }
+
+android {
+    buildFeatures {
+        buildConfig = true
+    }
+    namespace = "systems.pospay.mobile"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "systems.pospay.mobile"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        debug {
+            manifestPlaceholders.pospayLinkHost = mobileApiOrigin == qaOrigin ? 'api.pospay.test' : 'disabled.pospay.invalid'
+            buildConfigField 'String', 'POSPAY_MOBILE_API_ORIGIN', '"' + (mobileApiOrigin == qaOrigin ? qaOrigin : '') + '"'
+        }
+        release {
+            manifestPlaceholders.pospayLinkHost = 'api.pospay.systems'
+            buildConfigField 'String', 'POSPAY_MOBILE_API_ORIGIN', '"' + (mobileApiOrigin == releaseOrigin ? releaseOrigin : '') + '"'
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+    variant.outputs.each { output ->
+        output.versionCode.set(2)
+        output.versionName.set('1.0.0-beta.1')
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.webkit:webkit:${rootProject.ext.androidxWebkitVersion}"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

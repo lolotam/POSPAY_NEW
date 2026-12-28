@@ -12,6 +12,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { loadBranchScope, requireCompanyScreen } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isMobileInviteVerifier } from '@/lib/mobile/invite-token'
 
 /** What one run of the transaction answers: a refusal, or the resend it committed. */
 type ResendOutcome =
@@ -78,7 +79,7 @@ export async function POST(
         where: eq(staffInvites.id, id),
       })
 
-      if (!invite) {
+      if (!invite || isMobileInviteVerifier(invite.token)) {
         return { refusal: NextResponse.json({ error: 'Invite not found' }, { status: 404 }) }
       }
 

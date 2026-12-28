@@ -1,0 +1,417 @@
+package systems.pospay.mobile;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.time.Instant;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Call;
+import org.json.JSONException;
+import org.json.JSONObject;
+import systems.pospay.mobile.MobileTransport.Action;
+import systems.pospay.mobile.MobileTransport.Failure;
+import systems.pospay.mobile.SessionVault.Credential;
+
+@CapacitorPlugin(name = "PosPayApi")
+public final class PosPayApi extends Plugin {
+    private static final Failure INVALID = new Failure(0, "INVALID_RESPONSE");
+    private static final Failure UNAVAILABLE = new Failure(0, "VALIDATION_UNAVAILABLE");
+    private static final Failure SIGNED_OUT = new Failure(401, "UNAUTHENTICATED");
+    private static final Failure LOGOUT_UNCONFIRMED = new Failure(0, "LOGOUT_UNCONFIRMED");
+    private static volatile boolean storageBlocked;
+    private static volatile boolean revocationUnconfirmed;
+    private final ThreadPoolExecutor network = new ThreadPoolExecutor(
+        1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(4)
+    );
+    private SessionVault vault;
+    private Call inFlight;
+    private boolean loginInFlight;
+    private Call accountInFlight;
+    private long accountGeneration;
+    private AccountLink pendingAccountLink;
+    private long armedLinkDocument;
+    private long generation;
+    private boolean destroyed;
+
+    @Override
+    public void load() {
+        vault = new SessionVault(getContext());
+    }
+
+    @PluginMethod
+    public void configuration(PluginCall call) {
+        long document = takeDocument(call);
+        if (document != 0 && MobilePolicy.validInput(call)) {
+            complete(call, document, -1, new JSObject().put("configured", configured()), null);
+        }
+    }
+
+    @PluginMethod
+    public void login(PluginCall call) {
+        long document = takeDocument(call);
+        if (document == 0 || !MobilePolicy.validInput(call, "email", "password")) return;
+        String email = (String) call.getData().remove("email");
+        String password = (String) call.getData().remove("password");
+        if (!MobilePolicy.validEmail(email) || password.isEmpty() || password.length() > 128
+            || !StandardCharsets.UTF_8.newEncoder().canEncode(password)) {
+            MobilePolicy.badInput(call);
+            return;
+        }
+        prepare(call, document, Action.LOGIN, email, password);
+    }
+
+    @PluginMethod
+    public void status(PluginCall call) {
+        long document = takeDocument(call);
+        if (document != 0 && MobilePolicy.validInput(call)) prepare(call, document, Action.STATUS, null, null);
+    }
+
+    @PluginMethod
+    public void readBranch(PluginCall call) {
+        long document = takeDocument(call);
+        if (document == 0 || !MobilePolicy.validInput(call, "tenantId", "branchId")) return;
+        String tenant = MobilePolicy.uuid((String) call.getData().opt("tenantId"));
+        String branch = MobilePolicy.uuid((String) call.getData().opt("branchId"));
+        if (tenant == null || branch == null) {
+            MobilePolicy.badInput(call);
+            return;
+        }
+        prepare(call, document, Action.READ_BRANCH, tenant, branch);
+    }
+
+    @PluginMethod
+    public void logout(PluginCall call) {
+        long document = takeDocument(call);
+        if (document != 0 && MobilePolicy.validInput(call)) prepareLogout(call, document);
+    }
+
+    private synchronized void prepareLogout(PluginCall call, long document) {
+        if (!currentDocument(document)) return;
+        long epoch = invalidateRequests();
+        pendingAccountLink = null;
+        boolean remoteRequired = revocationUnconfirmed || loginInFlight || storageBlocked;
+        Credential existing = null;
+        if (!storageBlocked) {
+            try {
+                existing = vault.read();
+                if (existing == null) remoteRequired |= !storedCredentialAbsent();
+                else if (existing.expired()) existing = null;
+            } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
+                remoteRequired = true;
+            }
+        }
+        boolean localCleared = clearLocal();
+        if (existing == null) {
+            revocationUnconfirmed = remoteRequired;
+            finishLogout(call, document, epoch, localCleared, remoteRequired, false);
+            return;
+        }
+        revocationUnconfirmed = true;
+        String token = existing.token;
+        try {
+            network.execute(() -> revoke(call, document, epoch, localCleared, token));
+        } catch (RejectedExecutionException full) {
+            finishLogout(call, document, epoch, localCleared, true, false);
+        }
+    }
+
+    private void revoke(PluginCall call, long document, long epoch, boolean localCleared, String token) {
+        boolean acknowledged = false;
+        try {
+            Call request = MobileTransport.request(Action.LOGOUT, token, null, null);
+            JSONObject data = MobileTransport.exchange(Action.LOGOUT, request);
+            acknowledged = data.length() == 1 && Boolean.FALSE.equals(data.opt("authenticated"));
+        } catch (IOException | JSONException | RuntimeException unconfirmed) {
+            // Transport and response failures do not establish server revocation.
+        }
+        synchronized (this) {
+            if (!destroyed && epoch == generation) revocationUnconfirmed = !acknowledged;
+            finishLogout(call, document, epoch, localCleared, true, acknowledged);
+        }
+    }
+
+    private void finishLogout(PluginCall call, long document, long epoch, boolean localCleared, boolean remoteRequired, boolean acknowledged) {
+        boolean confirmed = MobilePolicy.logoutConfirmed(localCleared, remoteRequired, acknowledged);
+        complete(call, document, epoch, confirmed ? authenticated(false) : null, confirmed ? null : LOGOUT_UNCONFIRMED);
+    }
+
+    private boolean storedCredentialAbsent() {
+        // SessionVault.read() also returns null when ciphertext exists but its key is missing.
+        Path directory = getContext().getNoBackupFilesDir().toPath();
+        return Files.notExists(directory.resolve("mobile-session.v1"))
+            && Files.notExists(directory.resolve("mobile-session.v1.bak"))
+            && Files.notExists(directory.resolve("mobile-session.v1.new"));
+    }
+
+    private long invalidateRequests() {
+        invalidateAccountRequests();
+        generation++;
+        if (inFlight != null) inFlight.cancel();
+        return generation;
+    }
+
+    private boolean clearLocal() {
+        storageBlocked = true;
+        try {
+            vault.clear();
+            storageBlocked = false;
+            return true;
+        } catch (IOException | GeneralSecurityException | RuntimeException storageFailure) {
+            return false;
+        }
+    }
+
+    private synchronized void prepare(PluginCall call, long document, Action action, String first, String second) {
+        if (!currentDocument(document)) return;
+        if (!configured()) {
+            complete(call, document, generation, null, UNAVAILABLE);
+            return;
+        }
+        boolean login = action == Action.LOGIN;
+        long epoch = login ? invalidateRequests() : generation;
+        if (login) pendingAccountLink = null;
+        Credential existing = null;
+        try {
+            if (login) {
+                if (!clearLocal()) throw UNAVAILABLE;
+            } else {
+                if (storageBlocked) throw UNAVAILABLE;
+                existing = vault.read();
+                if (existing != null && existing.expired()) {
+                    if (!clearLocal()) throw UNAVAILABLE;
+                    existing = null;
+                }
+            }
+        } catch (IOException | GeneralSecurityException | RuntimeException storageFailure) {
+            complete(call, document, epoch, null, UNAVAILABLE);
+            return;
+        }
+        if (!login && existing == null) {
+            if (action == Action.READ_BRANCH) complete(call, document, epoch, null, SIGNED_OUT);
+            else complete(call, document, epoch, authenticated(false), null);
+            return;
+        }
+        String token = existing == null ? null : existing.token;
+        try {
+            if (network.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
+            network.execute(() -> exchange(call, document, epoch, action, token, first, second));
+        } catch (RejectedExecutionException full) {
+            complete(call, document, epoch, null, UNAVAILABLE);
+        }
+    }
+
+    private void exchange(PluginCall call, long document, long epoch, Action action, String token, String first, String second) {
+        JSObject result = null;
+        Failure refusal = null;
+        try {
+            Call request = MobileTransport.request(action, token, first, second);
+            synchronized (this) {
+                if (!currentDocument(document) || epoch != generation) throw SIGNED_OUT;
+                inFlight = request;
+                loginInFlight = action == Action.LOGIN;
+            }
+            JSONObject data = MobileTransport.exchange(action, request);
+            switch (action) {
+                case LOGIN:
+                    Object issued = data.opt("token");
+                    Object expiry = data.opt("expiresAt");
+                    if (data.length() != 2 || !(issued instanceof String) || !(expiry instanceof String)
+                        || !MobilePolicy.validToken((String) issued) || ((String) expiry).length() > 32) throw INVALID;
+                    Credential credential = new Credential((String) issued, Instant.parse((String) expiry).toEpochMilli());
+                    synchronized (this) {
+                        if (!currentDocument(document) || epoch != generation) throw SIGNED_OUT;
+                        if (credential.expired()) throw INVALID;
+                        try {
+                            vault.save(credential);
+                        } catch (IOException | GeneralSecurityException | RuntimeException storageFailure) {
+                            throw UNAVAILABLE;
+                        }
+                    }
+                    result = authenticated(true);
+                    break;
+                case READ_BRANCH:
+                    Object id = data.opt("id");
+                    Object name = data.opt("name");
+                    if (data.length() != 2 || !(id instanceof String) || !(name instanceof String)
+                        || !second.equals(MobilePolicy.uuid((String) id)) || !MobilePolicy.validBranchName((String) name)) throw INVALID;
+                    result = new JSObject().put("id", second).put("name", name);
+                    break;
+                case STATUS:
+                    if (data.length() != 1 || !Boolean.TRUE.equals(data.opt("authenticated"))) throw INVALID;
+                    result = authenticated(true);
+                    break;
+                default:
+                    throw INVALID;
+            }
+        } catch (Failure failed) {
+            refusal = failed;
+        } catch (IOException failed) {
+            refusal = new Failure(0, "NETWORK_UNAVAILABLE");
+        } catch (JSONException | RuntimeException malformed) {
+            refusal = INVALID;
+        }
+        synchronized (this) {
+            inFlight = null;
+            loginInFlight = false;
+            if (token != null && refusal != null && refusal.status == 401 && epoch == generation && currentDocument(document)) {
+                epoch = invalidateRequests();
+                clearLocal();
+            }
+            complete(call, document, epoch, result, refusal);
+        }
+    }
+
+    synchronized void invalidateAccountRequests() {
+        if (accountInFlight != null) accountInFlight.cancel();
+        armedLinkDocument = 0;
+        accountGeneration++;
+    }
+
+    synchronized void receiveLink(AccountLink link) {
+        invalidateAccountRequests();
+        pendingAccountLink = configured() ? link : null;
+    }
+
+    synchronized void pendingLink(PluginCall call, long document) {
+        if (!currentDocument(document)) return;
+        AccountLink link = configured() ? pendingAccountLink : null;
+        if (link != null) armedLinkDocument = document;
+        completeAccount(call, document, generation, accountGeneration,
+            new JSObject().put("kind", link == null ? "none" : link.kind), null);
+    }
+
+    synchronized void account(PluginCall call, long document, Action action, JSONObject input) {
+        if (!currentDocument(document)) return;
+        if (action == Action.SELECT_CONTEXT) invalidateAccountRequests();
+        long epoch = generation;
+        long accountEpoch = accountGeneration;
+        try {
+            if (!configured()) throw UNAVAILABLE;
+            if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
+            Credential credential = null;
+            if (action.protectedAccount) {
+                if (storageBlocked) throw UNAVAILABLE;
+                credential = vault.read();
+                if (credential == null) throw SIGNED_OUT;
+                if (credential.expired()) {
+                    if (!clearLocal()) throw UNAVAILABLE;
+                    throw SIGNED_OUT;
+                }
+            }
+            AccountLink link = null;
+            if (action == Action.RESET_PASSWORD || action == Action.ACCEPT_INVITE) {
+                String kind = action == Action.RESET_PASSWORD ? "reset" : "invite";
+                link = pendingAccountLink;
+                if (link == null || armedLinkDocument != document || !kind.equals(link.kind)) throw new Failure(400, "INVALID_LINK");
+                input.put("token", link.token);
+                if (link.tenantSlug != null) input.put("tenantSlug", link.tenantSlug);
+            }
+            final AccountLink submittedLink = link;
+            String token = credential == null ? null : credential.token;
+            if (network.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
+            network.execute(() -> exchangeAccount(call, document, epoch, accountEpoch, action, input, token, submittedLink));
+        } catch (Failure failed) {
+            completeAccount(call, document, epoch, accountEpoch, null, failed);
+        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException failed) {
+            completeAccount(call, document, epoch, accountEpoch, null, UNAVAILABLE);
+        }
+    }
+
+    private void exchangeAccount(PluginCall call, long document, long epoch, long accountEpoch, Action action,
+                                 JSONObject input, String token, AccountLink submittedLink) {
+        JSObject result = null;
+        Failure refusal = null;
+        try {
+            Call request = MobileTransport.accountRequest(action, token, input);
+            synchronized (this) {
+                if (!currentDocument(document) || epoch != generation || accountEpoch != accountGeneration
+                    || (submittedLink != null && submittedLink != pendingAccountLink)) throw new Failure(0, "REQUEST_SUPERSEDED");
+                accountInFlight = request;
+            }
+            result = AccountProtocol.response(action, MobileTransport.exchange(action, request));
+        } catch (Failure failed) {
+            refusal = failed;
+        } catch (IOException failed) {
+            refusal = new Failure(0, "NETWORK_UNAVAILABLE");
+        } catch (JSONException | RuntimeException malformed) {
+            refusal = INVALID;
+        }
+        synchronized (this) {
+            accountInFlight = null;
+            if (submittedLink != null && pendingAccountLink == submittedLink && (result != null
+                || refusal != null && ("INVALID_LINK".equals(refusal.code) || "INVALID_OR_EXPIRED_LINK".equals(refusal.code)
+                    || "INVITE_INVALID".equals(refusal.code) || "RESET_LINK_INVALID".equals(refusal.code)))) {
+                pendingAccountLink = null;
+                armedLinkDocument = 0;
+            }
+            if (token != null && refusal != null && refusal.status == 401 && currentDocument(document)
+                && epoch == generation && accountEpoch == accountGeneration) {
+                epoch = invalidateRequests();
+                accountEpoch = accountGeneration;
+                clearLocal();
+            }
+            completeAccount(call, document, epoch, accountEpoch, result, refusal);
+        }
+    }
+
+    private void completeAccount(PluginCall call, long document, long epoch, long accountEpoch, JSObject result, Failure refusal) {
+        getBridge().executeOnMainThread(() -> {
+            synchronized (this) {
+                if (!currentDocument(document)) return;
+                if (epoch != generation || accountEpoch != accountGeneration || !((MainActivity) getActivity()).isForeground()) {
+                    call.reject("Request superseded", "REQUEST_SUPERSEDED");
+                } else if (refusal == null) call.resolve(result);
+                else if (refusal.status == 0) call.reject(refusal.code, refusal.code);
+                else call.reject(refusal.code, refusal.code, new JSObject().put("status", refusal.status));
+            }
+        });
+    }
+
+    private void complete(PluginCall call, long document, long epoch, JSObject result, Failure refusal) {
+        getBridge().executeOnMainThread(() -> {
+            synchronized (this) {
+                if (!currentDocument(document)) return;
+                Failure failure = epoch != -1 && epoch != generation ? SIGNED_OUT : refusal;
+                if (failure == null) call.resolve(result);
+                else if (failure.status == 0) call.reject(failure.code, failure.code);
+                else call.reject(failure.code, failure.code, new JSObject().put("status", failure.status));
+            }
+        });
+    }
+
+    private long takeDocument(PluginCall call) {
+        long document = MainActivity.takeDocument(call);
+        return ((MainActivity) getActivity()).isCurrentDocument(document) ? document : 0;
+    }
+
+    private boolean currentDocument(long document) {
+        return !destroyed && ((MainActivity) getActivity()).isCurrentDocument(document);
+    }
+
+    private static boolean configured() {
+        return MobilePolicy.configured();
+    }
+
+    private static JSObject authenticated(boolean value) {
+        return new JSObject().put("authenticated", value);
+    }
+
+    @Override
+    protected synchronized void handleOnDestroy() {
+        destroyed = true;
+        pendingAccountLink = null;
+        invalidateAccountRequests();
+        if (inFlight != null) inFlight.cancel();
+        network.shutdownNow();
+    }
+}

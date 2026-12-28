@@ -116,6 +116,7 @@ export default function InviteAcceptPage({
                 fullName: formData.fullName.trim(),
                 phone: formData.phone.trim(),
                 password: formData.password,
+                confirmPassword: formData.confirmPassword,
               }
         ),
       })

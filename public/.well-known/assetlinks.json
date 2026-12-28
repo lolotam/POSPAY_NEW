@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "systems.pospay.mobile",
+      "sha256_cert_fingerprints": [
+        "10:72:4F:04:F8:52:11:19:5A:01:64:09:E4:7A:46:33:27:95:18:CC:3B:4E:7D:B5:09:08:5E:DB:2C:71:41:76"
+      ]
+    }
+  }
+]

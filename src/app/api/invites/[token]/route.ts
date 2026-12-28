@@ -4,6 +4,7 @@ import { staffInvites, tenants, accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { errorResponse } from '@/lib/errors/response'
+import { isMobileInviteVerifier } from '@/lib/mobile/invite-token'
 
 // Rate limiting map: IP/token -> { count, firstRequest }
 const rateLimitMap = new Map<string, { count: number; firstRequest: number }>()
@@ -62,7 +63,7 @@ export async function GET(
       where: eq(staffInvites.token, token),
     })
 
-    if (!invite) {
+    if (!invite || isMobileInviteVerifier(invite.token)) {
       // Use generic error message to prevent token enumeration
       const elapsed = Date.now() - startTime
       if (elapsed < MIN_RESPONSE_TIME) {

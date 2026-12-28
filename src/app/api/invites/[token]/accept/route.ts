@@ -9,6 +9,7 @@ import { validateBody } from '@/lib/validation'
 import { acceptInviteSchema } from '@/lib/validation/schemas/auth'
 import { errorResponse } from '@/lib/errors/response'
 import { notifySessionsEnded, type EndedSessions } from '@/lib/auth/session-bump'
+import { isMobileInviteVerifier } from '@/lib/mobile/invite-token'
 
 // Rate limiting map for accept attempts
 const rateLimitMap = new Map<string, { count: number; firstRequest: number }>()
@@ -106,7 +107,7 @@ export async function POST(
       ),
     })
 
-    if (!invite) {
+    if (!invite || isMobileInviteVerifier(invite.token)) {
       return errorResponse(
         request,
         { error: 'Invalid or expired invite' },

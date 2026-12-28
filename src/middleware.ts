@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { effectiveHost, tenantSubdomain } from '@/lib/http/tenant-host'
+import { allowMobileRequest } from '@/lib/mobile/ingress'
 import { isResetTokenPath, NO_ANALYTICS_REQUEST_HEADER } from '@/lib/navigation/reset-token-paths'
 import { GUEST_DISPLAY_REQUEST_HEADER } from '@/lib/navigation/guest-display'
 import { resetContext, setResetTokenCookie, type ResetContext } from '@/lib/auth/reset-token-cookie'
@@ -211,8 +212,16 @@ function forwardPathname(request: NextRequest, response: NextResponse): NextResp
   return response
 }
 
+// Both the direct host and the host selected by trusted proxy routing must allow the path.
+function mobileApiRefusal(request: NextRequest): NextResponse | null {
+  const url = request.nextUrl.pathname + request.nextUrl.search
+  const hosts = [request.headers.get('host'), effectiveHost(request, BASE_DOMAIN)]
+  if (hosts.every((host) => allowMobileRequest(host ?? undefined, url))) return null
+  return NextResponse.json({ error: 'Not Found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+}
+
 export async function middleware(request: NextRequest) {
-  return forwardPathname(request, await routeRequest(request))
+  return mobileApiRefusal(request) ?? forwardPathname(request, await routeRequest(request))
 }
 
 async function routeRequest(request: NextRequest) {
