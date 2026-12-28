@@ -12,6 +12,7 @@ import {
   RESERVED_SUBDOMAINS,
   buildThemeBootScript,
   resolveBaseDomain,
+  LANDING_LOCALE_HEADER,
 } from '@/lib/navigation/product-theme'
 
 jest.mock('next/font/google', () => ({ Inter: () => ({ variable: 'font' }) }))
@@ -160,8 +161,15 @@ describe('consent banner locale wiring', () => {
   // App pages carry no landing locale header, so the layout resolves the
   // language from the request itself and must hand it to the banner: the
   // banner cannot derive it from the pathname there (SAL-P13-VIEW).
-  async function requestLayoutWithCookie(url: string, cookieLocale: 'ar' | 'en' | undefined) {
-    const response = await middleware(new NextRequest(url, { headers: { host: new URL(url).host } }))
+  async function requestLayout(
+    url: string,
+    cookieLocale: 'ar' | 'en' | undefined,
+    accountLanguage: string | null = null,
+    requestHeaders: Record<string, string> = {},
+  ) {
+    const response = await middleware(new NextRequest(url, {
+      headers: { host: new URL(url).host, ...requestHeaders },
+    }))
     const forwarded = new Headers()
     const prefix = 'x-middleware-request-'
     response.headers.forEach((value, key) => {
@@ -171,7 +179,7 @@ describe('consent banner locale wiring', () => {
     ;(cookies as jest.Mock).mockResolvedValue({
       get: (key: string) => (key === 'pp_locale' && cookieLocale ? { value: cookieLocale } : undefined),
     })
-    ;(getSignedInAccountLanguage as jest.Mock).mockResolvedValue(null)
+    ;(getSignedInAccountLanguage as jest.Mock).mockResolvedValue(accountLanguage)
     renderToStaticMarkup(await RootLayout({ children: null }))
   }
 
@@ -180,10 +188,12 @@ describe('consent banner locale wiring', () => {
     ['https://app.pospay.systems/login', 'ar'],
     ['https://acme.pospay.systems/dashboard', 'en'],
     ['https://acme.pospay.systems/dashboard', 'ar'],
+    ['https://acme.pospay.systems/', 'en'],
+    ['https://acme.pospay.systems/', 'ar'],
   ] as const)(
     'on %s the consent banner receives app locale %s',
     async (url, locale) => {
-      await requestLayoutWithCookie(url, locale)
+      await requestLayout(url, locale)
 
       expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
       expect(mockConsentProps.at(-1)?.appLocale).toBe(locale)
@@ -191,14 +201,50 @@ describe('consent banner locale wiring', () => {
   )
 
   it('leaves the consent banner pathname driven on a landing request', async () => {
-    await requestLayoutWithCookie('https://www.pospay.systems/en/features', 'ar')
+    await requestLayout('https://www.pospay.systems/en/features', 'ar')
 
     expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
     expect(mockConsentProps.at(-1)?.appLocale).toBeUndefined()
   })
 
+  // Unknown paths on the public landing host are still public pages: the
+  // consent banner follows their public pathname like recognized landing
+  // URLs, never the application locale (SAL-P13-VIEW review).
+  it.each([
+    ['https://www.pospay.systems/en/missing', 'ar'],
+    ['https://www.pospay.systems/missing', 'en'],
+  ] as const)(
+    'keeps the consent banner pathname driven on the unknown public path %s despite the %s cookie',
+    async (url, cookieLocale) => {
+      await requestLayout(url, cookieLocale)
+
+      expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
+      expect(mockConsentProps.at(-1)?.appLocale).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ['https://app.pospay.systems/login'],
+    ['https://acme.pospay.systems/login'],
+  ] as const)('ignores a forged landing locale header on %s', async (url) => {
+    await requestLayout(url, 'ar', null, { [LANDING_LOCALE_HEADER]: 'en' })
+
+    expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
+    expect(mockConsentProps.at(-1)?.appLocale).toBe('ar')
+  })
+
+  it.each(['en', 'ar'] as const)(
+    'hands the signed-in account language %s to the consent banner when no cookie is set',
+    async (accountLanguage) => {
+      await requestLayout('https://app.pospay.systems/login', undefined, accountLanguage)
+
+      expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
+      expect(mockConsentProps.at(-1)?.appLocale).toBe(accountLanguage)
+    },
+  )
+
   it('does not render the consent banner on the reset password page', async () => {
-    await requestLayoutWithCookie('https://app.pospay.systems/reset-password', 'ar')
+    await requestLayout('https://app.pospay.systems/reset-password', 'ar')
 
     expect(mockConsentProps).toHaveLength(0)
   })

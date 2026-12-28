@@ -192,13 +192,16 @@ function forwardPathname(request: NextRequest, response: NextResponse): NextResp
   if (isGuestDisplay) forwarded.set(GUEST_DISPLAY_REQUEST_HEADER, '1')
   // A tenant rewrite can share a public URL with a landing page.
   forwarded.delete(LANDING_LOCALE_HEADER)
-  if (!response.headers.has('x-middleware-rewrite') && isLandingPath(path)) {
+  const requestHost = effectiveHost(request, BASE_DOMAIN)
+  const normalizedHost = requestHost.split(':')[0].toLowerCase()
+  const isLandingHost = normalizedHost === LANDING_DOMAIN.toLowerCase()
+  if (!response.headers.has('x-middleware-rewrite') && (isLandingHost || isLandingPath(path))) {
     forwarded.set(LANDING_LOCALE_HEADER, localeFromPathname(path))
   }
   forwarded.set(
     THEME_REQUEST_HEADER,
     resolveServerThemeAttribute({
-      host: effectiveHost(request, BASE_DOMAIN),
+      host: requestHost,
       pathname: request.nextUrl.pathname,
     }) ?? '',
   )

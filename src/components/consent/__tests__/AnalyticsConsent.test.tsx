@@ -11,10 +11,12 @@ jest.mock('next/navigation', () => ({
 
 const mockedUsePathname = jest.mocked(usePathname)
 
-// On app pages the layout hands the banner the trusted request locale instead
-// of the landing pathname (SAL-P13-VIEW). The component gains the `appLocale`
-// prop with the fix; the JSX spread keeps these tests type-safe until then.
-type BannerProps = ComponentProps<typeof AnalyticsConsent> & { appLocale?: 'en' | 'ar' }
+// Marks the anchor next/link renders, so tests can tell a landing Next Link
+// from the native anchor the app pages get for the cross-host privacy link.
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: (props: ComponentProps<'a'>) => <a {...props} data-next-link="true" />,
+}))
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -217,8 +219,7 @@ describe('AnalyticsConsent', () => {
     'on app path %s the banner follows appLocale %s with %s copy in %s direction and a %s link',
     (pathname, appLocale, label, dir, privacyHref, privacyLabel) => {
       mockedUsePathname.mockReturnValue(pathname)
-      const bannerProps: BannerProps = { measurementId: 'G-TEST1234', appLocale }
-      render(<AnalyticsConsent {...bannerProps} />)
+      render(<AnalyticsConsent measurementId="G-TEST1234" appLocale={appLocale} />)
 
       const dialog = screen.getByRole('region', { name: label })
       expect(dialog).toHaveAttribute('dir', dir)
@@ -227,17 +228,29 @@ describe('AnalyticsConsent', () => {
     },
   )
 
+  it('renders the privacy policy through next/link on landing and as a native anchor in the app', () => {
+    mockedUsePathname.mockReturnValue('/en/pricing')
+    const landing = render(<AnalyticsConsent measurementId="G-TEST1234" />)
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
+      'data-next-link',
+      'true',
+    )
+    landing.unmount()
+
+    mockedUsePathname.mockReturnValue('/login')
+    render(<AnalyticsConsent measurementId="G-TEST1234" appLocale="en" />)
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).not.toHaveAttribute('data-next-link')
+  })
+
   it('switches the banner language live when the app locale changes on /login', () => {
     mockedUsePathname.mockReturnValue('/login')
-    const arabic: BannerProps = { measurementId: 'G-TEST1234', appLocale: 'ar' }
-    const english: BannerProps = { measurementId: 'G-TEST1234', appLocale: 'en' }
-    const { rerender } = render(<AnalyticsConsent {...arabic} />)
+    const { rerender } = render(<AnalyticsConsent measurementId="G-TEST1234" appLocale="ar" />)
 
     expect(
       screen.getByRole('region', { name: 'الموافقة على ملفات تعريف الارتباط' }),
     ).toHaveAttribute('lang', 'ar')
 
-    rerender(<AnalyticsConsent {...english} />)
+    rerender(<AnalyticsConsent measurementId="G-TEST1234" appLocale="en" />)
 
     expect(screen.getByRole('region', { name: 'Cookie consent' })).toHaveAttribute('lang', 'en')
     expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
