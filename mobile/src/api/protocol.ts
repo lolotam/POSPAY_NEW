@@ -62,13 +62,71 @@ export interface PosPayDevicePlugin {
   cameraPermission(input: Versioned): Promise<unknown>
 }
 
+export interface SaleLineInput {
+  itemId: string
+  quantity: number
+}
+
+// Contract (specs/037-pospay-mobile/contracts/mobile.md): sale({
+// idempotencyKey, shiftId, customerId?, lines, payment, total }). The
+// idempotency key travels as the Idempotency-Key header only; native strips it
+// from the body before posting.
+export interface SaleDraft {
+  shiftId: string
+  customerId?: string
+  lines: SaleLineInput[]
+  payment: 'simulated'
+  total: string
+}
+
+export interface PosPaySalePlugin {
+  state(input: Versioned): Promise<unknown>
+  open(input: Versioned & { openingCash: string }): Promise<unknown>
+  sale(input: Versioned & SaleDraft & { idempotencyKey: string }): Promise<unknown>
+  close(input: Versioned & { shiftId: string; countedCash: string }): Promise<unknown>
+}
+
 export const INPUT_LIMITS = {
   email: 254,
   password: 128,
   barcode: 128,
   branchId: 64,
   branchName: 200,
+  money: 10, // '999999.999'
+  receiptNo: 32,
+  itemName: 200,
+  lines: 200,
+  rows: 500,
+  quantity: 99999,
 } as const
+
+// KWD amounts travel as decimal strings with exactly three fractional digits
+// and stay below one million. `normalizeKwd` accepts what a cashier types
+// ("12", "12.5", "12.500") and returns the exact wire form.
+export type Money = string
+export const KWD_PATTERN_SOURCE = '^[0-9]{1,6}\\.[0-9]{3}$'
+const KWD_TYPED = /^\d{1,6}(?:\.\d{0,3})?$/
+const KWD_MILLS = /^(\d{1,6})\.(\d{3})$/
+
+export function normalizeKwd(value: string): string | null {
+  const candidate = value.trim()
+  if (!KWD_TYPED.test(candidate)) return null
+  const [whole = '', typed = ''] = candidate.split('.')
+  return `${whole}.${typed.padEnd(3, '0')}`
+}
+
+export function kwdMills(value: string): number | null {
+  const match = KWD_MILLS.exec(value)
+  if (!match) return null
+  const mills = Number(`${match[1]}${match[2]}`)
+  return Number.isSafeInteger(mills) ? mills : null
+}
+
+export function kwdFromMills(mills: number): string {
+  const whole = Math.trunc(mills / 1000)
+  const fraction = Math.abs(mills % 1000).toString().padStart(3, '0')
+  return `${whole}.${fraction}`
+}
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

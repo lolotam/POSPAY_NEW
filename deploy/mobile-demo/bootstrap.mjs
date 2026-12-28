@@ -32,6 +32,8 @@ try {
   // The scoped pool resolves branch membership under RLS before SET LOCAL ROLE.
   await db.query('GRANT app_user TO demo_login WITH INHERIT TRUE')
   await db.query(readFileSync('deploy/mobile-demo/provision.sql', 'utf8'))
+  // The demo sale tables (037 T4): idempotent mobile_demo DDL after provisioning.
+  await db.query(readFileSync('deploy/mobile-demo/pos.sql', 'utf8'))
   const privileged = readFileSync('/keys/privileged', 'utf8')
   if (!/^[a-f0-9]{64}$/.test(privileged)) throw new Error('Invalid demo service credential')
   const service = await db.query("SELECT 1 FROM pg_roles WHERE rolname = 'demo_service'")

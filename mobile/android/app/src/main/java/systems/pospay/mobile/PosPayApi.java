@@ -37,6 +37,7 @@ public final class PosPayApi extends Plugin {
     private Call inFlight;
     private boolean loginInFlight;
     private Call accountInFlight;
+    private Call posInFlight;
     private long accountGeneration;
     private AccountLink pendingAccountLink;
     private long armedLinkDocument;
@@ -155,6 +156,7 @@ public final class PosPayApi extends Plugin {
 
     private long invalidateRequests() {
         invalidateAccountRequests();
+        if (posInFlight != null) posInFlight.cancel();
         generation++;
         if (inFlight != null) inFlight.cancel();
         return generation;
@@ -369,6 +371,77 @@ public final class PosPayApi extends Plugin {
             synchronized (this) {
                 if (!currentDocument(document)) return;
                 if (epoch != generation || accountEpoch != accountGeneration || !((MainActivity) getActivity()).isForeground()) {
+                    call.reject("Request superseded", "REQUEST_SUPERSEDED");
+                } else if (refusal == null) call.resolve(result);
+                else if (refusal.status == 0) call.reject(refusal.code, refusal.code);
+                else call.reject(refusal.code, refusal.code, new JSObject().put("status", refusal.status));
+            }
+        });
+    }
+
+    /**
+     * Demo sale execution (T5): same fences as the account protocol — current
+     * document, live permission revalidation happens server-side, credential
+     * stays in the vault, one network worker, and every response is validated
+     * by SaleProtocol before it reaches the page. A session revoked mid-sale
+     * clears the local credential exactly like the session actions do.
+     */
+    synchronized void posCall(PluginCall call, long document, Action action, JSONObject input, String idempotencyKey) {
+        if (!currentDocument(document)) return;
+        long epoch = generation;
+        try {
+            if (!configured()) throw UNAVAILABLE;
+            if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
+            if (storageBlocked) throw UNAVAILABLE;
+            Credential credential = vault.read();
+            if (credential == null) throw SIGNED_OUT;
+            if (credential.expired()) {
+                if (!clearLocal()) throw UNAVAILABLE;
+                throw SIGNED_OUT;
+            }
+            String token = credential.token;
+            if (network.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
+            network.execute(() -> exchangePos(call, document, epoch, action, input, token, idempotencyKey));
+        } catch (Failure failed) {
+            completePos(call, document, epoch, null, failed);
+        } catch (IOException | GeneralSecurityException | RuntimeException failed) {
+            completePos(call, document, epoch, null, UNAVAILABLE);
+        }
+    }
+
+    private void exchangePos(PluginCall call, long document, long epoch, Action action,
+                             JSONObject input, String token, String idempotencyKey) {
+        JSObject result = null;
+        Failure refusal = null;
+        try {
+            Call request = MobileTransport.saleRequest(action, token, input, idempotencyKey);
+            synchronized (this) {
+                if (!currentDocument(document) || epoch != generation) throw new Failure(0, "REQUEST_SUPERSEDED");
+                posInFlight = request;
+            }
+            result = SaleProtocol.response(action, MobileTransport.exchange(action, request));
+        } catch (Failure failed) {
+            refusal = failed;
+        } catch (IOException failed) {
+            refusal = new Failure(0, "NETWORK_UNAVAILABLE");
+        } catch (JSONException | RuntimeException malformed) {
+            refusal = INVALID;
+        }
+        synchronized (this) {
+            posInFlight = null;
+            if (refusal != null && refusal.status == 401 && currentDocument(document) && epoch == generation) {
+                epoch = invalidateRequests();
+                clearLocal();
+            }
+            completePos(call, document, epoch, result, refusal);
+        }
+    }
+
+    private void completePos(PluginCall call, long document, long epoch, JSObject result, Failure refusal) {
+        getBridge().executeOnMainThread(() -> {
+            synchronized (this) {
+                if (!currentDocument(document)) return;
+                if (epoch != generation || !((MainActivity) getActivity()).isForeground()) {
                     call.reject("Request superseded", "REQUEST_SUPERSEDED");
                 } else if (refusal == null) call.resolve(result);
                 else if (refusal.status == 0) call.reject(refusal.code, refusal.code);
