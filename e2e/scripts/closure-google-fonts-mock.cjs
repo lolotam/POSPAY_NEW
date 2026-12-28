@@ -31,12 +31,57 @@ function buildFontFaceCss(family, weights, localSources) {
     .join('\n')
 }
 
+const ACCOUNT_FACES = [
+  {
+    url: 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap',
+    family: 'Cairo',
+    weights: ['400', '500', '600', '700', '800'],
+  },
+  {
+    url: 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap',
+    family: 'Plus Jakarta Sans',
+    weights: ['400', '500', '600', '700'],
+  },
+  {
+    url: 'https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap',
+    family: 'Tajawal',
+    weights: ['400', '500', '700', '800'],
+  },
+  {
+    url: 'https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap',
+    family: 'Outfit',
+    weights: ['400', '500', '600', '700'],
+  },
+  {
+    url: 'https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&display=swap',
+    family: 'Alexandria',
+    weights: ['400', '500', '600', '700', '800'],
+  },
+  {
+    url: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap',
+    family: 'Space Grotesk',
+    weights: ['500', '600', '700'],
+  },
+  {
+    url: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap',
+    family: 'IBM Plex Mono',
+    weights: ['400', '500', '600'],
+  },
+]
+
 const target = Object.create(null)
 target[INTER_CSS_URL] = buildFontFaceCss(
   'Inter',
   INTER_WEIGHTS,
   "local('Inter'), local('Arial')",
 )
+for (const face of ACCOUNT_FACES) {
+  target[face.url] = buildFontFaceCss(
+    face.family,
+    face.weights,
+    `local('${face.family}'), local('Arial')`,
+  )
+}
 
 const googleFontsMock = new Proxy(target, {
   get(t, prop, receiver) {
