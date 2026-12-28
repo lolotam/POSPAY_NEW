@@ -12,10 +12,13 @@ import {
   RESERVED_SUBDOMAINS,
   buildThemeBootScript,
   resolveBaseDomain,
+  resolveLandingHost,
+  DEFAULT_BASE_DOMAIN,
   THEME_REQUEST_HEADER,
   LANDING_LOCALE_HEADER,
 } from "@/lib/navigation/product-theme"
 import { GUEST_DISPLAY_REQUEST_HEADER } from "@/lib/navigation/guest-display"
+import { effectiveHost } from "@/lib/http/tenant-host"
 import { headers } from "next/headers"
 import "./globals.css"
 
@@ -119,6 +122,15 @@ export default async function RootLayout({
   const locale = hasLandingLocale
     ? landingLocale
     : await readRequestLocale(isGuestDisplay ? { accountId: null } : undefined)
+  const requestHost = effectiveHost({ headers: requestHeaders }, resolveBaseDomain())
+  const normalizedRequestHost = requestHost.split(':')[0].toLowerCase()
+  const landingHost = (resolveLandingHost() ?? `www.${DEFAULT_BASE_DOMAIN}`).toLowerCase()
+  const isPublicLandingHost = normalizedRequestHost === landingHost
+  // /pay belongs to the product, not the landing site: on the public landing
+  // host it still needs the resolved application locale for the consent banner.
+  const pathname = requestHeaders.get('x-pathname') ?? ''
+  const isPayPath = pathname === '/pay' || pathname.startsWith('/pay/')
+  const useAppLocale = isPayPath || (!hasLandingLocale && !isPublicLandingHost)
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
   const preloadArabicFont = dataTheme === 'pospay' && locale === 'ar'
 
@@ -154,7 +166,7 @@ export default async function RootLayout({
           {analyticsAllowed && process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
             <AnalyticsConsent
               measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}
-              appLocale={hasLandingLocale ? undefined : locale}
+              appLocale={useAppLocale ? locale : undefined}
             />
           )}
         </ThemeProvider>

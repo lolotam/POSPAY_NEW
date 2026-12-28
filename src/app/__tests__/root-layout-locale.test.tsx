@@ -6,6 +6,7 @@ import { NextRequest } from 'next/server'
 import { middleware } from '@/middleware'
 import { headers, cookies } from 'next/headers'
 import { getSignedInAccountLanguage } from '@/i18n/account-language'
+import { dirOf } from '@/components/landing/i18n/locale'
 import { edgeDb } from '@/lib/edge-db'
 import {
   POSPAY_PHASE2_ENABLED,
@@ -180,7 +181,11 @@ describe('consent banner locale wiring', () => {
       get: (key: string) => (key === 'pp_locale' && cookieLocale ? { value: cookieLocale } : undefined),
     })
     ;(getSignedInAccountLanguage as jest.Mock).mockResolvedValue(accountLanguage)
-    renderToStaticMarkup(await RootLayout({ children: null }))
+    return renderToStaticMarkup(await RootLayout({ children: null }))
+  }
+
+  function htmlTag(markup: string): string {
+    return markup.match(/<html\b[^>]*>/)?.[0] ?? ''
   }
 
   it.each([
@@ -209,19 +214,34 @@ describe('consent banner locale wiring', () => {
 
   // Unknown paths on the public landing host are still public pages: the
   // consent banner follows their public pathname like recognized landing
-  // URLs, never the application locale (SAL-P13-VIEW review).
+  // URLs, never the application locale, while the document keeps the request
+  // locale (SAL-P13-VIEW review).
   it.each([
     ['https://www.pospay.systems/en/missing', 'ar'],
     ['https://www.pospay.systems/missing', 'en'],
   ] as const)(
     'keeps the consent banner pathname driven on the unknown public path %s despite the %s cookie',
     async (url, cookieLocale) => {
-      await requestLayout(url, cookieLocale)
+      const markup = await requestLayout(url, cookieLocale)
 
+      expect(htmlTag(markup)).toContain(`lang="${cookieLocale}"`)
+      expect(htmlTag(markup)).toContain(`dir="${dirOf(cookieLocale)}"`)
       expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
       expect(mockConsentProps.at(-1)?.appLocale).toBeUndefined()
     },
   )
+
+  // A public-routed product page on the landing host is not a landing page:
+  // whatever marks unknown public paths for the banner must never flip the
+  // document or the banner of /pay pages away from the request locale.
+  it('keeps the payment product page html and banner on the request locale', async () => {
+    const markup = await requestLayout('https://www.pospay.systems/pay/example-order-ref', 'en')
+
+    expect(htmlTag(markup)).toContain('lang="en"')
+    expect(htmlTag(markup)).toContain('dir="ltr"')
+    expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
+    expect(mockConsentProps.at(-1)?.appLocale).toBe('en')
+  })
 
   it.each([
     ['https://app.pospay.systems/login'],
