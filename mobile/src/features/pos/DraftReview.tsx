@@ -135,8 +135,9 @@ export function DraftReview({ onBack }: { onBack: () => void }) {
     loadHandles()
   }
 
+  useEffect(() => () => { void draftBridge.reviewEnd() }, [])
+
   function exit() {
-    if (view !== null) void draftBridge.reviewEnd(view.draftId)
     onBack()
   }
 

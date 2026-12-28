@@ -279,8 +279,7 @@ export function InsufficientCard({ quote, onDismiss }: { quote: DraftQuote; onDi
           <li key={line.itemId} className="pos-line">
             <span><bdi dir="ltr">{line.itemId}</bdi></span>
             <span className="pos-item-meta">
-              {line.quantity > 0 ? <span>{t('pos.items.inStock')} {line.quantity}</span>
-                : <span className="pos-stock-out">{t('pos.items.outOfStock')}</span>}
+              {t('pos.items.quantity')} {line.quantity}
             </span>
           </li>
         ))}

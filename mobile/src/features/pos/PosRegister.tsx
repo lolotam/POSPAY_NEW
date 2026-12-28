@@ -303,18 +303,18 @@ export function PosRegister() {
 
   // Draft restore happens once per mount; the register keeps its state across refreshes.
   useEffect(() => {
-    if (!catalog || restoredRef.current) return
+    if (sync.bound !== true || !catalog || restoredRef.current) return
     restoredRef.current = true
     return restoreDraft(catalog, (data) => {
       setQuantities(data.quantities)
       setPriceOverrides(data.prices)
       setCustomerId(data.customerId)
     })
-  }, [catalog, restoreDraft])
+  }, [catalog, restoreDraft, sync.bound])
 
   // Every visible cart change persists a new revision; an emptied cart discards the draft.
   useEffect(() => {
-    if (!shift || sync.bound !== true) return
+    if (!shift || cartLocked || sync.bound !== true) return
     if (savedSignature.current === cartSignature) return
     savedSignature.current = cartSignature
     if (cart.length === 0) {
@@ -326,7 +326,7 @@ export function PosRegister() {
       customerId,
       lines: cart.map(({ item, quantity, price }) => ({ itemId: item.id, quantity, price })),
     })
-  }, [cart, cartSignature, customerId, shift, sync])
+  }, [cart, cartLocked, cartSignature, customerId, shift, sync])
 
   function submitOpen() {
     const amount = normalizeKwd(openingCash)

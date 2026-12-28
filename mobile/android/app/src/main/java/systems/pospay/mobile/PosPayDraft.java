@@ -8,7 +8,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -38,17 +38,14 @@ public final class PosPayDraft extends Plugin {
     private static final Failure INVALID = new Failure(0, "INVALID_RESPONSE");
     private static final Failure UNAVAILABLE = new Failure(0, "VALIDATION_UNAVAILABLE");
     private static final Failure SIGNED_OUT = new Failure(401, "UNAUTHENTICATED");
-    private static final String SUPERVISOR_FILE = "mobile-supervisor.v1";
-    private static final String SUPERVISOR_ALIAS = "pospay.mobile.supervisor.v1";
-
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
         1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(4)
     );
     /** Review grants live only in memory; leaving the view or killing the process ends them. */
-    private final Map<String, ReviewGrant> grants = new HashMap<>();
+    private final Map<String, ReviewGrant> grants = new ConcurrentHashMap<>();
     private DraftStore store;
     private SessionVault cashier;
-    private SessionVault supervisor;
+    private volatile Credential supervisor;
     private Call inFlight;
     private boolean destroyed;
 
@@ -56,7 +53,6 @@ public final class PosPayDraft extends Plugin {
     public void load() {
         store = new DraftStore(getContext());
         cashier = new SessionVault(getContext());
-        supervisor = new SessionVault(getContext(), SUPERVISOR_FILE, SUPERVISOR_ALIAS);
     }
 
     // ---- active-cart methods (cashier) ----
@@ -168,16 +164,31 @@ public final class PosPayDraft extends Plugin {
     @PluginMethod
     public void reviewEnd(PluginCall call) {
         long document = takeDocument(call);
+        if (!call.getData().has("draftId")) {
+            if (document != 0 && MobilePolicy.validInput(call)) submit(call, document, () -> endReview(null));
+            return;
+        }
         String draftId = draftIdArgument(call);
-        if (document != 0 && draftId != null) submit(call, document, () -> reviewEnd(draftId));
+        if (document != 0 && draftId != null) submit(call, document, () -> endReview(draftId));
+    }
+
+    private void clearSupervisor() {
+        supervisor = null;
+        grants.clear();
+    }
+
+    void invalidateContext() throws IOException, GeneralSecurityException {
+        clearSupervisor();
+        store.clearBinding();
     }
 
     // ---- lifecycle hook for the session plugin ----
 
     /** Active private state clears on explicit sign-out and on sign-in; sealed carts and disposal records stay. */
     synchronized void purgeActiveDrafts() {
-        grants.clear();
+        clearSupervisor();
         try {
+            store.clearBinding();
             store.purgeActive();
         } catch (IOException | GeneralSecurityException | RuntimeException storageFailure) {
             // A failed purge leaves the drafts beyond the page's reach anyway: the session is gone.
@@ -286,6 +297,7 @@ public final class PosPayDraft extends Plugin {
     }
 
     private Outcome supervisorLogin(String email, String password) throws IOException, JSONException, GeneralSecurityException {
+        clearSupervisor();
         Call request = MobileTransport.request(Action.LOGIN, null, email, password);
         JSONObject data = MobileTransport.exchange(Action.LOGIN, request);
         Object issued = data.opt("token");
@@ -294,13 +306,13 @@ public final class PosPayDraft extends Plugin {
             || !MobilePolicy.validToken((String) issued) || ((String) expiry).length() > 32) throw INVALID;
         Credential credential = new Credential((String) issued, Instant.parse((String) expiry).toEpochMilli());
         if (credential.expired()) throw INVALID;
-        supervisor.save(credential);
+        supervisor = credential;
         return Outcome.result(new JSObject().put("authenticated", true));
     }
 
     /**
      * Sealed handles for the page. A candidate is exposed only after the
-     * audited review-access "open" has succeeded for it online — the server
+     * audited review-access "open" has succeeded for it online â€” the server
      * enforces same-branch manageSales there, so branch membership alone never
      * reveals a handle. Grants are cached for their short lifetime and reused,
      * so repeated listings do not re-open the same draft.
@@ -367,8 +379,9 @@ public final class PosPayDraft extends Plugin {
         return Outcome.result(new JSObject().put("success", true));
     }
 
-    private Outcome reviewEnd(String draftId) {
-        grants.remove(draftId);
+    private Outcome endReview(String draftId) {
+        if (draftId == null) clearSupervisor();
+        else grants.remove(draftId);
         return Outcome.result(new JSObject().put("success", true));
     }
 
@@ -404,10 +417,13 @@ public final class PosPayDraft extends Plugin {
     private ReviewGrant ensureGrant(Credential credential, String draftId, JSONArray scopes)
             throws IOException, JSONException, GeneralSecurityException {
         ReviewGrant cached = grants.get(draftId);
-        if (cached != null && !cached.expired()) return cached;
         JSONObject draft = store.draftForReview(draftId);
         if (draft == null) throw new Failure(404, "NOT_FOUND");
         alignContext(credential, draft.optJSONObject("scope"), scopes);
+        if (cached != null && !cached.expired()) {
+            reviewAccess(credential, draftId, draft, DraftProtocol.ACTION_CHECK, cached.value);
+            return cached;
+        }
         JSObject data = reviewAccess(credential, draftId, draft, DraftProtocol.ACTION_OPEN, null);
         long expiresAt = DraftProtocol.expiresAt(data);
         if (expiresAt <= System.currentTimeMillis()) throw INVALID;
@@ -457,10 +473,10 @@ public final class PosPayDraft extends Plugin {
     }
 
     private Credential supervisorCredential() throws IOException, GeneralSecurityException {
-        Credential credential = supervisor.read();
+        Credential credential = supervisor;
         if (credential == null) throw SIGNED_OUT;
         if (credential.expired()) {
-            supervisor.clear();
+            clearSupervisor();
             throw SIGNED_OUT;
         }
         return credential;
@@ -473,7 +489,7 @@ public final class PosPayDraft extends Plugin {
             JSONObject data = MobileTransport.exchange(Action.CONTEXT, request);
             return DraftProtocol.authorizedScopes(AccountProtocol.response(Action.CONTEXT, data));
         } catch (Failure failed) {
-            if (failed.status == 401) supervisor.clear();
+            if (failed.status == 401) clearSupervisor();
             throw failed;
         }
     }
@@ -486,7 +502,7 @@ public final class PosPayDraft extends Plugin {
             if (installation == null) return;
             JSONArray disposals = store.pendingDisposals();
             if (disposals == null) return;
-            for (int i = 0; i < disposals.length(); i++) {
+            for (int i = disposals.length() - 1; i >= 0; i--) {
                 JSONObject disposal = disposals.optJSONObject(i);
                 if (disposal == null) continue;
                 String draftId = MobilePolicy.uuid(disposal.optString("draftId", ""));
@@ -537,7 +553,7 @@ public final class PosPayDraft extends Plugin {
             if (!expectedShape) throw INVALID;
             return validated;
         } catch (Failure failed) {
-            if (failed.status == 401) supervisor.clear();
+            if (failed.status == 401) clearSupervisor();
             throw failed;
         }
     }
@@ -605,7 +621,7 @@ public final class PosPayDraft extends Plugin {
     @Override
     protected synchronized void handleOnDestroy() {
         destroyed = true;
-        grants.clear();
+        clearSupervisor();
         if (inFlight != null) inFlight.cancel();
         worker.shutdownNow();
     }

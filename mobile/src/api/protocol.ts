@@ -125,7 +125,7 @@ export interface PosPayDraftPlugin {
   reviewOpen(input: Versioned & DraftIdInput): Promise<unknown>
   reviewCheck(input: Versioned & DraftIdInput): Promise<unknown>
   reviewDiscard(input: Versioned & DraftIdInput): Promise<unknown>
-  reviewEnd(input: Versioned & DraftIdInput): Promise<unknown>
+  reviewEnd(input: Versioned & Partial<DraftIdInput>): Promise<unknown>
 }
 
 export const INPUT_LIMITS = {

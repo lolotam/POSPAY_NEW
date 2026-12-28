@@ -161,7 +161,23 @@ test.describe('T017 draft-only editing and quotes', () => {
     expect(calls.some((call) => call.method === 'sale.sale')).toBe(false)
   })
 
-  test('restores an editable draft from the store and shows the locked cart after a session lock', async ({ page }) => {
+  test('keeps a locked cart available for revalidation when the shift opens', async ({ page }) => {
+    await openApp(page, cashierSeed({
+      drafts: {
+        [SEALED_DRAFT_ID]: {
+          state: 'locked', revision: 2, shiftId: DEMO_SHIFT.id,
+          lines: [{ itemId: ITEM_WATER.id, quantity: 2, price: '1.500' }],
+        },
+      },
+    }))
+    const revalidate = page.getByRole('button', { name: 'Revalidate cart' })
+    await expect(revalidate).toBeVisible()
+    await openShift(page)
+    await expect(revalidate).toBeVisible()
+    expect((await draftCalls(page)).some(({ method }) => method === 'discard' || method === 'reveal')).toBe(false)
+  })
+
+  test('restores an editable draft from the store', async ({ page }) => {
     await openApp(page, cashierSeed({
       drafts: {
         [SEALED_DRAFT_ID]: {

@@ -232,7 +232,7 @@ final class MobileTransport {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
                     || "GRANT_INVALID".equals(code);
                 case 401: return "UNAUTHENTICATED".equals(code);
-                case 403: return "FORBIDDEN".equals(code) || "MOBILE_NOT_ALLOWED".equals(code);
+                case 403: return "BRANCH_DENIED".equals(code) || "FORBIDDEN".equals(code) || "MOBILE_NOT_ALLOWED".equals(code);
                 case 404: return "NOT_FOUND".equals(code);
                 case 429: return "TOO_MANY_ATTEMPTS".equals(code);
                 case 503: return "VALIDATION_UNAVAILABLE".equals(code);

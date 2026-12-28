@@ -308,10 +308,11 @@ export const draftBridge = {
     return invoke((version) => PosPayDraft.reviewDiscard({ ...version, draftId: checked }), parseSuccess)
   },
 
-  reviewEnd(draftId: string): Promise<BridgeResult<{ success: true }>> {
+  reviewEnd(draftId?: string): Promise<BridgeResult<{ success: true }>> {
+    if (!hasNativePlugin('PosPayDraft')) return unavailable()
+    if (draftId === undefined) return invoke((version) => PosPayDraft.reviewEnd(version), parseSuccess)
     const checked = checkedId(draftId)
     if (checked === null) return Promise.resolve({ ok: false, failure: 'bad-request' as const })
-    if (!hasNativePlugin('PosPayDraft')) return unavailable()
     return invoke((version) => PosPayDraft.reviewEnd({ ...version, draftId: checked }), parseSuccess)
   },
 }

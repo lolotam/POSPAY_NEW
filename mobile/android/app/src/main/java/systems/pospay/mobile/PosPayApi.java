@@ -308,6 +308,10 @@ public final class PosPayApi extends Plugin {
         long accountEpoch = accountGeneration;
         try {
             if (!configured()) throw UNAVAILABLE;
+            if (action == Action.SELECT_CONTEXT) {
+                PluginHandle handle = getBridge().getPlugin("PosPayDraft");
+                if (handle != null) ((PosPayDraft) handle.getInstance()).invalidateContext();
+            }
             if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
             Credential credential = null;
             if (action.protectedAccount) {

@@ -175,6 +175,16 @@ final class DraftStore {
         return value instanceof JSONObject ? (JSONObject) value : null;
     }
 
+    synchronized void clearBinding() throws IOException, GeneralSecurityException {
+        // Retain the installation and each draft's own issuer metadata.
+        try {
+            store().put("binding", JSONObject.NULL);
+        } catch (JSONException impossible) {
+            throw new AssertionError(impossible);
+        }
+        persist();
+    }
+
     synchronized void purgeActive() throws IOException, GeneralSecurityException {
         JSONObject drafts = store().optJSONObject("drafts");
         if (drafts == null) return;
@@ -188,7 +198,8 @@ final class DraftStore {
 
     // ---- expiry and disposal records ----
 
-    private void purgeExpired() {
+    private void purgeExpired() throws IOException, GeneralSecurityException {
+        boolean changed = false;
         JSONObject drafts = store().optJSONObject("drafts");
         JSONArray disposals = store().optJSONArray("disposals");
         if (drafts == null || disposals == null) return;
@@ -202,9 +213,11 @@ final class DraftStore {
                 ? draft.optLong("sealedAt", 0) : draft.optLong("savedAt", 0);
             if (anchor > 0 && now - anchor < EXPIRY_MILLIS) continue;
             disposals.put(disposal(id, draft, now));
+            changed = true;
             ids.remove();
         }
         while (disposals.length() > MAX_DISPOSALS) disposals.remove(0);
+        if (changed) persist();
     }
 
     private static JSONObject disposal(String draftId, JSONObject draft, long now) {
