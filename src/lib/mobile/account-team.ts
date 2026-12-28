@@ -21,9 +21,10 @@ export async function readMobileTeamAuthority(tx: TenantDb, accountId: string, b
   if (!member || member.user.id !== userId) return null
   // Stabilize the branch rows of the tenant BEFORE any scope is derived: the
   // actor's and the target's activity grants both expand through the branches
-  // table, so every derivation below reads one instant of them.
+  // table, so every derivation below reads one instant of them. The rows are
+  // taken in ascending-id order, matching the default switch lock order.
   await tx.select({ id: branches.id }).from(branches)
-    .where(eq(branches.tenantId, tenantId)).for('share')
+    .where(eq(branches.tenantId, tenantId)).orderBy(branches.id).for('share')
   const scope = await loadBranchScope(tx, tenantId, userId)
   await tx.execute(sql`SELECT set_config('app.branch_ids', ${branchScopeSetting(scope)}, true)`)
   const eligible = await activeMobileBranches(tx, tenantId, scope, true)

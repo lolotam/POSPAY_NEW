@@ -53,7 +53,13 @@ export const mobileContactPhoneSchema = z.string().max(20)
     const digits = value.replace(/\D/g, '')
     return digits.length >= 7 && digits.length <= 15
   })
-  .transform((value) => (value.startsWith('+') ? `+${value.replace(/\D/g, '')}` : value.replace(/\D/g, '')))
+  .transform((value) => {
+    // The separators are stripped first, then the remainder is tested for a
+    // leading plus: "(+965) 5000 1234" keeps its prefix as "+96550001234",
+    // while a plain local number stays exactly "50001234".
+    const stripped = value.replace(/[(). -]/g, '')
+    return stripped.startsWith('+') ? `+${value.replace(/\D/g, '')}` : value.replace(/\D/g, '')
+  })
 export const mobileContactSchema = z.strictObject({
   tenantId: mobileUuid,
   userId: mobileUuid,
