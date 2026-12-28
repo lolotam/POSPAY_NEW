@@ -711,48 +711,52 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     mockSalesUpdates=0
     mockCommitGate=async pid=>{reconcilePid=pid;await held}
     const accounting=runReconcile(allocations)
-    const gateDeadline=Date.now()+15000
-    while(!reconcilePid&&Date.now()<gateDeadline)await sleep(10)
-    if(!reconcilePid){
-      release()
-      mockCommitGate=undefined
-      mockSalesUpdates=0
-      const outcome=await Promise.race([accounting,sleep(2000).then(()=>'still open')])
-      throw new Error(`accounting did not reach the commit gate: outcome=${JSON.stringify(outcome)}, `+
-        `authCalls=${(authWithCompany as jest.Mock).mock.calls.length}`)
-    }
-    // The protection starts only once the receipts sit uncommitted at the
-    // commit gate, and its backend is identified by the independent order
-    // lock probe, in either lock shape the protection may take.
+    // Every armed hook and the held commit are released in the single
+    // finally below, on the rejection and failure paths too.
     let protectPid=0
-    mockOrderLockProbe=async pid=>{protectPid=pid}
-    mockAfterOrderLock=undefined
-    const attemptKey=randomUUID()
-    const protecting=allocate(request({action:'protect_payment',operation:'later_collection',attemptKey,saleId,
-      currency:'KWD',allocationDigest,expectedOutstanding:'2.250',total:'2.250',posOpeningEntryId:openings[0].id,
-      payments:[{method:'card',terminalId:'T7-LAST',businessDate:'2026-12-16',amount:'2.250'}]}),
-      {params:Promise.resolve({id:orderId})})
-      .then(async response=>({status:response.status,body:await response.json()}))
-      .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
-    // The protection must really park behind the uncommitted batch: its
-    // backend waits on a lock the accounting transaction holds. Any of the
-    // protection's statements may be the one that waits, so the wait itself
-    // is asserted and never the text of the blocked query.
     let parked=false
+    let protecting!:Promise<{status:number;body?:unknown;code?:string}>
     try{
+      const gateDeadline=Date.now()+15000
+      while(!reconcilePid&&Date.now()<gateDeadline)await sleep(10)
+      if(!reconcilePid){
+        const outcome=await Promise.race([accounting,sleep(2000).then(()=>'still open')])
+        throw new Error(`accounting did not reach the commit gate: outcome=${JSON.stringify(outcome)}, `+
+          `authCalls=${(authWithCompany as jest.Mock).mock.calls.length}`)
+      }
+      // The protection starts only once the receipts sit uncommitted at the
+      // commit gate, and its backend is identified by the independent order
+      // lock probe, in either lock shape the protection may take.
+      mockOrderLockProbe=async pid=>{protectPid=pid}
+      mockAfterOrderLock=undefined
+      const attemptKey=randomUUID()
+      protecting=allocate(request({action:'protect_payment',operation:'later_collection',attemptKey,saleId,
+        currency:'KWD',allocationDigest,expectedOutstanding:'2.250',total:'2.250',posOpeningEntryId:openings[0].id,
+        payments:[{method:'card',terminalId:'T7-LAST',businessDate:'2026-12-16',amount:'2.250'}]}),
+        {params:Promise.resolve({id:orderId})})
+        .then(async response=>({status:response.status,body:await response.json()}))
+        .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
+      // The protection must really park behind the uncommitted batch: its
+      // backend waits on a lock the accounting transaction holds. The lock
+      // poll waits for the protection's pid to exist first, then sleeps
+      // briefly between probes of the real blocking relation, inside the
+      // bounded window, and never assumes the text of the blocked query.
+      const pidDeadline=Date.now()+15000
+      while(protectPid===0&&Date.now()<pidDeadline)await sleep(10)
       const parkDeadline=Date.now()+10000
-      while(!parked&&Date.now()<parkDeadline){
+      while(!parked&&protectPid>0&&Date.now()<parkDeadline){
         parked=(await mockPool.query('select exists(select 1 from pg_stat_activity where pid=$1 and wait_event_type=$2 and $3=any(pg_blocking_pids(pid))) parked',
           [protectPid,'Lock',reconcilePid])).rows[0].parked
+        if(!parked)await sleep(10)
       }
     }finally{
       release()
       mockCommitGate=undefined
       mockSalesUpdates=0
+      mockOrderLockProbe=undefined
+      mockAfterOrderLock=undefined
     }
     const [protection,bookkeeping]=await Promise.all([protecting,accounting])
-    mockOrderLockProbe=undefined
-    mockAfterOrderLock=undefined
     expect(reconcilePid).toBeGreaterThan(0)
     expect(protectPid).toBeGreaterThan(0)
     expect(parked).toBe(true)
