@@ -91,3 +91,13 @@ The owner authorized direct SDK and adb use after the T3 video-host failure. And
 | Final release · T050–T053 | Not ready. Android phone/tablet checks, peripherals, security, owner-controlled release signing and upgrade checks, remaining CI/QA and independent reviews are required. T052 remains deferred, not passed. |
 
 Owner decision, 2026-12-28: [development and release are separate](plan.md#development-and-final-release-gates). Evaluate T010 per platform, Android first; mock results and asset copies do not count. Collect physical-device evidence in parallel and require it for T050, not for 037-B.
+
+
+## 037-B Android account and context evidence · 2026-12-28
+
+Android T011–T016 verified on the isolated release branch. PR #556 (037-B) merged at 454835f81 and PR #557 (037-B T012) at f49ab0122. The Android-only status leaves iOS deferred. No production or stable release action was taken.
+
+- T011, T013–T015. The mobile access PGlite suite passed 19 checks including two tenants, both invitation paths, revocation, role landing, registration, eligibility, reset and staff contact restrictions. Local PostgreSQL 18.7 applied 194 migrations. HTTP tests verified contact set and clear, unchanged sign-in, retained international and local numbers, cashier denial, tenant-first locking and denial after concurrent branch removal.
+- T012. The isolated onboarding configuration passed 24 Playwright checks using the packaged client with a synthetic Capacitor bridge and test-only reset links. All 15 roles were represented. This is client evidence only. External email delivery was not tested. Follow-up test notes are recorded in GitHub issue #558.
+- T016. Mobile Vitest passed 61 checks, including stale-response handling, workspace clearing, and theme changes. Gradle assembleDebug and testDebugUnitTest passed. The Android debug APK from f49ab0122 used an external QA-only application ID suffix and test CA, with SHA-256 2a94ccac1bf70054d938642f367f281e039b3ce00019806eefc4e44e3dde9e7f.
+- Isolated HTTPS emulator run. The 1080×2400 phone showed owner management and team invitations. The 2560×1600 tablet showed the cashier POS and the open-shift form. Both revalidated session and context after Home and resume. The owner edited the cashier contact and reopened the team list after resume to confirm persistence. No sale was submitted. The QA packages and temporary proxy settings were removed. Physical-device checks remain at T050.
