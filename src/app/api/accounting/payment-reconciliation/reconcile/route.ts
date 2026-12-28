@@ -214,6 +214,13 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      function refuseSaleSourceOverconsumption(allocatedText: string, remaining: string): never {
+        throw NextResponse.json(
+          { error: `Allocated amount (${allocatedText}) exceeds what remains on the payment source (${remaining})` },
+          { status: 400 },
+        )
+      }
+
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
@@ -308,7 +315,12 @@ export async function POST(request: NextRequest) {
             // the whole batch. The target is consumed only when written.
             preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
           }
-          if (sourceInsufficient) continue
+          if (sourceInsufficient) {
+            if (referenceType === 'sale') {
+              refuseSaleSourceOverconsumption(allocatedText, pe.unallocatedAmount)
+            }
+            continue
+          }
 
           // Get invoice total for reference
           let totalAmount = '0'
@@ -419,7 +431,12 @@ export async function POST(request: NextRequest) {
           if (referenceType === 'sale') {
             preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
           }
-          if (sourceInsufficient) continue
+          if (sourceInsufficient) {
+            if (referenceType === 'sale') {
+              refuseSaleSourceOverconsumption(allocatedText, remaining)
+            }
+            continue
+          }
 
           // Get invoice total for reference
           let totalAmount = '0'

@@ -151,6 +151,19 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
     'select unallocated_amount::text as unallocated, total_allocated_amount::text as allocated ' +
     'from payment_entries where id=$1', [id])
 
+  /**
+   * The order of the stored references is ours, not the product's: no read
+   * path of the reconciliation orders payment_entry_references (the screen,
+   * the snapshot and the outstanding reader none of them do), so the rows
+   * carry no contractual order. Both sides of a comparison are sorted with
+   * this one deterministic key — the stored amount, then the snapshot — so
+   * every field of every row still compares exactly, and only the incidental
+   * row order is normalized.
+   */
+  const byAllocatedThenOutstanding = (a: Row, b: Row) =>
+    (Number(a.allocated) - Number(b.allocated)) ||
+    (Number(a.outstanding) - Number(b.outstanding))
+
   /** A submitted journal entry carrying money received from a customer on its credit side. */
   async function customerJournalReceipt(db: SplitDb, tenantId: string, cashier: string, fiscalYearId: string,
     receivable: string, cash: string, customerId: string, amount: string, entryNumber: string) {
@@ -904,5 +917,213 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
       .toEqual([{ outstanding: '8.000' }])
     expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [receipt.id]))
       .toEqual([{ amount: '-6.000' }])
+  }, 120000)
+
+  // Owner rule (no partial allocation, R3 #564): a batch whose source cannot
+  // cover every line must fail ENTIRELY — a line that asks more than the
+  // source still holds may never be silently skipped while its earlier lines
+  // commit. The two probes below keep the TARGET legal on purpose (the second
+  // line fits the outstanding), so the refusal is purely about the source
+  // being over-consumed. The exact status and code for a source-only
+  // over-consumption are not contracted yet, so the regression asserts a
+  // meaningful 4xx refusal without inventing a key. At 1aefc42f both cases
+  // partially commit (200, reconciled 1) and are expected red.
+  //
+  // The retry of the exact fit 6 + 4 proves the rollback: the source carries
+  // exactly 10.000, the due 12.000, and the valid pair settles in one request.
+
+  it('fails a whole batch when the second line over-consumes the receipt the target could still cover', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+
+    // 6.000 leaves 4.000 on the receipt and 6.000 due; the second line asks
+    // 5.000 — it fits the due but not the source, so nothing may commit.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '5.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'second line over-consumes the receipt')
+    expectNoBroadcastSince(quiet, 'second line over-consumes the receipt')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '10.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([])
+
+    // The exact fit 6 + 4 consumes the source completely and succeeds.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '10.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '10.000' }])
+    expect((await rows(
+      'select allocated_amount::text as allocated, outstanding_amount::text as outstanding ' +
+      'from payment_entry_references where payment_entry_id=$1 order by allocated_amount',
+      [receipt.id])).sort(byAllocatedThenOutstanding))
+      .toEqual([
+        { allocated: '6.000', outstanding: '12.000' },
+        { allocated: '4.000', outstanding: '6.000' },
+      ].sort(byAllocatedThenOutstanding))
+    expect(await rows(
+      'select amount::text as amount from payment_ledger where voucher_id=$1 order by payment_ledger.amount',
+      [receipt.id]))
+      .toEqual([
+        { amount: '-6.000' },
+        { amount: '-4.000' },
+      ])
+  }, 120000)
+
+  it('fails a whole journal-entry-backed batch when the second line over-consumes the source', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const { entryId, sourceJeItemId } = await customerJournalReceipt(
+      db, f.a.tenantId, f.cashier, f.accounts.fiscalYearId, receivable, cash,
+      f.unlimited.id, '10.000', 'JE-R4-OVERCONSUME')
+
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '5.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'JE second line over-consumes the source')
+    expectNoBroadcastSince(quiet, 'JE second line over-consumes the source')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '0.000', status: 'pending' }])
+    expect(await rows('select id from payment_entry_references where source_je_item_id=$1', [sourceJeItemId]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [entryId]))
+      .toEqual([])
+
+    const retry = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '10.000', status: 'partial' }])
+    expect((await rows(
+      'select allocated_amount::text as allocated, outstanding_amount::text as outstanding ' +
+      'from payment_entry_references where source_je_item_id=$1 order by allocated_amount',
+      [sourceJeItemId])).sort(byAllocatedThenOutstanding))
+      .toEqual([
+        { allocated: '6.000', outstanding: '12.000' },
+        { allocated: '4.000', outstanding: '6.000' },
+      ].sort(byAllocatedThenOutstanding))
+    expect(await rows(
+      'select amount::text as amount from payment_ledger where voucher_id=$1 order by payment_ledger.amount',
+      [entryId]))
+      .toEqual([
+        { amount: '-6.000' },
+        { amount: '-4.000' },
+      ])
+  }, 120000)
+
+  it('fails a whole batch whose source is drained by an earlier line of the same request while the due remains', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+
+    // The first line consumes the whole receipt (10.000 of the 12.000 due)
+    // and the second line asks 1.000 more: the source was drained DURING this
+    // request, which is not the preserved prior-batch replay, so the batch
+    // must fail entirely instead of committing the first line alone.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '10.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'second line after the same request drained the source')
+    expectNoBroadcastSince(quiet, 'second line after the same request drained the source')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '10.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([])
+
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '10.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '10.000' }])
+    expect((await rows(
+      'select allocated_amount::text as allocated, outstanding_amount::text as outstanding ' +
+      'from payment_entry_references where payment_entry_id=$1 order by allocated_amount',
+      [receipt.id])).sort(byAllocatedThenOutstanding))
+      .toEqual([
+        { allocated: '6.000', outstanding: '12.000' },
+        { allocated: '4.000', outstanding: '6.000' },
+      ].sort(byAllocatedThenOutstanding))
+    expect(await rows(
+      'select amount::text as amount from payment_ledger where voucher_id=$1 order by payment_ledger.amount',
+      [receipt.id]))
+      .toEqual([
+        { amount: '-6.000' },
+        { amount: '-4.000' },
+      ])
+  }, 120000)
+
+  it('fails a whole journal-entry-backed batch whose source is drained by an earlier line of the same request', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const { entryId, sourceJeItemId } = await customerJournalReceipt(
+      db, f.a.tenantId, f.cashier, f.accounts.fiscalYearId, receivable, cash,
+      f.unlimited.id, '10.000', 'JE-R4-DRAINED')
+
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '10.000' },
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'JE second line after the same request drained the source')
+    expectNoBroadcastSince(quiet, 'JE second line after the same request drained the source')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '0.000', status: 'pending' }])
+    expect(await rows('select id from payment_entry_references where source_je_item_id=$1', [sourceJeItemId]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [entryId]))
+      .toEqual([])
+
+    const retry = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '10.000', status: 'partial' }])
+    expect((await rows(
+      'select allocated_amount::text as allocated, outstanding_amount::text as outstanding ' +
+      'from payment_entry_references where source_je_item_id=$1 order by allocated_amount',
+      [sourceJeItemId])).sort(byAllocatedThenOutstanding))
+      .toEqual([
+        { allocated: '6.000', outstanding: '12.000' },
+        { allocated: '4.000', outstanding: '6.000' },
+      ].sort(byAllocatedThenOutstanding))
+    expect(await rows(
+      'select amount::text as amount from payment_ledger where voucher_id=$1 order by payment_ledger.amount',
+      [entryId]))
+      .toEqual([
+        { amount: '-6.000' },
+        { amount: '-4.000' },
+      ])
   }, 120000)
 })

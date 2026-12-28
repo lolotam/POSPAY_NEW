@@ -4,7 +4,7 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { compareMoney, moneyInputStep } from '@/lib/money'
+import { compareMoney, moneyInputStep, parseMoneyInput } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import {
   Loader2,
@@ -191,14 +191,12 @@ function PaymentReconciliationPageInner() {
       if (invoice && isReturnInvoice(invoice)) setSelectedInvoiceId(null)
       return
     }
-    const parsedAmount = parseFloat(manualAmount)
-    const amount = Number.isFinite(parsedAmount) && parsedAmount > 0
-      ? moneyNumber(parsedAmount, currency)
-      : 0
-    if (!Number.isFinite(amount) || amount <= 0) {
+    const parsedAmount = parseMoneyInput(manualAmount, currency)
+    if (!parsedAmount.ok || compareMoney(parsedAmount.value, '0', currency) <= 0) {
       toast.error(t('paymentReconciliation.invalidAmount'))
       return
     }
+    const amount = moneyNumber(parsedAmount.value, currency)
     const payRemaining = getPaymentRemaining(payment)
     const invRemaining = getInvoiceRemaining(invoice)
     if (compareMoney(moneyText(amount, currency), moneyText(payRemaining, currency), currency) > 0) {
