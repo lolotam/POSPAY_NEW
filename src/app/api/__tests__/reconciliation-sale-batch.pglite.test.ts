@@ -1,0 +1,524 @@
+/** @jest-environment node */
+
+/**
+ * Owner decision (sale-batch reconciliation, station P06 split): POST
+ * /api/accounting/payment-reconciliation/reconcile must refuse the WHOLE
+ * request — with no persisted effect — when any allocation of the batch
+ * exceeds the real live outstanding of its target sale, or would consume the
+ * pending terminal amount of a protected split part. A refusal must leave the
+ * unallocated receipts reusable and the pending marker of the split part
+ * intact.
+ *
+ * The proofs of this file:
+ * 1. A first valid allocation rolls back when a later line of the SAME sale
+ *    exceeds the live outstanding by one fils (KWD 0.001).
+ * 2. A first valid allocation rolls back when a later line assigns AVAILABLE
+ *    money to a sale that is already paid (its live outstanding is zero).
+ *    An exhausted receipt is NOT a refusal: the exact replay of a drained
+ *    receipt stays a silent success with reconciled 0 and no effects, as the
+ *    real PG and offline-credit contracts require.
+ * 3. A positive EXACT payment against a sale whose split part is protected
+ *    with a pending later_collection terminal attempt is refused; the prior
+ *    valid allocation row of that sale survives, the pending marker survives,
+ *    and the receipts stay usable for a retry.
+ * 4. A batch of positive exact payments with no protection still settles —
+ *    the refusal must never be broader than the two owner reasons.
+ * 5. The journal-entry-backed path (sourceJeItemId) enforces the same refusal
+ *    and the same rollback.
+ * 6. A voided sale and a return are never a target: 400 SALE_NOT_PAYABLE,
+ *    no resurrection of the voided invoice, no effects, retry still works.
+ * 7. A legacy header-only payment is subtracted ONCE from the live
+ *    outstanding, the one-fils over is detected on the FIRST line across a
+ *    two-line batch whose repeated ids are spelled in mixed case, and each
+ *    written reference carries the outstanding snapshot of its own moment.
+ *
+ * Every refusal carries the contracted status and code — 400 SALE_NOT_PAYABLE,
+ * 400 AMOUNT_OVER_OUTSTANDING, 409 PAYMENT_VERIFICATION_PENDING — with a
+ * non-empty human-readable error. The exhausted-receipt replay keeps its
+ * contracted silent success.
+ */
+
+import crypto from 'node:crypto'
+import { NextRequest } from 'next/server'
+import * as schema from '@/lib/db/schema'
+import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
+import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
+
+type Row = Record<string, unknown>
+type Rows = (sql: string, args?: unknown[]) => Promise<Row[]>
+type SplitDb = Awaited<ReturnType<typeof freshSplitScenario>>['db']
+
+const RECEIPT_URL = 'http://localhost/api/accounting/payment-reconciliation/reconcile'
+
+function reconcileRequest(allocations: unknown[]) {
+  return new NextRequest(RECEIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ allocations }),
+  })
+}
+
+/**
+ * A client refusal — never a 5xx, never a missing reason, and when a contract
+ * is passed, exactly the contracted status and code.
+ */
+async function expectWholeBatchRefused(response: Response, because: string,
+  contract?: { status: number; code: string }) {
+  const status = response.status
+  if (status < 400 || status >= 500) {
+    let body: unknown = null
+    try { body = await response.json() } catch { /* the body may already be consumed */ }
+    throw new Error(
+      `${because}: expected a client refusal (4xx), got ${status}: ${JSON.stringify(body)}`)
+  }
+  if (contract && status !== contract.status) {
+    let body: unknown = null
+    try { body = await response.json() } catch { /* the body may already be consumed */ }
+    throw new Error(
+      `${because}: expected status ${contract.status}, got ${status}: ${JSON.stringify(body)}`)
+  }
+  const body = (await response.json()) as Record<string, unknown> | null
+  const reason = body && ['error', 'message', 'reason'].map((key) => body[key])
+    .find((value) => typeof value === 'string' && value)
+  if (!reason) {
+    throw new Error(
+      `${because}: the ${status} response must carry a human-readable reason, got ${JSON.stringify(body)}`)
+  }
+  if (contract && body?.code !== contract.code) {
+    throw new Error(
+      `${because}: expected code ${contract.code}, got ${JSON.stringify(body)}`)
+  }
+}
+
+/** The broadcast count is compared as a delta, so earlier setup calls never interfere. */
+function broadcastCount(): number {
+  const broadcast = jest.requireMock('@/lib/websocket/broadcast') as { logAndBroadcast: jest.Mock }
+  return broadcast.logAndBroadcast.mock.calls.length
+}
+
+function expectNoBroadcastSince(before: number, because: string) {
+  const after = broadcastCount()
+  if (after !== before) {
+    throw new Error(`${because}: a refused batch must not broadcast, got ${after - before} new calls`)
+  }
+}
+
+describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole sale batch (owner decision)', () => {
+  /** A submitted customer receipt paid in cash at the header (company-level accounting screen). */
+  async function cashReceipt(rows: Rows, tenantId: string, customerId: string, cashier: string,
+    receivable: string, cash: string, amount: string) {
+    const id = crypto.randomUUID()
+    await rows(
+      `insert into payment_entries(id,tenant_id,entry_number,payment_type,party_type,party_id,posting_date,
+        paid_amount,received_amount,unallocated_amount,total_allocated_amount,status,created_by,
+        paid_from_account_id,paid_to_account_id)
+       values($1,$2,$3,'receive','customer',$4,current_date,$5,$5,$5,'0.000','submitted',$6,$7,$8)`,
+      [id, tenantId, 'PE-SALEBATCH-' + id.slice(0, 8), customerId, amount, cashier, receivable, cash],
+    )
+    return { id, amount }
+  }
+
+  async function openSale(db: SplitDb, tenantId: string, branchId: string, customerId: string, total: string) {
+    const [row] = await db.insert(schema.sales).values({
+      id: crypto.randomUUID(),
+      tenantId,
+      invoiceNo: 'INV-SALEBATCH-' + crypto.randomUUID().slice(0, 8),
+      branchId,
+      customerId,
+      subtotal: total,
+      total,
+      paidAmount: '0.000',
+      status: 'pending',
+    }).returning()
+    return row
+  }
+
+  const saleOf = (rows: Rows, id: string) => rows(
+    'select total::text as total, paid_amount::text as paid, status from sales where id=$1', [id])
+  const receiptOf = (rows: Rows, id: string) => rows(
+    'select unallocated_amount::text as unallocated, total_allocated_amount::text as allocated ' +
+    'from payment_entries where id=$1', [id])
+
+  it('rolls back a first valid allocation when a later line of the same sale exceeds the live outstanding by one fils', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '2.250')
+    const first = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+    const second = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '2.000')
+
+    // 1.000 + 1.251 = 2.251: the second line is one fils over the 1.250 that
+    // remains of the live outstanding after the first line of the same batch.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: first.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+      { paymentEntryId: second.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.251' },
+    ]))
+    await expectWholeBatchRefused(response, 'one fils over the live outstanding',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'one fils over the live outstanding')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '2.250', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, first.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await receiptOf(rows, second.id)).toEqual([{ unallocated: '2.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id in ($1,$2)', [first.id, second.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id in ($1,$2)', [first.id, second.id]))
+      .toEqual([])
+
+    // The receipts are unharmed: the valid first allocation succeeds on retry.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: first.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '2.250', paid: '1.000', status: 'partial' }])
+    expect(await receiptOf(rows, first.id)).toEqual([{ unallocated: '0.000', allocated: '1.000' }])
+    expect(await receiptOf(rows, second.id)).toEqual([{ unallocated: '2.000', allocated: '0.000' }])
+  }, 120000)
+
+  it('rolls back a first valid allocation when available money is assigned to an already paid sale', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const paidSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '0.500')
+    const openSaleRow = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.000')
+    const available = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500')
+    const spare = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500')
+
+    // Pay the first sale in full with its own receipt, so the live
+    // outstanding the batch later sees is exactly zero.
+    const paid = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500')
+    const settlePaidSale = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: paid.id, referenceType: 'sale', referenceId: paidSale.id, allocatedAmount: '0.500' },
+    ]))
+    expect(settlePaidSale.status).toBe(200)
+    expect(await settlePaidSale.json()).toMatchObject({ success: true, reconciled: 1 })
+
+    // The second line carries AVAILABLE money, so the only violation is its
+    // target: an already paid sale owes nothing, and any allocation against
+    // it exceeds the live outstanding.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: spare.id, referenceType: 'sale', referenceId: openSaleRow.id, allocatedAmount: '0.500' },
+      { paymentEntryId: available.id, referenceType: 'sale', referenceId: paidSale.id, allocatedAmount: '0.500' },
+    ]))
+    await expectWholeBatchRefused(response, 'allocation against an already paid sale',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'allocation against an already paid sale')
+
+    expect(await saleOf(rows, openSaleRow.id)).toEqual([{ total: '1.000', paid: '0.000', status: 'pending' }])
+    expect(await saleOf(rows, paidSale.id)).toEqual([{ total: '0.500', paid: '0.500', status: 'completed' }])
+    expect(await receiptOf(rows, spare.id)).toEqual([{ unallocated: '0.500', allocated: '0.000' }])
+    expect(await receiptOf(rows, available.id)).toEqual([{ unallocated: '0.500', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id in ($1,$2)', [spare.id, available.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id in ($1,$2)', [spare.id, available.id]))
+      .toEqual([])
+
+    // The receipts are unharmed: the valid first allocation succeeds on retry.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: spare.id, referenceType: 'sale', referenceId: openSaleRow.id, allocatedAmount: '0.500' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, openSaleRow.id)).toEqual([{ total: '1.000', paid: '0.500', status: 'partial' }])
+  }, 120000)
+
+  it('keeps an exact replay of an exhausted receipt a silent success with reconciled 0 and no effects', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const settledSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '0.500')
+    const otherSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.000')
+    const drained = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500')
+    const positive = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.250')
+
+    // The receipt is drained by a valid earlier batch.
+    const settled = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: drained.id, referenceType: 'sale', referenceId: settledSale.id, allocatedAmount: '0.500' },
+    ]))
+    expect(settled.status).toBe(200)
+    expect(await settled.json()).toMatchObject({ success: true, reconciled: 1 })
+
+    // A positive payment succeeds after the drain.
+    const payment = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: positive.id, referenceType: 'sale', referenceId: otherSale.id, allocatedAmount: '0.250' },
+    ]))
+    expect(payment.status).toBe(200)
+
+    // The exact replay of the drained receipt stays a silent success with
+    // nothing reconciled and nothing changed.
+    const quiet = broadcastCount()
+    const replay = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: drained.id, referenceType: 'sale', referenceId: settledSale.id, allocatedAmount: '0.500' },
+    ]))
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toMatchObject({ success: true, reconciled: 0 })
+    expectNoBroadcastSince(quiet, 'exhausted receipt replay')
+
+    expect(await saleOf(rows, settledSale.id)).toEqual([{ total: '0.500', paid: '0.500', status: 'completed' }])
+    expect(await receiptOf(rows, drained.id)).toEqual([{ unallocated: '0.000', allocated: '0.500' }])
+    // The replay wrote no second reference row for the drained receipt.
+    expect(await rows(
+      'select allocated_amount::text as allocated from payment_entry_references where payment_entry_id=$1',
+      [drained.id]))
+      .toEqual([{ allocated: '0.500' }])
+  }, 120000)
+
+  it('refuses an exact payment that would consume a protected split part pending its terminal amount', async () => {
+    // The sale was paid 1.000 in cash at the header of the checkout, so the
+    // part it belongs to still owes 2.250 through the accounting screen.
+    const { db, f, rows, t7, confirm, sale, split } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const { body } = await confirm(f.unlimited.id)
+    const invoice = await (await sale({ ...body, amountPaid: '1.000' })).json()
+
+    // A prior valid allocation row, committed before the part got protected.
+    const prior = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.250')
+    expect((await reconcilePayments(reconcileRequest([
+      { paymentEntryId: prior.id, referenceType: 'sale', referenceId: invoice.id, referenceNumber: invoice.invoiceNo, allocatedAmount: '0.250' },
+    ]))).status).toBe(200)
+
+    // The part of the invoice is protected with a pending later_collection
+    // terminal attempt for the exact outstanding of 2.000.
+    const attemptKey = crypto.randomUUID()
+    const protect = await split({
+      action: 'protect_payment', operation: 'later_collection', attemptKey, saleId: invoice.id,
+      currency: 'KWD', allocationDigest: body.allocationDigest, expectedOutstanding: '2.000', total: '2.000',
+      posOpeningEntryId: f.openings[0].id,
+      payments: [{ method: 'card', terminalId: 'T7-SALEBATCH', businessDate: '2026-12-16', amount: '2.000' }],
+    })
+    expect(protect.status).toBe(200)
+
+    const plainSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.000')
+    const valid = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+    const exact = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '2.000')
+
+    // The second line is a positive EXACT payment of the live outstanding —
+    // refused only because it would consume the protected pending amount.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: valid.id, referenceType: 'sale', referenceId: plainSale.id, allocatedAmount: '1.000' },
+      { paymentEntryId: exact.id, referenceType: 'sale', referenceId: invoice.id, allocatedAmount: '2.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'exact payment against a protected split part',
+      { status: 409, code: 'PAYMENT_VERIFICATION_PENDING' })
+    expectNoBroadcastSince(quiet, 'exact payment against a protected split part')
+
+    expect(await saleOf(rows, invoice.id)).toEqual([{ total: '3.250', paid: '1.250', status: 'partial' }])
+    expect(await saleOf(rows, plainSale.id)).toEqual([{ total: '1.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, valid.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await receiptOf(rows, exact.id)).toEqual([{ unallocated: '2.000', allocated: '0.000' }])
+    // The prior valid row of the protected sale survives the conflict.
+    expect(await rows(
+      'select allocated_amount::text as allocated from payment_entry_references ' +
+      'where payment_entry_id=$1 and reference_type=$2', [prior.id, 'sale']))
+      .toEqual([{ allocated: '0.250' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id in ($1,$2)', [valid.id, exact.id]))
+      .toEqual([])
+    // The pending marker of the part survives: the terminal collection can
+    // still proceed exactly as the cashier planned it.
+    expect(await rows(
+      "select pending_attempt_key as key, pending_attempt->>'state' as state, " +
+      "pending_attempt->'terms'->>'expectedOutstanding' as expected " +
+      'from restaurant_bill_parts where tenant_id=$1 and order_id=$2 and pending_attempt_key is not null',
+      [f.a.tenantId, t7.order.id]))
+      .toEqual([{ key: attemptKey, state: 'pending', expected: '2.000' }])
+
+    // The receipts are reusable: the unprotected line settles on retry.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: valid.id, referenceType: 'sale', referenceId: plainSale.id, allocatedAmount: '1.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, plainSale.id)).toEqual([{ total: '1.000', paid: '1.000', status: 'completed' }])
+    expect(await receiptOf(rows, exact.id)).toEqual([{ unallocated: '2.000', allocated: '0.000' }])
+  }, 120000)
+
+  it('still settles a batch of positive exact payments when nothing is protected', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.750')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.750')
+
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.750' },
+    ]))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ success: true, reconciled: 1 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '1.750', paid: '1.750', status: 'completed' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '1.750' }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([{ amount: '-1.750' }])
+  }, 120000)
+
+  it('applies the same refusal and rollback on the journal-entry-backed path', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.500')
+
+    // Two submitted customer receipts posted as journal entries (credit side
+    // of the customer), each with 1.000 to allocate.
+    const sourceOf = await Promise.all(['JE-SALEBATCH-1', 'JE-SALEBATCH-2'].map(async (entryNumber) => {
+      const entryId = crypto.randomUUID()
+      await db.insert(schema.journalEntries).values({
+        id: entryId, tenantId: f.a.tenantId, entryNumber, postingDate: '2026-12-16',
+        totalDebit: '1.000', totalCredit: '1.000', status: 'submitted',
+        fiscalYearId: f.accounts.fiscalYearId, createdBy: f.cashier,
+        submittedAt: new Date(), submittedBy: f.cashier,
+      })
+      await db.insert(schema.journalEntryItems).values({
+        tenantId: f.a.tenantId, journalEntryId: entryId, accountId: cash, debit: '1.000', credit: '0',
+      })
+      const [source] = await db.insert(schema.journalEntryItems).values({
+        tenantId: f.a.tenantId, journalEntryId: entryId, accountId: receivable, debit: '0', credit: '1.000',
+        partyType: 'customer', partyId: f.unlimited.id,
+      }).returning()
+      return { entryId, sourceJeItemId: source.id }
+    }))
+
+    // 1.000 + 0.501 = 1.501: the second line is one fils over the 0.500 that
+    // remains after the first line of the same batch.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId: sourceOf[0].sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+      { sourceJeItemId: sourceOf[1].sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '0.501' },
+    ]))
+    await expectWholeBatchRefused(response, 'one fils over the live outstanding (JE-backed)',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'one fils over the live outstanding (JE-backed)')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '1.500', paid: '0.000', status: 'pending' }])
+    expect(await rows('select id from payment_entry_references where source_je_item_id in ($1,$2)',
+      [sourceOf[0].sourceJeItemId, sourceOf[1].sourceJeItemId])).toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id in ($1,$2)',
+      [sourceOf[0].entryId, sourceOf[1].entryId])).toEqual([])
+
+    const retry = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId: sourceOf[0].sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '1.500', paid: '1.000', status: 'partial' }])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [sourceOf[0].entryId]))
+      .toHaveLength(1)
+  }, 120000)
+
+  it('refuses a voided sale or a return as a target with SALE_NOT_PAYABLE and never resurrects them', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const payableSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.000')
+    const voidedSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '1.000')
+    await rows(`update sales set status='void', voided_at=now() where id=$1`, [voidedSale.id])
+    const returnedSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '0.500')
+    await rows(`update sales set is_return=true where id=$1`, [returnedSale.id])
+    const spare = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+    const bad = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+
+    // The voided target is the second line of the batch.
+    const quiet = broadcastCount()
+    const voidedBatch = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: spare.id, referenceType: 'sale', referenceId: payableSale.id, allocatedAmount: '1.000' },
+      { paymentEntryId: bad.id, referenceType: 'sale', referenceId: voidedSale.id, allocatedAmount: '1.000' },
+    ]))
+    await expectWholeBatchRefused(voidedBatch, 'voided sale target', { status: 400, code: 'SALE_NOT_PAYABLE' })
+    expectNoBroadcastSince(quiet, 'voided sale target')
+
+    expect(await saleOf(rows, payableSale.id)).toEqual([{ total: '1.000', paid: '0.000', status: 'pending' }])
+    // No resurrection: the voided invoice keeps its status and its paid amount.
+    expect(await saleOf(rows, voidedSale.id)).toEqual([{ total: '1.000', paid: '0.000', status: 'void' }])
+    expect(await receiptOf(rows, spare.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await receiptOf(rows, bad.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id in ($1,$2)', [spare.id, bad.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id in ($1,$2)', [spare.id, bad.id]))
+      .toEqual([])
+
+    // The return target is refused as the FIRST line of its own batch.
+    const quietReturn = broadcastCount()
+    const returnBatch = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: bad.id, referenceType: 'sale', referenceId: returnedSale.id, allocatedAmount: '0.500' },
+    ]))
+    await expectWholeBatchRefused(returnBatch, 'return target', { status: 400, code: 'SALE_NOT_PAYABLE' })
+    expectNoBroadcastSince(quietReturn, 'return target')
+
+    expect(await saleOf(rows, returnedSale.id)).toEqual([{ total: '0.500', paid: '0.000', status: 'pending' }])
+
+    // The retry without the not-payable lines settles normally.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: spare.id, referenceType: 'sale', referenceId: payableSale.id, allocatedAmount: '1.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, payableSale.id)).toEqual([{ total: '1.000', paid: '1.000', status: 'completed' }])
+    expect(await saleOf(rows, voidedSale.id)).toEqual([{ total: '1.000', paid: '0.000', status: 'void' }])
+    expect(await saleOf(rows, returnedSale.id)).toEqual([{ total: '0.500', paid: '0.000', status: 'pending' }])
+  }, 120000)
+
+  it('subtracts a legacy header-only payment once, detects a one-fils over on the first line across mixed-case repeated ids, and snapshots the outstanding per reference', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    // A legacy header-only payment: the money of the sale lives on its header
+    // (paid_amount), with no payment row and no reference row carrying it.
+    const legacySale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '2.000')
+    await rows(`update sales set paid_amount='1.000', status='partial' where id=$1`, [legacySale.id])
+    const exactSale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '0.500')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '2.000')
+
+    // Two lines against the SAME sale with its id spelled in mixed case, and
+    // the same receipt id spelled differently per line. The live outstanding
+    // is 2.000 minus the legacy 1.000 subtracted once, so the FIRST line
+    // alone is one fils over what is still due.
+    const upperId = (id: string) => id.toUpperCase()
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      {
+        paymentEntryId: upperId(receipt.id), referenceType: 'sale',
+        referenceId: upperId(legacySale.id), allocatedAmount: '1.001',
+      },
+      {
+        paymentEntryId: receipt.id, referenceType: 'sale',
+        referenceId: legacySale.id, allocatedAmount: '0.999',
+      },
+    ]))
+    await expectWholeBatchRefused(response, 'one fils over the legacy-adjusted outstanding on the first line',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'one fils over the legacy-adjusted outstanding on the first line')
+
+    expect(await saleOf(rows, legacySale.id)).toEqual([{ total: '2.000', paid: '1.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '2.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([])
+
+    // The valid exact retry: the legacy money was subtracted once, so exactly
+    // 1.000 fits the first sale and 0.500 completes the second one.
+    const retry = await reconcilePayments(reconcileRequest([
+      {
+        paymentEntryId: upperId(receipt.id), referenceType: 'sale',
+        referenceId: upperId(legacySale.id), allocatedAmount: '1.000',
+      },
+      {
+        paymentEntryId: receipt.id, referenceType: 'sale',
+        referenceId: exactSale.id, allocatedAmount: '0.500',
+      },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, legacySale.id)).toEqual([{ total: '2.000', paid: '2.000', status: 'completed' }])
+    expect(await saleOf(rows, exactSale.id)).toEqual([{ total: '0.500', paid: '0.500', status: 'completed' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.500', allocated: '1.500' }])
+    // Each reference carries the outstanding snapshot of its own moment: the
+    // legacy-adjusted remaining before its line was applied.
+    expect(await rows(
+      'select reference_id as ref, outstanding_amount::text as outstanding ' +
+      'from payment_entry_references where payment_entry_id=$1 order by outstanding_amount desc',
+      [receipt.id]))
+      .toEqual([
+        { ref: legacySale.id, outstanding: '1.000' },
+        { ref: exactSale.id, outstanding: '0.500' },
+      ])
+  }, 120000)
+})

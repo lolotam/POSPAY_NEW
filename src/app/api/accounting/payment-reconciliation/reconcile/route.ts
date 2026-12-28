@@ -2,9 +2,9 @@ import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries, tenants } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries, tenants, restaurantBillParts } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
-import { compareMoney, subMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, subMoney, toDbAmount } from '@/lib/money'
 import { applyPurchasePayment, purchaseBalanceDue, purchaseOverpayment } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
@@ -13,8 +13,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
-import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 
 // POST: Execute reconciliation - allocate payments to invoices
 export async function POST(request: NextRequest) {
@@ -113,6 +114,99 @@ export async function POST(request: NextRequest) {
         for (const row of lockedRows) lockedPurchases.set(row.id.toLowerCase(), row)
       }
 
+      type LockedSaleForBatch = {
+        id: string
+        branchId: string | null
+        total: string
+        paidAmount: string
+        status: string
+        isReturn: boolean
+        restaurantOrderId: string | null
+        restaurantBillPartId: string | null
+      }
+      type SaleBatchState = {
+        saleId: string
+        branchId: string | null
+        total: string
+        remaining: string
+        paidDelta: string
+      }
+      const saleBatch = new Map<string, SaleBatchState>()
+
+      // Shared by the payment-entry and journal-entry paths. It runs only
+      // after the source is eligible, under the invoice lock taken by
+      // lockInvoiceExposure, and checks the whole sale before a reference is
+      // written. The live outstanding is read once per canonical sale and
+      // decremented in memory for the following lines of the same batch.
+      async function prepareSaleAllocation(sale: LockedSaleForBatch | undefined, allocatedText: string) {
+        assertRowFoundInScope(branchScope, sale)
+        if (sale.isReturn || !['pending', 'partial', 'completed'].includes(sale.status)) {
+          throw NextResponse.json(
+            { error: 'This invoice cannot receive a payment', code: 'SALE_NOT_PAYABLE', saleId: sale.id },
+            { status: 400 },
+          )
+        }
+        if (sale.restaurantBillPartId) {
+          const saleBranchId = sale.branchId
+          const saleOrderId = sale.restaurantOrderId
+          const salePartId = sale.restaurantBillPartId
+          if (!saleBranchId || !saleOrderId) {
+            throw NextResponse.json(
+              { error: 'Payment verification is pending for a split part of this invoice', code: 'PAYMENT_VERIFICATION_PENDING', saleId: sale.id },
+              { status: 409 },
+            )
+          }
+          // A plain read: the parent order and part were not locked in this
+          // order, so no late parent lock is taken under the locked sale.
+          const [splitPart] = await tx
+            .select({ id: restaurantBillParts.id, pendingAttemptKey: restaurantBillParts.pendingAttemptKey })
+            .from(restaurantBillParts)
+            .where(and(
+              eq(restaurantBillParts.tenantId, tenantId),
+              eq(restaurantBillParts.branchId, saleBranchId),
+              eq(restaurantBillParts.orderId, saleOrderId),
+              eq(restaurantBillParts.id, salePartId),
+            ))
+            .limit(1)
+          if (!splitPart || splitPart.pendingAttemptKey !== null) {
+            throw NextResponse.json(
+              { error: 'Payment verification is pending for a split part of this invoice', code: 'PAYMENT_VERIFICATION_PENDING', saleId: sale.id },
+              { status: 409 },
+            )
+          }
+        }
+        const key = sale.id.toLowerCase()
+        let state = saleBatch.get(key)
+        if (!state) {
+          const allocations = await readSalePaymentAllocations(
+            { elevated: true },
+            COMPANY_SCOPE,
+            tx,
+            tenantId,
+            sale.id,
+            currency,
+          )
+          const { outstanding } = saleOutstanding(sale.total, allocations, currency)
+          state = { saleId: sale.id, branchId: sale.branchId, total: sale.total, remaining: outstanding, paidDelta: '0' }
+          saleBatch.set(key, state)
+        }
+        if (compareMoney(allocatedText, state.remaining, currency) > 0) {
+          throw NextResponse.json(
+            {
+              error: `Allocated amount (${allocatedText}) exceeds what is still due on the invoice (${state.remaining})`,
+              code: 'AMOUNT_OVER_OUTSTANDING',
+              saleId: state.saleId,
+              outstanding: state.remaining,
+            },
+            { status: 400 },
+          )
+        }
+        const outstandingAmount = state.remaining
+        state.remaining = subMoney(state.remaining, allocatedText, currency)
+        state.paidDelta = addMoney(state.paidDelta, allocatedText, currency)
+        return { totalAmount: sale.total, outstandingAmount }
+      }
+
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
@@ -127,7 +221,7 @@ export async function POST(request: NextRequest) {
         // another branch is invisible on the money tables, so it is
         // answered like a sale that does not exist, and the batch never
         // commits a partial result.
-        let targetSale: { id: string; branchId: string | null; total: string; paidAmount: string } | undefined
+        let targetSale: LockedSaleForBatch | undefined
         let targetPurchase: { id: string; branchId: string | null; total: string; paidAmount: string; status: string; isReturn: boolean } | undefined
         if (referenceType === 'sale') {
           const [row] = await tx
@@ -136,6 +230,10 @@ export async function POST(request: NextRequest) {
               branchId: sales.branchId,
               total: sales.total,
               paidAmount: sales.paidAmount,
+              status: sales.status,
+              isReturn: sales.isReturn,
+              restaurantOrderId: sales.restaurantOrderId,
+              restaurantBillPartId: sales.restaurantBillPartId,
             })
             .from(sales)
             .where(and(
@@ -190,20 +288,12 @@ export async function POST(request: NextRequest) {
           let totalAmount = '0'
           let outstandingAmount = '0'
           if (referenceType === 'sale') {
-            // The refusal is THROWN, not returned: the reference of the
-            // allocation is written right after this block, so a response
-            // returned from inside the transaction would commit the
-            // allocation and leave the invoice paid (station 1.9, fix round
-            // 1 item 4, fix round 2 item 3).
-            //
-            // The row was read once for this allocation, at the top of the
-            // loop. A sale of another branch is invisible on the money
-            // tables, so it is answered like a sale that does not exist
-            // (K4); a purchase carries no such policy, so a purchase of
-            // another branch is refused with a 403.
-            assertRowFoundInScope(branchScope, targetSale)
-            totalAmount = targetSale.total
-            outstandingAmount = subMoney(targetSale.total, targetSale.paidAmount, currency)
+            // The refusal is thrown, never returned: the reference of the
+            // allocation is written right after this block, and the whole
+            // batch must roll back with every earlier allocation.
+            const prepared = await prepareSaleAllocation(targetSale, allocatedText)
+            totalAmount = prepared.totalAmount
+            outstandingAmount = prepared.outstandingAmount
           } else if (referenceType === 'purchase') {
             assertRowFoundInScope(branchScope, targetPurchase)
             totalAmount = targetPurchase.total
@@ -293,9 +383,9 @@ export async function POST(request: NextRequest) {
           let totalAmount = '0'
           let outstandingAmount = '0'
           if (referenceType === 'sale') {
-            assertRowFoundInScope(branchScope, targetSale)
-            totalAmount = targetSale.total
-            outstandingAmount = subMoney(targetSale.total, targetSale.paidAmount, currency)
+            const prepared = await prepareSaleAllocation(targetSale, allocatedText)
+            totalAmount = prepared.totalAmount
+            outstandingAmount = prepared.outstandingAmount
           } else if (referenceType === 'purchase') {
             assertRowFoundInScope(branchScope, targetPurchase)
             totalAmount = targetPurchase.total
@@ -338,32 +428,9 @@ export async function POST(request: NextRequest) {
         }
 
         reconciled++
-        // Update invoice outstanding (same for both PE and JE-based)
-        //
-        // Station 1.9, K6: the branch of every invoice the payment is
-        // allocated to was read in this transaction and checked BEFORE the
-        // reference was written, so a scoped person never writes an invoice
-        // of a branch outside their scope. An invoice of another branch is
-        // invisible on the money tables, so it is answered like an invoice
-        // that does not exist (fix round 2, item 3: the row is read once and
-        // the second read is gone).
-        if (referenceType === 'sale') {
-          await tx.update(sales).set({
-            paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
-            status: sql`CASE
-              WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) >= CAST(${sales.total} AS numeric) THEN 'completed'
-              WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
-              ELSE ${sales.status}
-            END`,
-          }).where(and(eq(sales.tenantId, tenantId), eq(sales.id, referenceId)))
-          // Station 1.9b, review round 2: the invoice event is published only
-          // when the branch of the invoice is known, so no event of a
-          // branch-bound type is ever sent with an empty branch list (B17).
-          const saleBranchId = targetSale?.branchId ?? null
-          if (saleBranchId) {
-            pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId, { branchIds: [saleBranchId] }))
-          }
-        } else if (referenceType === 'purchase') {
+        // Sale header writes are collected and applied once per affected
+        // sale after the loop; non-sale targets keep their existing updates.
+        if (referenceType === 'purchase') {
           // The paid amount and the status are computed with the money
           // helpers, not with SQL CASE text: the comparison rounds every
           // operand to the minor units of the currency, so a purchase whose
@@ -413,6 +480,24 @@ export async function POST(request: NextRequest) {
               amount: toDbAmount(subMoney('0', allocatedText, currency), currency, { integerDigits: 13 }),
             })
           }
+        }
+      }
+
+      const affectedSales = [...saleBatch.values()].sort((left, right) =>
+        left.saleId.toLowerCase().localeCompare(right.saleId.toLowerCase()))
+      for (const saleState of affectedSales) {
+        const paidDelta = toDbAmount(saleState.paidDelta, currency, { integerDigits: 13 })
+        const status = compareMoney(saleState.remaining, '0', currency) <= 0 ? 'completed' : 'partial'
+        await tx.update(sales).set({
+          paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${paidDelta} AS numeric(14,3))`,
+          status,
+        }).where(and(eq(sales.tenantId, tenantId), eq(sales.id, saleState.saleId)))
+        // Station 1.9b, review round 2: the invoice event is published only
+        // when the branch of the invoice is known, so no event of a
+        // branch-bound type is ever sent with an empty branch list (B17).
+        const saleBranchId = saleState.branchId
+        if (saleBranchId) {
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', saleState.saleId, { branchIds: [saleBranchId] }))
         }
       }
 
