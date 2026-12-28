@@ -24,3 +24,16 @@ Run only on disposable fixtures. This pass used loopback PostgreSQL 18.7, synthe
 - 317 of 352 mapped files carry earlier 832f8b74 file-level passes. The other 35 require separate evidence. Review omissions by path. A mapped file can span multiple phases. Fresh PG tests and the gift regression can extend beyond the older map.
 - Run isolated Playwright only with verified server and worker egress denial, disposable tenant fixture, loopback providers and proper roles. Cover 390/820/1024/1440 widths, AR RTL and EN LTR, keyboard, labels, focus, translation, receipts, errors, bundle and network. Verify all route guards with both authorized and revoked identities. Capture real browser and operator evidence separately.
 - Every case records revision, environment, synthetic preconditions, action, expected and actual results, negative variant, role, timing, sanitized proof, remediation and independent retest. Record failed, skipped, blocked and inconclusive cases explicitly. No raw QR, coordinates, credentials, customer or employee records.
+
+## Separate financial candidate af00b109
+
+These named runs exercised the three published blobs on top of 4a701e2c. Initial financial reruns also had the PG harness edits present outside the named files. Results overlap each other and the first ledger. Do not add. Any changed head requires affected checks again. No payroll server or real devices are implied.
+
+| Named group | Files | Passed |
+| --- | --- | --- |
+| depLocal | 32 | 250 |
+| payslips | 7 | 98 |
+| checkoutExact | 1 | 6 |
+| salesExact | 11 | 110 |
+
+depLocal used installed Jest --ci --maxWorkers=1 --runTestsByPath for the explicit 016 step 2 deposit, migration, RLS, regression, waitlist and component paths. payslips includes timing evaluator unit tests. checkoutExact covers real PG checkout races. salesExact reproduces the narrow financial/regression scope after changes. See runs in the trace for each file. Review identified remaining tax-inclusive and payment mapping cases. Approval is withheld.

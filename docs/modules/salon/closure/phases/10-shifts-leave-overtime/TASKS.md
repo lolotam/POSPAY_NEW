@@ -30,7 +30,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Repair stale payroll route fixtures, rerun barriers and inspect statuses. Verify touch targets, notices and date direction in both locales.
+Payroll fixtures repaired and barriers rerun. Review the status assertions and verify touch targets, notices and date direction in both locales.
 
 ### G. Missing implementation
 

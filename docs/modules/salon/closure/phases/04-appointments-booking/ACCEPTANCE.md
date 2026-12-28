@@ -6,7 +6,7 @@
 
 - [ ] Race overlapping reservations and a work-order writer. Verify exactly one blocking interval survives, adjacent slots, rollback and idempotent retry.
 - [ ] Leave or roster change between preview and commit must not corrupt the calendar. Inspect tenant cleanup separately.
-- [ ] Repair stale UOM teardown, repeat W1, W2, D1–D3 and H5, then run preview, move, cancel and checkout journey.
+- [ ] UOM teardown repaired and PG booking reruns complete. Review the evidence and perform the preview, move, cancel and checkout browser journey.
 - [ ] Attach exact-head test counts, failures and dispositions, negative proof, review and CI. Obtain PM disposition and required operator approval. No implicit deferral.
 
 No additional waiver recorded.. See [final gate register](../../SALON-ACCEPTANCE.md).

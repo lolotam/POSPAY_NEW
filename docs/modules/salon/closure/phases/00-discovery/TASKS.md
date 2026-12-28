@@ -22,7 +22,7 @@ A checked replacement receipt cannot prove a fresh provider run or a live device
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

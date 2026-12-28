@@ -30,7 +30,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Repair stale UOM teardown, repeat W1, W2, D1–D3 and H5, then run preview, move, cancel and checkout journey.
+UOM teardown repaired and PG booking reruns complete. Review the evidence and perform the preview, move, cancel and checkout browser journey.
 
 ### G. Missing implementation
 

@@ -4,9 +4,9 @@
 
 **PARTIAL** · Agent 2 / D1 + independent T3 · P1 · Heavy risk for implementation.
 
-Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Follow-up · pending.
+Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Separate candidate af00b109 passed 110 focused tests and six PG checkout races. Review corrections pending.
 
-Open — Repair the confirmed gift-only guard under separate Heavy review and retest the financial chain. This follow-up is outside 033 US3 and US5.
+Open — Review separate gift-only candidate af00b109, address tax-inclusive, tender mapping and funding tests, then retest. Outside 033 US3 and US5.
 
 Primary allocation 10 original rows and 3 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 

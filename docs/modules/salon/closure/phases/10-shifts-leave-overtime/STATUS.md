@@ -6,7 +6,7 @@
 
 Initial PG · 78 pass / 7 fail / 0 skipped. After test harness correction · 85 pass / 0 fail / 0 skipped.
 
-Open — Repair stale payroll route fixtures, rerun barriers and inspect statuses. Verify touch targets, notices and date direction in both locales.
+Open — Payroll fixtures repaired and barriers rerun. Review the status assertions and verify touch targets, notices and date direction in both locales.
 
 Primary allocation 84 original rows and 54 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 

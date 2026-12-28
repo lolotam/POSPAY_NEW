@@ -22,7 +22,7 @@ Revoke HR, change company, race removal with download and reject invalid media. 
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

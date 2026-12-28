@@ -8,6 +8,6 @@ Packages ATT SALQA. Start at `src/app/c/[slug]/attendance/page.tsx`. Contract an
 
 Inputs — 09, OQ-10, operator and two physical phones.
 
-Time armed in and out through visible confirmation separately per platform and action. Require at least 95% within 10 seconds in each required population.
+Time armed in and out through visible confirmation separately per platform and action. 011 SC-001 starts at valid QR presentation (95% within 10s). 012 SC-001 starts at scan initiation (at least 19/20 within 15s). Keep denominators separate.
 
 Reject camera and GPS, retry safely, test real receipt printer if used. Prior refusal evidence does not prove timing.

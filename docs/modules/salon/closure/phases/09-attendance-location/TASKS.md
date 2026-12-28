@@ -22,7 +22,7 @@ Reject reused identity, stale code, wrong branch and location refusal. Two eligi
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

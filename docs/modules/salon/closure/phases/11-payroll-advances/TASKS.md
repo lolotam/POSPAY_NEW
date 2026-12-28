@@ -22,7 +22,7 @@ Reject stale source, duplicate slip, cross-tenant access, revoked approval and c
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+F5 can commit cancelled without a reversal. [Test matrix](../../../../../../specs/033-salon-phase4-e2e-closure/payroll-corrections.md#L192-L201). Fail closed and independently verify live recovery guards before merge.
 
 ### E. Suspected defects
 
@@ -30,7 +30,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Reconcile T041 and T069 against the latest evidence, recheck private download, races, manual totals and Arabic payslip.
+Resolve F5 rollback on advance cancellation (payroll-corrections.md L192–201). Verify Phase A on staging before Phase B merge. Reconcile T041/T069 including slips and races.
 
 ### G. Missing implementation
 

@@ -10,4 +10,4 @@ Open — Collect denominators, failures, versions, operator sign-off and anonymi
 
 Primary allocation 2 original rows and 2 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 
-Blocker — T100 physical timing. No closure SHA, PR approval or deployment attributed.
+Blocker — T100 deferred to pre-launch by owner decision (033 owner-questions.md L135). Keep timing open. No closure SHA, PR approval or deployment attributed.

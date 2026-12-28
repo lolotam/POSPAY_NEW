@@ -1,6 +1,6 @@
 # Salon closure evidence — People domain (010–013)
 
-Reconciles the four people-side salon stations against the actual tree at baseline `4a701e2c` (main, `pospay-p01-20261226-2104/roles/PM`). This is an evidence document only: it records what the specifications demand, what the contracts fix, what the implementation and tests contain, and what remains open. It establishes no pass and grants no production authority.
+Reconciles the four people-side salon stations against the actual tree at baseline `4a701e2c` (main, `.`). This is an evidence document only: it records what the specifications demand, what the contracts fix, what the implementation and tests contain, and what remains open. It establishes no pass and grants no production authority.
 
 | Station | Spec dir | Migration | Status header in spec |
 |---|---|---|---|

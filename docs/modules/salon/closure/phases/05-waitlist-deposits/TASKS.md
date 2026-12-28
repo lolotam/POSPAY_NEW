@@ -6,7 +6,7 @@
 
 P1 · Heavy · Agent 2 / T2 · HELD · DEP · existing implementation verification
 
-Sources `016:T075`, `016:T076`, `033:T032`, `033:T033`. Start at `src/lib/appointments/deposits/transaction.ts`. Dependencies — 04, shifts, PAY, authorized sandbox. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `016:T075`, `016:T076`, `033:T032`, `033:T033`. Start at `src/lib/appointments/deposits/transaction.ts`. Dependencies — 04, shifts, PAY, OQ-12 loopback substitutes. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
 
 ### A. Previously implemented and verified
 
@@ -22,7 +22,7 @@ Duplicate webhook, cancelled link, stale quote, close-shift race or two no-show 
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 
@@ -30,7 +30,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Attach each missing device and provider cell to T033. Reconcile drawer, GL, refund and replay with masked references.
+Reconcile T033 against JOB #65d local OQ-12 simulation and the operator matrix. Keep actual provider acceptance separate under PM-B6.
 
 ### G. Missing implementation
 

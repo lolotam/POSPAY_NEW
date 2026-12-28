@@ -10,7 +10,7 @@ Sources `033:T070`, `033:FR-012`, `033:FR-013`. Start at `src/app/api/sales/rout
 
 ### A. Previously implemented and verified
 
-Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Follow-up · pending.
+Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Separate candidate af00b109 passed 110 focused tests and six PG checkout races. Review corrections pending.
 
 ### B. Previously implemented but needs regression
 
@@ -30,7 +30,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Repair the confirmed gift-only guard under separate Heavy review and retest the financial chain. This follow-up is outside 033 US3 and US5.
+Review separate gift-only candidate af00b109, address tax-inclusive, tender mapping and funding tests, then retest. Outside 033 US3 and US5.
 
 ### G. Missing implementation
 

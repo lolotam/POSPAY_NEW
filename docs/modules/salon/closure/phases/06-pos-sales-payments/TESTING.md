@@ -2,7 +2,7 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Follow-up · pending.
+Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Separate candidate af00b109 passed 110 focused tests and six PG checkout races. Review corrections pending.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/api/sales/route.ts`.
 

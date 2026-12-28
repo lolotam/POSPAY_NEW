@@ -22,7 +22,7 @@ Inactive service, unavailable staff and B-only customer must not enter A. Reopen
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

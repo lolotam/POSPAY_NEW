@@ -22,7 +22,7 @@ Revoke permission mid-session, retry without sensitive data and reject stale sub
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

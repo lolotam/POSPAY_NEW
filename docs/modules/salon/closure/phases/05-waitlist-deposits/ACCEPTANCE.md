@@ -2,11 +2,15 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-**Not accepted**. Inputs — 04, shifts, PAY, authorized sandbox.
+**Not accepted**. Inputs — 04, shifts, PAY, OQ-12 loopback substitutes.
 
 - [ ] Promote once, collect cash and mock link separately, move East to West, preserve original collection branch and settle, refund or forfeit once.
 - [ ] Duplicate webhook, cancelled link, stale quote, close-shift race or two no-show writers must not duplicate liability.
-- [ ] Attach each missing device and provider cell to T033. Reconcile drawer, GL, refund and replay with masked references.
+- [ ] Reconcile T033 against JOB #65d local OQ-12 simulation and the operator matrix. Keep actual provider acceptance separate under PM-B6.
 - [ ] Attach exact-head test counts, failures and dispositions, negative proof, review and CI. Obtain PM disposition and required operator approval. No implicit deferral.
 
-T033 provider / operator evidence. See [final gate register](../../SALON-ACCEPTANCE.md).
+T033 local matrix and operator evidence. See [final gate register](../../SALON-ACCEPTANCE.md).
+
+## T033 correction
+
+The 016 step 2 named single-worker batch passed 250/250 in 32 files on af00b109. Keep it separate from JOB #65d, which covered rows 1–3 of the follow-up by OQ-12 simulation only. Owner visual walkthrough across eight layouts and separate source mutation evidence remain outstanding. Real provider evidence belongs to PM-B6. Never send a live payment to complete this checklist.

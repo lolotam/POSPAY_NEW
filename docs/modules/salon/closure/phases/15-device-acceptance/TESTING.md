@@ -6,7 +6,7 @@ Prior refusal receipts do not close the armed stopwatch requirement.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/attendance/page.tsx`.
 
-1. Time armed in and out through visible confirmation separately per platform and action. Require at least 95% within 10 seconds in each required population.
+1. Time armed in and out through visible confirmation separately per platform and action. 011 SC-001 starts at valid QR presentation (95% within 10s). 012 SC-001 starts at scan initiation (at least 19/20 within 15s). Keep denominators separate.
 2. Reject camera and GPS, retry safely, test real receipt printer if used. Prior refusal evidence does not prove timing.
 3. Compare read-back, persisted records and audit before and after. Attach sanitized input, expected and actual results with SHA. Repeat affected browser workflows in both directions. Never count a skipped suite.
 
@@ -18,3 +18,16 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/app/api/__tests__/attendance-location.pglite.test.ts`
 - `src/components/commissions/__tests__/payroll-allocation.test.tsx`
 - `src/lib/attendance/__tests__/location.test.ts`
+
+## Device worksheet
+
+Use the [timing evidence helper](../../../../../../src/lib/attendance/test-support/real-device-timing-evidence.ts), [QR quickstart](../../../../../../specs/011-salon-qr-attendance/quickstart.md) and [location quickstart](../../../../../../specs/012-salon-location-shifts-lateness/quickstart.md). Confirm build SHA, tester authorization, synthetic branch, signed-in eligible staff, valid QR, supported device, OS/browser and clock synchronization. Arm the on-device timer before acting. Stop on the observable confirmation. Keep retries and failures.
+
+| Family | Action | 011-SC-001 valid presentation | 012-SC-001 scan initiation |
+| --- | --- | --- | --- |
+| iPhone Safari | In | pending | pending |
+| iPhone Safari | Out | pending | pending |
+| Android | In | pending | pending |
+| Android | Out | pending | pending |
+
+Per cell record eligible denominator, successes, durations in ms, within-target count and share. For location perform at least 20 eligible trials per action with usable in-area readings, plus 30 adverse or boundary attempts per action. Test stale or inaccurate readings, denial, wrong site, duplicate retry and lost connection. Separate refusals from timing cohorts. For 011 SC-013 require no jsqr in initial bundles, no fallback fetch on native success and deferred decoder success on unsupported-native devices. Verify both modes. Attach only sanitized aggregates and operator disposition. No QR values, precise positions or identifiers.

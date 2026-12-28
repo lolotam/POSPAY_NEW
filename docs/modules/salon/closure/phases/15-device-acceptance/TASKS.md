@@ -14,7 +14,7 @@ Prior refusal receipts do not close the armed stopwatch requirement.
 
 ### B. Previously implemented but needs regression
 
-Time armed in and out through visible confirmation separately per platform and action. Require at least 95% within 10 seconds in each required population.
+Time armed in and out through visible confirmation separately per platform and action. 011 SC-001 starts at valid QR presentation (95% within 10s). 012 SC-001 starts at scan initiation (at least 19/20 within 15s). Keep denominators separate.
 
 ### C. Previously implemented but not sufficiently tested
 
@@ -22,7 +22,7 @@ Reject camera and GPS, retry safely, test real receipt printer if used. Prior re
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

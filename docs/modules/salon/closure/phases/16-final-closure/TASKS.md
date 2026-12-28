@@ -22,7 +22,7 @@ Missing proof, stale head, open mandatory failure or skipped required case holds
 
 ### D. Confirmed defects
 
-No new confirmed defect attributed to this slice.
+No additional defect confirmed beyond the central register.
 
 ### E. Suspected defects
 

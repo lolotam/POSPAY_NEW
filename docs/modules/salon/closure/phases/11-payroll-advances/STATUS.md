@@ -6,7 +6,7 @@
 
 JOB #73b 52/52 historical only. No current supervised payroll rerun.
 
-Open — Reconcile T041 and T069 against the latest evidence, recheck private download, races, manual totals and Arabic payslip.
+Open — Resolve F5 rollback on advance cancellation (payroll-corrections.md L192–201). Verify Phase A on staging before Phase B merge. Reconcile T041/T069 including slips and races.
 
 Primary allocation 77 original rows and 29 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 
