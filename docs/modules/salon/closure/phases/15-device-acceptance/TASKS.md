@@ -2,6 +2,14 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Schedule the deferred T100 operator run per device and action. Keep server-only trials as functional history.
+
+P — 033:T100
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P15-PHONE · Real iPhone and Android, operational equipment and operator sign-off
 
 P1 · Heavy · Agent 2 / T2 + operator · HELD · ATT SALQA · existing implementation verification

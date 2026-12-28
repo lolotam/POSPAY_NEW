@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-Setup and /items source, legacy salon baseline. No fresh browser receipt.
+## Reconciliation · 2026-12-28
+
+Path evidence 5/5 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Test inactive service, unavailable staff, foreign customer and cross-branch access in list, edit and checkout.
+
+setup02 and setupServiceAccess on 56d90481 exercise catalog flags, authorization, request replay and customer policies. Browser privacy still open.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/items/page.tsx`.
 
@@ -19,3 +25,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/app/api/appointments/__tests__/service-center-only.test.ts`
 - `src/components/appointments/__tests__/ServiceAppointments.test.tsx`
 - `src/lib/commissions/engine/__tests__/service-rule.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — setup02, setupServiceAccess. Count only applicable cases. Browser and phase acceptance remain open.

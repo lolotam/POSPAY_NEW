@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Path evidence 111/114 (97.4%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/attendance/salon-qr-attendance.spec.ts’, ‘e2e/tests/salon/leave-overtime-t097.spec.ts’, ‘src/components/attendance/__tests__/presentation.test.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Repeat concurrent approval and debit, cancellations, cross-month rest days and revoked-manager cases via an authenticated journey.
+
 Initial PG · 78 pass / 7 fail / 0 skipped. After test harness correction · 85 pass / 0 fail / 0 skipped.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/lib/leave/__tests__/leave-decisions.pg.test.ts`.
@@ -128,3 +134,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/leave/__tests__/preview.pglite.test.ts`
 - `src/lib/leave/__tests__/roster-coverage.pglite.test.ts`
 - `src/lib/navigation/__tests__/leave-overtime-sidebar.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — clock09leave10ui13. Count only applicable cases. Browser and phase acceptance remain open.

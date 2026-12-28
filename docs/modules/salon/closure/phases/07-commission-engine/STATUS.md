@@ -2,11 +2,17 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+**Earnings and commission rules** · PARTIAL at main 4a701e2c. No standalone product delta attributed to this phase. Its closure records are on the shared documentation branch with local edits. None of the three candidates has merged.
+
+Primary source checkmarks shared. Historical I/P/U/B counts shared. I signal shared. [Measurement limits and delivery state](../../SALON-STATUS.md). Depends on checkout and GL. No independent feature cut from the shared work.
+
 **PARTIAL** · Agent 2 / T2 · P2 · Heavy risk for implementation.
 
-Historical stations 4.1–4.6. Inspect override and stale plan cases.
+comm78 on 56d90481 exercises engine and event paths. No live approval or payout inferred. On 56d90481 the shared comm78 and commissionUI08 runs passed 415 and 179 cases respectively.
 
-Open — Repeat effective-date and boundary calculations, persisted events, precision and permission checks, then compare sale to statement.
+Open — Compare effective plan and split amounts against the persisted statement, including late reversal and stale plan rejection.
 
 Primary allocation 0 original rows and 0 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 

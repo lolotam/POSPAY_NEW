@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Path evidence 19/19 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Walk buffer edits on existing bookings, no POS link before arrival, shift publication, commission after sale and custom manager rights. Repeat move and cancel in both locales.
+
 Initial 29 fixture failures. Repaired · 37 pass / 0 fail / 0 skipped. Negative exclusion control · 1 pass / 0 fail / 0 skipped. Restored · 8 pass / 0 fail / 0 skipped.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/lib/appointments/booking/create.ts`.

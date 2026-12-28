@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-Historical JOB #73b and separate 52/52 reruns on af00b109 and the F5 product blobs in f29fa5af. See [supervised receipt](../../SALON-TESTING.md#windows-supervised-rerun). T069/T041 HOLD for staging, review and acceptance.
+## Reconciliation · 2026-12-28
+
+Path evidence 27/27 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Compare HR, employee and PDF in AR and EN, with and without structure. Repeat rollback, swapped reversal legs, event timing and 52 interleavings on integration.
+
+On d23c3d33 F5 passed 28 local checks, 52 supervised interleavings and two PG void checks. Both reviewers approved F5. T069/T041 remain on hold.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/hr/payroll-runs/page.tsx`.
 
@@ -41,3 +47,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/payroll/__tests__/transaction-locks.pg.test.ts`
 - `src/lib/payroll/__tests__/transaction.pglite.test.ts`
 - `src/lib/payroll/__tests__/payslip-selection.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — f5round2, payF5round2, voidsalon. Count only applicable cases. Browser and phase acceptance remain open.

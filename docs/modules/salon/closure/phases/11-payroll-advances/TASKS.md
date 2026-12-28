@@ -2,15 +2,23 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Validate Phase A on staging before integrating Phase B. Recover the original 032:T041 debate or obtain a recorded owner disposition.
+
+P — 032:T040, 032:T041, 033:T068, 033:T069
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P11-PAY · Payroll runs, advances, slips and commission consumption
 
 P1 · Heavy · Agent 2 / T2 · HELD · PAYROLL · existing implementation verification
 
-Sources `032:T041`, `033:T068`, `033:T069`. Start at `src/app/c/[slug]/hr/payroll-runs/page.tsx`. Dependencies — 08, 10, HR, GL. Review, tests, proof and exit requirements are linked above. First F5 candidate f29fa5af in PR #555. Corrections pending after review.
+Sources `032:T041`, `033:T068`, `033:T069`. Start at `src/app/c/[slug]/hr/payroll-runs/page.tsx`. Dependencies — 08, 10, HR, GL. Review, tests, proof and exit requirements are linked above. [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) at d23c3d33. GPT and Gemini approved F5 at R2. Phase A staging unavailable per owner on 2026-12-28. Verification on staging is required before Phase B integration. No merge or deployment.
 
 ### A. Previously implemented and verified
 
-Historical JOB #73b and separate 52/52 reruns on af00b109 and the F5 product blobs in f29fa5af. See [supervised receipt](../../SALON-TESTING.md#windows-supervised-rerun). T069/T041 HOLD for staging, review and acceptance.
+On d23c3d33 F5 passed 28 local checks, 52 supervised interleavings and two PG void checks. Both reviewers approved F5. T069/T041 remain on hold.
 
 ### B. Previously implemented but needs regression
 
@@ -22,7 +30,7 @@ Reject stale source, duplicate slip, cross-tenant access, revoked approval and c
 
 ### D. Confirmed defects
 
-F5 can commit cancelled without a reversal. [Test matrix](../../../../../../specs/033-salon-phase4-e2e-closure/payroll-corrections.md#L192-L201). Fail closed and independently verify live recovery guards before merge.
+On the base, F5 could commit cancellation without reversal. Corrected on the separate F5 candidate. [Test matrix](../../../../../../specs/033-salon-phase4-e2e-closure/payroll-corrections.md#L192-L201). Fail closed and independently verify live recovery guards before merge.
 
 ### E. Suspected defects
 
@@ -30,7 +38,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Resolve F5 rollback on advance cancellation (payroll-corrections.md L192–201). Verify Phase A on staging before Phase B merge. Reconcile T041/T069 including slips and races.
+Verify Phase A slip parity on staging before integrating F5. Reconcile T041/T069 including original process evidence.
 
 ### G. Missing implementation
 

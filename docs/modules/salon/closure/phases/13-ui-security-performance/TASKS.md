@@ -2,11 +2,19 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Verify role revocation, navigation, accessibility and keyboard focus. Inspect asynchronous act warnings before inferring defects.
+
+No P/U/B primary rows. Use the live defect and acceptance evidence even where all rows have an I signal.
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P13-VIEW · UI, authorization, performance, localization and accessibility
 
 P2 · Medium · Agent 2 / T2 · PARTIAL · SALQA ATT · existing implementation verification
 
-Sources `033:T085`, `033:T093`, `013:FR-046`. Start at `src/app/c/[slug]/service-appointments/page.tsx`. Dependencies — 01–12 affected pages, production build. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `033:T085`, `033:T093`, `013:FR-046`. Start at `src/app/c/[slug]/service-appointments/page.tsx`. Dependencies — 01–12 affected pages, production build. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
@@ -30,7 +38,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Compare against exact station thresholds, record measurements and correct reproduced failures before retest.
+clock09leave10ui13 covers navigation and component cases. Browser layouts, measured timing and device checks remain open.
 
 ### G. Missing implementation
 

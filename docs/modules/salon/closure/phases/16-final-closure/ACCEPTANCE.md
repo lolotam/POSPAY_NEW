@@ -2,6 +2,10 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+**OPEN · 0/4 recorded checks (0%).** No release approval. A deployment-triggering merge requires scoped G8 separately. Recheck journal, snapshots, drift, reviews and CI on the integrated candidate. Record owners and any explicit scoped exceptions. Record the tested revision, results, independent verdict and required sign-offs in the [decision register](../../SALON-ACCEPTANCE.md) before changing status.
+
 **Not accepted**. Inputs — 00–15, CI and owner dispositions.
 
 - [ ] Match journal lineage and drift, required checks, independent reviews and accepted evidence to a common release candidate.

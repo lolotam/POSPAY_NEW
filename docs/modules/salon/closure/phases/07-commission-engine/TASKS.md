@@ -2,15 +2,23 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Reconcile effective service overrides, multiple performers and discount allocation against the stored statement.
+
+Shared scope. Use the linked package rows without assigning duplicate tasks.
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P07-RULE · Commission plans, overrides, splits and clawbacks
 
 P2 · Heavy · Agent 2 / T2 · PARTIAL · COMM · existing implementation verification
 
-Sources `003:FR-001`, `033:T088`. Start at `src/app/c/[slug]/settings/commission-plans/page.tsx`. Dependencies — 02, 03, 06, HR and GL. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `003:FR-001`, `033:T088`. Start at `src/app/c/[slug]/settings/commission-plans/page.tsx`. Dependencies — 02, 03, 06, HR and GL. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
-Historical stations 4.1–4.6. Inspect override and stale plan cases.
+comm78 on 56d90481 exercises engine and event paths. No live approval or payout inferred. On 56d90481 the shared comm78 and commissionUI08 runs passed 415 and 179 cases respectively.
 
 ### B. Previously implemented but needs regression
 
@@ -30,7 +38,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Repeat effective-date and boundary calculations, persisted events, precision and permission checks, then compare sale to statement.
+Compare effective plan and split amounts against the persisted statement, including late reversal and stale plan rejection.
 
 ### G. Missing implementation
 
@@ -57,3 +65,12 @@ Cross-cutting work. Follow the anchor IDs above in their primary phases.
 ## Primary unit IDs
 
 —
+
+## Shared verification slices
+
+These checks inherit this phase's dependencies, priority and risk. D1 owns a reproduced repair, T2 independently checks existing behavior, T3 retests D1 changes. PM applies the [review](REVIEW.md) and [exit criteria](ACCEPTANCE.md) to the exact candidate. Keep G4 and G8 separate. References identify shared surfaces without reallocating source tasks.
+
+| Check | Source and existing unit | Start at | Required comparison |
+| --- | --- | --- | --- |
+| Allocation | [003:T014](../../../../../../specs/003-salon-commission-statement/tasks.md#L63) (SALON · X-SALON-003-T013) / [003:T016](../../../../../../specs/003-salon-commission-statement/tasks.md#L68) (SALON · X-SALON-003-T016) | `src/lib/commissions/engine/line-shares.ts` | Verify split shares at the effective boundary with a service override. Compare minor units to frozen basis in two branches. |
+| Corrections | [003:T022](../../../../../../specs/003-salon-commission-statement/tasks.md#L85) (SALON · X-SALON-003-T021) / [033:T088](../../../../../../specs/033-salon-phase4-e2e-closure/tasks.md#L184) (SALQA · X-SALQA-033-T086) | `src/lib/commissions/engine/service-rule.ts` | Reject a stale scope editor. Reverse after cutoff, replay and compare the supplement without rewriting approved totals. T088 governs the scope editor only. |

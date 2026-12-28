@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-SALON413 · 38 pass / 0 fail / 0 skipped across staff documents and attendance.
+## Reconciliation · 2026-12-28
+
+Path evidence 23/23 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Upload, renew, replace and delete synthetic documents. Deny revoked access and test reminder delivery and latency.
+
+SALON413 is shared with attendance. staff03gl12 adds 295 staff checks in 15 files at 56d90481 including mock storage, expiry and cleanup.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/lib/staff-documents/access.ts`.
 
@@ -37,3 +43,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/staff-documents/__tests__/scheduler-runtime.pglite.test.ts`
 - `src/lib/staff-documents/__tests__/storage.pglite.test.ts`
 - `src/lib/staff-documents/__tests__/upload-validation.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — staff03gl12. Count only applicable cases. Browser and phase acceptance remain open.

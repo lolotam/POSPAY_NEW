@@ -608152,6 +608152,11 @@
    "revision": "P04.2",
    "sourceRevision": "79e1156edabf22529011ac90d6edc89c2636fe99",
    "operation": "SYNC-04 · selective intake of 023-S2, 031/035 and 034 T008. No task, owner or release decision changed."
+  },
+  {
+   "revision": "2026-12-28",
+   "sourceRevision": "2ed3e8c33131049a9983026fa1d07ddb6f66edb7",
+   "operation": "PM · X-SALQA-033-T068 · Correct the obsolete unexecuted-cases statement using station 4.12 and JOB #73b. Preserve the historical intake, operational status, scope, dependencies and all acceptance holds."
   }
  ],
  "releaseScope": {
@@ -877673,7 +877678,7 @@
     "taskType": "hold",
     "priority": "P1",
     "severity": null,
-    "objective": "hold · 033:T068 · Require the approved isolated PG18 payroll interleaving count and both deletion paths. Staged cases are not executed.",
+    "objective": "hold · 033:T068 · Historical T068 executed. Station 4.12 records both deletion paths (753c01941) and JOB #73b (1209ff84b, PostgreSQL 18.7, 52/52). Retain the planning hold pending PM queue disposition. T069 and 032:T041 remain separate.",
     "originalTaskIds": [
      "033:T068"
     ],
@@ -877695,7 +877700,7 @@
     "reservedFiles": [],
     "migration": null,
     "blockers": [
-     "Require the approved isolated PG18 payroll interleaving count and both deletion paths. Staged cases are not executed."
+     "Historical T068 executed. Station 4.12 records both deletion paths (753c01941) and JOB #73b (1209ff84b, PostgreSQL 18.7, 52/52). Retain the planning hold pending PM queue disposition. T069 and 032:T041 remain separate."
     ],
     "releaseGates": [
      "B7"
@@ -877717,7 +877722,7 @@
     "story": "[US2]",
     "sourceState": "P",
     "phase": "clearance",
-    "steps": "Collect named OQ releases and receipts. Require the approved isolated PG18 payroll interleaving count and both deletion paths. Staged cases are not executed. Preserve source state and independent review.",
+    "steps": "Check 033 tasks.md L150, station 4.12 L192–204 and the separate reruns in SALON-TESTING.md. Preserve historical proof. Do not infer staging, B7 acceptance or a new execution assignment.",
     "previousIds": [
      "SALQA-033-T066"
     ],
@@ -877733,7 +877738,11 @@
      "033:SC-010"
     ],
     "criterionIds": [],
-    "extraSources": [],
+    "extraSources": [
+     "specs/033-salon-phase4-e2e-closure/tasks.md#L150",
+     "docs/pospay/user-journeys/salon/stations/4.12-payroll-attendance-commission.md#L192-L204",
+     "docs/modules/salon/closure/SALON-TESTING.md#windows-supervised-rerun"
+    ],
     "handoff": "docs/management/TEAM.md",
     "review": "docs/delivery-pipeline.md",
     "checksRef": "packages/SALQA/checks",

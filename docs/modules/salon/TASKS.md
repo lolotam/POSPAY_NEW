@@ -89,6 +89,6 @@ Generated planning view. Use `python -B -X utf8 docs/management/execution/contex
 | S-SALQA-033-T069 | SALQA | T2 | clearance | P1 | BLOCKED | None recorded | hold · 033:T069 · Reconcile applied journal and snapshot, drift checks and independent review receipts including the missing debate disposition. |
 | X-SALQA-033-T009 | SALQA | T2 | clearance | P1 | BLOCKED | None recorded | hold · 033:T009 · Missing original credit-lines and credit-gift terminal outcomes. |
 | X-SALQA-033-T032 | SALQA | T2 | clearance | P1 | BLOCKED | None recorded | hold · 033:T032 · Authorized payment matrix and live browser verification remain pending. |
-| X-SALQA-033-T068 | SALQA | T2 | clearance | P1 | BLOCKED | None recorded | hold · 033:T068 · Require the approved isolated PG18 payroll interleaving count and both deletion paths. Staged cases are not executed. |
+| X-SALQA-033-T068 | SALQA | T2 | clearance | P1 | BLOCKED | None recorded | hold · 033:T068 · Historical T068 executed. Station 4.12 records both deletion paths (753c01941) and JOB #73b (1209ff84b, PostgreSQL 18.7, 52/52). Ret |
 | X-SALQA-033-T100 | SALQA | T2 | clearance | P1 | BLOCKED | None recorded | hold · 033:T100 · Require armed device timings. Server-only durations and schema validation cannot close this task. |
 | SALQA-ACCEPT | SALQA | T2 | acceptance | P1 | BLOCKED | DEP-ACCEPT, PAYROLL-ACCEPT +51 | Recover withheld receipts, re-run final workflows and document device acceptance for all open cases |

@@ -2,6 +2,18 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Resolve T116, T117 and remaining upstream holds before T118. Record nine package decisions, PM-TEST-002, Item 22 and B7.
+
+P — 033:T116
+
+U — 033:T117
+
+B — 033:T118
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P16-GATE · Candidate control, Item 22 and B7
 
 P1 · Heavy · PM · HELD · SALQA · evidence reconciliation

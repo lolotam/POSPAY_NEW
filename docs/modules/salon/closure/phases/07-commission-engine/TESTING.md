@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-Historical stations 4.1–4.6. Inspect override and stale plan cases.
+## Reconciliation · 2026-12-28
+
+Path evidence 70/70 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Test rounding, plan changes, stale inputs and late clawback on a sale with gift and ordinary lines.
+
+comm78 on 56d90481 exercises engine and event paths. No live approval or payout inferred. On 56d90481 the shared comm78 and commissionUI08 runs passed 415 and 179 cases respectively.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/settings/commission-plans/page.tsx`.
 
@@ -84,3 +90,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/validation/schemas/__tests__/commission-plan-percent.test.ts`
 - `src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts`
 - `src/lib/uom/__tests__/commissions.pglite.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — comm78, commissionUI08. Count only applicable cases. Browser and phase acceptance remain open.

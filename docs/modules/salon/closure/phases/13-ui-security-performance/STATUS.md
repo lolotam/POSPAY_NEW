@@ -2,11 +2,17 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+**UI, access and performance** · PARTIAL at main 4a701e2c. No standalone product delta attributed to this phase. Its closure records are on the shared documentation branch with local edits. None of the three candidates has merged.
+
+Primary source checkmarks 22/22 (100.0%). Historical I/P/U/B counts 22 / 0 / 0 / 0. I signal 22/22 (100.0%). [Measurement limits and delivery state](../../SALON-STATUS.md). Build and isolated browser walkthrough still required.
+
 **PARTIAL** · Agent 2 / T2 · P2 · Medium risk for implementation.
 
 Navigation suite 245 and access 45 at 572c28de. No current device acceptance.
 
-Open — Compare against exact station thresholds, record measurements and correct reproduced failures before retest.
+Open — clock09leave10ui13 covers navigation and component cases. Browser layouts, measured timing and device checks remain open.
 
 Primary allocation 22 original rows and 5 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 

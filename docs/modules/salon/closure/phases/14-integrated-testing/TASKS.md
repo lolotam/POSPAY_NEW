@@ -2,11 +2,19 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Assemble one reviewed candidate after the affected fixes. Preserve the historical connected-day result as history.
+
+No P/U/B primary rows. Use the live defect and acceptance evidence even where all rows have an I signal.
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P14-DAY · Connected salon day and integrated regression
 
 P1 · Heavy · Agent 2 / T2 · HELD · SALQA · existing implementation verification
 
-Sources `033:T106`, `033:T110`, `033:FR-021`. Start at `e2e/tests/salon/phase4-closure.spec.ts`. Dependencies — 01–13, controlled PostgreSQL and local substitutes. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `033:T106`, `033:T110`, `033:FR-021`. Start at `e2e/tests/salon/phase4-closure.spec.ts`. Dependencies — 01–13, controlled PostgreSQL and local substitutes. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
@@ -30,7 +38,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Rebuild isolated closure runtime with proven egress denial. Rerun both locales on one SHA, capture sanitized assertions and teardown.
+Obtain revision-specific OQ-12 release and prove network isolation before provider simulation. Repeat both locales on an integrated revision with sanitized evidence and teardown.
 
 ### G. Missing implementation
 

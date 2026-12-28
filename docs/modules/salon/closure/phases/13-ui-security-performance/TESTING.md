@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Path evidence 14/14 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Record console, network, translation, RTL/LTR and measured bundle and interaction timing at 390/820/1024/1440 widths.
+
 Navigation suite 245 and access 45 at 572c28de. No current device acceptance.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/service-appointments/page.tsx`.
@@ -28,3 +34,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/navigation/__tests__/module-sidebar.salon-only.test.ts`
 - `src/lib/navigation/__tests__/module-sidebar.salon.test.ts`
 - `src/lib/navigation/__tests__/salon-4-6-navigation.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — clock09leave10ui13. Count only applicable cases. Browser and phase acceptance remain open.

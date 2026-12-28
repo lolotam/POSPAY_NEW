@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Path evidence 49/50 (98.0%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/salon/deposits.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Repeat promotion, cancellation, payout method, excess and no-show in the controlled operator matrix, including 1024 px.
+
 Deposit PG · 47 pass / 0 fail / 0 skipped. JOB #37c did not waive T033.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/lib/appointments/deposits/transaction.ts`.

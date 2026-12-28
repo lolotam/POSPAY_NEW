@@ -1,14 +1,55 @@
 # Decision register
 
+## Reconciliation · 2026-12-28
+
+0/9 package units accepted. The dependency column counts direct DONE records in this snapshot. Zero recorded dependencies does not confer acceptance. See [executionUnits](TRACEABILITY.json) for exact edge lists.
+
+| Unit | Recorded | DONE / edges | Evidence to present |
+| --- | --- | --- | --- |
+| SALON-ACCEPT | BACKLOG | 0/34 | Connected service day, setup, checkout and reporting |
+| BOOK-ACCEPT | BACKLOG | 0/31 | Calendar, shift, collision and sale handoff |
+| COMM-ACCEPT | BACKLOG | 0/2 | Earnings, split, statement and payment reversal |
+| DEP-ACCEPT | BACKLOG | 0/30 | 016 operator matrix and OQ-12 disposition |
+| HR-ACCEPT | BACKLOG | 0/53 | Staff file, document access and expiry |
+| ATT-ACCEPT | BACKLOG | 0/121 | Clock, correction, timing and geofence |
+| LEAVE-ACCEPT | BACKLOG | 0/49 | Races, shift, overtime and payroll consumption |
+| PAYROLL-ACCEPT | BACKLOG | 0/20 | Staging parity, rollback and T069 |
+| SALQA-ACCEPT | BLOCKED | 0/53 | Station receipts and all six 033 dispositions |
+| PM-TEST-002 | BACKLOG | No recorded edges | Adopt 52 interleavings with SHA and cleanup, reconcile six 033 receipts and attach device timings |
+| PM-B7 | BLOCKED | 0/10 | Nine package decisions plus PM-TEST-002 and operator evidence |
+
+Four dependency targets sit outside this extract. COMM-ACCEPT also needs GL-ACCEPT, DEP-ACCEPT needs PAY-ACCEPT, HR-ACCEPT needs ACL-ACCEPT and FILE-ACCEPT. All four are BACKLOG in the central [registry](../../../management/PROJECT-STATUS.json).
+
+Item 22 remains unsigned under 033:T118. B7 is blocked. No scoped G8 approval for a production trigger has been recorded for this delivery. The decision on discounts is a business rule only. The two fourth review rounds are consumed. New review on either corrected head requires its own authorization. No change to migration or deployment policy.
+
+## Open 033 decisions
+
 [033 task dispositions](../../../../specs/033-salon-phase4-e2e-closure/tasks.md) have 112 checked and six open. Keep original proof, including owner-approved substitutions.
 
 | Task | Evidence boundary | Decision or action |
 | --- | --- | --- |
 | 033:T033 | 016:T075/T076, T032 matrix, real PG and controlled flows | Reconcile JOB #65d loopback proof with operator rows. Live provider proof belongs to PM-B6, outside T033. No live link or payment initiated. |
-| 033:T069 | 032:T041 HOLD. Historical and [current separate runs](SALON-TESTING.md#windows-supervised-rerun) each exercised 52 interleavings. Phase A staging and Phase B review pending. | Locate original plan debate and review evidence or seek owner disposition. Current review cannot become historical pre-implementation proof. |
+| 033:T069 | 032:T041 HOLD. Historical and [current separate runs](SALON-TESTING.md#windows-supervised-rerun) each exercised 52 interleavings. Phase B F5 reviewed on d23c3d33. Owner confirmed staging unavailable on 2026-12-28. [Phase A staging verification](../../../../specs/033-salon-phase4-e2e-closure/payroll-corrections.md) §7 remains mandatory before the Phase B merge. No local substitute or T069 acceptance. | Locate original plan debate and review evidence or seek owner disposition. Current review cannot become historical pre-implementation proof. |
 | 033:T100 | Prior camera and location refusals | Owner deferred timing to pre-launch (033 owner-questions.md L135). Keep open. Time iPhone Safari and Android separately. 011 requires 95% within 10s of QR presentation. 012 requires 19/20 within 15s of scan initiation for each action. Preserve deferral conditions. |
-| 033:T116 | 193 ordered file numbers, 68 sequential snapshot IDs and prevId links, check and offline generate exit zero without diff. | Recheck exact candidate and all four gates. Drizzle printed 84 timestamp warnings/adjacencies through index 108. Compare installed migration history before any authorized rollout. |
+| 033:T116 | 193 ordered file numbers, 68 sequential snapshot IDs and prevId links, check and offline generate exit zero without diff. | Candidate inputs compared below. Preserve all four gates and their required timing. Drizzle printed 84 timestamp warnings/adjacencies through index 108. Compare installed migration history before any authorized rollout. |
 | 033:T117 | Public PR reviews and station notes are historical. No exact-head reviews inferred. | Apply [current rules](../../../delivery-pipeline.md), obtain independent verdicts on same head and PM reconciliation. |
 | 033:T118 | Item 22 remains open | Recheck current CI, prohibitions, device gates and operator receipts, record unresolved and waived items separately. |
 
 PM-TEST-002 and PM-B7 require explicit dispositions. Reconcile `SALON-ACCEPT`, `BOOK-ACCEPT`, `COMM-ACCEPT`, `DEP-ACCEPT`, `HR-ACCEPT`, `ATT-ACCEPT`, `LEAVE-ACCEPT`, `PAYROLL-ACCEPT`, `SALQA-ACCEPT`. No closure by aggregate count. G4, deployment and production migrations retain separate authority.
+
+## PM reconciliation of the six source differences
+
+The [original task record](../../../../specs/033-salon-phase4-e2e-closure/tasks.md#post-merge-verification-reconciliation-2026-12-27) controls source checkboxes. The operational snapshot retains earlier holds without automatic promotion.
+
+- T006 and T009 — accept the [owner substitution](../../../../specs/033-salon-phase4-e2e-closure/owner-questions.md#owner-approved-substitute-evidence) as historical disposition only. Original operator and credit receipts remain unavailable. Do not redispatch.
+- T013 and T014 — the [matched browser record](../../../../specs/033-salon-phase4-e2e-closure/quickstart.md#matched-browser-evidence) substitutes for the missing originals. Retain uncovered cases.
+- T032 — JOB #65d on 58570c48c covers 14 manual pairs, nine provider-funded manual payouts and 12 excess choices. T033 operator acceptance and PM-B6 remain separate.
+- T068 — JOB #73b on 1209ff84b covers 52 interleavings. Current reruns do not resolve missing process proof for T069.
+
+The [OQ-12 release](../../../../specs/033-salon-phase4-e2e-closure/owner-questions.md#formal-co-sign-release-2026-12-23) names 4da6e1b4. Obtain a scoped release for a new T032/T110 simulation and verify OS/container denial for server and workers, browser isolation, synthetic loopback endpoints and sanitized denial probes. No real provider access.
+
+## Candidate drift and deposit reconciliation
+
+On 4a701e2c, 2ed3e8c3, 56d90481 and d23c3d33 the Git tree for drizzle is cb669ba700c0c503321385b44d59a0d202608e83. The schema.ts blob is 076619fe3e252b6680b8570848f08643785d0dd4 and drizzle.config.ts is 0f30b9cb6d5ef737f173d7177b2a7802dcf82e27. Deposits use 0182 and payroll uses 0186. This establishes source parity only. Neither a deployed ledger match nor a retroactive pre-review receipt follows.
+
+All nine [016 native PG paths](../../../../specs/016-salon-waitlist-deposit-noshow/quickstart.md#real-postgresql-interleaves) are accounted for by deposit (eight files, 47 cases) and bookingFixed (booking.pg, eight of the 37 cases). The restored run overlaps. The [4.11 station](../../../pospay/user-journeys/salon/stations/4.11-waitlist-deposit-noshow.md) records absent, malformed and blank URL guards plus the named control evidence on their original revisions. Keep the later cap and share mutation results separate. T075 operator acceptance and T076 release evidence are still open.

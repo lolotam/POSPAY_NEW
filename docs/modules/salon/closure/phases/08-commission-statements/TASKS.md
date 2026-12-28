@@ -2,15 +2,25 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Reconcile period totals, approval, settlement and payroll consumption once per event.
+
+P — 003:T020, 003:T051
+
+U — 003:T001, 003:T002, 003:T052, 003:T053, 003:T054, 003:T055, 003:T056, 003:T057
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P08-NET · Employee statement, approval, paid settlement and reversal
 
 P1 · Heavy · Agent 2 / T2 · PARTIAL · SALON COMM · existing implementation verification
 
-Sources `003:SC-001`, `003:FR-001`. Start at `src/app/c/[slug]/settings/salon-statements/page.tsx`. Dependencies — 07, GL, 11 integration. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `003:SC-001`, `003:FR-001`. Start at `src/app/c/[slug]/settings/salon-statements/page.tsx`. Dependencies — 07, GL, 11 integration. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
-SALON46 on migrated database · 10 pass / 0 fail / 0 skipped including authorization and GL.
+SALON46 on migrated database · 10 pass / 0 fail / 0 skipped including authorization and GL. On 56d90481 the shared comm78 and commissionUI08 runs passed 415 and 179 cases respectively.
 
 ### B. Previously implemented but needs regression
 
@@ -30,7 +40,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Recheck lock order, voucher reversal, PDF, payment state, period close and statement consumption by payroll.
+Use comm78 and migrated SALON46 as scoped proof. Reconcile the statement PDF, payment and payroll consumption with period-close results on an integrated revision.
 
 ### G. Missing implementation
 

@@ -2,6 +2,14 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Match 016:T007/T075/T076 to 033:T033. Keep the earlier cap and return-share mutation checks separate.
+
+P — 016:T075, 016:T076, 033:T032, 033:T033
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P05-HOLD · Waitlist, promotion, deposit, no-show and payment-link state
 
 P1 · Heavy · Agent 2 / T2 · HELD · DEP · existing implementation verification

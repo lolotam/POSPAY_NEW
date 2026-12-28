@@ -2,15 +2,23 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Tie checkout, wallet, deposit, commission, advance and void to the same branch drawer and ledger.
+
+Shared scope. Use the linked package rows without assigning duplicate tasks.
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P12-BOOKS · Journal, settlement reports, drawer and period boundaries
 
 P1 · Heavy · Agent 2 / T2 · PARTIAL · COMM PAYROLL DEP · existing implementation verification
 
-Sources `003:SC-001`, `033:T110`. Start at `src/lib/accounting/auto-post.ts`. Dependencies — 05, 06, 08, 11, GL. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `003:SC-001`, `033:T110`. Start at `src/lib/accounting/auto-post.ts`. Dependencies — 05, 06, 08, 11, GL. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
-Initial empty database failed. Migrated · 10 pass / 0 fail / 0 skipped. See P06.
+On 56d90481 gl12gift56 passed 15 native PG checks and staff03gl12 passed 17 report and GL checks. Migrated SALON46 is prior evidence.
 
 ### B. Previously implemented but needs regression
 
@@ -30,7 +38,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Re-run GL interleavings, cross-year closing and independent money reconciliation on the same SHA as the sales fix.
+Reconcile drawer, branch and vouchers on the integrated candidate. Confirm statement, advance and void effects exactly once.
 
 ### G. Missing implementation
 
@@ -57,3 +65,12 @@ Cross-cutting work. Follow the anchor IDs above in their primary phases.
 ## Primary unit IDs
 
 —
+
+## Shared verification slices
+
+These checks inherit this phase's dependencies, priority and risk. D1 owns a reproduced repair, T2 independently checks existing behavior, T3 retests D1 changes. PM applies the [review](REVIEW.md) and [exit criteria](ACCEPTANCE.md) to the exact candidate. Keep G4 and G8 separate. References identify shared surfaces without reallocating source tasks.
+
+| Check | Source and existing unit | Start at | Required comparison |
+| --- | --- | --- | --- |
+| Ledger integrity | [003:T030](../../../../../../specs/003-salon-commission-statement/tasks.md#L107) (SALON · X-SALON-003-T028) / [003:T035](../../../../../../specs/003-salon-commission-statement/tasks.md#L115) (SALON · X-SALON-003-T033) | `src/lib/accounting/commission-statement.ts` | Check payable and cash legs by tenant, branch and voucher before and after reversal. Race year close. Require balanced entry or full rollback. |
+| Reconciliation | [003:T036](../../../../../../specs/003-salon-commission-statement/tasks.md#L116) (SALON · X-SALON-003-T033) / [033:T110](../../../../../../specs/033-salon-phase4-e2e-closure/tasks.md#L213) (SALQA · X-SALQA-033-T110) | `src/lib/commissions/statements/pay.ts` | Match bank reference to one settlement. Compare statement consumption and staff report. Reconcile cash drawer and deposits separately. Reject duplicate payout. |

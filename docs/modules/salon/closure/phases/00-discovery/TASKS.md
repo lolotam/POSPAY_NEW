@@ -2,11 +2,21 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Trace the unproven clauses before requesting any queue transition. T006/009/013/014 have historical dispositions only.
+
+P — 033:T004, 033:T007, 033:T009
+
+B — 033:T006, 033:T013, 033:T014
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P00-MAP · Reconcile station records and amendment history
 
 P2 · Medium · PM · PARTIAL · SALQA · evidence reconciliation
 
-Sources `033:T006`, `033:T009`, `033:T013`, `033:T014`. Start at `docs/pospay/handoff/04-SALON.md`. Dependencies — source snapshot. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `033:T006`, `033:T009`, `033:T013`, `033:T014`. Start at `docs/pospay/handoff/04-SALON.md`. Dependencies — source snapshot. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
@@ -30,7 +40,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Disambiguate unsupported links against the source contracts and have PM reconcile six stale unit holds.
+Six historical dispositions reconciled in the decision register. Keep the operational holds until separate acceptance. Resolve unsupported clause joins individually.
 
 ### G. Missing implementation
 

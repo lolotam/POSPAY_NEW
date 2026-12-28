@@ -2,11 +2,21 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Check QR, correction audit and branch clock against the amended OQ-10 rule. Track the stale contract separately.
+
+P — 011:T002, 011:T034, 011:T093, 011:T094, 011:T095, 011:T097, 011:T101, 012:T002, 012:T012, 012:T026a, 012:T050, 012:T057, 012:T058, 012:T059
+
+U — 011:T001, 011:T013, 011:T026, 011:T033, 011:T044, 011:T048, 011:T053, 011:T059, 011:T069, 011:T074, 011:T078, 011:T082, 011:T087, 011:T111, 011:T120, 011:T091, 011:T098, 011:T099, 011:T100, 012:T060
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P09-CLOCK · QR issuance, attendance, geofence and corrections
 
 P1 · Heavy · Agent 2 / T2 · PARTIAL · ATT · existing implementation verification
 
-Sources `011:SC-001`, `012:SC-001`, `033:T100`. Start at `src/app/c/[slug]/attendance/page.tsx`. Dependencies — 03, branch time zone and OQ-10. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `011:SC-001`, `012:SC-001`, `033:T100`. Start at `src/app/c/[slug]/attendance/page.tsx`. Dependencies — 03, branch time zone and OQ-10. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
@@ -30,7 +40,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Verify correction audit, browser denial paths and threshold cases. Send physical timing only to P15.
+clock09leave10ui13 covers manager corrections, policy and recovery on 56d90481. Check browser denial and audit read-back. Physical timing remains P15.
 
 ### G. Missing implementation
 

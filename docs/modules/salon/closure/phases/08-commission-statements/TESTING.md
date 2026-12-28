@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-SALON46 on migrated database · 10 pass / 0 fail / 0 skipped including authorization and GL.
+## Reconciliation · 2026-12-28
+
+Path evidence 74/75 (98.7%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/salon-commission-statements.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Verify PDF, CSV, reversal, duplicate payment and closed period behavior. Demonstrate 12.500 + 8.250 − 2.750 = 18.000 KWD.
+
+SALON46 on migrated database · 10 pass / 0 fail / 0 skipped including authorization and GL. On 56d90481 the shared comm78 and commissionUI08 runs passed 415 and 179 cases respectively.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/settings/salon-statements/page.tsx`.
 
@@ -89,3 +95,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/validation/schemas/__tests__/commission-plan-percent.test.ts`
 - `src/app/api/__tests__/salon-void-usage-commission-order.pg.test.ts`
 - `src/lib/uom/__tests__/commissions.pglite.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — comm78, commissionUI08. Count only applicable cases. Browser and phase acceptance remain open.

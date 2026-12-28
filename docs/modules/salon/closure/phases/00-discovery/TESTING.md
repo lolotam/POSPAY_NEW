@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Path evidence 3/4 (75.0%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/salon/phase4-closure.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Cross-check the 96 source digests and retain the actual source evidence for each substitution.
+
 Six source/registry differences. T006, T009, T013, T014, T032 and T068 carry historical disposition.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `docs/pospay/handoff/04-SALON.md`.

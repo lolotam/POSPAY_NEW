@@ -1,5 +1,13 @@
 # Salon checkpoint • 2026-12-28
 
+## Reconciliation · 2026-12-28
+
+Status-only pass on docs/salon-closure-00-16 at 2ed3e8c3. Read the existing 17 phase folders and source crosswalk. Checked pospay main 4a701e2c, open heads and CI, 96 source fingerprints, original receipts, branch diffs and the 20-file PM manifest. See [candidate ledger](SALON-STATUS.md) and [test boundaries](SALON-TESTING.md). The T2 controls and D1 changes have PM results only on the latest local patch. GPT and Gemini verdicts apply to their named heads.
+
+Updated the eight existing central records and 85 phase pages. No task transitions, source edits, application test runs, new review, commit, push, merge, migration or deployment in this reconciliation. Earlier entries below retain their original revision context.
+
+## Earlier work
+
 Source main at 4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672. PM used an isolated test database. No live access or customer data changes.
 
 1. Compared source tasks and success criteria with registry and original files. Indexed 315 numbered scenarios. Cross-checked merged historical PR heads for 425, 448, 449, 467, 498, 549 and 550. No original pre-implementation debate established by an absent keyword.
@@ -11,3 +19,39 @@ Source main at 4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672. PM used an isolated tes
 ## Follow-up evidence
 
 The initial fixture head 68b276e9 received independent review. Both reviewers found the fixture boundaries sound. Corrected the two timing populations, operator scope, stale queue, digest normalization and false persistence token. The separate af00b109 candidate passed scoped checks. Gift-inclusive tax, mapping consistency and additional coverage were returned for correction. Neither candidate is recorded as accepted or deployed.
+
+## 2026-12-28 follow-up
+
+Reconciled six historical source dispositions without advancing registry states. Split shared checks under P01, P02, P07 and P12. Recorded separate gift, payroll, staff, attendance, setup, commissions and reporting [rechecks](SALON-TESTING.md#2026-12-28-scoped-rechecks). See [candidate dispositions](SALON-STATUS.md#2026-12-28-separate-candidates). No production operations.
+
+R4 evidence correction for X-SALQA-033-T068 — replaced the outdated execution claim in the planning unit with dated station references. Historical source disposition and operational hold remain distinct. No new test run, approval or delivery inferred.
+
+### PR #552 (SAL-P04-CLEAN / SAL-P10-RACE) · shared round 4
+
+One authorized read-only round on 2ed3e8c33131049a9983026fa1d07ddb6f66edb7 against 4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672. Gemini 4 Neon High approved. GPT-6.2 Sol High requested changes for the P2 inconsistency in X-SALQA-033-T068. Both found the scoped test harness sound. The coordinator confirmed that the published unit still contradicted the [historical receipt](SALON-ACCEPTANCE.md#pm-reconciliation-of-the-six-source-differences). The local correction distinguishes executed checks from the planning hold. T069, 032:T041 and staging remain open. Neither verdict covers the local edits. No further round, publication, integration or deployment authorized by this decision.
+
+### 2026-12-28 · independent work continues
+
+The owner confirmed no staging environment is available. Phase A is a pre-merge hold on PR #555 (033 T069 F5) only. Local verification of independent scenarios continues. The owner authorized one read-only shared R4 on PR #553 (SAL-P06-GIFT), 56d90481fa9d7ce4af6fa1b1a1caf821b474e681. Requested independent GPT-6.2 Sol High and Gemini 4 Neon High verdicts after verifying the free-line, priced-line and midnight receipts. No authorization for spending, merge, publication or deployment.
+
+### 2026-12-28 · R4 disposition
+
+PR #553 (SAL-P06-GIFT) held after the split verdict on 56d90481. PM reproduced the lock regression on native PG and confirmed two inherited discount discrepancies. See [controls](SALON-TESTING.md#r4-bank-reclassification). No new review, publication, merge or production operation.
+
+### 2026-12-28 · Independent of Phase A
+
+PM completed twelve [local batches](SALON-TESTING.md#remaining-inventory-runs) on 56d90481 without changing the supervised payroll hold. 169 additional test paths, 1,838 passes, 0 failures and 0 skips. Seven browser files and the earlier isolated attendance check remain outside this result. No registry status changed.
+
+### 2026-12-28 · Bank repair verified locally
+
+SAL-P06-GIFT now checks the prepared bank ID under the existing ledger lock for both voucher paths. See [local tests](SALON-TESTING.md#local-r4-correction). The original gift and bank findings remain on hold for financial disposition and reviewed delivery. No change to main, task ownership, autoDeploy or any production data.
+
+### 2026-12-28 · Owner decision on discounted issuance
+
+SAL-P06-GIFT (Heavy). Reject gift-card line discounts. Invoice discounts apply only to ordinary lines after their own discounts. Example: 10.999 KWD issuance plus 2.000 merchandise at 10% yields 0.200 discount. Neither the card nor a delivery fee funds that discount. Redemption as tender is unaffected.
+
+PM confirmed both discounted gift-only cases still succeeded on 56d90481 plus the local bank repair. Independent GLM challenge identified a now-ineligible fee-offset fixture and the need to check order splits, commissions, tax and linked refunds. Replace the impossible positive case with rejection plus valid delivery settlement. Roll out the API and cashier changes together after review, CI and G8. If inconsistent, stop affected checkout and roll back the scoped change through reviewed delivery. No automatic data repair or migration. No extra review round was started.
+
+### 2026-12-28 · SAL-P06-GIFT local retest
+
+D1 applied tenant catalogue classification to the register, scanned items, sales API, restaurant pricing and settlement, commission discount weights and partial returns. T2 authored targeted cases. PM verified the stable digest and 573/573 selected cases across 33 files plus 46/46 in the adapted native run. [Receipts and limitations](SALON-TESTING.md#issuance-discount-exclusion). Separate native checks 21/22. Split gateway deadlock reproduced on unchanged base. Preserve sale, invoice and order constraints. Keep this slice open pending the independent concurrency fix, browser and full checks, owner-authorized further review, exact-head CI and G8 before any production trigger. Remote gift head still 56d90481, main still 4a701e2c. No commit, push, migration change or deploy.

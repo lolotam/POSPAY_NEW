@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-Historical access and navigation run at 572c28de. No signed-in tenant walkthrough in this pass.
+## Reconciliation · 2026-12-28
+
+Path evidence 14/14 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Exercise owner, receptionist, cashier, disabled branch and direct URL denial in disposable tenants.
+
+setup02 and setupServiceAccess on 56d90481 cover seed, navigation, revocation, access and setup contracts. Browser roles still open.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/setup/page.tsx`.
 
@@ -28,3 +34,5 @@ Use the applicable command in the testing index after checking each fixture guar
 - `src/lib/navigation/__tests__/salon-4-6-navigation.test.ts`
 - `src/lib/navigation/__tests__/staff-documents.test.ts`
 - `src/lib/setup/__tests__/create-seed-data.salon.pglite.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — setup02, setupServiceAccess. Count only applicable cases. Browser and phase acceptance remain open.

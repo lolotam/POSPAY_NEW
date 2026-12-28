@@ -2,15 +2,25 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Reconcile unchecked 010 rows with existing files before coding. Demonstrate expiry dispatch using the approved scheduler.
+
+P — 010:T083, 010:T084, 010:T077, 010:T078, 010:T079
+
+U — 010:T001, 010:T002, 010:T016, 010:T037, 010:T046, 010:T058, 010:T075, 010:T076, 010:T080, 010:T081, 010:T082
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P03-FILE · Employee profiles, documents, renewal and expiry
 
 P2 · Heavy · Agent 2 / T2 · PARTIAL · HR · existing implementation verification
 
-Sources `010:FR-001`, `010:SC-001`. Start at `src/lib/staff-documents/access.ts`. Dependencies — 01, HR scope, isolated object storage. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `010:FR-001`, `010:SC-001`. Start at `src/lib/staff-documents/access.ts`. Dependencies — 01, HR scope, isolated object storage. Review, tests, proof and exit requirements are linked above. See the [candidate ledger](../../SALON-STATUS.md#2026-12-28-separate-candidates). No independent phase acceptance.
 
 ### A. Previously implemented and verified
 
-SALON413 · 38 pass / 0 fail / 0 skipped across staff documents and attendance.
+SALON413 is shared with attendance. staff03gl12 adds 295 staff checks in 15 files at 56d90481 including mock storage, expiry and cleanup.
 
 ### B. Previously implemented but needs regression
 
@@ -30,7 +40,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Run storage substitute and expiry job plus browser recheck. Confirm authorized real provider separately if required.
+Check browser upload, replace and delete, expiry notifications and role denials. Keep real storage acceptance separate.
 
 ### G. Missing implementation
 

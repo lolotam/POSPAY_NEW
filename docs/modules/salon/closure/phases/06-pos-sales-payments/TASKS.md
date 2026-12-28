@@ -2,15 +2,23 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Preserve the bank and discount repairs. Resolve the split-payment deadlock with the restaurant, DB and payment owners before financial sign-off.
+
+No P/U/B primary rows. Use the live defect and acceptance evidence even where all rows have an I signal.
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P06-GIFT · Checkout, services, retail lines, gift card, credit, returns and void
 
 P1 · Heavy · Agent 2 / D1 + independent T3 · PARTIAL · SALQA COMM · defect correction and regression
 
-Sources `033:T070`, `033:FR-012`, `033:FR-013`. Start at `src/app/api/sales/route.ts`. Dependencies — 01, 02, PAY, GL, customer credit, inventory. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `033:T070`, `033:FR-012`, `033:FR-013`. Start at `src/app/api/sales/route.ts`. Dependencies — 01, 02, PAY, GL, customer credit, inventory. Review, tests, proof and exit requirements are linked above. [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 56d90481. R4 on 56d90481 ended split. Gemini approved. GPT requested changes. Confirmed P1 on reclassified bank account. Local repair pending new review authority. No merge or deployment.
 
 ### A. Previously implemented and verified
 
-Independent PGlite reproduction · 26 pass / 1 fail / 0 skipped. Separate candidate af00b109 passed 110 focused tests and six PG checkout races. Review corrections pending.
+On 56d90481 UTC 40/40, adjacent 181/181 and PG checkout 6/6 passed. Later two-connection PG 18.7 retained bank regression failed on that revision. Local locked-row correction passed this pair. See the test ledger.
 
 ### B. Previously implemented but needs regression
 
@@ -22,7 +30,7 @@ Replay, insufficient advance configuration, foreign customer, ordinary change, d
 
 ### D. Confirmed defects
 
-Credited gift-only excess missing in GL. Track separately from mixed sales.
+Base GL omitted credited excess. The correction and mixed sale regression remain separate from delivered behavior.
 
 ### E. Suspected defects
 
@@ -30,7 +38,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Review separate gift-only candidate af00b109, address tax-inclusive, tender mapping and funding tests, then retest. Outside 033 US3 and US5.
+Require unchanged bank mapping and valid type under lock, no voucher or wallet side effects on refusal, reject discounts on issuance and allocate invoice discounts only over ordinary lines. Recheck void and replay. Outside 033 US3 and US5.
 
 ### G. Missing implementation
 

@@ -2,7 +2,13 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-Initial empty database failed. Migrated · 10 pass / 0 fail / 0 skipped. See P06.
+## Reconciliation · 2026-12-28
+
+Path evidence 2/2 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).
+
+Check exact debit/credit, reversal once, missing configuration, closed year and reports on the integrated revision.
+
+On 56d90481 gl12gift56 passed 15 native PG checks and staff03gl12 passed 17 report and GL checks. Migrated SALON46 is prior evidence.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/lib/accounting/auto-post.ts`.
 
@@ -16,3 +22,5 @@ Use the applicable command in the testing index after checking each fixture guar
 
 - `src/app/api/__tests__/gl-cash-change.pglite.test.ts`
 - `src/lib/accounting/__tests__/salon-payroll.pglite.test.ts`
+
+[Scoped receipt](../../SALON-TESTING.md#2026-12-28-scoped-rechecks) — gl12gift56, staff03gl12. Count only applicable cases. Browser and phase acceptance remain open.

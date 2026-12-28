@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+**Device timing** · HELD at main 4a701e2c. No standalone product delta attributed to this phase. Its closure records are on the shared documentation branch with local edits. None of the three candidates has merged.
+
+Primary source checkmarks 1/2 (50.0%). Historical I/P/U/B counts 1 / 1 / 0 / 0. I signal 1/2 (50.0%). [Measurement limits and delivery state](../../SALON-STATUS.md). Devices and operator. Timing deferred to pre-launch, never waived.
+
 **HELD** · Agent 2 / T2 + operator · P1 · Heavy risk for implementation.
 
 Prior refusal receipts do not close the armed stopwatch requirement.

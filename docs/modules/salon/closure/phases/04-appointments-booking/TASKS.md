@@ -2,11 +2,21 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Validate the test-only UOM teardown fix. Reproduce the historical dual-message 503 case before changing UI.
+
+P — 015:T001, 015:T002, 015:T010, 015:T033, 015:T048, 015:T039, 015:T041, 015:T042
+
+U — 015:T034, 015:T040
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P04-CLEAN · Per-staff bookings, buffers, calendar, reschedule and sale link
 
 P1 · Medium · Agent 2 / D1 + independent T3 · PARTIAL · BOOK · defect correction and regression
 
-Sources `015:SC-002`, `033:T104`, `033:T105`. Start at `src/lib/appointments/booking/create.ts`. Dependencies — 02, 03, attendance calendar. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `015:SC-002`, `033:T104`, `033:T105`. Start at `src/lib/appointments/booking/create.ts`. Dependencies — 02, 03, attendance calendar. Review, tests, proof and exit requirements are linked above. [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) at 2ed3e8c3. R4 on 2ed3e8c3: Gemini APPROVE, GPT REQUEST_CHANGES (P2, stale T068 unit). Local correction pending independent verification. No merge or deployment.
 
 ### A. Previously implemented and verified
 

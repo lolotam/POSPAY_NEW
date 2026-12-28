@@ -2,11 +2,17 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+**Staff files and renewals** · PARTIAL at main 4a701e2c. No standalone product delta attributed to this phase. Its closure records are on the shared documentation branch with local edits. None of the three candidates has merged.
+
+Primary source checkmarks 0/86 (0.0%). Historical I/P/U/B counts 70 / 5 / 11 / 0. I signal 70/86 (81.4%). [Measurement limits and delivery state](../../SALON-STATUS.md). Controlled storage, operator and scheduler receipts. Mock success cannot prove delivery.
+
 **PARTIAL** · Agent 2 / T2 · P2 · Heavy risk for implementation.
 
-SALON413 · 38 pass / 0 fail / 0 skipped across staff documents and attendance.
+SALON413 is shared with attendance. staff03gl12 adds 295 staff checks in 15 files at 56d90481 including mock storage, expiry and cleanup.
 
-Open — Run storage substitute and expiry job plus browser recheck. Confirm authorized real provider separately if required.
+Open — Check browser upload, replace and delete, expiry notifications and role denials. Keep real storage acceptance separate.
 
 Primary allocation 86 original rows and 51 existing units. Zero means shared controls or a cross-reference, never zero work. The new checkpoint does not add a registry unit.
 

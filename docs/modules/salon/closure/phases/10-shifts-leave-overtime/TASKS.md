@@ -2,11 +2,21 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## Reconciliation · 2026-12-28
+
+Keep the real tenant helpers in the race tests. Verify roster, leave and overtime with payroll locks.
+
+P — 012:T035, 013:T002, 013:T059, 013:T060, 013:T061
+
+U — 013:T062
+
+[Open work by phase](../../SALON-TASKS.md). P, U and B signal partial, unresolved and blocked registry evidence respectively. They do not determine the number of code changes needed.
+
 ## SAL-P10-RACE · Roster, shifts, leave ledger, overtime and payroll exclusion
 
 P1 · Medium · Agent 2 / D1 + independent T3 · PARTIAL · LEAVE ATT · defect correction and regression
 
-Sources `013:FR-046`, `013:SC-001`, `033:T097`. Start at `src/lib/leave/__tests__/leave-decisions.pg.test.ts`. Dependencies — 09, payroll periods and manager grants. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `013:FR-046`, `013:SC-001`, `033:T097`. Start at `src/lib/leave/__tests__/leave-decisions.pg.test.ts`. Dependencies — 09, payroll periods and manager grants. Review, tests, proof and exit requirements are linked above. [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) at 2ed3e8c3. R4 on 2ed3e8c3: Gemini APPROVE, GPT REQUEST_CHANGES (P2, stale T068 unit). Local correction pending independent verification. No merge or deployment.
 
 ### A. Previously implemented and verified
 
@@ -30,7 +40,7 @@ Investigate only where the negative scenario above fails. Reproduce before class
 
 ### F. Partial implementation
 
-Payroll fixtures repaired and barriers rerun. Review the status assertions and verify touch targets, notices and date direction in both locales.
+Review the repaired PG preconditions, then verify leave and overtime in a signed-in journey. Component and decision checks passed in clock09leave10ui13.
 
 ### G. Missing implementation
 
