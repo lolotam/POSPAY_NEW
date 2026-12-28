@@ -16,8 +16,9 @@
 // (the appointments per staff) reuses the same helper, so the rule stays in
 // one place.
 
-import { and, eq, inArray, isNotNull, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { branches, userScopes, users } from '@/lib/db/schema'
+import { COMPANY_SCOPE, emptyScope, type BranchScope } from './scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 /** One person of a branch. */
@@ -165,4 +166,75 @@ export async function checkStaffAllowedInBranch(
   const refused = unique.filter((id) => !allowedSet.has(id))
 
   return { ok: refused.length === 0, allowed, refused }
+}
+
+/**
+ * The scopes of many people at once (037).
+ *
+ * The contact number of the staff is shown and writable only for a person the
+ * authority may manage, and the rule reads the live scope of every person. The
+ * single loader (`loadBranchScope` in ./scope) answers one person per
+ * statement; the staff page of the mobile roles read carries up to 500 people,
+ * so this helper folds the same question into one statement. The decision is
+ * the same ladder as the single loader: an unknown person has no scope at all,
+ * an inactive person no branch, the owner the whole company, a company user
+ * the whole company, and a scoped person the branches of the grants (an
+ * activity grant covers every branch of the activity).
+ *
+ * @param tx - The handle of the caller (the transaction of the request)
+ * @param tenantId - The tenant the people belong to
+ * @param userIds - The people to load, at most the staff page of one branch
+ */
+export async function loadStaffBranchScopes(
+  tx: Pick<TenantDb, 'execute'>,
+  tenantId: string,
+  userIds: string[],
+): Promise<Map<string, BranchScope>> {
+  const scopes = new Map<string, BranchScope>()
+  if (userIds.length === 0) return scopes
+
+  const ids = sql.join(userIds.map((id) => sql`${id}`), sql`, `)
+  const result = await tx.execute(sql`
+    WITH g AS (
+      SELECT s."user_id" AS "user_id", b."id" AS "branch_id"
+      FROM "user_scopes" s
+      JOIN "branches" b
+        ON b."tenant_id" = s."tenant_id"
+       AND (b."id" = s."branch_id" OR b."activity_id" = s."activity_id")
+      WHERE s."tenant_id" = ${tenantId} AND s."user_id" IN (${ids})
+    )
+    SELECT u."id" AS "user_id", u."role" AS "role", u."access_mode" AS "access_mode",
+           u."is_active" AS "is_active", g."branch_id" AS "branch_id"
+    FROM "users" u
+    LEFT JOIN g ON g."user_id" = u."id"
+    WHERE u."tenant_id" = ${tenantId} AND u."id" IN (${ids})
+    ORDER BY u."id", g."branch_id" NULLS FIRST
+  `)
+  const rows = (result as { rows?: Array<Record<string, unknown>> } | undefined)?.rows ?? []
+
+  // The rows come back ordered by person, the branches of each grant behind
+  // it, so one pass folds each person's ladder decision and then its branches.
+  let currentId: string | null = null
+  let inactive = false
+  for (const row of rows) {
+    const userId = typeof row.user_id === 'string' ? row.user_id : null
+    if (!userId) continue
+    if (userId !== currentId) {
+      currentId = userId
+      inactive = row.is_active !== true
+      if (!inactive && (row.role === 'owner' || row.access_mode === 'company')) {
+        scopes.set(userId, COMPANY_SCOPE)
+        continue
+      }
+      if (!inactive) scopes.set(userId, emptyScope())
+    }
+    if (inactive) continue
+    const scope = scopes.get(userId)
+    const branchId = row.branch_id
+    if (scope && scope.mode === 'scoped' && typeof branchId === 'string' &&
+        !scope.branchIds.includes(branchId)) {
+      scope.branchIds.push(branchId)
+    }
+  }
+  return scopes
 }

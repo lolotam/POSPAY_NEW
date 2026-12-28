@@ -491,7 +491,15 @@
   }
   .staff-name { font-weight: 650; min-inline-size: 0; }
   .staff-phone { color: var(--color-pm-ink-muted); font-size: .875rem; }
-  .staff-row .action { margin-inline-start: auto; }
+  .staff-row > .action { margin-inline-start: auto; }
+  .staff-row.is-editing { border-color: var(--pm-primary); background: var(--pm-teal-soft); }
+  .staff-editor {
+    display: grid;
+    gap: .5rem;
+    flex-basis: 100%;
+    border-block-start: 1px solid var(--pm-border);
+    padding-block-start: .625rem;
+  }
 
   .pos-grid { display: grid; gap: 1rem; min-inline-size: 0; align-items: start; }
   .pos-side { display: grid; gap: 1rem; min-inline-size: 0; align-content: start; }

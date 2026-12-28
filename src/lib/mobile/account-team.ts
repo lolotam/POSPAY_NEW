@@ -1,7 +1,7 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { withoutTenant, type TenantDb } from '@/lib/db'
 import { customRoles, users } from '@/lib/db/schema'
-import { loadBranchStaff } from '@/lib/branches/staff'
+import { loadBranchStaff, loadStaffBranchScopes, type BranchStaffMember } from '@/lib/branches/staff'
 import { branchScopeSetting, loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import { previewFreshRoleGrant } from '@/lib/auth/fresh-role-grant'
 import { canModifyUser } from '@/lib/auth/roles'
@@ -52,10 +52,15 @@ export function withMobileTeam<T>(
   session: MobileSession,
   tenantId: string,
   run: (tx: TenantDb, authority: NonNullable<Awaited<ReturnType<typeof readMobileTeamAuthority>>>) => Promise<T>,
+  lockTargets?: (tx: TenantDb, actorUserId: string) => Promise<void>,
 ) {
   return withoutTenant(async (tx) => {
     if (!(await lockCurrentMobileSession(tx, session))) return { kind: 'session' } as const
     if (!session.binding || session.binding.tenantId !== tenantId) return { kind: 'denied' } as const
+    // The caller's row locks run after the session and binding validation and
+    // BEFORE the authority read, which takes the actor row FOR SHARE: locks
+    // taken here can never invert against that later share of the same row.
+    if (lockTargets) await lockTargets(tx, session.binding.userId)
     const authority = await readMobileTeamAuthority(tx, session.accountId, session.binding)
     if (!authority) return { kind: 'denied' } as const
     return { kind: 'ok', value: await run(tx, authority) } as const
@@ -77,30 +82,97 @@ export function readMobileRoles(session: MobileSession, tenantId: string) {
       if (roles.length >= 300) break
     }
     const staff = await loadBranchStaff(tx, tenantId, branchId)
-    return { roles, staff: staff.slice(0, 500).map(({ id, fullName, phone }) => ({ id, fullName, phone })) }
+    const page = staff.slice(0, 500)
+    // The contact number is projected only for a person the authority may
+    // manage: a scoped authority reads no phone of a company-wide person or of
+    // a person whose branches reach past its own — the containment of the
+    // edit, mirrored on visibility.
+    const phones = await visibleContactPhones(tx, tenantId, scope, page)
+    return { roles, staff: page.map(({ id, fullName }) => ({ id, fullName, phone: phones.get(id) ?? null })) }
   })
 }
 
+// The phones of the staff page that the authority may manage. A company
+// authority may manage everyone on the page; a scoped authority only a person
+// whose live scope is fully inside its own.
+async function visibleContactPhones(
+  tx: TenantDb,
+  tenantId: string,
+  scope: BranchScope,
+  staff: BranchStaffMember[],
+) {
+  const phones = new Map<string, string | null>()
+  if (staff.length === 0) return phones
+  if (scope.mode === 'company') {
+    for (const member of staff) phones.set(member.id, member.phone ?? null)
+    return phones
+  }
+  const scopes = await loadStaffBranchScopes(tx, tenantId, staff.map(({ id }) => id))
+  const allowed = new Set(scope.branchIds)
+  for (const member of staff) {
+    const memberScope = scopes.get(member.id)
+    if (memberScope?.mode === 'scoped' && memberScope.branchIds.every((id) => allowed.has(id))) {
+      phones.set(member.id, member.phone ?? null)
+    }
+  }
+  return phones
+}
+
+// The row locks of the scope route (lockScopeUsers, SALON-410-SCOPE-RACE): the
+// actor and the target of a contact edit are taken in ONE ascending-id
+// statement, so two edits that name each other can never hold one row while
+// asking for the other, and a scope edit of either person serializes behind
+// this lock instead of slipping between the checks and the write.
+async function lockContactUsers(tx: TenantDb, tenantId: string, actorId: string, targetId: string) {
+  const ids = [...new Set([actorId.toLowerCase(), targetId.toLowerCase()])]
+  return tx.select({
+    id: users.id,
+    role: users.role,
+    isActive: users.isActive,
+    isSuperAdmin: users.isSuperAdmin,
+  }).from(users).where(and(eq(users.tenantId, tenantId), inArray(users.id, ids)))
+    .orderBy(users.id).for('no key update')
+}
+
 // The tenant-local contact number of one in-scope person. The same live team
-// authority as the roles and invite actions guards the write: a current
-// manageUsers permission, the selected branch and the containment of the target
-// in the branch the authority can already see. The number is profile data of
-// the tenant user, never the account phone and never a credential.
+// authority as the roles and invite actions guards the write, and the row of
+// the target is locked (sorted actor/target acquisition, the discipline of the
+// scope route) before the final branch, containment, active, platform and role
+// checks, so a scope change can never race the write. The number is profile
+// data of the tenant user, never the account phone and never a credential.
 export async function writeMobileContact(
   session: MobileSession,
   input: { tenantId: string; userId: string; phone: string | null },
 ) {
+  let locked: Array<{ id: string; role: string; isActive: boolean; isSuperAdmin: boolean }> = []
   return withMobileTeam(session, input.tenantId, async (tx, authority) => {
-    const target = (await loadBranchStaff(tx, input.tenantId, authority.branchId))
-      .find((member) => member.id === input.userId)
-    if (!target || !canModifyUser(authority.member.effectiveRole, target.role)) {
-      return { kind: 'denied' } as const
+    const target = locked.find((row) => row.id.toLowerCase() === input.userId.toLowerCase())
+    if (!target) return { kind: 'denied' } as const
+    // Same-branch visibility: the person must be staff the authority can
+    // already see in the selected branch, the rule the roles read lists.
+    const visible = (await loadBranchStaff(tx, input.tenantId, authority.branchId))
+      .some((member) => member.id === input.userId)
+    // Full containment, the rule of the invite acceptance (mayLinkLegacy): a
+    // scoped authority manages nobody company-wide and nobody whose branches
+    // reach past its own. A company authority contains everyone. The read is
+    // race-free: any scope edit of this person waits behind the row lock.
+    if (authority.scope.mode === 'scoped') {
+      const targetScope = await loadBranchScope(tx, input.tenantId, input.userId)
+      if (targetScope.mode === 'company') return { kind: 'denied' } as const
+      const allowed = new Set(authority.scope.branchIds)
+      if (targetScope.branchIds.some((branchId) => !allowed.has(branchId))) {
+        return { kind: 'denied' } as const
+      }
     }
+    if (!visible || !target.isActive || target.isSuperAdmin) return { kind: 'denied' } as const
+    if (!canModifyUser(authority.member.effectiveRole, target.role)) return { kind: 'denied' } as const
     const updated = await tx.update(users).set({
       contactPhone: input.phone, updatedAt: new Date(),
     }).where(and(
       eq(users.tenantId, input.tenantId), eq(users.id, input.userId), eq(users.isActive, true),
     )).returning({ id: users.id })
     return updated.length === 1 ? { kind: 'ok' } as const : { kind: 'denied' } as const
+  }, async (tx, actorUserId) => {
+    locked = await lockContactUsers(tx, input.tenantId, actorUserId, input.userId)
   })
 }

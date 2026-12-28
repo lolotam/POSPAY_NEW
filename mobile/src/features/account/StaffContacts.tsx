@@ -1,5 +1,5 @@
 import { Button } from '@ui-sdk/react/button'
-import { useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { accountBridge, type StaffMember } from '../../api/account'
 import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/messages/en'
@@ -20,6 +20,12 @@ export function StaffContacts({ tenantId, staff, onUpdated }: {
   const [editing, setEditing] = useState<StaffMember | null>(null)
   const [notice, setNotice] = useState<MessageKey | null>(null)
   const { run, pending, error, setError } = useAccountTask()
+  const phoneInput = useRef<HTMLInputElement>(null)
+
+  // Focus the open editor even when its row sits far down the list.
+  useLayoutEffect(() => {
+    if (editing) phoneInput.current?.focus()
+  }, [editing])
 
   function open(member: StaffMember) {
     setEditing(member)
@@ -51,28 +57,32 @@ export function StaffContacts({ tenantId, staff, onUpdated }: {
       {error && <Notice tone="error" message={t(error)} />}
       {staff.length === 0 ? <Notice tone="info" message={t('workspace.noStaff')} /> : (
         <ul className="staff-list">
-          {staff.map((member) => (
-            <li className="staff-row" key={member.id}>
-              <span className="staff-name"><bdi>{member.fullName}</bdi></span>
-              <span className="staff-phone" dir="ltr">{member.phone ?? t('workspace.noContact')}</span>
-              <Button className="action action-secondary" disabled={pending} onClick={() => open(member)}>
-                {t('workspace.editContact')}
-              </Button>
-            </li>
-          ))}
+          {staff.map((member) => {
+            const editor = editing !== null && editing.id === member.id ? editing : null
+            return (
+              <li className={editor ? 'staff-row is-editing' : 'staff-row'} key={member.id}>
+                <span className="staff-name"><bdi>{member.fullName}</bdi></span>
+                <span className="staff-phone" dir={member.phone ? 'ltr' : undefined}>{member.phone ?? t('workspace.noContact')}</span>
+                {editor ? (
+                  <form className="staff-editor" autoComplete="off" onSubmit={submit}>
+                    <TextField ref={phoneInput} name="phone" label={t('workspace.staffPhone')} hint={t('workspace.contactHint')}
+                      maxLength={20} dir="ltr" inputMode="tel" defaultValue={editor.phone ?? ''} disabled={pending} />
+                    <div className="account-secondary-actions">
+                      <SubmitAction pending={pending}>{t('workspace.saveContact')}</SubmitAction>
+                      <Button type="button" className="action action-secondary" disabled={pending} onClick={() => setEditing(null)}>
+                        {t('common.cancel')}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <Button className="action action-secondary" disabled={pending} onClick={() => open(member)}>
+                    {t('workspace.editContact')}
+                  </Button>
+                )}
+              </li>
+            )
+          })}
         </ul>
-      )}
-      {editing && (
-        <form className="grid min-w-0 gap-3" autoComplete="off" key={editing.id} onSubmit={submit}>
-          <TextField name="phone" label={t('workspace.staffPhone')} hint={t('workspace.contactHint')}
-            maxLength={20} dir="ltr" inputMode="tel" defaultValue={editing.phone ?? ''} disabled={pending} />
-          <div className="account-secondary-actions">
-            <SubmitAction pending={pending}>{t('workspace.saveContact')}</SubmitAction>
-            <Button className="action action-secondary" disabled={pending} onClick={() => setEditing(null)}>
-              {t('common.cancel')}
-            </Button>
-          </div>
-        </form>
       )}
     </div>
   )
