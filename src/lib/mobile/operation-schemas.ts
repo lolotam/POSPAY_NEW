@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { mobileUuid } from './account-schemas'
+import { recordEvidence } from '@/lib/pos/terminal-attempt-core'
 
 // Request and path shapes of the mobile operation endpoints (037-D, FR-009).
 // An operation freezes one reviewed sale intent of the bound draft binding:
@@ -34,6 +35,31 @@ export const mobileOperationReserveSchema = z.strictObject({
 })
 
 export type MobileOperationReserveInput = z.output<typeof mobileOperationReserveSchema>
+
+/**
+ * The body of POST /api/mobile/operations/[id]/external (037-D T024, FR-010).
+ * `start` records the possibility of an external collection on the server
+ * before the staff is instructed to collect: one scoped `pos_payment_attempts`
+ * row (state `pending`) is linked to the operation, so exposure becomes
+ * durable before any terminal is touched. The app never initiates a gateway
+ * charge — the terminal result is reported by people, and only afterwards.
+ * The recorded result reuses the shared `record_terminal_evidence` command of
+ * the existing terminal-attempt path unchanged, so the web and mobile flows
+ * share one evidence vocabulary and one revision/dedup discipline.
+ */
+export const mobileOperationExternalSchema = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('start'),
+    attemptKey: mobileUuid,
+    method: z.enum(['knet', 'card']),
+    amount: kwdAmount,
+    terminalId: z.string().trim().min(1).max(64),
+    businessDate: z.iso.date(),
+  }),
+  recordEvidence,
+])
+
+export type MobileOperationExternalInput = z.output<typeof mobileOperationExternalSchema>
 
 /** The request body ceiling of the operation endpoints; a cart of 100 lines stays far below it. */
 export const MOBILE_OPERATION_MAX_BODY_BYTES = 16384

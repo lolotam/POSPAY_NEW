@@ -1,9 +1,14 @@
 import crypto from 'node:crypto'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { NextResponse } from 'next/server'
-import { mobileOperations } from '@/lib/db/schema'
+import { mobileOperations, posPaymentAttempts } from '@/lib/db/schema'
 import { withTenant, type TenantDb, type TenantSessionContext } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
+import { hashRequest } from '@/lib/idempotency'
+import { compareMoneyExact } from '@/lib/money'
+import { openPaymentAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
+import { applyTerminalCommand, type Evidence, type EvidenceCommand, type Resolution, type TerminalAttempt } from '@/lib/pos/terminal-attempt-core'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { quoteDraftCart } from './drafts'
 import type { MobileActor } from './company-access'
 import { hasCurrentCompanyAccess, readActiveBranch, readLinkedMobileMember } from './company-access'
@@ -39,6 +44,8 @@ export type MobileOperationErrorCode =
   | 'OPERATION_STALE'
   | 'OPERATION_CONFLICT'
   | 'OPERATION_NOT_CLOSABLE'
+  | 'EXTERNAL_COLLECTION_BLOCKED'
+  | 'OPERATION_RESOLUTION_REFUSED'
 
 export type MobileOperationResult<T> =
   | { kind: 'ok'; value: T }
@@ -105,6 +112,8 @@ export interface OperationStatusView {
   generation: number
   state: string
   resultRef: string | null
+  /** The linked external-collection attempt, when one was started (FR-010 review pointer). */
+  paymentAttemptId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -172,22 +181,25 @@ function computeOperationTermsFingerprint(
 
 /**
  * The live authorization of one operation action: current company access,
- * current membership, active branch and the fresh createSales permission
- * read by requireFreshPermission with no cache. It runs before slot 0 for
- * every action and again after the slot-0 wait before a mutation, so a
- * member or permission revoked while the request waited cannot act.
+ * current membership, active branch and the fresh permission read by
+ * requireFreshPermission with no cache — `createSales` for the cashier
+ * lifecycle actions and `manageSales` for the authorized same-branch review
+ * resolution. It runs before slot 0 for every action and again after the
+ * slot-0 wait before a mutation, so a member or permission revoked while the
+ * request waited cannot act.
  */
 export async function reauthorizeMobileOperation(
   tx: TenantDb,
   session: MobileSession,
   actor: MobileActor,
   binding: MobilePosBinding,
+  permission: 'createSales' | 'manageSales' = 'createSales',
 ): Promise<MobileOperationResult<null>> {
   if (!(await hasCurrentCompanyAccess(tx, actor))) return { kind: 'denied' }
   const member = await readLinkedMobileMember(tx, binding.tenantId, session.accountId)
   if (!member || member.user.id !== actor.userId) return { kind: 'denied' }
   if (!(await readActiveBranch(tx, binding.tenantId, binding.branchId))) return { kind: 'denied' }
-  if (!(await holdsMobilePermission(tx, member, 'createSales'))) return { kind: 'permission' }
+  if (!(await holdsMobilePermission(tx, member, permission))) return { kind: 'permission' }
   return { kind: 'ok', value: null }
 }
 
@@ -201,12 +213,13 @@ export async function withMobileOperationContext<T>(
   actor: MobileActor,
   binding: MobilePosBinding,
   run: (tx: TenantDb, person: TenantSessionContext, ctx: MobileOperationScope) => Promise<MobileOperationResult<T>>,
+  permission: 'createSales' | 'manageSales' = 'createSales',
 ): Promise<MobileOperationResult<T>> {
   const person: TenantSessionContext = { user: { id: actor.userId, tenantId: binding.tenantId, accountId: session.accountId } }
   const ctx: MobileOperationScope = { tenantId: binding.tenantId, branchId: binding.branchId, userId: actor.userId }
   try {
     return await withTenant(person, async (tx) => {
-      const authorized = await reauthorizeMobileOperation(tx, session, actor, binding)
+      const authorized = await reauthorizeMobileOperation(tx, session, actor, binding, permission)
       if (authorized.kind !== 'ok') return authorized
       return run(tx, person, ctx)
     })
@@ -466,6 +479,7 @@ export async function readMobileOperationStatus(
       generation: row.generation,
       state: row.state,
       resultRef: row.resultRef,
+      paymentAttemptId: row.paymentAttemptId,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     },
@@ -569,6 +583,538 @@ export async function closeMobileOperation(
   return {
     kind: 'ok',
     value: { operationId: row.id, status: 'closed_no_effect', generation: row.generation, resultRef: null },
+  }
+}
+
+// ==================== External collection exposure and review (037-D T024, FR-010) ====================
+//
+// The external path of one reserved sale operation: the server records the
+// POSSIBILITY of a collection before the staff is instructed to use an
+// external terminal, links one scoped `pos_payment_attempts` row, and only
+// people report what the terminal actually did. An approved terminal attempt
+// is evidence of exposure, never a settled invoice: once success is recorded
+// the operation is flagged `manual_review` and stays blocked until the
+// scoped settlement of the original operation (037-D T025) commits the sale,
+// the final attempt linkage and the outcome together — this station never
+// creates a sale and never marks an operation committed. Every action here
+// takes the operation row FOR UPDATE first (slot 0 of the shared lock
+// order), re-reads the live permission after the wait, and never holds an
+// attempt lock across another wait; the attempt row is only ever written
+// while the operation fence is held, so no separate attempt lock is taken at
+// all. No gateway call, no payment initiation, no external resource.
+
+/** The columns of one scoped attempt row the external paths read and write. */
+const EXTERNAL_ATTEMPT_COLUMNS = {
+  id: posPaymentAttempts.id,
+  attemptKey: posPaymentAttempts.attemptKey,
+  branchId: posPaymentAttempts.branchId,
+  actor: posPaymentAttempts.actor,
+  terms: posPaymentAttempts.terms,
+  amount: posPaymentAttempts.amount,
+  currency: posPaymentAttempts.currency,
+  state: posPaymentAttempts.state,
+  results: posPaymentAttempts.results,
+  version: posPaymentAttempts.version,
+}
+
+type ExternalAttemptRow = Pick<
+  typeof posPaymentAttempts.$inferSelect,
+  'id' | 'attemptKey' | 'branchId' | 'actor' | 'terms' | 'amount' | 'currency' | 'state' | 'results' | 'version'
+>
+
+export interface MobileExternalAttemptView {
+  attemptKey: string
+  state: string
+  attemptRevision: number
+  amount: string
+  currency: string
+  /** False when the answer replays the attempt an earlier start created. */
+  created: boolean
+}
+
+export interface MobileExternalStartView {
+  operationId: string
+  operationState: string
+  generation: number
+  attempt: MobileExternalAttemptView
+}
+
+export interface MobileExternalRecordView {
+  operationId: string
+  operationState: string
+  generation: number
+  attempt: { attemptKey: string; state: string; attemptRevision: number }
+  evidence: {
+    legIndex: number
+    outcome: string
+    reference: string
+    actualAmount: string
+    currency: string
+    approvalCode?: string
+  }
+}
+
+export interface MobileExternalResolveView {
+  operationId: string
+  operationState: string
+  generation: number
+  /** The decision actually stored for the attempt, or null when none was recorded. */
+  decision: string | null
+  attempt: { attemptKey: string; state: string; attemptRevision: number } | null
+}
+
+export interface MobileExternalLifecycleInput {
+  session: MobileSession
+  actor: MobileActor
+  binding: MobilePosBinding
+  operationId: string
+}
+
+export interface MobileExternalStartInput extends MobileExternalLifecycleInput {
+  attemptKey: string
+  method: 'knet' | 'card'
+  amount: string
+  terminalId: string
+  businessDate: string
+}
+
+export interface MobileExternalRecordInput extends MobileExternalLifecycleInput {
+  command: EvidenceCommand
+}
+
+export interface MobileExternalResolveInput extends MobileExternalLifecycleInput {
+  command: Resolution
+}
+
+/** The decisions that settle an external disposition once and can never be replaced afterwards. */
+const FINAL_EXTERNAL_DECISIONS = new Set(['verified_approved', 'verified_declined', 'verified_compensated'])
+
+/**
+ * The refusal of one shared terminal-attempt command, mapped to the mobile
+ * contract codes: the evidence and restitution checks of the shared core are
+ * input refusals (`INVALID_REQUEST`), and a decision the attempt's recorded
+ * evidence can no longer accept keeps the review block with a stable code.
+ */
+class MobileCommandRefused {
+  constructor(readonly result: MobileOperationResult<never>) {}
+}
+
+function refuseMobileCommand(code: string): never {
+  throw new MobileCommandRefused({
+    kind: 'invalid',
+    code: code === 'SPLIT_REVIEW_REQUIRED' ? 'OPERATION_RESOLUTION_REFUSED' : 'INVALID_REQUEST',
+  })
+}
+
+/** The attempt row of one tenant-scoped attempt key. */
+async function readExternalAttemptByKey(tx: TenantDb, tenantId: string, attemptKey: string): Promise<ExternalAttemptRow | null> {
+  const [row] = await tx.select(EXTERNAL_ATTEMPT_COLUMNS).from(posPaymentAttempts).where(and(
+    eq(posPaymentAttempts.tenantId, tenantId),
+    eq(posPaymentAttempts.attemptKey, attemptKey),
+  )).limit(1)
+  return row ?? null
+}
+
+/** The attempt row of one tenant-scoped attempt id. */
+async function readExternalAttemptById(tx: TenantDb, tenantId: string, attemptId: string): Promise<ExternalAttemptRow | null> {
+  const [row] = await tx.select(EXTERNAL_ATTEMPT_COLUMNS).from(posPaymentAttempts).where(and(
+    eq(posPaymentAttempts.tenantId, tenantId),
+    eq(posPaymentAttempts.id, attemptId),
+  )).limit(1)
+  return row ?? null
+}
+
+/** True when an existing attempt row belongs to this operation, branch and initiating cashier. */
+function attemptBelongsToOperation(
+  attempt: ExternalAttemptRow,
+  operation: MobileOperationRow,
+  scope: MobileOperationScope,
+): boolean {
+  const terms = attempt.terms as { operation?: unknown; operationId?: unknown } | null
+  return attempt.branchId === scope.branchId && attempt.actor === scope.userId &&
+    terms?.operation === 'mobile_external' && terms?.operationId === operation.id
+}
+
+/** The mutable shape the shared terminal core reads and mutates, built from one attempt row. */
+function mutableTerminalAttempt(attempt: ExternalAttemptRow, actor: string): TerminalAttempt {
+  const terms = attempt.terms as { payments?: unknown; currency?: string } | null
+  return {
+    terms: {
+      payments: (terms?.payments ?? []) as TerminalAttempt['terms']['payments'],
+      currency: terms?.currency ?? attempt.currency,
+    },
+    actor,
+    revision: attempt.version,
+    results: ((attempt.results as AttemptResults).evidence ?? {}) as Record<number, Evidence>,
+    state: attempt.state,
+  }
+}
+
+/**
+ * The disposition one attempt state imposes on the operation: an approved or
+ * still-unreviewed collection keeps the block (`manual_review`), a proven
+ * decline or an approved compensation seals the generation
+ * (`closed_no_effect`), a pending attempt leaves the state unchanged, and
+ * anything else keeps the conservative block. A terminal operation row is
+ * never rewritten.
+ */
+function externalDisposition(attemptState: string): 'manual_review' | 'closed_no_effect' | null {
+  if (attemptState === 'pending') return null
+  if (attemptState === 'declined' || attemptState === 'compensated') return 'closed_no_effect'
+  return 'manual_review'
+}
+
+/**
+ * Applies one disposition to the pending operation row while the slot-0 lock
+ * is held. Terminal rows and no-op states are left untouched, so the
+ * registry guard trigger never sees an illegal transition.
+ */
+async function applyExternalDisposition(
+  tx: TenantDb,
+  scope: MobileOperationScope,
+  operation: MobileOperationRow,
+  desired: 'manual_review' | 'closed_no_effect' | null,
+): Promise<string> {
+  if (desired === null || operation.state === desired || isTerminal(operation.state)) return operation.state
+  await tx.update(mobileOperations).set({ state: desired, updatedAt: new Date() }).where(and(
+    eq(mobileOperations.tenantId, scope.tenantId),
+    eq(mobileOperations.id, operation.id),
+  ))
+  return desired
+}
+
+/**
+ * Records the possibility of an external collection on one reserved
+ * operation BEFORE the staff is instructed to collect (037-D T024, FR-010).
+ * Exactly one open attempt may exist per operation: a repeat of the same
+ * attempt key replays the current attempt and operation state (the lost
+ * response answer), a different key while an attempt is open is refused, and
+ * a fresh key is only accepted after a prior attempt reached a proven
+ * terminal state (a known decline or an authorized compensation) while the
+ * operation itself is still an unexposed pending generation — a generation
+ * under manual review stays blocked until an authorized reviewer resolves
+ * it. The linked attempt blocks no-effect closure through the close path,
+ * and no sale, payment or kitchen effect is ever created here.
+ */
+export async function startMobileExternalCollection(
+  tx: TenantDb,
+  input: MobileExternalStartInput,
+): Promise<MobileOperationResult<MobileExternalStartView>> {
+  const scope: MobileOperationScope = {
+    tenantId: input.binding.tenantId,
+    branchId: input.binding.branchId,
+    userId: input.actor.userId,
+  }
+  const row = await lockMobileOperation(tx, scope, input.operationId)
+  if (!row) return { kind: 'missing' }
+  if (row.userId !== input.actor.userId) return { kind: 'missing' }
+  const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding)
+  if (fresh.kind !== 'ok') return fresh
+  if (compareMoneyExact(input.amount, '0') <= 0) return { kind: 'invalid', code: 'INVALID_REQUEST' }
+  const existing = await readExternalAttemptByKey(tx, scope.tenantId, input.attemptKey)
+  if (existing && attemptBelongsToOperation(existing, row, scope)) {
+    return { kind: 'ok', value: externalStartView(row, existing, false) }
+  }
+  if (isTerminal(row.state)) return { kind: 'invalid', code: 'OPERATION_STALE' }
+  if (row.state === 'manual_review') return { kind: 'invalid', code: 'EXTERNAL_COLLECTION_BLOCKED' }
+  if (row.paymentAttemptId) {
+    const linked = await readExternalAttemptById(tx, scope.tenantId, row.paymentAttemptId)
+    if (linked && openPaymentAttempt(linked.state)) {
+      return { kind: 'invalid', code: 'EXTERNAL_COLLECTION_BLOCKED' }
+    }
+    // A terminal prior attempt keeps its marker; only an unexposed pending
+    // generation may carry a fresh attempt with a distinct key.
+  }
+  const [shift] = await tx.select({ id: demoShifts.id }).from(demoShifts).where(and(
+    eq(demoShifts.tenantId, scope.tenantId),
+    eq(demoShifts.branchId, scope.branchId),
+    eq(demoShifts.userId, scope.userId),
+    eq(demoShifts.status, 'open'),
+  )).limit(1)
+  if (!shift) return { kind: 'invalid', code: 'SHIFT_NOT_OPEN' }
+  const currency = await getTenantCurrency(tx, scope.tenantId)
+  // The terms carry the mobile operation binding plus the same leg shape the
+  // shared settlement verifier reads, so the eventual settlement of the
+  // original operation (T025) can verify the sale against this attempt
+  // without a second vocabulary.
+  const terms = {
+    operation: 'mobile_external',
+    operationId: row.id,
+    operationRevision: row.revision,
+    operationGeneration: row.generation,
+    termsFingerprint: row.termsFingerprint,
+    currency,
+    payments: [{
+      method: input.method,
+      amount: input.amount,
+      terminalId: input.terminalId,
+      businessDate: input.businessDate,
+    }],
+    depositApplied: '0',
+    creditAmount: '0',
+    loyaltyPointsRedeemed: 0,
+  }
+  const [inserted] = await tx.insert(posPaymentAttempts).values({
+    tenantId: scope.tenantId,
+    branchId: scope.branchId,
+    actor: scope.userId,
+    attemptKey: input.attemptKey,
+    terms,
+    amount: input.amount,
+    currency,
+    state: 'pending',
+  }).onConflictDoNothing({
+    target: [posPaymentAttempts.tenantId, posPaymentAttempts.attemptKey],
+  }).returning(EXTERNAL_ATTEMPT_COLUMNS)
+  if (inserted) {
+    await linkExternalAttempt(tx, scope, row, inserted.id)
+    return { kind: 'ok', value: externalStartView(row, inserted, true) }
+  }
+  const concurrent = await readExternalAttemptByKey(tx, scope.tenantId, input.attemptKey)
+  if (!concurrent || !attemptBelongsToOperation(concurrent, row, scope)) {
+    return { kind: 'invalid', code: 'OPERATION_CONFLICT' }
+  }
+  await linkExternalAttempt(tx, scope, row, concurrent.id)
+  return { kind: 'ok', value: externalStartView(row, concurrent, false) }
+}
+
+/** Links one attempt id to the pending operation row; the guard trigger allows the workflow column. */
+async function linkExternalAttempt(
+  tx: TenantDb,
+  scope: MobileOperationScope,
+  operation: MobileOperationRow,
+  attemptId: string,
+): Promise<void> {
+  await tx.update(mobileOperations).set({ paymentAttemptId: attemptId, updatedAt: new Date() }).where(and(
+    eq(mobileOperations.tenantId, scope.tenantId),
+    eq(mobileOperations.id, operation.id),
+  ))
+  operation.paymentAttemptId = attemptId
+}
+
+function externalStartView(
+  operation: MobileOperationRow,
+  attempt: ExternalAttemptRow,
+  created: boolean,
+): MobileExternalStartView {
+  return {
+    operationId: operation.id,
+    operationState: operation.state,
+    generation: operation.generation,
+    attempt: {
+      attemptKey: attempt.attemptKey,
+      state: attempt.state,
+      attemptRevision: attempt.version,
+      amount: attempt.amount,
+      currency: attempt.currency,
+      created,
+    },
+  }
+}
+
+/**
+ * Records what the external terminal actually did on the linked attempt of
+ * one operation, through the shared `record_terminal_evidence` command and
+ * its revision and dedup discipline. Success with the approved reference is
+ * accepted only once, and the moment the attempt reaches `approved` (or an
+ * unresolved `review`) the operation is flagged `manual_review`: repeat
+ * collection stays blocked across a crash after approval and before
+ * settlement, and closure stays refused. A known decline is reported
+ * without settling anything; the attempt keeps its terminal marker and the
+ * operation stays pending. The initiating cashier of the operation records
+ * the evidence; an authorized reviewer decides through the resolve path.
+ */
+export async function recordMobileExternalResult(
+  tx: TenantDb,
+  input: MobileExternalRecordInput,
+): Promise<MobileOperationResult<MobileExternalRecordView>> {
+  const scope: MobileOperationScope = {
+    tenantId: input.binding.tenantId,
+    branchId: input.binding.branchId,
+    userId: input.actor.userId,
+  }
+  const row = await lockMobileOperation(tx, scope, input.operationId)
+  if (!row) return { kind: 'missing' }
+  if (row.userId !== input.actor.userId) return { kind: 'missing' }
+  const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding)
+  if (fresh.kind !== 'ok') return fresh
+  if (isTerminal(row.state)) return { kind: 'invalid', code: 'OPERATION_STALE' }
+  if (!row.paymentAttemptId) return { kind: 'invalid', code: 'EXTERNAL_COLLECTION_BLOCKED' }
+  const attempt = await readExternalAttemptById(tx, scope.tenantId, row.paymentAttemptId)
+  if (!attempt || attempt.attemptKey !== input.command.attemptKey) {
+    return { kind: 'invalid', code: 'OPERATION_CONFLICT' }
+  }
+  const manager = await holdsFreshManageSales(tx, input)
+  const stored = attempt.results as AttemptResults
+  const hash = hashRequest('pos_sale.record_terminal_evidence', { actor: input.actor.userId }, input.command)
+  const replayEvidence = stored.evidence?.[input.command.legIndex]
+  if (stored.commands?.[input.command.expectedAttemptRevision] === hash && replayEvidence) {
+    return { kind: 'ok', value: externalRecordView(row, attempt, input.command.legIndex) }
+  }
+  if (!openPaymentAttempt(attempt.state)) return { kind: 'invalid', code: 'OPERATION_RESOLUTION_REFUSED' }
+  if (attempt.version !== input.command.expectedAttemptRevision) {
+    return { kind: 'invalid', code: 'OPERATION_RESOLUTION_REFUSED' }
+  }
+  const next = mutableTerminalAttempt(attempt, input.actor.userId)
+  try {
+    applyTerminalCommand(next, input.command, input.actor.userId, manager, refuseMobileCommand)
+  } catch (error) {
+    if (error instanceof MobileCommandRefused) return error.result
+    throw error
+  }
+  await tx.update(posPaymentAttempts).set({
+    state: next.state,
+    version: next.revision,
+    updatedAt: new Date(),
+    results: { evidence: next.results, commands: { ...stored.commands, [attempt.version]: hash } },
+  }).where(and(
+    eq(posPaymentAttempts.tenantId, scope.tenantId),
+    eq(posPaymentAttempts.attemptKey, attempt.attemptKey),
+  ))
+  const operationState = await applyExternalDisposition(tx, scope, row, externalDisposition(next.state))
+  return {
+    kind: 'ok',
+    value: {
+      operationId: row.id,
+      operationState,
+      generation: row.generation,
+      attempt: { attemptKey: attempt.attemptKey, state: next.state, attemptRevision: next.revision },
+      evidence: evidenceView(input.command.legIndex, next.results[input.command.legIndex]),
+    },
+  }
+}
+
+/** The fresh manageSales read for a record decision; a plain cashier records evidence too. */
+async function holdsFreshManageSales(tx: TenantDb, input: MobileExternalLifecycleInput): Promise<boolean> {
+  const member = await readLinkedMobileMember(tx, input.binding.tenantId, input.session.accountId)
+  if (!member || member.user.id !== input.actor.userId) return false
+  return holdsMobilePermission(tx, member, 'manageSales')
+}
+
+function evidenceView(legIndex: number, evidence: Evidence | undefined): MobileExternalRecordView['evidence'] {
+  if (!evidence) throw new Error('MOBILE_EXTERNAL_EVIDENCE_MISSING')
+  const approvalCode = (evidence as Evidence & { approvalCode?: string }).approvalCode
+  return {
+    legIndex,
+    outcome: evidence.outcome,
+    reference: evidence.reference,
+    actualAmount: evidence.actualAmount,
+    currency: evidence.currency,
+    ...(approvalCode ? { approvalCode } : {}),
+  }
+}
+
+function externalRecordView(
+  operation: MobileOperationRow,
+  attempt: ExternalAttemptRow,
+  legIndex: number,
+): MobileExternalRecordView {
+  const evidence = (attempt.results as AttemptResults).evidence?.[legIndex]
+  return {
+    operationId: operation.id,
+    operationState: operation.state,
+    generation: operation.generation,
+    attempt: { attemptKey: attempt.attemptKey, state: attempt.state, attemptRevision: attempt.version },
+    evidence: evidenceView(legIndex, evidence),
+  }
+}
+
+/**
+ * The authorized same-branch manual review of one blocked operation: a
+ * current manager (fresh `manageSales`, re-read after the slot-0 wait)
+ * records the permitted, auditable disposition through the shared
+ * `resolve_terminal_payment` command. The disposition settles at most once
+ * and is audited on the attempt (`resolvedBy`/`resolvedAt`, the command
+ * itself and its hash). A verified approval keeps the operation blocked in
+ * `manual_review` — the confirmed external payment is settled only by the
+ * scoped settlement of the original operation (T025), never here — while a
+ * definitive verified decline or an approved compensation seals the
+ * generation `closed_no_effect` and releases the block. A terminal
+ * disposition or a terminal operation row is never rewritten, and a
+ * different-branch reviewer answers the same 404 as an unknown operation.
+ */
+export async function resolveMobileOperationReview(
+  tx: TenantDb,
+  input: MobileExternalResolveInput,
+): Promise<MobileOperationResult<MobileExternalResolveView>> {
+  const scope: MobileOperationScope = {
+    tenantId: input.binding.tenantId,
+    branchId: input.binding.branchId,
+    userId: input.actor.userId,
+  }
+  const row = await lockMobileOperation(tx, scope, input.operationId)
+  if (!row) return { kind: 'missing' }
+  const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding, 'manageSales')
+  if (fresh.kind !== 'ok') return fresh
+  if (!row.paymentAttemptId) return { kind: 'invalid', code: 'OPERATION_RESOLUTION_REFUSED' }
+  const attempt = await readExternalAttemptById(tx, scope.tenantId, row.paymentAttemptId)
+  if (!attempt || attempt.attemptKey !== input.command.attemptKey) {
+    return { kind: 'invalid', code: 'OPERATION_CONFLICT' }
+  }
+  const stored = attempt.results as AttemptResults
+  const hash = hashRequest('pos_sale.resolve_terminal_payment', { actor: input.actor.userId }, input.command)
+  const storedResolution = stored.resolution ?? null
+  // Only an identical, authorized replay can acknowledge a recorded disposition.
+  if (storedResolution && stored.commands?.[input.command.expectedAttemptRevision] === hash) {
+    return { kind: 'ok', value: externalResolveView(row, attempt, storedResolution.decision) }
+  }
+  if (isTerminal(row.state) || (storedResolution && FINAL_EXTERNAL_DECISIONS.has(storedResolution.decision))) {
+    return { kind: 'invalid', code: 'OPERATION_RESOLUTION_REFUSED' }
+  }
+  if (!openPaymentAttempt(attempt.state)) return { kind: 'invalid', code: 'OPERATION_RESOLUTION_REFUSED' }
+  if (attempt.version !== input.command.expectedAttemptRevision) {
+    return { kind: 'invalid', code: 'OPERATION_RESOLUTION_REFUSED' }
+  }
+  const next = mutableTerminalAttempt(attempt, attempt.actor)
+  try {
+    // The reviewer is authorized above with a fresh manageSales read; the
+    // shared core sees an authorized manager for the resolution decision.
+    applyTerminalCommand(next, input.command, attempt.actor, true, refuseMobileCommand)
+  } catch (error) {
+    if (error instanceof MobileCommandRefused) return error.result
+    throw error
+  }
+  await tx.update(posPaymentAttempts).set({
+    state: next.state,
+    version: next.revision,
+    updatedAt: new Date(),
+    results: {
+      evidence: next.results,
+      commands: { ...stored.commands, [attempt.version]: hash },
+      resolution: input.command,
+    },
+    resolvedBy: input.actor.userId,
+    resolvedAt: new Date(),
+  }).where(and(
+    eq(posPaymentAttempts.tenantId, scope.tenantId),
+    eq(posPaymentAttempts.attemptKey, attempt.attemptKey),
+  ))
+  const operationState = await applyExternalDisposition(tx, scope, row, externalDisposition(next.state))
+  return {
+    kind: 'ok',
+    value: {
+      operationId: row.id,
+      operationState,
+      generation: row.generation,
+      decision: input.command.decision,
+      attempt: { attemptKey: attempt.attemptKey, state: next.state, attemptRevision: next.revision },
+    },
+  }
+}
+
+function externalResolveView(
+  operation: MobileOperationRow,
+  attempt: ExternalAttemptRow | null,
+  decision: string | null,
+): MobileExternalResolveView {
+  return {
+    operationId: operation.id,
+    operationState: operation.state,
+    generation: operation.generation,
+    decision,
+    attempt: attempt
+      ? { attemptKey: attempt.attemptKey, state: attempt.state, attemptRevision: attempt.version }
+      : null,
   }
 }
 

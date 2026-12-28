@@ -48,7 +48,7 @@ export const resolvePayment = z.object({action:z.literal('resolve_terminal_payme
 export type EvidenceCommand = z.infer<typeof recordEvidence>
 export type Resolution = z.infer<typeof resolvePayment>
 export type Evidence = { outcome: string; reference: string; actualAmount: string; currency: string }
-type TerminalAttempt = {
+export type TerminalAttempt = {
   terms: { payments: z.infer<typeof terminalLeg>[]; currency: string }
   actor: string
   revision: number

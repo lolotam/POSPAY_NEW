@@ -38,6 +38,8 @@ export type MobileErrorCode =
   | 'OPERATION_STALE'
   | 'OPERATION_CONFLICT'
   | 'OPERATION_NOT_CLOSABLE'
+  | 'EXTERNAL_COLLECTION_BLOCKED'
+  | 'OPERATION_RESOLUTION_REFUSED'
 
 export type MobileRefusalStatus = 400 | 401 | 403 | 404 | 429 | 503
 
@@ -76,7 +78,7 @@ export function mobileIngressRefusal(request: NextRequest, path: string): NextRe
   return null
 }
 
-type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close'
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve'
 
 export function mobileValidationUnavailable(operation: MobileOperation) {
   // Database exceptions may include bound values, so log only the fixed operation name.
