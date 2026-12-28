@@ -198,7 +198,7 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
       for (const table of ['idempotency_keys', 'activity_logs', 'work_order_assignment_history', 'work_orders',
         'payroll_runs', 'leave_movements', 'leave_events', 'leave_dates', 'leave_requests',
         'leave_allowances', 'leave_types', 'attendance_occurrences', 'attendance_shift_definitions', 'user_scopes',
-        'employee_profiles', 'customers', 'items', 'users', 'branches', 'activities']) {
+        'employee_profiles', 'customers', 'items', 'item_units', 'units_of_measure', 'users', 'branches', 'activities']) {
         await admin.query('delete from ' + table + ' where tenant_id=$1', [company.tenantId])
       }
       await admin.query('delete from tenants where id=$1', [company.tenantId])

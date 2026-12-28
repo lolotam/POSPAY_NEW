@@ -1,0 +1,23 @@
+# SAL-P14-DAY · TESTING
+
+[Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
+
+JOB #37b/c 9/9 and 56/56 historical. Current closure runtime requires verified outbound denial.
+
+Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `e2e/tests/salon/phase4-closure.spec.ts`.
+
+1. Trace a staff day from roster and booking to sale, tender, deposit, commission and payroll. Match every seeded balance and event count.
+2. Disallow external network, real customer data, replay side effects, skipped cases and leaked fixture state.
+3. Compare read-back, persisted records and audit before and after. Attach sanitized input, expected and actual results with SHA. Repeat affected browser workflows in both directions. Never count a skipped suite.
+
+## Related test leads
+
+Use the applicable command in the testing index after checking each fixture guard. Full package associations live in TRACEABILITY.json.
+
+- `e2e/tests/attendance/salon-qr-attendance.spec.ts`
+- `e2e/tests/salon-commission-statements.spec.ts`
+- `e2e/tests/salon/deposits.spec.ts`
+- `e2e/tests/salon/leave-overtime-t097.spec.ts`
+- `e2e/tests/salon/phase4-closure.spec.ts`
+- `e2e/tests/salon/staff-file-t096.spec.ts`
+- `e2e/tests/salon/stations-48-410-t089.spec.ts`

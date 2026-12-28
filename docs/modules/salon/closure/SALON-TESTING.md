@@ -1,0 +1,26 @@
+# QA ledger
+
+Run only on disposable fixtures. This pass used loopback PostgreSQL 18.7, synthetic tenants, a different database for each station and no production access. Current-pass results refer to the 4a701e2c working tree plus named test edits in [work log](WORK-LOG.md). Failed setup, repeat and negative runs are distinct. Passing count on the six ordinary PG groups is 222 cases across 24 files excluding controls, retries and earlier failures.
+
+| Run | Files | Result | Interpretation |
+| --- | --- | --- | --- |
+| booking | 3 | 8 pass / 29 fail / 0 skipped | Before UOM teardown fix |
+| bookingFixed | 3 | 37 pass / 0 fail / 0 skipped | After scoped fix, zero remaining tenants |
+| negative | 1 | 1 pass / 0 fail / 0 skipped | Expected exclusion absence detected only on disposable copy |
+| restored | 1 | 8 pass / 0 fail / 0 skipped | Constraint restored on new DB |
+| deposit | 8 | 47 pass / 0 fail / 0 skipped | See per-file results in trace |
+| period | 1 | 5 pass / 0 fail / 0 skipped | See per-file results in trace |
+| SALON413 | 4 | 38 pass / 0 fail / 0 skipped | See per-file results in trace |
+| SALON49 | 3 | 78 pass / 7 fail / 0 skipped | Before correcting mock exports |
+| leaveFixed | 3 | 85 pass / 0 fail / 0 skipped | Real tenant precheck and lock barriers |
+| SALON46 | 5 | 0 pass / 10 fail / 0 skipped | Empty unmigrated DB (setup failure) |
+| SALON46migrated | 5 | 10 pass / 0 fail / 0 skipped | Clean migrated clone |
+| giftRed | 1 | 26 pass / 1 fail / 0 skipped | Original pure-gift regression before fix |
+
+## Reproduction
+
+- Use node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath followed by the exact files in trace.runs. Provision disposable fixture URLs for SERVICE_APPOINTMENTS_TEST_DATABASE_URL, TEST_PG_URL, SALON413_PG_URL, SALON49_PG_URL or SALON46_PG_URL separately. Use app_user where required. Period tests require a migrated attendance_controls_test and ATTENDANCE_TEST_PG_PORT. Do not inherit a shared connection.
+- Follow [033 quickstart](../../../../specs/033-salon-phase4-e2e-closure/quickstart.md) for negative controls and teardown. Payroll locks use a supervisor checking the actual Windows data directory, identities and system ID. No bypass or Docker identity substitution. Historical JOB #73b is not a current run.
+- 317 of 352 mapped files carry earlier 832f8b74 file-level passes. The other 35 require separate evidence. Review omissions by path. A mapped file can span multiple phases. Fresh PG tests and the gift regression can extend beyond the older map.
+- Run isolated Playwright only with verified server and worker egress denial, disposable tenant fixture, loopback providers and proper roles. Cover 390/820/1024/1440 widths, AR RTL and EN LTR, keyboard, labels, focus, translation, receipts, errors, bundle and network. Verify all route guards with both authorized and revoked identities. Capture real browser and operator evidence separately.
+- Every case records revision, environment, synthetic preconditions, action, expected and actual results, negative variant, role, timing, sanitized proof, remediation and independent retest. Record failed, skipped, blocked and inconclusive cases explicitly. No raw QR, coordinates, credentials, customer or employee records.

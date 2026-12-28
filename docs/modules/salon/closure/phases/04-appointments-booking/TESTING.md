@@ -1,0 +1,35 @@
+# SAL-P04-CLEAN · TESTING
+
+[Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
+
+Initial 29 fixture failures. Repaired · 37 pass / 0 fail / 0 skipped. Negative exclusion control · 1 pass / 0 fail / 0 skipped. Restored · 8 pass / 0 fail / 0 skipped.
+
+Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/lib/appointments/booking/create.ts`.
+
+1. Race overlapping reservations and a work-order writer. Verify exactly one blocking interval survives, adjacent slots, rollback and idempotent retry.
+2. Leave or roster change between preview and commit must not corrupt the calendar. Inspect tenant cleanup separately.
+3. Compare read-back, persisted records and audit before and after. Attach sanitized input, expected and actual results with SHA. Repeat affected browser workflows in both directions. Never count a skipped suite.
+
+## Related test leads
+
+Use the applicable command in the testing index after checking each fixture guard. Full package associations live in TRACEABILITY.json.
+
+- `src/app/api/__tests__/service-appointment-changes.pglite.test.ts`
+- `src/app/api/__tests__/service-appointment-pos.pglite.test.ts`
+- `src/app/api/__tests__/tenant-refs-appointments.pglite.test.ts`
+- `src/app/api/appointments/__tests__/post-order.test.ts`
+- `src/app/api/appointments/__tests__/service-center-only.test.ts`
+- `src/app/c/[slug]/appointments/__tests__/create-flow.test.tsx`
+- `src/app/c/[slug]/appointments/__tests__/page.test.tsx`
+- `src/components/appointments/__tests__/BookingActions.test.tsx`
+- `src/components/appointments/__tests__/ServiceAppointments.test.tsx`
+- `src/components/appointments/__tests__/navigation.test.tsx`
+- `src/lib/appointments/booking/__tests__/access.pglite.test.ts`
+- `src/lib/appointments/booking/__tests__/booking.pg.test.ts`
+- `src/lib/appointments/booking/__tests__/calendar.pg.test.ts`
+- `src/lib/appointments/booking/__tests__/calendar.pglite.test.ts`
+- `src/lib/appointments/booking/__tests__/foundation.test.ts`
+- `src/lib/appointments/booking/__tests__/time.test.ts`
+- `src/lib/appointments/booking/__tests__/timeout.test.ts`
+- `src/lib/appointments/booking/__tests__/transaction.pglite.test.ts`
+- `src/lib/appointments/booking/__tests__/workorder-lock-inversion.pg.test.ts`

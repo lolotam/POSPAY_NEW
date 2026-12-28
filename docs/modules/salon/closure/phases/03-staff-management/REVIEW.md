@@ -1,0 +1,9 @@
+# SAL-P03-FILE · REVIEW
+
+[Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
+
+Current head review outstanding. Apply [binding policy](../../../../../delivery-pipeline.md) to the actual diff. For Heavy implementation collect two independent families outside the implementer. Review tenant and branch authorization on every read and write, lock ordering, reversibility and test sensitivity where applicable.
+
+Challenge — Revoke HR, change company, race removal with download and reject invalid media. Do not attach private objects.
+
+Inspect `src/lib/staff-documents/access.ts` against `010:FR-001`, `010:SC-001`. Record reviewer, exact revision, finding priority, file and line, impact, repair and retest. Hold P0/P1 or missing mandatory proof. Preserve historical decisions and handle lesser findings under policy.
