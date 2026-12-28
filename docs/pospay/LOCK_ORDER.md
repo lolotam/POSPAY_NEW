@@ -69,13 +69,13 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    writes -> `syncOrderReadiness`;
    `PUT /api/restaurant-orders/[id]` (`status === 'cancelled'`): non-locking preview
    -> slot `1`/`2` -> slot `2b` (when delivery) -> shared slot `3a` -> slot `4`
-   `restaurant_orders FOR UPDATE` -> `kitchenProjection(freeze=true)` ascending child
+   `restaurant_orders FOR NO KEY UPDATE` -> `kitchenProjection(freeze=true)` ascending child
    locks (`kitchen_orders` -> `kitchen_station_portions` -> `kitchen_order_items`,
    taken before any legacy baseline update) -> `withdraw` writes;
    `PUT /api/restaurant-orders/[id]` (`status === 'completed'`, when `!binding`):
    slot `1` -> slot `2` (`lockTableBillWrites`) -> slot `2b` (`lockDeliveryPolicy`
    when delivery) -> shared slot `3a` (`lockKitchenRouting`) -> slot `4`
-   (`restaurant_orders FOR UPDATE` with branch revalidation) -> `settleKitchen`
+   (`restaurant_orders FOR NO KEY UPDATE` with branch revalidation) -> `settleKitchen`
    (ascending kitchen children) -> `syncOrderReadiness`; and
    `POST /api/sales` (via `verifyCheckout(..., { acquireRouting: !binding })`):
    slot `1` -> slot `2` (`lockBranchTableBills`) -> slot `2b` (`lockDeliveryPolicy`
@@ -105,19 +105,35 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    (slot 4). Recheck the physical table and branch against the locked order. If either differs,
    roll back and rediscover both. Never take an earlier lock while holding slot 4.
 4. `restaurant_orders`, `sales_orders` — the order a table bill or a sales order belongs to.
-   For split `protect_payment` with `later_collection`, lock the order and its
-   `restaurant_bill_parts` (in part-number order) with `FOR NO KEY UPDATE`.
-   This still excludes competing writers while allowing the deferred foreign-key
-   checks of a reconciliation holding the sale to take `KEY SHARE` on both parents.
-   Keep `FOR UPDATE` on the sale at slot 6 and recheck the outstanding balance
-   after waiting. Changing just the order lock leaves the same cycle on the part.
-   Direct collection of an existing split invoice also uses NO KEY UPDATE
-   on the order. It reads the parts without taking an exclusive part lock.
-   The shift and branch still precede the order and the sale remains FOR UPDATE.
-   The refused dine-in split void takes NO KEY UPDATE on order and parts,
-   retains FOR UPDATE on part lines and the sale, and checks the original
-   split identity again before refusal. Successful delivery voids still take
-   the original full locks. Never acquire parent locks after the sale.
+   Order-linked sale writers take `restaurant_orders` (and, when the bill is
+   split, its `restaurant_bill_parts` in part-number order) with
+   `FOR NO KEY UPDATE` before the `sales` lock at slot 6, and keep `FOR UPDATE`
+   on the sale and on `restaurant_bill_part_lines`. This still excludes competing
+   writers while allowing the deferred foreign-key checks of a concurrent
+   invoice writer or reconciliation holding the sale to take `KEY SHARE` on both
+   parents at COMMIT. Keep `FOR UPDATE` on the sale at slot 6 and recheck the
+   outstanding balance after waiting. Changing just the order lock leaves the
+   same cycle on the part.
+   The order-linked writers are `PUT /api/restaurant-orders/[id]` (status
+   completion/close), non-split, split and delivery restaurant voids in
+   `PUT /api/sales/[id]`, the split parent locked by a return in
+   `POST /api/sales`, and direct collection of an existing split invoice.
+   Direct collection reads the parts without taking an exclusive part lock.
+   The split `protect_payment` with `later_collection` and the refused dine-in
+   split void follow the same rule on the order and parts; the refused path
+   checks the original split identity again before refusal. Never acquire parent
+   locks after the sale.
+   Migration `0192` adds the stored generated column `platform_source` (part of
+   the unique keys and the deferred `ro_sale_platform_source_fk` /
+   `sales_order_platform_source_fk` foreign keys) and the BEFORE UPDATE row
+   triggers `guard_restaurant_order_platform_identity` and
+   `guard_sales_platform_marker`. In PostgreSQL 18.7 an UPDATE of
+   `restaurant_orders` can therefore require `FOR UPDATE`, which conflicts with
+   the deferred FK `KEY SHARE` of a concurrent sale writer at COMMIT. Update
+   `restaurant_orders` only after holding the linked `sales` row `FOR UPDATE`
+   when an invoice exists; the order row then never upgrades its parent lock
+   while the concurrent sale writer still needs the compatible `KEY SHARE`.
+   The shift and branch locks still precede the order.
 5. `work_orders`.
 6. `sales` — the invoice a request voids, pays, returns or cancels.
 7. `users`.
@@ -737,7 +753,7 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
 |---|---|
 | `POST /api/sales` (sale) | shift `:1358` (`findOpenShiftOfCashier`, FOR UPDATE) → branch bills `:1892`, `:1900` → policy (delivery, restaurant-bill.ts:376 lockDeliveryPolicy FOR SHARE) → restaurant_orders (restaurant-bill.ts:379 lockBill FOR UPDATE) → deposit key → the row of the deposit (FOR UPDATE; `prepareDepositCheckout` `:2386` → `deposits/checkout.ts:44` → `:64`, an appointment sale only) → work_order `:2656` (FOR UPDATE, the invoice of a work order) → settings `:2685` (`readCustomerAdvancesAccount`, FOR SHARE) → `cost_centers :2687` (FOR KEY SHARE, when `costCenterId` is set, before the first tracked insert) → customers `:2810` (`lockCustomerRow`, called at `:2819`) → gift_cards `:4167` → counter `:4289` (`INV`) → items `:4292` (`FOR UPDATE`) → stock `:4294` (`warehouse_stock FOR UPDATE`, ordered by `item_id`) → kitchen batch (`:4299-4300` unsplit `!part` or `:4301-4304` split first/last; inserts `kitchen_orders` at `src/lib/pos/restaurant-kitchen.ts:188` → first row of the usage via `track_storage` → restaurant_customer_display_readiness FOR UPDATE (readiness.ts:44 via settleKitchen restaurant-kitchen.ts:332, subordinate to slot 4 restaurant_orders FOR UPDATE, zero track_storage trigger)) / insert `:4307` (first row of the usage via `track_sales_usage` / `track_storage` otherwise) → stock `:4692` (`finaliseSaleLineStock` re-lock) → row of the usage `gl.ts:390` (re-asserted, already held) → accounts of the ledger `gl.ts:479`, `:694` (reached from `sales/route.ts:5716` `postSaleVoucherToGL`, `:5757` `postSaleToGL`) |
 | `POST /api/sales` (return) | shift `:1358` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1391` (FOR UPDATE, a return only) → branch bills `:1892`, `:1900` → policy (delivery, restaurant-bill.ts:376 lockDeliveryPolicy FOR SHARE) → restaurant_orders (restaurant-bill.ts:379 lockBill FOR UPDATE) → settings `:2685` (`readCustomerAdvancesAccount`, FOR SHARE) → `cost_centers :2687` (FOR KEY SHARE, when `costCenterId` is set) → deposit key (`lockAppointmentDeposit` `:3004`, only a return whose invoice a deposit funded) → the row of the deposit (FOR UPDATE, `:3013`) → work_order `:3145` (key share, the work order of the invoice the return answers) → sale `:3157` (return origin) → customers `:3345` (`lockCustomerRow`, after the sale) → gift_cards `:4167` → counter `:4289` (`RTN`) → items `:4292` (`FOR UPDATE`) → stock `:4294` (`warehouse_stock FOR UPDATE`, ordered by `item_id`) → kitchen batch (`:4299-4300` unsplit `!part` or `:4301-4304` split first/last; inserts `kitchen_orders` at `src/lib/pos/restaurant-kitchen.ts:188` → first row of the usage via `track_storage` → restaurant_customer_display_readiness FOR UPDATE (readiness.ts:44 via settleKitchen restaurant-kitchen.ts:332, subordinate to slot 4 restaurant_orders FOR UPDATE, zero track_storage trigger)) / insert `:4307` (first row of the usage via `track_sales_usage` / `track_storage` otherwise) → stock `:4692` (`finaliseSaleLineStock` re-lock) → row of the usage `gl.ts:390` (re-asserted, already held) → accounts of the ledger `gl.ts:479`, `:694` (reached from `sales/route.ts:5716` `postSaleVoucherToGL`, `:5757` `postSaleToGL`) |
-| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:922` → restaurant_orders and split ancestry (slot 4 modes above) → sales_orders → sale FOR UPDATE → customers `:971` → gift_cards `:1056` → items `:821` → stock `:832` (both in `lockVoidStockRows`, called at `:1169`; the loops re-lock the stock at `:1313`) → row of the usage `gl.ts:390` → accounts of the ledger `gl.ts:479`, `:694` (reached from `sales/[id]/route.ts:1642` `planGLReversals`, `:1657` `postVoidToGL`) → restaurant_customer_display_readiness FOR UPDATE (readiness.ts:44, reached from sales/[id]/route.ts:1760 syncOrderReadiness after GL when voidLinkedOrder is present, subordinate to slot 4 restaurant_orders FOR UPDATE, zero track_storage trigger) |
+| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:922` → restaurant_orders and split parts FOR NO KEY UPDATE (part lines keep FOR UPDATE; slot 4) → sales_orders → sale FOR UPDATE → customers `:971` → gift_cards `:1056` → items `:821` → stock `:832` (both in `lockVoidStockRows`, called at `:1169`; the loops re-lock the stock at `:1313`) → row of the usage `gl.ts:390` → accounts of the ledger `gl.ts:479`, `:694` (reached from `sales/[id]/route.ts:1642` `planGLReversals`, `:1657` `postVoidToGL`) → restaurant_customer_display_readiness FOR UPDATE (readiness.ts:44, reached from sales/[id]/route.ts:1760 syncOrderReadiness after GL when voidLinkedOrder is present, subordinate to slot 4 restaurant_orders FOR NO KEY UPDATE, zero track_storage trigger) |
 | `POST /api/sales/[id]/payments` | shift `branches/operations.ts:750` → branch bills → split parent when present (slot 4 above) → sale FOR UPDATE → customers `:891` → settings `:907` (`postingSettings`, FOR SHARE) → `cost_centers` `:920` (FOR KEY SHARE, when `sale.costCenterId` is set) → insert of the receipts `:950` (row of the usage through `track_storage`) |
 | `lockInvoiceExposure` | sale `customers/credit-limit.ts:244` → customers `:247` |
 | `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:518` → work_order `:527` → sale `tenant-references.ts:567` → users `:578` → customers `:589` → sale again `commissions/cancellation.ts:64` → payments `:134` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:1050` → row of the usage `gl.ts:390` → accounts of the ledger `gl.ts:479`, `:694` (reached from `work-orders/[id]/route.ts:1179` `planGLReversals`, `:1183` `postVoidToGL`, `:1199` `reverseGLEntries`) |

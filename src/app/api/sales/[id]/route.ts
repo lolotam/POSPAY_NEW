@@ -924,9 +924,10 @@ export async function PUT(
         if (!saleBranch || !visibleRow(scopeOf(session), saleBranch)) {
           throw new Error('NOT_FOUND')
         }
-        // A linked dine-in split part is provably refused with SPLIT_VOID, so
-        // its order and parts may use NO KEY UPDATE without blocking the
-        // deferred FK KEY SHARE of a concurrent receipt at COMMIT.
+        // A linked dine-in split part is provably refused with SPLIT_VOID. Every
+        // order-linked void takes NO KEY UPDATE on the order and on the split
+        // parts, so the deferred FK KEY SHARE of a concurrent receipt can still
+        // pass at COMMIT; the part lines and the sale stay FOR UPDATE.
         const refusedDineInSplit = Boolean(saleBranch.restaurantOrderId && saleBranch.restaurantBillPartId &&
           saleBranch.restaurantOrderType === 'dine_in')
         // The branch of the table order of this invoice, when it has one. The
@@ -962,7 +963,7 @@ export async function PUT(
             or(...voidOrderLinks),
           ))
           .limit(1)
-          .for(refusedDineInSplit ? 'no key update' : 'update')
+          .for('no key update')
         if (voidLinkedOrder) requireBranchAccess(scopeOf(session), voidLinkedOrder.branchId)
         const [table] = voidLinkedOrder?.status === 'completed' &&
           voidLinkedOrder.orderType === 'dine_in' && voidLinkedOrder.tableId
@@ -975,7 +976,7 @@ export async function PUT(
               branchId: voidLinkedOrder.branchId,
               order: voidLinkedOrder,
               scope: scopeOf(session),
-            }, refusedDineInSplit)
+            })
           : null
 
         // Match create-invoice: lock the sales order before the invoice,

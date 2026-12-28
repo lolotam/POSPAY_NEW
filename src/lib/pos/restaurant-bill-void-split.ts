@@ -49,19 +49,19 @@ export interface LockedSplitVoidAncestry {
 export async function lockVoidedSplitAncestry(
   db: TenantDb,
   input: { tenantId: string; branchId: string; order: Bill; scope: BranchScope },
-  noKeyUpdate = false,
 ): Promise<LockedSplitVoidAncestry | null> {
   const { tenantId, branchId, order, scope } = input
   requireBranchAccess(scope, branchId)
   if (!order.splitMode) return null
 
-  // The optional noKeyUpdate opt-in applies to a provably refused dine-in
-  // split void only; the default and the lines keep the full FOR UPDATE lock.
+  // The order and its parts are parents of the invoice: the deferred foreign
+  // keys of the invoice check them with KEY SHARE at COMMIT, so the parts take
+  // NO KEY UPDATE while the lines keep the full FOR UPDATE lock.
   const parts = await db.select().from(restaurantBillParts).where(and(
     eq(restaurantBillParts.tenantId, tenantId), eq(restaurantBillParts.branchId, branchId),
     eq(restaurantBillParts.orderId, order.id),
   )).orderBy(asc(restaurantBillParts.partNo), asc(restaurantBillParts.id))
-    .for(noKeyUpdate ? 'no key update' : 'update')
+    .for('no key update')
   const partLines = await db.select().from(restaurantBillPartLines).where(and(
     eq(restaurantBillPartLines.tenantId, tenantId), eq(restaurantBillPartLines.branchId, branchId),
     eq(restaurantBillPartLines.orderId, order.id),

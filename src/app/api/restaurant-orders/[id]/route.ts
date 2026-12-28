@@ -938,7 +938,7 @@ export async function PUT(
             eq(restaurantOrders.id, id),
             eq(restaurantOrders.tenantId, session.user.tenantId),
           ))
-          .for('update')
+          .for('no key update')
 
         // Station 1.9b, B27: fail when RLS hides the restaurant order.
         assertRowFoundInScope(scopeOf(session), currentOrder)
@@ -962,9 +962,10 @@ export async function PUT(
 
         // Station 1.8: the branch of this order.
         //
-        // The order row is locked FOR UPDATE, so the stamp it carries is
-        // the stamp of the site the order was taken at. The invoice of the
-        // order and the stock movements of its recipes carry that branch.
+        // The order row is locked FOR NO KEY UPDATE, so the stamp it carries
+        // is the stamp of the site the order was taken at while the lock stays
+        // compatible with the deferred FK KEY SHARE at COMMIT. The invoice of
+        // the order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
 
         // The shift and the branch lock were taken against the branch the
@@ -978,22 +979,6 @@ export async function PUT(
         }
         if ((status === 'cancelled' || (status === 'completed' && !binding)) && (!routingState || !previewBranchId)) {
           throw new Error('ORDER_BRANCH_CHANGED')
-        }
-
-        // Station 5.10: closing or completing a delivery draft is a first
-        // commitment. The current policy and server instant decide it; an
-        // accepted order keeps its stored terms without a new decision.
-        if ((status === 'closed' || status === 'completed') &&
-          currentOrder.orderType === 'delivery') {
-          const guarded = await commitDeliveryGuard(tx as unknown as TenantDb, {
-            tenantId: session.user.tenantId,
-            actorUserId: userId,
-            order: currentOrder,
-            policy: deliveryDecisionPolicyFromLock(deliveryPolicyLock),
-            mode: 'commit',
-            now: new Date(),
-          })
-          if (guarded.committed) currentOrder = guarded.order
         }
 
         // B9/R2 (HIGH-1): the invoice of the table, when it has one.
@@ -1013,6 +998,12 @@ export async function PUT(
         if (currentOrder.saleId) linkedInvoiceLinks.push(eq(sales.id, currentOrder.saleId))
         const linkedInvoiceLink = or(...linkedInvoiceLinks)
         if (linkedInvoiceLink) linkedInvoiceConditions.push(linkedInvoiceLink)
+        // Slot 6 after slot 4: hold the linked invoice FOR UPDATE before any
+        // UPDATE of the order row. An update of restaurant_orders may upgrade
+        // the row lock to FOR UPDATE (the generated platform_source key and
+        // BEFORE UPDATE trigger of 0192), which must not happen before the
+        // invoice lock or it can deadlock with the invoice writer's deferred FK
+        // KEY SHARE on the order at COMMIT.
         const [existingOrderSale] = await tx
           .select({
             id: sales.id,
@@ -1027,6 +1018,23 @@ export async function PUT(
           .from(sales)
           .where(and(...linkedInvoiceConditions))
           .limit(1)
+          .for('update')
+
+        // Station 5.10: closing or completing a delivery draft is a first
+        // commitment. The current policy and server instant decide it; an
+        // accepted order keeps its stored terms without a new decision.
+        if ((status === 'closed' || status === 'completed') &&
+          currentOrder.orderType === 'delivery') {
+          const guarded = await commitDeliveryGuard(tx as unknown as TenantDb, {
+            tenantId: session.user.tenantId,
+            actorUserId: userId,
+            order: currentOrder,
+            policy: deliveryDecisionPolicyFromLock(deliveryPolicyLock),
+            mode: 'commit',
+            now: new Date(),
+          })
+          if (guarded.committed) currentOrder = guarded.order
+        }
 
         // B9/R2 (HIGH-1) and fix round 3 (HIGH-4): the collection of the
         // balance of an invoice is a write of money, and it asks for the very

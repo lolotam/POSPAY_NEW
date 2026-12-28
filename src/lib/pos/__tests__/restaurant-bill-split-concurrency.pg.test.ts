@@ -204,7 +204,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     } finally {
       await adminPool?.end()
     }
-  })
+  }, 30_000)
 
   function request(data:object,key=randomUUID()){
     return new NextRequest('http://localhost/api/sales',{method:'POST',headers:{
@@ -318,19 +318,46 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       await settlement.query('begin')
       await gateway.query('begin')
       const orderId=fixture.a1.order.id
-      await settlement.query("update restaurant_orders set status='closed' where id=$1",[orderId])
+      // 06.07: production takes the parent before the invoice —
+      // restaurant_orders FOR NO KEY UPDATE first, then the sale FOR UPDATE,
+      // and only after the gateway releases the sale does the settlement
+      // close the order. The gateway status UPDATE arms the deferred
+      // split_order_update_check trigger (FOR UPDATE), whose guard runs at
+      // the gateway COMMIT while the settlement already owns the parent, so
+      // PG 18.7's generated-column platform_source lock upgrade on the sales
+      // row cannot flip this ordering back into the cycle the old
+      // write-the-order-first shape reopened.
+      const order=await settlement.query('select id from restaurant_orders where id=$1 for no key update',[orderId])
+      expect(order.rowCount).toBe(1)
       // Model the provider advancing a partial payment on the existing invoice.
       await gateway.query("update sales set paid_amount=0.100,status='partial' where restaurant_bill_part_id=$1",
         [saved.split.parts[0].id])
       const updated=await gateway.query(`update sales set paid_amount=total,status='completed'
         where restaurant_bill_part_id=$1 returning id`,[saved.split.parts[0].id])
       expect(updated.rowCount).toBe(1)
-      // The gateway already owns the sale. The old deferred trigger would
-      // wait for the parent at commit and complete the deadlock cycle.
+      const settlementPid=(await settlement.query('select pg_backend_pid() as pid')).rows[0].pid
+      const gatewayPid=(await gateway.query('select pg_backend_pid() as pid')).rows[0].pid
       const lock=settlement.query('select id from sales where id=$1 for update',[updated.rows[0].id])
-      const [sale]=await Promise.all([lock,gateway.query('commit')])
+      // The settlement must really park on the sale the gateway owns before
+      // the provider commits, proven through pg_blocking_pids.
+      const deadline=Date.now()+10000
+      let parked=false
+      while(!parked&&Date.now()<deadline){
+        const probe=await mockPool.query('select $1=any(pg_blocking_pids($2)) as parked',[gatewayPid,settlementPid])
+        parked=probe.rows[0].parked
+        if(!parked)await new Promise<void>(resolve=>{setTimeout(resolve,10)})
+      }
+      expect(parked).toBe(true)
+      await gateway.query('commit')
+      const sale=await lock
       expect(sale.rowCount).toBe(1)
+      await settlement.query("update restaurant_orders set status='closed' where id=$1",[orderId])
       await settlement.query('commit')
+      // Both sides persisted: the provider money and the closed order.
+      expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',
+        [updated.rows[0].id])).rows).toEqual([{paid:'0.625',status:'completed'}])
+      expect((await mockPool.query('select status from restaurant_orders where id=$1',[orderId])).rows)
+        .toEqual([{status:'closed'}])
     }finally{
       await Promise.all([settlement.query('rollback'),gateway.query('rollback')])
       settlement.release()
@@ -882,5 +909,91 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     expect(replayTenders.rows).toEqual(tenders.rows)
     expect(replayWallet.rows).toEqual(wallet.rows)
     expect(await glSnapshot()).toEqual(before)
+  },60000)
+
+  it('the provider payment and the split sale void race without a deadlock and settle exactly one outcome',async()=>{
+    const {saleId}=await billWithOpenCredit()
+    const orderRef=randomUUID()
+    const row={id:randomUUID(),tenantId:fixture.a.tenantId,createdBy:fixture.cashier,saleId,
+      orderRef,provider:'tap' as const,providerRef:null,amount:'2.250',currency:'KWD',status:'pending'}
+    await mockPool.query(`insert into gateway_transactions(id,tenant_id,sale_id,created_by,order_ref,owner_scope,provider,connection_id,amount,period_months)
+      values($1,$2,$3,$4,$5,'tenant','tap','split-fixture',2.250,null)`,[row.id,row.tenantId,row.saleId,row.createdBy,orderRef])
+    const provider=()=>applyTenantSalePayment(row,null,{status:'paid',amountMinor:BigInt(2250),amount:row.amount,
+      currency:'KWD',baseCurrency:'KWD',orderRef,providerRef:'PG-'+orderRef,paidAt:new Date()})
+      .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({kind:'error',
+        code:error.code??error.cause?.code??error.message}))
+    const ownerMock=authWithCompany as jest.Mock
+    const previous=ownerMock.getMockImplementation()
+    const voidIt=()=>voidSale(new NextRequest('http://localhost/api/sales/'+saleId,
+      {method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+        body:JSON.stringify({voidReason:'Gateway race void'})}),
+      {params:Promise.resolve({id:saleId})})
+      .then(async response=>({status:response.status,body:await response.json()}))
+      .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,
+        code:error.code??error.cause?.code??error.message}))
+    const blocker=await mockPool.connect()
+    try{
+      await blocker.query('begin')
+      // One sale row, one single UPDATE sales in the provider, and the void
+      // route locking the same row: both contenders must park here.
+      await blocker.query('select id from sales where id=$1 for update',[saleId])
+      ownerMock.mockImplementation(async()=>({user:{id:fixture.colleague,tenantId:fixture.a.tenantId,
+        tenantSlug:'kitchen-a',role:'owner',mode:'company',isOwner:true,businessType:'restaurant'}}))
+      const contenders=Promise.all([provider(),voidIt()])
+      const deadline=Date.now()+10000
+      let waiting=0
+      while(waiting<2&&Date.now()<deadline){
+        const blocked=await blocker.query("select count(*)::int n from pg_stat_activity where datname=current_database() and wait_event_type='Lock'")
+        waiting=blocked.rows[0].n
+      }
+      expect(waiting).toBeGreaterThanOrEqual(2)
+      await blocker.query('commit')
+      const [payment,voided]=await contenders
+      // Zero 40P01: the provider always returns a verdict, never a deadlock,
+      // and the void answers through its normal status contract.
+      if((payment as {kind:string}).kind==='error')
+        expect((payment as {code?:string}).code).not.toBe('40P01')
+      expect(voided.status).toBeGreaterThan(0)
+      expect(voided.status).toBeLessThan(500)
+      // The billWithOpenCredit invoice already carries a 0.250 cash tender
+      // (2.250 outstanding), so an applied provider payment adds an online
+      // tender of 2.250 on top of the cash instead of being the only live
+      // payment, and the gateway row is marked success.
+      const sale=(await mockPool.query('select paid_amount::text as paid,status,voided_at from sales where id=$1',[saleId])).rows[0]
+      const pays=(await mockPool.query('select amount::text as amount,method,voided_at from payments where sale_id=$1',[saleId])).rows
+      const gate=(await mockPool.query('select status from gateway_transactions where id=$1',[row.id])).rows[0]
+      const live=pays.filter(p=>p.voided_at===null)
+      const verdict=(payment as {kind:string}).kind
+      const applied=verdict==='applied'
+      const isVoid=sale.status==='void'&&sale.voided_at!==null
+      // Exactly one side of the race may materialize on the invoice.
+      expect(applied).not.toBe(isVoid)
+      expect(['applied','needs_review']).toContain(verdict)
+      if(applied){
+        // The verdict and the money agree: 2.250 online on top of the 0.250
+        // cash, the invoice completed and intact, and the dine-in void
+        // refused.
+        expect(payment).toMatchObject({kind:'applied'})
+        expect(sale.paid).toBe('2.500')
+        expect(sale.voided_at).toBeNull()
+        expect(sale.status).toBe('completed')
+        expect(live).toHaveLength(2)
+        expect(live.some(p=>p.method==='online'&&p.amount==='2.250')).toBe(true)
+        expect(live.some(p=>p.method==='cash'&&p.amount==='0.250')).toBe(true)
+        expect(gate.status).toBe('success')
+        expect(voided.status).toBe(409)
+      }
+      if(isVoid){
+        // The void won: every tender is voided and the provider parked the
+        // row in review instead of applying money to a voided invoice.
+        expect(payment).toMatchObject({kind:'needs_review'})
+        expect(live).toEqual([])
+        expect(voided.status).toBe(200)
+      }
+    }finally{
+      if(previous)ownerMock.mockImplementation(previous)
+      await blocker.query('rollback')
+      blocker.release()
+    }
   },60000)
 })
