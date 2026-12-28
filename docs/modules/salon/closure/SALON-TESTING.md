@@ -37,3 +37,8 @@ These named runs exercised the three published blobs on top of 4a701e2c. Initial
 | salesExact | 11 | 110 |
 
 depLocal used installed Jest --ci --maxWorkers=1 --runTestsByPath for the explicit 016 step 2 deposit, migration, RLS, regression, waitlist and component paths. payslips includes timing evaluator unit tests. checkoutExact covers real PG checkout races. salesExact reproduces the narrow financial/regression scope after changes. See runs in the trace for each file. Review identified remaining tax-inclusive and payment mapping cases. Approval is withheld.
+
+
+## Windows supervised rerun
+
+On 2026-12-28 the PM ran the four unchanged payroll suites on the af00b109 checkout with separate, newly authored F5 tests excluded. Native signed EnterpriseDB PostgreSQL 18.7 bound to loopback only. Disposable cluster identity, actual data directory, distinct admin and writer, app role, membership and RLS guards were enforced by the suites. Replayed 193 SQL migrations in journal order. Ran process.pg (20), settlement.pg (14), transaction-locks.pg (10) and salary-multiple.pg (8) with PAYROLL_LOCKS_RUN=1, Jest --ci --runInBand --runTestsByPath. 52 passed, 0 failed, 0 skipped. Server stopped and temporary data removed. The same 52 passed again on a separate 4a701e2c export with the proposed F5 source, before review. Do not sum these reruns or substitute for integrated verification. T069 still needs its own staging and acceptance evidence.
