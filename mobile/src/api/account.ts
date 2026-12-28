@@ -54,6 +54,7 @@ type AccountInputs = {
   'create-company': CreateCompany
   roles: { tenantId: string }
   invite: { tenantId: string; email: string; role: Role; branchIds: string[]; customRoleId?: string }
+  contact: { tenantId: string; userId: string; phone: string | null }
   'accept-invite': { password: string; fullName?: string; confirmPassword?: string }
   preferences: { language: Locale }
 }
@@ -143,6 +144,7 @@ const validators: { [K in AccountAction]: (value: unknown) => AccountResults[K] 
   roles: (value) => hasFields(value, 'roles', 'staff') && Array.isArray(value.roles) && value.roles.length <= 300 &&
     value.roles.every(preview) && Array.isArray(value.staff) && value.staff.length <= 500 && value.staff.every(staff)
     ? { roles: value.roles, staff: value.staff } : undefined,
+  contact: success,
 }
 
 export function supportsAccount(): boolean {

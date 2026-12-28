@@ -1352,6 +1352,13 @@
       "when": 1798155780000,
       "tag": "0192_restaurant_delivery_platforms",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1798155840000,
+      "tag": "0193_mobile_contact_phone",
+      "breakpoints": true
     }
   ]
 }

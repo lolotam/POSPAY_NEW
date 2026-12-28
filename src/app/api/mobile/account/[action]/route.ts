@@ -9,12 +9,12 @@ import { createCompanyForAccount } from '@/lib/billing/create-company'
 import { DEFAULT_LOCALE } from '@/i18n/config'
 import { validateBody } from '@/lib/validation/helpers'
 import {
-  mobileAcceptInviteSchema, mobileAccountActionSchema, mobileCreateCompanySchema, mobileForgotSchema,
+  mobileAcceptInviteSchema, mobileAccountActionSchema, mobileContactSchema, mobileCreateCompanySchema, mobileForgotSchema,
   mobileInviteSchema, mobilePreferencesSchema, mobileRegisterSchema, mobileResetSchema, mobileRolesSchema,
 } from '@/lib/mobile/account-schemas'
 import { requireBranchAccess } from '@/lib/branches/scope'
 import { BranchScopeError } from '@/lib/branches/errors'
-import { readMobileRoles, withMobileTeam } from '@/lib/mobile/account-team'
+import { readMobileRoles, withMobileTeam, writeMobileContact } from '@/lib/mobile/account-team'
 import { acceptMobileInvite, issueMobileInvite } from '@/lib/mobile/invites'
 import {
   loginBodyWithinLimit, mobileBearerCredential, mobileIngressRefusal, mobileJson, mobileRefusal,
@@ -109,6 +109,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if (result.kind === 'denied' || result.value.kind === 'denied') return denied()
         if (result.value.kind === 'pending') return mobileRefusal(400, 'INVITE_ALREADY_PENDING')
         return mobileJson({ success: true, inviteUrl: result.value.inviteUrl })
+      })
+      case 'contact': return await run(mobileContactSchema, async (input) => {
+        const result = await writeMobileContact(session, input)
+        if (result.kind === 'session') return signedOut()
+        return result.kind === 'ok' && result.value.kind === 'ok' ? success() : denied()
       })
     }
   } catch (error) {

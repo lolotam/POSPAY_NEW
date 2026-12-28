@@ -67,6 +67,10 @@ final class AccountProtocol {
             case ROLES:
                 if (!fields(in, "tenantId") || !id(in.opt("tenantId"))) return null;
                 break;
+            case CONTACT:
+                if (!fields(in, "tenantId", "userId", "phone") || !id(in.opt("tenantId")) || !id(in.opt("userId"))
+                    || !(in.isNull("phone") || phone(in.opt("phone")))) return null;
+                break;
             case INVITE:
                 if (!fields(in, "tenantId", "email", "role", "branchIds", "?customRoleId")
                     || !id(in.opt("tenantId")) || !email(in.opt("email")) || !known(in.opt("role"), ROLES)

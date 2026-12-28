@@ -31,7 +31,7 @@ final class MobileTransport {
         CONTEXT(null, true), SELECT_CONTEXT(null, true),
         REGISTER("register", false), FORGOT_PASSWORD("forgot-password", false), RESET_PASSWORD("reset-password", false),
         ELIGIBILITY("eligibility", true), CREATE_COMPANY("create-company", true), ROLES("roles", true),
-        INVITE("invite", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true);
+        INVITE("invite", true), CONTACT("contact", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true);
 
         final String accountPath;
         final boolean protectedAccount;

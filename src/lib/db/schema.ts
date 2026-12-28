@@ -881,6 +881,12 @@ export const users = pgTable('users', {
   // Station 1.9 (R1): the scope of the person. 'company' sees the whole company,
   // 'scoped' sees only the branches of the grants in user_scopes.
   accessMode: text('access_mode').notNull().default('company'),
+  // 037 mobile (T014): the optional tenant-local contact number of the person.
+  // Profile data of the tenant user only: never the global account phone, never
+  // a credential and never an authority. Reads and edits stay inside authorized
+  // in-scope staff management (live manageUsers plus branch containment), and
+  // staff without a linked account can carry one too.
+  contactPhone: varchar('contact_phone', { length: 20 }),
 }, (table) => [
   index('idx_users_tenant_id').on(table.tenantId),
   // The target of the composite foreign keys of user_scopes (R2).
