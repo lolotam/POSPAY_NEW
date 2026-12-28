@@ -143,6 +143,30 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
     }
   }
 
+  const otherUser = randomUUID()
+  const otherEmail = `second.${randomUUID()}@mobile-fixture.test`
+
+  async function seedManager(accountId: string, userId: string, managerEmail: string, hash: string) {
+    await mockPool.query(
+      `INSERT INTO accounts (id, email, password_hash, full_name, language) VALUES ($1, $2, $3, 'Return Manager', 'en')`,
+      [accountId, managerEmail, hash],
+    )
+    await mockPool.query(
+      `INSERT INTO account_tenants (account_id, tenant_id, role, is_owner, accepted_at)
+       VALUES ($1, $2, 'manager', false, now())`,
+      [accountId, tenantId],
+    )
+    await mockPool.query(
+      `INSERT INTO users (id, account_id, tenant_id, email, password_hash, full_name, role, access_mode)
+       VALUES ($1, $2, $3, $4, '', 'Return Manager', 'manager', 'scoped')`,
+      [userId, accountId, tenantId, managerEmail],
+    )
+    await mockPool.query(
+      'INSERT INTO user_scopes (tenant_id, user_id, branch_id) VALUES ($1, $2, $3)',
+      [tenantId, userId, branchId],
+    )
+  }
+
   beforeAll(async () => {
     process.env.MOBILE_API_HOST = MOBILE_HOST
     process.env.DATABASE_APP_ROLE = 'app_user'
@@ -180,10 +204,6 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
     const hash = await bcrypt.hash(PASSWORD, 4)
     managerEmail = `manager.${randomUUID().slice(0, 8)}@mobile-fixture.test`
     await mockPool.query(
-      `INSERT INTO accounts (id, email, password_hash, full_name, language) VALUES ($1, $2, $3, 'Return Manager', 'en')`,
-      [accountId, managerEmail, hash],
-    )
-    await mockPool.query(
       `INSERT INTO tenants (id, name, slug, email, country, currency, business_type, plan_expires_at)
        VALUES ($1, 'Refund Race Fixture', $2, 'race@mobile-fixture.test', 'KW', 'KWD', 'retail', now() + interval '30 days')`,
       [tenantId, 'race-' + tenantId.slice(0, 8)],
@@ -198,20 +218,8 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
        VALUES ($1, $2, $3, 'Race Main', 'الفرع الرئيسي', 'MAIN', true, true)`,
       [branchId, tenantId, activityId],
     )
-    await mockPool.query(
-      `INSERT INTO account_tenants (account_id, tenant_id, role, is_owner, accepted_at)
-       VALUES ($1, $2, 'manager', false, now())`,
-      [accountId, tenantId],
-    )
-    await mockPool.query(
-      `INSERT INTO users (id, account_id, tenant_id, email, password_hash, full_name, role, access_mode)
-       VALUES ($1, $2, $3, $4, '', 'Return Manager', 'manager', 'scoped')`,
-      [userId, accountId, tenantId, managerEmail],
-    )
-    await mockPool.query(
-      'INSERT INTO user_scopes (tenant_id, user_id, branch_id) VALUES ($1, $2, $3)',
-      [tenantId, userId, branchId],
-    )
+    await seedManager(accountId, userId, managerEmail, hash)
+    await seedManager(randomUUID(), otherUser, otherEmail, hash)
   }, 240_000)
 
   afterAll(async () => {
@@ -247,12 +255,12 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
     )
   })
 
-  async function openShift(expectedCash: string, status: 'open' | 'closed' = 'open'): Promise<string> {
+  async function openShift(expectedCash: string, status: 'open' | 'closed' = 'open', cashier = userId): Promise<string> {
     const id = randomUUID()
     await mockPool.query(
       `INSERT INTO mobile_demo.demo_shifts (id, tenant_id, branch_id, user_id, opening_cash, expected_cash, status)
        VALUES ($1, $2, $3, $4, '0.000', $5, $6)`,
-      [id, tenantId, branchId, userId, expectedCash, status],
+      [id, tenantId, branchId, cashier, expectedCash, status],
     )
     return id
   }
@@ -343,17 +351,23 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
     const { POST: bindPost } = await import('@/app/api/mobile/drafts/bind/route')
     const { POST: confirmPost } = await import('@/app/api/mobile/returns/confirm/route')
 
-    const loginResponse = await loginPost(request(SESSION, {
-      method: 'POST', body: { email: managerEmail, password: PASSWORD },
-    }))
-    expect(loginResponse.status).toBe(200)
-    const token = (await loginResponse.json()).token as string
-    expect((await contextGet(request(CONTEXT, { token }))).status).toBe(200)
-    const bindResponse = await bindPost(request(BIND, {
-      method: 'POST', token, body: { installationId: INSTALLATION },
-    }))
-    expect(bindResponse.status).toBe(200)
-    const binding = await bindResponse.json() as { installationId: string; binding: string }
+    async function signIn(managerEmail: string, installationId: string) {
+      const loginResponse = await loginPost(request(SESSION, {
+        method: 'POST', body: { email: managerEmail, password: PASSWORD },
+      }))
+      expect(loginResponse.status).toBe(200)
+      const token = (await loginResponse.json()).token as string
+      expect((await contextGet(request(CONTEXT, { token }))).status).toBe(200)
+      const bindResponse = await bindPost(request(BIND, {
+        method: 'POST', token, body: { installationId },
+      }))
+      expect(bindResponse.status).toBe(200)
+      const binding = await bindResponse.json() as { installationId: string; binding: string }
+      return { token, binding }
+    }
+    const { token, binding } = await signIn(managerEmail, INSTALLATION)
+    const secondManager = await signIn(otherEmail, randomUUID())
+    const secondShift = await openShift('5.000', 'open', otherUser)
 
     const saleShift = await openShift('0.000', 'closed')
     const returnShift = await openShift('5.000')
@@ -380,7 +394,15 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
       }))
 
     // Prior partial return: 1 water over cash (1.500), committed sequentially.
-    const prior = await callConfirm(randomUUID(), 1, '1.500', '0.000')
+    const prior = await confirmPost(request(CONFIRM, {
+      method: 'POST', token,
+      body: {
+        installationId: binding.installationId, binding: binding.binding,
+        invoiceId: invoice.saleId, operationId: randomUUID(), shiftId: returnShift,
+        lines: [{ lineId: invoice.lineA, quantity: 1 }],
+        refunds: [{ tenderId: invoice.tenderCash, amount: '1.500' }],
+      },
+    }))
     expect(prior.status).toBe(200)
     expect(await prior.json()).toMatchObject({ state: 'committed', total: '1.500' })
     // Remaining: 1 water + 1 juice (3.750); cash 1.500 left, knet 2.250 left.
@@ -390,7 +412,15 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
     // Two competing confirmations of the full remaining lines over both tenders at once.
     const [first, second] = await raceReturns(
       () => callConfirm(randomUUID(), 1, '1.500', '2.250'),
-      () => callConfirm(randomUUID(), 1, '1.500', '2.250'),
+      () => confirmPost(request(CONFIRM, {
+        method: 'POST', token: secondManager.token,
+        body: {
+          ...confirmBody(randomUUID(), 1, '1.500', '2.250'),
+          binding: secondManager.binding.binding,
+          installationId: secondManager.binding.installationId,
+          shiftId: secondShift,
+        },
+      })),
     )
 
     const statuses = [first.status, second.status].sort()
@@ -418,6 +448,7 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
     expect(await stockOf(ITEM_A)).toBe(12)
     expect(await stockOf(ITEM_B)).toBe(6)
     expect(await shiftExpectedCash(returnShift)).toBe('2.000')
+    expect(await shiftExpectedCash(secondShift)).toBe('5.000')
 
     // No shared financial row and no second return operation survived the refused intent.
     const effects = await mockPool.query<{ sales: number; payments: number; refunds: number; operations: number; pending: number }>(
