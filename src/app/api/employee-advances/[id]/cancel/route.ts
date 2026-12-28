@@ -12,6 +12,7 @@ import {
   GLFiscalYearNotFoundError,
   reverseGLEntries,
 } from '@/lib/accounting/gl'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { cancelEmployeeAdvanceSchema } from '@/lib/validation/schemas/hr'
@@ -68,7 +69,7 @@ export async function POST(
     if (quotaError) return quotaError
 
     let cancelledId: string | null = null
-    const result = await withTenantTransaction(session, async (db) => {
+    const { value: result, effects } = await withDeferredEffects(() => withTenantTransaction(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -143,9 +144,12 @@ export async function POST(
 
       cancelledId = id
       return NextResponse.json(updated, { headers: PRIVATE_NO_STORE_HEADERS })
-    })
+    }))
 
     if (cancelledId !== null) {
+      // The ledger's broadcasts and activity rows waited for the commit; release
+      // them before the advance's own broadcast.
+      flushEffects(effects)
       logAndBroadcast(session.user.tenantId, 'employee-advance', 'updated', cancelledId)
       logAndBroadcast(session.user.tenantId, 'gl-entry', 'updated', cancelledId)
     }

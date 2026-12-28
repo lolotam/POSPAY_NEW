@@ -9,9 +9,8 @@
 // without leaking the writer message. Legitimate empty reversals (never
 // posted, no GL rows, already reversed) stay 200 cancellations (F5-6).
 //
-// The tests are written against the pre-Phase-B route (the try/catch swallow
-// at cancel/route.ts still commits `cancelled` on reversal failure), so the
-// typed-mapping tests are expected RED until Phase B lands.
+// The tests are written by the independent test author against the F5
+// contract of specs/033-salon-phase4-e2e-closure/payroll-corrections.md §6.3.
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 
@@ -32,7 +31,25 @@ jest.mock('@/lib/auth', () => ({
   resolveUserIdRequired: jest.fn(async (session: { user: { id: string } }) => session.user.id),
 }))
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: async () => null }))
-jest.mock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
+// The execution-time spy of logAndBroadcast. The stub mirrors the real helper
+// (broadcast.ts): the work is handed to deferIfCollecting from
+// @/lib/effects/scope, so inside a deferred-effects scope the spy records the
+// effect when it actually RUNS (flush time), never at enqueue time — the
+// effects of a rolled-back write are dropped by the scope and record nothing.
+const mockBroadcastEffects = jest.fn()
+
+jest.mock('@/lib/websocket/broadcast', () => {
+  const { deferIfCollecting } =
+    jest.requireActual<typeof import('@/lib/effects/scope')>('@/lib/effects/scope')
+  return {
+    broadcastChange: jest.fn(),
+    logAndBroadcast: jest.fn((...args: unknown[]) => {
+      const work = () => mockBroadcastEffects(...args)
+      if (deferIfCollecting(work)) return
+      work()
+    }),
+  }
+})
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 
 import { authWithCompany } from '@/lib/auth'
@@ -43,7 +60,6 @@ import {
   type Company,
   type Fixture,
 } from '@/lib/attendance/test-support/fixtures'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { POST as cancelAdvance } from '@/app/api/employee-advances/[id]/cancel/route'
 
@@ -239,6 +255,21 @@ async function seedAdvanceVoucher(
       input.cashAccountId,
     ],
   )
+  // A real disbursement also moved the account balances (createGLEntries
+  // keeps balance = debits - credits). Mirror that movement so the account
+  // baselines are the disbursement, not zero.
+  await q(
+    c,
+    `UPDATE chart_of_accounts
+        SET balance = CAST(CAST(balance AS numeric)
+                           + CASE WHEN id = $2::uuid THEN $3::numeric(16,3)
+                                  ELSE -($3::numeric(16,3))
+                             END
+                      AS numeric(16,3)),
+            updated_at = now()
+      WHERE tenant_id = $1::uuid AND id IN ($2::uuid, $4::uuid)`,
+    [c.tenantId, input.advanceAccountId, input.amount, input.cashAccountId],
+  )
   return voucherNumber
 }
 
@@ -308,10 +339,24 @@ async function glRowsForAdvance(c: Company, advanceId: string): Promise<GlRow[]>
   )
 }
 
-function reversalRows(rows: GlRow[]): GlRow[] {
-  return rows.filter(
-    (row) => row.voucher_number?.startsWith('REV-') || row.remarks?.startsWith('Reversal:'),
+function isReversalRow(row: GlRow): boolean {
+  return (
+    (row.voucher_number?.startsWith('REV-') || row.remarks?.startsWith('Reversal:')) === true
   )
+}
+
+function reversalRows(rows: GlRow[]): GlRow[] {
+  return rows.filter(isReversalRow)
+}
+
+async function accountBalance(c: Company, accountId: string): Promise<string> {
+  const [row] = await q<{ balance: string }>(
+    c,
+    `SELECT balance::text FROM chart_of_accounts WHERE tenant_id = $1 AND id = $2`,
+    [c.tenantId, accountId],
+  )
+  if (!row) throw new Error('Expected chart_of_accounts row')
+  return row.balance
 }
 
 beforeAll(async () => {
@@ -369,7 +414,7 @@ describe('employee advance cancel route — fail-closed GL reversal semantics (F
     expect(rows).toHaveLength(2)
     expect(reversalRows(rows)).toHaveLength(0)
 
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
     expect(logError).not.toHaveBeenCalledWith('api/employee-advances/[id]/cancel', expect.anything())
   })
 
@@ -414,22 +459,41 @@ describe('employee advance cancel route — fail-closed GL reversal semantics (F
 
     const rows = await glRowsForAdvance(fx.a, advanceId)
     expect(rows).toHaveLength(4)
-    const reversals = reversalRows(rows)
+    // Explicit, non-vacuous classification: exactly two originals and two
+    // reversal legs. (A naive `rows.filter((row) => !reversalRows([row]))`
+    // drops every row — `reversalRows([])` returns an array, and an empty
+    // array is truthy — so the loop below must never be built that way.)
+    const originals = rows.filter((row) => !isReversalRow(row))
+    const reversals = rows.filter(isReversalRow)
+    expect(originals).toHaveLength(2)
     expect(reversals).toHaveLength(2)
-    // Every reversal leg is an exact swap of its original leg.
-    for (const original of rows.filter((row) => !reversalRows([row]))) {
+    // Every reversal leg is an exact swap of the original leg on its account,
+    // under the REV- voucher number.
+    for (const original of originals) {
       const swap = reversals.find((row) => row.account_id === original.account_id)
       expect(swap).toBeDefined()
       expect(swap?.debit).toBe(original.credit)
       expect(swap?.credit).toBe(original.debit)
       expect(swap?.voucher_number).toBe(`REV-${voucherNumber}`)
+      expect(swap?.remarks?.startsWith('Reversal:')).toBe(true)
     }
     // The voucher stays balanced over originals plus reversals.
     const totalDebit = rows.reduce((sum, row) => sum + Number(row.debit), 0)
     const totalCredit = rows.reduce((sum, row) => sum + Number(row.credit), 0)
     expect(totalDebit).toBeCloseTo(totalCredit, 6)
+    // The ledger movement of the voucher is net zero: both accounts are back
+    // to their pre-disbursement balances.
+    expect(await accountBalance(fx.a, advanceAccount)).toBe('0.000')
+    expect(await accountBalance(fx.a, cashAccount)).toBe('0.000')
 
-    expect(logAndBroadcast).toHaveBeenCalledWith(fx.a.tenantId, 'employee-advance', 'updated', advanceId)
+    // The effects of the successful retry actually fired: the route's
+    // cancellation events and the reversal's ledger events, recorded at
+    // execution (flush) time by the deferIfCollecting-honoring spy.
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'employee-advance', 'updated', advanceId)
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'gl-entry', 'updated', advanceId)
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'gl-entry', 'created', advanceId)
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'account', 'updated', advanceAccount)
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'account', 'updated', cashAccount)
   })
 
   it('F5-3: a voucher whose fiscal year is not one of the company answers 400 GL_FISCAL_YEAR_NOT_FOUND and rolls back', async () => {
@@ -456,7 +520,7 @@ describe('employee advance cancel route — fail-closed GL reversal semantics (F
     expect(await advanceRow(fx.a, advanceId)).toMatchObject({ status: 'disbursed', cancelled_at: null })
     const rows = await glRowsForAdvance(fx.a, advanceId)
     expect(reversalRows(rows)).toHaveLength(0)
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
     expect(logError).not.toHaveBeenCalledWith('api/employee-advances/[id]/cancel', expect.anything())
   })
 
@@ -484,7 +548,7 @@ describe('employee advance cancel route — fail-closed GL reversal semantics (F
     expect(await advanceRow(fx.a, advanceId)).toMatchObject({ status: 'disbursed', cancelled_at: null })
     const rows = await glRowsForAdvance(fx.a, advanceId)
     expect(reversalRows(rows)).toHaveLength(0)
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
     expect(logError).not.toHaveBeenCalledWith('api/employee-advances/[id]/cancel', expect.anything())
   })
 
@@ -520,7 +584,75 @@ describe('employee advance cancel route — fail-closed GL reversal semantics (F
     expect(logError).toHaveBeenCalledWith('api/employee-advances/[id]/cancel', expect.any(Error))
     // The retired swallow tag of the defect must stay silent.
     expect(logError).not.toHaveBeenCalledWith('api/employee-advances/[id]/cancel/gl-reversal', expect.anything())
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
+  })
+
+  it('regression: a persistence failure of the cancellation UPDATE after the reversal legs were written commits nothing and answers the generic 500', async () => {
+    const openYear = await seedFiscalYear(fx.a, { name: 'FY-2026-ATOMIC', isClosed: false })
+    const advanceAccount = await seedAccount(fx.a, 'Employee Advance Receivable')
+    const cashAccount = await seedAccount(fx.a, 'Cash on Hand')
+    const emp = await seedEmployee(fx.a)
+    const advanceId = await seedAdvance(fx.a, emp, { balanceAmount: '100.000', installment: null })
+    await seedAdvanceVoucher(fx.a, advanceId, {
+      fiscalYearId: openYear.id,
+      postingDate: '2026-06-15',
+      amount: '100.000',
+      advanceAccountId: advanceAccount,
+      cashAccountId: cashAccount,
+    })
+    asOwner(fx.a)
+
+    // The reversal writes of the cancellation succeed; the UPDATE of the
+    // advance itself then fails below the route: a session-local trigger
+    // rejects the status transition. The trigger is dropped in finally.
+    await q(
+      fx.a,
+      `CREATE OR REPLACE FUNCTION pg_temp.f5_reject_cancel() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         RAISE EXCEPTION 'F5 simulated persistence failure on advance %', NEW.id;
+       END;
+       $$`,
+    )
+    await q(
+      fx.a,
+      `CREATE TRIGGER f5_reject_cancel_update
+         BEFORE UPDATE ON employee_advances
+         FOR EACH ROW
+         WHEN (NEW.status::text = 'cancelled')
+         EXECUTE FUNCTION pg_temp.f5_reject_cancel()`,
+    )
+    try {
+      const res = await cancelAdvance(makeCancelReq(advanceId), params(advanceId))
+
+      expect(res.status).toBe(500)
+      // No leakage: exactly the generic sentence.
+      expect(await res.json()).toEqual({ error: 'Failed to cancel employee advance' })
+
+      // The advance is untouched.
+      expect(await advanceRow(fx.a, advanceId)).toEqual({
+        status: 'disbursed',
+        cancelled_at: null,
+        cancelled_by: null,
+        cancellation_reason: null,
+      })
+      // The successful reversal legs are gone with the rollback: only the two
+      // original voucher rows remain.
+      const rows = await glRowsForAdvance(fx.a, advanceId)
+      expect(rows).toHaveLength(2)
+      expect(reversalRows(rows)).toHaveLength(0)
+      // The account balances are exactly the disbursement, unmoved.
+      expect(await accountBalance(fx.a, advanceAccount)).toBe('100.000')
+      expect(await accountBalance(fx.a, cashAccount)).toBe('-100.000')
+      // Zero executed events of ANY type after the rollback: neither the
+      // route's cancellation events nor the writer's ledger events may fire
+      // for a write that did not commit.
+      expect(mockBroadcastEffects).not.toHaveBeenCalled()
+      expect(logError).toHaveBeenCalledWith('api/employee-advances/[id]/cancel', expect.any(Error))
+      expect(logError).not.toHaveBeenCalledWith('api/employee-advances/[id]/cancel/gl-reversal', expect.anything())
+    } finally {
+      await q(fx.a, `DROP TRIGGER IF EXISTS f5_reject_cancel_update ON employee_advances`)
+      await q(fx.a, `DROP FUNCTION IF EXISTS pg_temp.f5_reject_cancel()`)
+    }
   })
 })
 
@@ -544,7 +676,8 @@ describe('employee advance cancel route — legitimate empty reversals (F5-6)', 
     })
     expect(await glRowsForAdvance(fx.a, advanceId)).toHaveLength(0)
     expect(logError).not.toHaveBeenCalled()
-    expect(logAndBroadcast).toHaveBeenCalledWith(fx.a.tenantId, 'employee-advance', 'updated', advanceId)
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'employee-advance', 'updated', advanceId)
+    expect(mockBroadcastEffects).toHaveBeenCalledWith(fx.a.tenantId, 'gl-entry', 'updated', advanceId)
   })
 
   it('F5-6b: a disbursed advance with no GL rows (auto-post off / no default accounts) cancels as a no-op reversal', async () => {
@@ -599,7 +732,7 @@ describe('employee advance cancel route — tenant, permissions and scope (F5 re
 
     expect(res.status).toBe(403)
     expect(await advanceRow(fx.a, advanceId)).toMatchObject({ status: 'disbursed', cancelled_at: null })
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
   })
 
   it('refuses a branch-scoped actor with 403 (company screen required)', async () => {
@@ -612,7 +745,7 @@ describe('employee advance cancel route — tenant, permissions and scope (F5 re
 
     expect(res.status).toBe(403)
     expect(await advanceRow(fx.a, advanceId)).toMatchObject({ status: 'disbursed', cancelled_at: null })
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
   })
 
   it('answers 404 for the advance of another tenant and leaves that tenant untouched', async () => {
@@ -637,6 +770,6 @@ describe('employee advance cancel route — tenant, permissions and scope (F5 re
     // Tenant B keeps its advance and its voucher rows untouched.
     expect(await advanceRow(fx.b, advanceIdB)).toMatchObject({ status: 'disbursed', cancelled_at: null })
     expect(await glRowsForAdvance(fx.b, advanceIdB)).toHaveLength(2)
-    expect(logAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastEffects).not.toHaveBeenCalled()
   })
 })
