@@ -270,9 +270,32 @@ describe('037-B role landing and context', () => {
     await expectError(await account('invite', token, {
       tenantId: ALPHA.id, email: uniqueEmail('blocked'), role: 'cashier', branchIds: [ALPHA.branchId],
     }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: STAFF.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
     await expectError(await account('roles', token, { tenantId: BETA.id }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: BETA.id, userId: OWNER.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
     await expectError(await selectContext(token, { tenantId: BETA.id, branchId: BETA.branchId }), 403, 'BRANCH_DENIED')
     await expectError(await selectContext(token, { tenantId: ALPHA.id, branchId: ALPHA.otherBranchId }), 403, 'BRANCH_DENIED')
+  })
+
+  it('keeps the owner of one tenant out of the direct actions of the other tenant', async () => {
+    const token = await login(OWNER.email)
+    await boundContext(token)
+
+    await expectError(await account('roles', token, { tenantId: ALPHA.id }), 403, 'BRANCH_DENIED')
+    await expectError(await account('invite', token, {
+      tenantId: ALPHA.id, email: uniqueEmail('foreign-owner-invite'), role: 'cashier', branchIds: [ALPHA.branchId],
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: STAFF.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await selectContext(token, { tenantId: ALPHA.id, branchId: ALPHA.branchId }), 403, 'BRANCH_DENIED')
+    const untouched = await database.query<{ contact_phone: string | null }>(
+      'SELECT contact_phone FROM users WHERE id = $1 AND tenant_id = $2', [STAFF.userId, ALPHA.id])
+    expect(untouched.rows).toEqual([{ contact_phone: null }])
   })
 
   it('switches scope between the two tenants of one account and rejects foreign branches', async () => {
@@ -433,6 +456,21 @@ describe('037-B invitation authorization', () => {
         [ALPHA.id])
     }
 
+    // The inviter keeps the permission but loses the branch the invitation names.
+    await database.query('DELETE FROM user_scopes WHERE tenant_id = $1 AND user_id = $2', [ALPHA.id, manager.userId])
+    await database.query('INSERT INTO user_scopes (tenant_id, user_id, branch_id) VALUES ($1, $2, $3)',
+      [ALPHA.id, manager.userId, ALPHA.otherBranchId])
+    try {
+      await expectError(await account('accept-invite', undefined, {
+        token: inviteToken, fullName: 'Revoked Invitee', password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD,
+      }), 400, 'INVITE_ACCEPT_FAILED')
+      expect((await database.query('SELECT id FROM accounts WHERE email = $1', [email])).rows).toHaveLength(0)
+    } finally {
+      await database.query('DELETE FROM user_scopes WHERE tenant_id = $1 AND user_id = $2', [ALPHA.id, manager.userId])
+      await database.query('INSERT INTO user_scopes (tenant_id, user_id, branch_id) VALUES ($1, $2, $3)',
+        [ALPHA.id, manager.userId, ALPHA.branchId])
+    }
+
     const retried = await account('accept-invite', undefined, {
       token: inviteToken, fullName: 'Revoked Invitee', password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD,
     })
@@ -469,6 +507,120 @@ describe('037-B invitation authorization', () => {
     const roles = (await team.json()).roles as Array<{ role: string; permissions: string[] }>
     expect(roles.some((role) => role.role === 'cashier' && role.permissions.includes('createSales'))).toBe(true)
     expect(roles.some((role) => role.role === 'owner')).toBe(false)
+  })
+})
+
+describe('037-B tenant-local contact phone', () => {
+  it('sets, reads back, normalizes and clears a staff contact within the manager branch', async () => {
+    const manager = await seedLinkedUser({
+      email: uniqueEmail('contact-manager'), tenantId: ALPHA.id, role: 'manager', accessMode: 'scoped', branchIds: [ALPHA.branchId],
+    })
+    const token = await login(manager.email)
+    await boundContext(token)
+
+    const staff = await seedLinkedUser({
+      email: uniqueEmail('contact-staff'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped', branchIds: [ALPHA.branchId],
+    })
+
+    const set = await account('contact', token, { tenantId: ALPHA.id, userId: staff.userId, phone: '+965 5000 1234' })
+    expect(set.status).toBe(200)
+    expectPrivate(set)
+    expect(await set.json()).toEqual({ success: true })
+
+    // A manager may set their own contact as well.
+    const own = await account('contact', token, { tenantId: ALPHA.id, userId: manager.userId, phone: '+965 5000 0001' })
+    expect(own.status).toBe(200)
+    expect(await own.json()).toEqual({ success: true })
+
+    const team = await account('roles', token, { tenantId: ALPHA.id })
+    expect(team.status).toBe(200)
+    const listed = (await team.json()).staff as Array<{ id: string; phone: string | null }>
+    expect(listed.find((member) => member.id === staff.userId)?.phone).toBe('+96550001234')
+
+    // The number is tenant-local profile data, never the global account phone and never a credential.
+    const accountPhone = await database.query<{ phone: string | null }>(
+      'SELECT phone FROM accounts WHERE id = $1', [staff.id])
+    expect(accountPhone.rows).toEqual([{ phone: null }])
+    await expectError(await sessionHandlers.POST(request(SESSION, {
+      method: 'POST', body: { email: '+96550001234', password: PASSWORD },
+    })), 400, 'INVALID_REQUEST')
+
+    await expectError(await account('contact', token, { tenantId: ALPHA.id, userId: staff.userId, phone: '123' }),
+      400, 'INVALID_REQUEST')
+    await expectError(await account('contact', token, { tenantId: ALPHA.id, userId: staff.userId, phone: '+9655000123456789' }),
+      400, 'INVALID_REQUEST')
+
+    const cleared = await account('contact', token, { tenantId: ALPHA.id, userId: staff.userId, phone: null })
+    expect(cleared.status).toBe(200)
+    expect(await cleared.json()).toEqual({ success: true })
+    const after = await account('roles', token, { tenantId: ALPHA.id })
+    expect(((await after.json()).staff as Array<{ id: string; phone: string | null }>)
+      .find((member) => member.id === staff.userId)?.phone).toBeNull()
+  })
+
+  it('refuses a contact edit outside the manager branch, rank or tenant', async () => {
+    const manager = await seedLinkedUser({
+      email: uniqueEmail('scoped-contact-manager'), tenantId: ALPHA.id, role: 'manager', accessMode: 'scoped', branchIds: [ALPHA.branchId],
+    })
+    const token = await login(manager.email)
+    await boundContext(token)
+
+    const otherBranchStaff = await seedLinkedUser({
+      email: uniqueEmail('other-branch-staff'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped', branchIds: [ALPHA.otherBranchId],
+    })
+    const owner = await seedLinkedUser({
+      email: uniqueEmail('same-tenant-owner'), tenantId: ALPHA.id, role: 'owner', accessMode: 'company', isOwner: true,
+    })
+    const foreign = await seedLinkedUser({
+      email: uniqueEmail('foreign-staff'), tenantId: BETA.id, role: 'cashier', accessMode: 'scoped', branchIds: [BETA.branchId],
+    })
+
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: otherBranchStaff.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: owner.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: foreign.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: BETA.id, userId: foreign.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: randomUUID(), phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+
+    const rows = await database.query<{ id: string; contact_phone: string | null }>(
+      'SELECT id, contact_phone FROM users WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [[otherBranchStaff.userId, owner.userId, foreign.userId]])
+    expect(rows.rows.every((row) => row.contact_phone === null)).toBe(true)
+  })
+
+  it('stores a contact for an account-less staff member in the branch without linking an account', async () => {
+    const manager = await seedLinkedUser({
+      email: uniqueEmail('legacy-contact-manager'), tenantId: ALPHA.id, role: 'manager', accessMode: 'company',
+    })
+    const token = await login(manager.email)
+    await boundContext(token, { tenantId: ALPHA.id, branchId: ALPHA.branchId })
+
+    const [legacy] = (await database.query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1 AND tenant_id = $2', [LEGACY_EMAIL, ALPHA.id])).rows
+    await database.query('INSERT INTO user_scopes (tenant_id, user_id, branch_id) VALUES ($1, $2, $3)',
+      [ALPHA.id, legacy.id, ALPHA.branchId])
+
+    const set = await account('contact', token, { tenantId: ALPHA.id, userId: legacy.id, phone: '+965 5000 9876' })
+    expect(set.status).toBe(200)
+    expect(await set.json()).toEqual({ success: true })
+
+    const stored = await database.query<{ account_id: string | null; contact_phone: string | null }>(
+      'SELECT account_id, contact_phone FROM users WHERE id = $1', [legacy.id])
+    expect(stored.rows).toEqual([{ account_id: null, contact_phone: '+96550009876' }])
+
+    const team = await account('roles', token, { tenantId: ALPHA.id })
+    expect(team.status).toBe(200)
+    expect(((await team.json()).staff as Array<{ id: string; phone: string | null }>)
+      .find((member) => member.id === legacy.id)?.phone).toBe('+96550009876')
   })
 })
 

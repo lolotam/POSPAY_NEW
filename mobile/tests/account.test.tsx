@@ -88,6 +88,17 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, email = 'cashier
   return screen.findByRole('button', { name: /sign out/i })
 }
 
+function setVisibilityState(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((ok) => { resolve = ok })
+  return { promise, resolve }
+}
+
 async function chooseOption(user: ReturnType<typeof userEvent.setup>, label: RegExp | string, name: RegExp | string) {
   await user.click(screen.getByRole('combobox', { name: label }))
   await user.click(await screen.findByRole('option', { name, hidden: true }))
@@ -100,6 +111,7 @@ async function selectCountry(user: ReturnType<typeof userEvent.setup>, name = 'K
 const browserFetch = vi.fn()
 const originalLanguage = document.documentElement.getAttribute('lang')
 const originalDirection = document.documentElement.getAttribute('dir')
+const originalTheme = document.documentElement.getAttribute('data-theme')
 
 beforeAll(() => {
   // jsdom lacks the Web Animations API and performance entries ui-sdk reads for its select popup.
@@ -137,9 +149,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  delete (document as { visibilityState?: unknown }).visibilityState
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  for (const [name, value] of [['lang', originalLanguage], ['dir', originalDirection]] as const) {
+  for (const [name, value] of [['lang', originalLanguage], ['dir', originalDirection], ['data-theme', originalTheme]] as const) {
     if (value === null) document.documentElement.removeAttribute(name)
     else document.documentElement.setAttribute(name, value)
   }
@@ -386,5 +399,110 @@ describe('device and account locale precedence', () => {
     await user.click(screen.getByRole('button', { name: 'تسجيل الخروج' }))
     expect(await screen.findByRole('heading', { name: /تسجيل الدخول/ })).toBeInstanceOf(HTMLElement)
     expect(account.account.mock.calls.filter(([request]) => request.action === 'preferences')).toHaveLength(1)
+  })
+})
+
+describe('resume clears the previous context (T016)', () => {
+  it('re-fetches the context on resume and shows only the fresh workspace', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await signIn(user)
+    expect(await screen.findByRole('heading', { name: 'Point of sale' })).toBeInstanceOf(HTMLElement)
+    expect(account.context).toHaveBeenCalledTimes(1)
+
+    account.context.mockResolvedValue(contextFor({
+      companies: [], tenantId: null, branchId: null, landing: 'account', canManageUsers: false,
+    }))
+    act(() => {
+      setVisibilityState('hidden')
+      setVisibilityState('visible')
+    })
+
+    expect(await screen.findByRole('heading', { name: 'Your demo account' })).toBeInstanceOf(HTMLElement)
+    expect(screen.queryByRole('heading', { name: 'Point of sale' })).toBeNull()
+    expect(account.context).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows no previous-context UI while the context is re-fetched after resume', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await signIn(user)
+    expect(await screen.findByRole('heading', { name: 'Point of sale' })).toBeInstanceOf(HTMLElement)
+
+    const resumed = deferred<unknown>()
+    account.context.mockReturnValueOnce(resumed.promise)
+    act(() => {
+      setVisibilityState('hidden')
+      setVisibilityState('visible')
+    })
+
+    await waitFor(() => expect(account.context).toHaveBeenCalledTimes(2))
+    // While the fresh context is still loading, the previous workspace is not visible.
+    expect(screen.queryByRole('heading', { name: 'Point of sale' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /sign out/i })).toBeNull()
+
+    resumed.resolve(contextFor({ language: 'en' }))
+    expect(await screen.findByRole('heading', { name: 'Point of sale' })).toBeInstanceOf(HTMLElement)
+  })
+
+  it('discards a context response that resolves after the app was suspended', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await signIn(user)
+    expect(await screen.findByRole('heading', { name: 'Point of sale' })).toBeInstanceOf(HTMLElement)
+
+    const stale = deferred<unknown>()
+    account.context.mockReturnValueOnce(stale.promise)
+    act(() => {
+      setVisibilityState('hidden')
+      setVisibilityState('visible')
+    })
+    await waitFor(() => expect(account.context).toHaveBeenCalledTimes(2))
+
+    act(() => { setVisibilityState('hidden') })
+    stale.resolve(contextFor({}))
+
+    // While suspended the stale response must not render the previous workspace.
+    expect(screen.queryByRole('heading', { name: 'Point of sale' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /sign out/i })).toBeNull()
+  })
+
+  it('replaces the workspace with the error screen when the context is denied on resume', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await signIn(user)
+    expect(await screen.findByRole('heading', { name: 'Point of sale' })).toBeInstanceOf(HTMLElement)
+
+    account.context.mockRejectedValue({ code: 'BRANCH_DENIED' })
+    act(() => {
+      setVisibilityState('hidden')
+      setVisibilityState('visible')
+    })
+
+    expect(await screen.findByText('This action is not available in your current demo workspace.')).toBeInstanceOf(HTMLElement)
+    expect(screen.queryByRole('heading', { name: 'Point of sale' })).toBeNull()
+  })
+})
+
+describe('system and manual theme (T016)', () => {
+  it('defaults to the system theme and applies manual light and dark choices', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await screen.findByRole('button', { name: /sign in/i })
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull()
+
+    await user.click(screen.getByRole('radio', { name: 'Dark' }))
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+
+    await user.click(screen.getByRole('radio', { name: 'System' }))
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull()
   })
 })
