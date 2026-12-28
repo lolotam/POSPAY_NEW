@@ -8,6 +8,7 @@ import { Pool, type QueryConfig } from 'pg'
 import { authWithCompany } from '@/lib/auth'
 import { GET as readOrder, PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
 import {POST as collect} from '@/app/api/sales/[id]/payments/route'
+import {PUT as voidSale} from '@/app/api/sales/[id]/route'
 import {applyTenantSalePayment} from '@/lib/payments/gateways/tenant-sale-payment'
 import { POST as createSale } from '@/app/api/sales/route'
 import {POST as reconcile} from '@/app/api/accounting/payment-reconciliation/reconcile/route'
@@ -31,6 +32,11 @@ let mockAfterOrderLock: ((pid: number) => Promise<void>) | undefined
 // the pid capture survives a lock-strength change, and it never shares state
 // with mockAfterOrderLock or mockRemoveLock.
 let mockOrderLockProbe:((pid:number)=>Promise<void>)|undefined
+// One-shot backend pid probe of the first tenant transaction: the split sale
+// void may park while it is still getting the parent order row, before any
+// order lock query completes, so its pid is captured at BEGIN instead. Inert
+// unless armed; never shares state with the order lock probe.
+let mockBeginProbe:((pid:number)=>Promise<void>)|undefined
 // The reconciliation regression holds the accounting transaction after its
 // sales writes and before its COMMIT reaches the server, so the later
 // collection races a written-but-uncommitted receipt batch.
@@ -47,6 +53,12 @@ jest.mock('@/lib/db/pool', () => ({
         async query(query: string | QueryConfig, values?: unknown[]) {
           
           const text = typeof query === 'string' ? query : query.text
+          if(mockBeginProbe&&/^begin/i.test(text)){
+            const probe=mockBeginProbe
+            mockBeginProbe=undefined
+            const {rows}=await client.query<{pid:number}>('select pg_backend_pid() as pid')
+            await probe(rows[0].pid)
+          }
           if(mockCommitGate){
             if(/^update "sales"/i.test(text))mockSalesUpdates++
             else if(/^commit/i.test(text)&&mockSalesUpdates>0){
@@ -697,7 +709,11 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     .then(async response=>({status:response.status,body:await response.json()}))
     .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
 
-  it('parks the later collection behind an uncommitted receipt batch and settles both without a deadlock',async()=>{
+  it.each([
+    ['terminal protection', 'protect'],
+    ['direct cash collection', 'cash'],
+    ['split sale void', 'void'],
+  ] as [string,'protect'|'cash'|'void'][])('parks the %s behind an uncommitted receipt batch and settles both without a deadlock',async(_label,kind)=>{
     const {openings}=fixture
     const {receivable,bank,cashier}=await ensureLedgerFixture()
     const {orderId,saleId,customer,allocationDigest}=await billWithOpenCredit()
@@ -711,11 +727,13 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     mockSalesUpdates=0
     mockCommitGate=async pid=>{reconcilePid=pid;await held}
     const accounting=runReconcile(allocations)
-    // Every armed hook and the held commit are released in the single
-    // finally below, on the rejection and failure paths too.
+    // Every armed hook, the held commit and the actor switch are restored in
+    // the single finally below, on the rejection and failure paths too.
     let protectPid=0
     let parked=false
-    let protecting!:Promise<{status:number;body?:unknown;code?:string}>
+    let contender!:Promise<{status:number;body?:unknown;code?:string}>
+    const ownerMock=authWithCompany as jest.Mock
+    const previousImplementation=ownerMock.getMockImplementation()
     try{
       const gateDeadline=Date.now()+15000
       while(!reconcilePid&&Date.now()<gateDeadline)await sleep(10)
@@ -724,21 +742,48 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
         throw new Error(`accounting did not reach the commit gate: outcome=${JSON.stringify(outcome)}, `+
           `authCalls=${(authWithCompany as jest.Mock).mock.calls.length}`)
       }
-      // The protection starts only once the receipts sit uncommitted at the
-      // commit gate, and its backend is identified by the independent order
-      // lock probe, in either lock shape the protection may take.
-      mockOrderLockProbe=async pid=>{protectPid=pid}
+      // The contender starts only once the receipts sit uncommitted at the
+      // commit gate, and its backend is identified before it can park: the
+      // order lock probe answers the protection and the collection, while the
+      // split sale void is captured at BEGIN, because it may already wait
+      // while getting the parent order row. Both hooks are inert unless armed.
+      if(kind==='void')mockBeginProbe=async pid=>{protectPid=pid}
+      else mockOrderLockProbe=async pid=>{protectPid=pid}
       mockAfterOrderLock=undefined
       const attemptKey=randomUUID()
-      protecting=allocate(request({action:'protect_payment',operation:'later_collection',attemptKey,saleId,
-        currency:'KWD',allocationDigest,expectedOutstanding:'2.250',total:'2.250',posOpeningEntryId:openings[0].id,
-        payments:[{method:'card',terminalId:'T7-LAST',businessDate:'2026-12-16',amount:'2.250'}]}),
-        {params:Promise.resolve({id:orderId})})
-        .then(async response=>({status:response.status,body:await response.json()}))
-        .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
-      // The protection must really park behind the uncommitted batch: its
+      if(kind!=='protect'){
+        // The direct collection and the split sale void run as the colleague
+        // of the same tenant, so each route resolves the colleague's own open
+        // shift of the branch (A1-2) instead of the synthetic owner's: with
+        // the same cashier the shift gate would serialize the write before
+        // the invoice conflict. The original mock implementation is restored
+        // in the finally below.
+        ownerMock.mockImplementation(async()=>({user:{id:fixture.colleague,tenantId:fixture.a.tenantId,
+          tenantSlug:'kitchen-a',role:'owner',mode:'company',isOwner:true,businessType:'restaurant'}}))
+        if(kind==='cash'){
+          contender=collect(request({method:'cash',amount:'2.250',expectedOutstanding:'2.250'}),
+            {params:Promise.resolve({id:saleId})})
+            .then(async response=>({status:response.status,body:await response.json()}))
+            .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
+        }else{
+          contender=voidSale(new NextRequest('http://localhost/api/sales/'+saleId,
+            {method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+              body:JSON.stringify({voidReason:'Synthetic cancelled order'})}),
+            {params:Promise.resolve({id:saleId})})
+            .then(async response=>({status:response.status,body:await response.json()}))
+            .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
+        }
+      }else{
+        contender=allocate(request({action:'protect_payment',operation:'later_collection',attemptKey,saleId,
+          currency:'KWD',allocationDigest,expectedOutstanding:'2.250',total:'2.250',posOpeningEntryId:openings[0].id,
+          payments:[{method:'card',terminalId:'T7-LAST',businessDate:'2026-12-16',amount:'2.250'}]}),
+          {params:Promise.resolve({id:orderId})})
+          .then(async response=>({status:response.status,body:await response.json()}))
+          .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
+      }
+      // The contender must really park behind the uncommitted batch: its
       // backend waits on a lock the accounting transaction holds. The lock
-      // poll waits for the protection's pid to exist first, then sleeps
+      // poll waits for the contender's pid to exist first, then sleeps
       // briefly between probes of the real blocking relation, inside the
       // bounded window, and never assumes the text of the blocked query.
       const pidDeadline=Date.now()+15000
@@ -754,18 +799,22 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       mockCommitGate=undefined
       mockSalesUpdates=0
       mockOrderLockProbe=undefined
+      mockBeginProbe=undefined
       mockAfterOrderLock=undefined
+      if(previousImplementation)ownerMock.mockImplementation(previousImplementation)
     }
-    const [protection,bookkeeping]=await Promise.all([protecting,accounting])
+    const [contenderOutcome,bookkeeping]=await Promise.all([contender,accounting])
     expect(reconcilePid).toBeGreaterThan(0)
     expect(protectPid).toBeGreaterThan(0)
     expect(parked).toBe(true)
     // No backend of either writer may ever see a deadlock again.
-    expect([protection,bookkeeping].map(outcome=>'code' in outcome?outcome.code:'')).not.toContain('40P01')
+    expect([contenderOutcome,bookkeeping].map(outcome=>'code' in outcome?outcome.code:'')).not.toContain('40P01')
     expect(bookkeeping).toMatchObject({status:200,body:{success:true,reconciled:2}})
-    // The serialized protection reads the committed batch: the balance it
-    // protected is gone, so it loses with 409 instead of paying twice.
-    expect(protection).toMatchObject({status:409,body:{error:'SPLIT_CHANGED'}})
+    // The serialized contender reads the committed batch: the balance it
+    // protected (or the outstanding it expected) is gone, so it loses with
+    // 409 instead of paying twice or voiding a paid invoice.
+    expect(contenderOutcome).toMatchObject(kind==='cash'?{status:409,body:{error:'STALE_INVOICE'}}:
+      kind==='void'?{status:409,body:{error:'SPLIT_VOID'}}:{status:409,body:{error:'SPLIT_CHANGED'}})
     // The losing protection rolled back whole: no part of the bill may keep a
     // stale pending attempt key of it.
     expect((await mockPool.query(`select pending_attempt_key from restaurant_bill_parts
