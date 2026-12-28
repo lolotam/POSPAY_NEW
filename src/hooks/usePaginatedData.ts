@@ -134,6 +134,7 @@ export function usePaginatedData<T>({
   // Track the current request to ignore stale responses (instance-specific counter)
   const requestCounterRef = useRef(0)
   const currentRequestRef = useRef(0)
+  const activeControllerRef = useRef<AbortController | null>(null)
 
   // Debounce search
   const debouncedSearch = useDebouncedValue(search, searchDebounce)
@@ -197,12 +198,16 @@ export function usePaginatedData<T>({
     const thisRequest = ++requestCounterRef.current
     currentRequestRef.current = thisRequest
 
+    activeControllerRef.current?.abort()
+    const controller = new AbortController()
+    activeControllerRef.current = controller
+
     try {
       setError(null)
       const queryString = buildQueryString()
       const url = `${endpoint}?${queryString}`
 
-      const res = await fetch(url)
+      const res = await fetch(url, { signal: controller.signal })
 
       // Check if this response is stale (a newer request was made)
       if (currentRequestRef.current !== thisRequest) {
@@ -245,6 +250,9 @@ export function usePaginatedData<T>({
         throw new Error('Unexpected response format')
       }
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return
+      }
       // Only set error if this is still the current request
       if (currentRequestRef.current === thisRequest) {
         console.error('Error fetching paginated data:', err)
@@ -252,7 +260,7 @@ export function usePaginatedData<T>({
       }
     } finally {
       // Only clear loading if this is still the current request
-      if (currentRequestRef.current === thisRequest) {
+      if (currentRequestRef.current === thisRequest && !controller.signal.aborted) {
         setLoading(false)
       }
     }
@@ -261,12 +269,20 @@ export function usePaginatedData<T>({
   // Initial fetch and fetch on dependencies change
   useEffect(() => {
     if (!enabled) {
+      activeControllerRef.current?.abort()
       setLoading(false)
       return
     }
     setLoading(true)
     void fetchData()
   }, [fetchData, enabled])
+
+  // Abort any in-flight request on unmount
+  useEffect(() => {
+    return () => {
+      activeControllerRef.current?.abort()
+    }
+  }, [])
 
   // Real-time updates
   const { isRealtime } = useRealtimeData(fetchData, {

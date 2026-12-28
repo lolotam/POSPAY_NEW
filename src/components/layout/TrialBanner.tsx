@@ -30,7 +30,6 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
 
   useEffect(() => {
     if (!canSeeBanner) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(false)
       return
     }
@@ -50,15 +49,32 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
     }
 
     // Fetch subscription info
-    fetch(`/api/company/subscription`)
-      .then((res) => res.ok ? res.json() : Promise.reject())
-      .then((data) => {
+    const controller = new AbortController()
+
+    async function loadSubscription() {
+      try {
+        const res = await fetch('/api/company/subscription', { signal: controller.signal })
+        // An unprovisioned tenant has no subscription: this is expected, not an error.
+        if (res.status === 404) return
+        if (!res.ok) {
+          console.warn('[TrialBanner] Subscription request failed', { status: res.status })
+          return
+        }
+        const data = await res.json()
+        if (controller.signal.aborted) return
         if (data.status) {
           setSubscription(data)
         }
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false))
+      } catch (error) {
+        if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
+        console.warn('[TrialBanner] Subscription request failed', error)
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    void loadSubscription()
+    return () => controller.abort()
   }, [companySlug, canSeeBanner])
 
   // Hide if: not trial, no trial end date (free plan), dismissed, or non-billing role

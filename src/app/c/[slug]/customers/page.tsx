@@ -2,7 +2,7 @@
 
 import { NoShowAttention } from '@/components/appointments/NoShowAttention'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, Download, Upload } from 'lucide-react'
@@ -190,45 +190,68 @@ export default function CustomersPage() {
     storageKey: 'customers-page-size',
   })
 
+  const relatedFetchControllerRef = useRef<AbortController | null>(null)
+
   // Fetch related data when customer is selected
   const fetchRelatedData = useCallback(async (customerId: string) => {
+    relatedFetchControllerRef.current?.abort()
+    const controller = new AbortController()
+    relatedFetchControllerRef.current = controller
+
     setLoadingRelated(true)
     try {
       const [vehiclesRes, salesRes, workOrdersRes, estimatesRes] = await Promise.all([
-        fetch(`/api/vehicles?customerId=${customerId}&all=true`),
-        fetch(`/api/sales?customerId=${customerId}&all=true`),
-        fetch(`/api/work-orders?customerId=${customerId}&all=true`),
-        fetch(`/api/insurance-estimates?customerId=${customerId}&all=true`),
+        fetch(`/api/vehicles?customerId=${customerId}&all=true`, { signal: controller.signal }),
+        fetch(`/api/sales?customerId=${customerId}&all=true`, { signal: controller.signal }),
+        fetch(`/api/work-orders?customerId=${customerId}&all=true`, { signal: controller.signal }),
+        fetch(`/api/insurance-estimates?customerId=${customerId}&all=true`, { signal: controller.signal }),
       ])
+
+      if (controller.signal.aborted) return
 
       if (vehiclesRes.ok) {
         const data = await vehiclesRes.json()
+        if (controller.signal.aborted) return
         setVehicles(Array.isArray(data) ? data : data.data || [])
       }
       if (salesRes.ok) {
         const data = await salesRes.json()
+        if (controller.signal.aborted) return
         setSales(Array.isArray(data) ? data : data.data || [])
       }
       if (workOrdersRes.ok) {
         const data = await workOrdersRes.json()
+        if (controller.signal.aborted) return
         setWorkOrders(Array.isArray(data) ? data : data.data || [])
       }
       if (estimatesRes.ok) {
         const data = await estimatesRes.json()
+        if (controller.signal.aborted) return
         setEstimates(Array.isArray(data) ? data : data.data || [])
       }
     } catch (error) {
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
       console.error('Error fetching related data:', error)
     } finally {
-      setLoadingRelated(false)
+      if (!controller.signal.aborted && relatedFetchControllerRef.current === controller) {
+        setLoadingRelated(false)
+      }
     }
   }, [])
 
   useEffect(() => {
     if (selectedCustomer) {
       fetchRelatedData(selectedCustomer.id)
+    } else {
+      relatedFetchControllerRef.current?.abort()
     }
   }, [selectedCustomer, fetchRelatedData])
+
+  useEffect(() => {
+    return () => {
+      relatedFetchControllerRef.current?.abort()
+    }
+  }, [])
 
   async function handleDelete() {
     if (!deleteConfirm.id) return
