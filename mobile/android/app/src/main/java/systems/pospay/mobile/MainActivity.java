@@ -84,6 +84,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(PosPayApi.class);
             registerPlugin(PosPayDevice.class);
             registerPlugin(PosPayAccount.class);
+            registerPlugin(PosPaySale.class);
             accountEnabled = true;
         }
         super.load();
@@ -209,6 +210,9 @@ public class MainActivity extends BridgeActivity {
         Object plugin = message.opt("pluginId");
         Object method = message.opt("methodName");
         if ("PosPayDevice".equals(plugin)) return "cameraPermission".equals(method);
+        if ("PosPaySale".equals(plugin)) {
+            return "state".equals(method) || "open".equals(method) || "sale".equals(method) || "close".equals(method);
+        }
         if ("PosPayAccount".equals(plugin)) {
             return "context".equals(method) || "selectContext".equals(method) || "account".equals(method) || "pendingLink".equals(method);
         }

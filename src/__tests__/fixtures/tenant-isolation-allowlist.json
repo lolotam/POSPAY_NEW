@@ -178,6 +178,7 @@
     "src/lib/auth/schedule-password-recovery.ts": "Looks up the global account or tenant by signup identity before dispatching a recovery link for that identity.",
     "src/lib/billing/create-company.ts": "Checks the authenticated account and its plan before creating a new company and its initial membership.",
     "src/lib/billing/read-company-eligibility.ts": "Reads the authenticated account and its own company memberships before any tenant is selected.",
+    "src/lib/mobile/pos.ts": "Only SELECT current_database() runs outside the tenant transaction to refuse non-demo databases. All register operations run inside withTenant for the bound actor.",
     "src/lib/mobile/context.ts": "Discovers accepted memberships by authenticated account ID. Each branch list is loaded under the linked user scope."
   },
   "withoutTenantCallers": {

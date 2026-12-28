@@ -6,13 +6,14 @@ import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/messages/en'
 import { useSession } from '../../session'
 import { BootScreen } from '../shell/BootScreen'
-import { BuildingIcon, LogOutIcon, ScanBarcodeIcon, ShieldCheckIcon } from '../shell/icons'
+import { BuildingIcon, LogOutIcon, ShieldCheckIcon } from '../shell/icons'
 import { Notice } from '../shell/Notice'
 import { Panel } from '../shell/Panel'
 import { ChoiceField } from './AccountFields'
 import { CreateCompanyCard } from './CreateCompanyCard'
 import { TeamInvitations } from './TeamInvitations'
 import { accountError } from './useAccountTask'
+import { PosRegister } from '../pos/PosRegister'
 
 export function AccountHome({ preferencePending }: { preferencePending: boolean }) {
   const { t, setLocale } = useI18n()
@@ -88,6 +89,7 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
         {signOut}
       </section>
       {success && <Notice tone="success" message={t(success)} />}
+      {landing === 'pos' && branch && <PosRegister />}
       <div className="workspace-panels">
         {(companies.length !== 1 || !branch || (company && company.branches.length > 1)) && (
           <Panel title={t('workspace.scope')} description={t('workspace.scopeNote')} icon={<BuildingIcon className="size-6" />}>
@@ -112,9 +114,6 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
               {t('workspace.openTeam')}
             </Button>
           </Panel>
-        )}
-        {landing === 'pos' && branch && (
-          <Panel title={t('workspace.posReady')} description={t('workspace.posReadyNote')} icon={<ScanBarcodeIcon className="size-6" />} />
         )}
         {companies.length === 0 && <CreateCompanyCard onCreated={(message) => { setSuccess(message); load() }} />}
       </div>

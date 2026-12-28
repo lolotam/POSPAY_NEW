@@ -51,6 +51,10 @@ const FAILURE_BY_CODE: ReadonlyMap<string, BridgeFailure> = new Map([
   ['CONFLICT', 'conflict'],
   ['ALREADY_EXISTS', 'conflict'],
   ['SLUG_TAKEN', 'conflict'],
+  ['INSUFFICIENT_STOCK', 'conflict'],
+  ['SHIFT_ALREADY_OPEN', 'conflict'],
+  ['SHIFT_NOT_OPEN', 'conflict'],
+  ['IDEMPOTENCY_CONFLICT', 'conflict'],
   ['REQUEST_SUPERSEDED', 'superseded'],
   ['TIMEOUT', 'offline'],
 ])
@@ -102,6 +106,7 @@ function classifyBridgeFailure(error: unknown, unauthenticated: AuthFailure): Br
   if (status === 403) return 'denied'
   if (status === 404) return 'not-found'
   if (status === 408) return 'offline'
+  if (status === 409) return 'conflict'
   if (status === 429) return 'throttled'
   if (status !== undefined && status >= 500) return 'unavailable'
   return 'unknown'

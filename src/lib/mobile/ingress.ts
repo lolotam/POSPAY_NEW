@@ -13,6 +13,10 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/account/invite',
   '/api/mobile/account/accept-invite',
   '/api/mobile/account/preferences',
+  '/api/mobile/pos',
+  '/api/mobile/pos/open',
+  '/api/mobile/pos/sale',
+  '/api/mobile/pos/close',
 ])
 
 export function handleMobileRequestFailure(res: Pick<ServerResponse, 'headersSent' | 'writeHead' | 'end' | 'destroy'>): void {

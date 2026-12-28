@@ -43,6 +43,8 @@ describe('037-A1 mobile ingress policy', () => {
     '/api/mobile/account', '/api/mobile/account/', '/api/mobile/account/unknown-action',
     '/api/mobile/account/register/extra', '/api/mobile/account/register/',
     '/api/mobile/context/extra', '/api/mobile/context/',
+    '/api/mobile/pos/', '/api/mobile/pos/open/extra', '/api/mobile/pos/unknown',
+    '/api/mobile/pos/sale/extra',
   ])('denies %s on the mobile host', (url) => {
     expect(allowMobileRequest(MOBILE_HOST, url)).toBe(false)
   })
@@ -53,6 +55,7 @@ describe('037-A1 mobile ingress policy', () => {
     '/api/mobile/account/reset-password', '/api/mobile/account/accept-invite',
     '/api/mobile/account/eligibility', '/api/mobile/account/create-company',
     '/api/mobile/account/preferences', '/api/mobile/account/roles', '/api/mobile/account/invite',
+    '/api/mobile/pos', '/api/mobile/pos/open', '/api/mobile/pos/sale', '/api/mobile/pos/close',
   ])('admits the Phase B endpoint %s on the mobile host only', (url) => {
     expect(allowMobileRequest(MOBILE_HOST, url)).toBe(true)
     for (const host of [WEB_HOST, undefined, 'api.pospay.test:443', 'api.pospay.test.', 'api.pospay.test, alpha.pospay.test']) {
