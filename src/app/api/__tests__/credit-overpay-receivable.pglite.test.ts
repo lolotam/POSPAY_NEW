@@ -143,9 +143,13 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { withoutTenant, type TenantDb } from '@/lib/db'
+import { withoutTenant, withTenant, type TenantDb } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { postSaleToGL } from '@/lib/accounting/auto-post'
+import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
+import { reserveFixture } from '@/lib/appointments/booking/test-support/fixtures'
+import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createSale } from '@/app/api/sales/route'
 
@@ -433,6 +437,23 @@ async function expectVoucherReversed(voucherType: 'sale', voucherId: string) {
 describe('033 T070 / FR-012: a legacy single-tender sale caps applied store credit (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
+  /**
+   * The fixtures of the deposit tests (SAL-P06-GIFT): their collected deposits
+   * carry the id of the sale that applied them, so the shared reset deletes
+   * their rows before it deletes the sales.
+   */
+  const depositFixture: {
+    company?: Awaited<ReturnType<typeof seedDepositCompany>>
+    warehouseId?: string
+    giftItemId?: string
+    regularItemId?: string
+    giftAppointmentId?: string
+    mixedAppointmentId?: string
+    incomeAccountId?: string
+    receivableAccountId?: string
+    giftLiabilityAccountId?: string
+  } = {}
+
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     const basePool = pgliteAsPool(pglite)
@@ -655,6 +676,15 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
     await withoutTenant(async (tx) => {
+      // The deposits of the deposit tests name their sale and their events
+      // name it too: their rows go first, so the reset of the sales never
+      // meets a live reference. The events themselves are never edited.
+      if (depositFixture.company) {
+        await tx.delete(schema.serviceDepositEvents)
+          .where(eq(schema.serviceDepositEvents.tenantId, depositFixture.company.tenantId))
+        await tx.delete(schema.serviceDeposits)
+          .where(eq(schema.serviceDeposits.tenantId, depositFixture.company.tenantId))
+      }
       await tx.delete(schema.stockMovements)
       await tx.delete(schema.warehouseStock)
       await tx.update(schema.items).set({ trackStock: false })
@@ -1490,12 +1520,12 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
 
   describe('SAL-P06-GIFT: a gift-card-only sale posts its retained cash excess', () => {
     /** Every GL row of the sale, whatever voucher it was booked on. */
-    function allVoucherRowsOfSale(saleId: string) {
+    function allVoucherRowsOfSale(saleId: string, tenantId: string = KWD_TENANT_ID) {
       return withoutTenant((tx) => tx
         .select()
         .from(schema.glEntries)
         .where(and(
-          eq(schema.glEntries.tenantId, KWD_TENANT_ID),
+          eq(schema.glEntries.tenantId, tenantId),
           eq(schema.glEntries.voucherId, saleId),
         )))
     }
@@ -1747,6 +1777,448 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
 
       await expectVoucherNetZero('sale', saleId)
       await expectVoucherNetZero('gift_card_sale', saleId)
+    })
+
+    // ─── Review round 1 of PR #553 (SAL-P06-GIFT): funding and isolation ───
+
+    const TAXED_GIFT_ITEM_ID = '77777777-7777-4777-8777-777777777771'
+
+    /** Raw SQL over the disposable PGlite instance, for the appointment fixtures. */
+    function depositQuery(text: string, params?: unknown[]) {
+      return pglite.query(text, params as never[]) as unknown as Promise<{ rows: Record<string, unknown>[] }>
+    }
+
+    beforeAll(async () => {
+      const company = await seedDepositCompany(depositQuery as never, { country: 'KW', currency: 'KWD', autoPost: true })
+      const [incomeAccountId, receivableAccountId, giftLiabilityAccountId] =
+        [randomUUID(), randomUUID(), randomUUID()]
+      const [giftItemId, regularItemId] = [randomUUID(), randomUUID()]
+      await depositQuery(`INSERT INTO chart_of_accounts (id,tenant_id,account_number,name,root_type,account_type,currency)
+        VALUES ($2,$1,'4000','Sales','income','income_account',$5),($3,$1,'1100','Receivable','asset','receivable',$5),
+          ($4,$1,'2400','Gift Card Liability','liability','current_liability',$5)`,
+      [company.tenantId, incomeAccountId, receivableAccountId, giftLiabilityAccountId, 'KWD'])
+      await depositQuery(`UPDATE accounting_settings SET default_income_account_id=$2, default_receivable_account_id=$3,
+        default_gift_card_liability_account_id=$4 WHERE tenant_id=$1`,
+      [company.tenantId, incomeAccountId, receivableAccountId, giftLiabilityAccountId])
+      const fiscalYearId = randomUUID()
+      await depositQuery(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
+        VALUES ($1,$2,'2026','2026-01-01'::date,'2026-12-31'::date,false)`, [fiscalYearId, company.tenantId])
+      await depositQuery('UPDATE accounting_settings SET current_fiscal_year_id=$2 WHERE tenant_id=$1',
+        [company.tenantId, fiscalYearId])
+      await depositQuery(`INSERT INTO items (id, tenant_id, name, sku, kind, duration_minutes, selling_price, cost_price, is_gift_card, track_stock)
+        VALUES ($1,$2,'Gift card','DG-GIFT','service',30,10.999,0,true,false),($3,$2,'Regular item','DG-REG','service',30,2.000,0.001,false,false)`,
+      [giftItemId, company.tenantId, regularItemId])
+      await depositQuery(`INSERT INTO salon_commission_activations (tenant_id, epoch, activated_at, writer_version, pool_zone)
+        VALUES ($1, 1, now(), 'salon-4-5/1', 'UTC')`, [company.tenantId])
+      for (const itemId of [giftItemId, regularItemId]) {
+        await depositQuery(`INSERT INTO commission_service_overrides (id,tenant_id,user_id,service_id,rule_kind,effective_from,created_by)
+          VALUES ($1,$2,$3,$4,'ZERO','2026-01-01'::date,$5)`,
+        [randomUUID(), company.tenantId, company.staff, itemId, company.actor])
+      }
+
+      const warehouseRows = await depositQuery('SELECT id FROM warehouses WHERE tenant_id=$1 AND branch_id=$2',
+        [company.tenantId, company.east])
+      const warehouseId = warehouseRows.rows[0].id as string
+
+      /** An appointment of the company whose booked lines carry the given items. */
+      const seedAppointmentWithLines = async (appointmentId: string, lineItemIds: string[], day: string) => {
+        await reserveFixture(depositQuery as never, company, { id: appointmentId, day })
+        await depositQuery(`INSERT INTO service_appointment_events
+          (tenant_id,appointment_id,version,actor_id,branch_id,staff_user_id,status,starts_at,blocked_until,kind)
+          SELECT tenant_id, id, version, created_by, branch_id, staff_user_id, status, starts_at, blocked_until, 'created'
+          FROM service_appointments WHERE tenant_id = $1 AND id = $2`, [company.tenantId, appointmentId])
+        await depositQuery("UPDATE service_appointments SET status='arrived' WHERE id=$1", [appointmentId])
+        for (const [index, itemId] of lineItemIds.entries()) {
+          await depositQuery(`INSERT INTO service_appointment_lines
+            (tenant_id,appointment_id,item_id,position,service_name,duration_minutes,buffer_minutes)
+            VALUES ($1,$2,$3,$4,'Fixture service',30,10)`, [company.tenantId, appointmentId, itemId, index + 1])
+        }
+      }
+      const giftAppointmentId = randomUUID()
+      const mixedAppointmentId = randomUUID()
+      await seedAppointmentWithLines(giftAppointmentId, [giftItemId], '2099-05-01')
+      await seedAppointmentWithLines(mixedAppointmentId, [giftItemId, regularItemId], '2099-05-02')
+
+      depositFixture.company = company
+      depositFixture.warehouseId = warehouseId
+      depositFixture.giftItemId = giftItemId
+      depositFixture.regularItemId = regularItemId
+      depositFixture.giftAppointmentId = giftAppointmentId
+      depositFixture.mixedAppointmentId = mixedAppointmentId
+      depositFixture.incomeAccountId = incomeAccountId
+      depositFixture.receivableAccountId = receivableAccountId
+      depositFixture.giftLiabilityAccountId = giftLiabilityAccountId
+    }, 120_000)
+
+    /**
+     * A collected 2.000 deposit of one appointment, built the way the salon
+     * builds it. Every deposit test seeds its own deposit, because the shared
+     * reset of the suite clears the deposit rows of the tenant between tests
+     * so the sales delete never meets a live reference.
+     */
+    async function seedCollectedDepositOf(depositId: string, appointmentId: string, receiptReference: string) {
+      const company = depositFixture.company!
+      await depositQuery(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+        agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',$5,$5,$6,'awaiting',$7)`,
+      [depositId, company.tenantId, appointmentId, company.customer, '2.000', 'KWD', company.actor])
+      await withTenant({ user: { id: company.actor, tenantId: company.tenantId } } as never, async tx => {
+        await appendDepositEvent(tx, {
+          id: randomUUID(), tenantId: company.tenantId, depositId, sequence: 1,
+          operationId: randomUUID(), kind: 'collect', amount: '2.000',
+          currency: 'KWD', branchId: company.east, actorId: company.actor, actorKind: 'staff',
+          method: 'bank_transfer', tenderAccountId: company.bank, transferReference: receiptReference,
+          postingState: 'posted', advanceAccountId: company.advance, occurredAt: new Date(),
+        }, {
+          appointmentId, customerId: company.customer, collectingBranchId: company.east,
+          currentBookingBranchId: company.east, initiatorId: company.actor, purpose: 'collection',
+          status: 'collected', beforeLiability: '0.000', afterLiability: '2.000',
+        }, { date: '2026-12-20', tenderAccountId: company.bank, originalAdvanceAccountId: company.advance })
+        await tx.update(schema.serviceDeposits)
+          .set({ collected: '2.000', state: 'held', collectingBranchId: company.east })
+          .where(and(
+            eq(schema.serviceDeposits.tenantId, company.tenantId),
+            eq(schema.serviceDeposits.id, depositId),
+          ))
+      })
+    }
+
+    /** The row counts of one tenant, read back as plain numbers for snapshots. */
+    async function depositTenantCounts(tenantId: string) {
+      const result = await depositQuery(`SELECT
+        (SELECT count(*) FROM sales WHERE tenant_id=$1) AS sales,
+        (SELECT count(*) FROM payments WHERE tenant_id=$1) AS payments,
+        (SELECT count(*) FROM gl_entries WHERE tenant_id=$1) AS gl_entries,
+        (SELECT count(*) FROM gift_cards WHERE tenant_id=$1) AS gift_cards,
+        (SELECT count(*) FROM customer_credit_transactions WHERE tenant_id=$1) AS credit_transactions`, [tenantId])
+      const row = result.rows[0]
+      return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)]))
+    }
+
+    async function depositRowOf(depositId: string) {
+      const result = await depositQuery(
+        'SELECT state, collected, applied, sale_id, version FROM service_deposits WHERE id=$1', [depositId])
+      return result.rows[0]
+    }
+
+    function depositSession() {
+      const company = depositFixture.company!
+      return {
+        user: {
+          id: company.actor,
+          tenantId: company.tenantId,
+          tenantSlug: company.tenantId,
+          role: 'manager',
+          businessType: 'salon',
+        },
+      }
+    }
+
+    it('keeps the inclusive 5% tax of the gift face off the excess voucher', async () => {
+      // The template is attached to its own gift item, so no other test of this
+      // suite posts with tax.
+      const taxAccountId = randomUUID()
+      const templateId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values({ id: templateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' })
+        await tx.insert(schema.taxTemplateItems).values({
+          tenantId: KWD_TENANT_ID,
+          taxTemplateId: templateId,
+          taxName: 'VAT',
+          rate: '5.00',
+          accountId: taxAccountId,
+          includedInPrice: true,
+        })
+        await tx.insert(schema.items).values({
+          id: TAXED_GIFT_ITEM_ID,
+          tenantId: KWD_TENANT_ID,
+          name: 'Taxed gift card',
+          sku: 'GIFT-VAT',
+          sellingPrice: '10.999',
+          isGiftCard: true,
+          trackStock: false,
+          taxTemplateId: templateId,
+        })
+      })
+
+      // 10.999 gross carries 0.524 of inclusive VAT; the retained excess is 0.236.
+      const response = await requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        tax: 0.524,
+        cartItems: [
+          { itemId: TAXED_GIFT_ITEM_ID, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const voucherType of new Set(rows.map((row) => row.voucherType))) {
+        const voucherRows = rows.filter((row) => row.voucherType === voucherType)
+        expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+      }
+
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(debitOf(rows, cash)).toBe('11.235')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      // The face keeps its full gross value, tax included.
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The excess voucher carries no tax, no revenue and no receivable: the
+      // whole face, its tax included, is the liability of the gift card.
+      expect(netOf(rows, taxAccountId)).toBe('0.000')
+      expect(linesOf(rows, taxAccountId, 'credit')).toEqual([])
+      expect(netOf(rows, income)).toBe('0.000')
+      expect(linesOf(rows, income, 'credit')).toEqual([])
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual([])
+      expect(linesOf(rows, receivable, 'credit')).toEqual([])
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+    })
+
+    it('resolves one payment account for the gift voucher and the sale voucher', async () => {
+      const modeAccountId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: modeAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Main Drawer B',
+          accountNumber: '1205',
+          rootType: 'asset',
+          accountType: 'cash',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.modesOfPayment).values({
+          tenantId: KWD_TENANT_ID,
+          name: 'Cash',
+          type: 'cash',
+          methodKey: 'cash',
+          defaultAccountId: modeAccountId,
+          isEnabled: true,
+        })
+      })
+
+      const response = await requestGiftCardOnlySale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      const { cash, advance, giftCard } = KWD_LEDGER.accounts
+      // Both vouchers settle the cash on the account of the mode of payment:
+      // one resolution of the mode serves the face voucher and the excess
+      // voucher, and the default cash account is never touched.
+      expect(debitOf(rows, modeAccountId)).toBe('11.235')
+      expect(debitOf(rows, cash)).toBe('0.000')
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      // The row of the mode is a fixture of this test alone: the following
+      // tests of this suite must resolve the default cash account again.
+      await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+        .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+    })
+
+    it('keeps a tenant A gift-card-only sale away from every tenant B row', async () => {
+      const beforeB = await tenantWrites(SAR_TENANT_ID)
+      const sarGiftCards = await withoutTenant((tx) => tx
+        .select({ id: schema.giftCards.id })
+        .from(schema.giftCards)
+        .where(eq(schema.giftCards.tenantId, SAR_TENANT_ID)))
+      expect(sarGiftCards).toHaveLength(0)
+      expect(await customerBalanceOf(SAR_CUSTOMER_ID)).toBe('25.000')
+
+      const response = await requestGiftCardOnlySale(randomUUID())
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await customerBalanceOf()).toBe('15.236')
+      expect(linesOf(await allVoucherRowsOfSale(saleId), KWD_LEDGER.accounts.advance, 'credit')).toEqual(['0.236'])
+      expect((await tenantWrites(KWD_TENANT_ID)).sales).toHaveLength(1)
+
+      expect(await tenantWrites(SAR_TENANT_ID)).toEqual(beforeB)
+      expect(await customerBalanceOf(SAR_CUSTOMER_ID)).toBe('25.000')
+      expect(await depositTenantCounts(SAR_TENANT_ID)).toMatchObject({ gift_cards: 0 })
+    })
+
+    it('refuses the direct posting without the advances account and posts once with it', async () => {
+      const saleId = randomUUID()
+      const postingInput = {
+        saleId,
+        invoiceNumber: 'GIFT-ONLY-EXCESS-01',
+        saleDate: '2026-12-28',
+        subtotal: '0',
+        tax: '0',
+        discount: '0',
+        total: '0',
+        amountPaid: '0.236',
+        creditAmount: '0',
+        overpaymentCredit: '0.236',
+        costOfGoodsSold: '0',
+        paymentMethod: 'cash',
+      }
+      const { cash, advance, income, receivable } = KWD_LEDGER.accounts
+
+      // Enabled auto-posting, no Customer Advances account: the direct posting
+      // fails closed before a line is written. The refusal carries the typed
+      // code of the registry (GLAccountsMissingError), never the sentence.
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: true, defaultAdvanceReceivedAccountId: null })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+      await expect(withoutTenant((tx) => postSaleToGL(tx, KWD_TENANT_ID, postingInput)))
+        .rejects.toMatchObject({ code: 'GL_ACCOUNTS_MISSING' })
+      expect(await allVoucherRowsOfSale(saleId)).toHaveLength(0)
+
+      // With the account the retained excess posts once: cash in, advance out,
+      // no receivable and no revenue on a cart of gift cards alone.
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ defaultAdvanceReceivedAccountId: advance })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+      await withoutTenant((tx) => postSaleToGL(tx, KWD_TENANT_ID, postingInput))
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(debitOf(rows, cash)).toBe('0.236')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(netOf(rows, income)).toBe('0.000')
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+    })
+
+    it('refuses an appointment deposit that would fund the face of the new gift card', async () => {
+      const company = depositFixture.company!
+      mockAuthWithCompany.mockResolvedValue(depositSession())
+      mockResolveUserIdRequired.mockResolvedValue(company.actor)
+
+      const giftDepositId = randomUUID()
+      const mixedDepositId = randomUUID()
+      await seedCollectedDepositOf(giftDepositId, depositFixture.giftAppointmentId!, 'receipt-gift-0')
+      await seedCollectedDepositOf(mixedDepositId, depositFixture.mixedAppointmentId!, 'receipt-mixed-0')
+
+      const before = {
+        counts: await depositTenantCounts(company.tenantId),
+        giftDeposit: await depositRowOf(giftDepositId),
+        mixedDeposit: await depositRowOf(mixedDepositId),
+      }
+      expect(before.giftDeposit).toMatchObject({ state: 'held', sale_id: null })
+
+      const response = await createSale(saleRequest({
+        appointment: { id: depositFixture.giftAppointmentId!, version: 1, depositVersion: 1 },
+        customerId: company.customer,
+        warehouseId: depositFixture.warehouseId!,
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [
+          { itemId: depositFixture.giftItemId!, name: 'Gift card', quantity: 1, unitPrice: 10.999,
+            performers: [{ userId: company.staff, shareBps: 10000 }] },
+        ],
+        subtotal: 10.999,
+        discount: 0,
+        tax: 0,
+        total: 10.999,
+        paymentMethod: 'cash',
+        amountPaid: 8.999,
+      }, randomUUID()))
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'GIFT_CARD_TENDER_IS_LIABILITY' })
+      expect(await depositTenantCounts(company.tenantId)).toEqual(before.counts)
+      expect(await depositRowOf(giftDepositId)).toEqual(before.giftDeposit)
+      expect(await depositRowOf(mixedDepositId)).toEqual(before.mixedDeposit)
+    })
+
+    it('lets the appointment deposit settle only the regular items of a mixed gift-card cart', async () => {
+      const company = depositFixture.company!
+      mockAuthWithCompany.mockResolvedValue(depositSession())
+      mockResolveUserIdRequired.mockResolvedValue(company.actor)
+
+      const mixedDepositId = randomUUID()
+      await seedCollectedDepositOf(mixedDepositId, depositFixture.mixedAppointmentId!, 'receipt-mixed-0')
+
+      const response = await createSale(saleRequest({
+        appointment: { id: depositFixture.mixedAppointmentId!, version: 1, depositVersion: 1 },
+        customerId: company.customer,
+        warehouseId: depositFixture.warehouseId!,
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [
+          { itemId: depositFixture.giftItemId!, name: 'Gift card', quantity: 1, unitPrice: 10.999,
+            performers: [{ userId: company.staff, shareBps: 10000 }] },
+          { itemId: depositFixture.regularItemId!, name: 'Regular item', quantity: 1, unitPrice: 2,
+            performers: [{ userId: company.staff, shareBps: 10000 }] },
+        ],
+        subtotal: 12.999,
+        discount: 0,
+        tax: 0,
+        total: 12.999,
+        paymentMethod: 'cash',
+        amountPaid: 10.999,
+      }, randomUUID()))
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      const rows = await allVoucherRowsOfSale(saleId, company.tenantId)
+      const {
+        cash: cashAccountId,
+        advance: advanceAccountId,
+        income: incomeAccountId,
+        receivable: receivableAccountId,
+        giftCard: giftLiabilityAccountId,
+      } = {
+        cash: company.cash,
+        advance: company.advance,
+        income: depositFixture.incomeAccountId!,
+        receivable: depositFixture.receivableAccountId!,
+        giftCard: depositFixture.giftLiabilityAccountId!,
+      }
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      // The face is funded by the cash tender, never by the deposit.
+      expect(creditOf(rows, giftLiabilityAccountId)).toBe('10.999')
+      expect(debitOf(rows, giftLiabilityAccountId)).toBe('0.000')
+      expect(debitOf(rows, cashAccountId)).toBe('10.999')
+      // The deposit settles the regular 2.000 exactly once, on the advance.
+      expect(debitOf(rows, advanceAccountId)).toBe('2.000')
+      expect(creditOf(rows, advanceAccountId)).toBe('0.000')
+      expect(linesOf(rows, incomeAccountId, 'credit')).toEqual(['2.000'])
+      expect(netOf(rows, receivableAccountId)).toBe('0.000')
+
+      const paymentRows = await depositQuery(
+        'SELECT method, amount, applied_amount FROM payments WHERE tenant_id=$1 AND sale_id=$2 ORDER BY sort_order',
+        [company.tenantId, saleId])
+      expect(paymentRows.rows).toEqual([
+        { method: 'cash', amount: '10.999', applied_amount: '10.999' },
+      ])
+      const walletRows = await depositQuery(
+        'SELECT count(*) AS n FROM customer_credit_transactions WHERE tenant_id=$1 AND customer_id=$2',
+        [company.tenantId, company.customer])
+      expect(Number(walletRows.rows[0].n)).toBe(0)
+
+      // The deposit was applied to this sale once and nothing else took it.
+      // Its rows keep the reference to the sale: the shared reset of the suite
+      // clears the deposit rows before it clears the sales, and the immutable
+      // events are never edited.
+      const appliedDepositRow = await depositRowOf(mixedDepositId)
+      expect(appliedDepositRow).toMatchObject({ state: 'settled', sale_id: saleId })
+      expect(Number(appliedDepositRow.applied)).toBe(2)
     })
   })
 })

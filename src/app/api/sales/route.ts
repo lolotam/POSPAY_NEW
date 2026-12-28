@@ -6016,6 +6016,8 @@ export async function POST(request: NextRequest) {
               // vouchers' accounts are locked together in identifier order
               // with one fiscal year.
               const retainedGiftCardSale = !isReturn && !part && giftCardItemTotal > 0 && overpaymentCredited > 0
+              const retainedGiftCardSettlementOnly = retainedGiftCardSale
+                && compareMoney(regularTotal, '0', currency) === 0
               const postingConfig = retainedGiftCardSale
                 ? await getAccountingConfig(tx, session.user.tenantId)
                 : undefined
@@ -6203,6 +6205,10 @@ export async function POST(request: NextRequest) {
                     ? overpaymentCredited
                     : undefined,
                   ...(postingConfig !== undefined ? { accountingConfig: postingConfig } : {}),
+                  ...(retainedGiftCardSettlementOnly ? { excessSettlement: true } : {}),
+                  ...(retainedGiftCardAccounts !== undefined
+                    ? { preparedPaymentAccountId: retainedGiftCardAccounts.paymentAccountId }
+                    : {}),
                   costOfGoodsSold: totalCOGS,
                   paymentMethod: effectivePaymentMethod,
                   // GL-CASH-CHANGE: a single cash tender posts its change as a line
