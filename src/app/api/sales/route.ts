@@ -22,6 +22,8 @@ import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
 import { discountableSubtotal, discountedLineTotals } from '@/lib/pos/gift-discount'
+import { giftFaceSeparatedSaleGlTax } from '@/lib/accounting/gift-face-tax'
+import { resolveIssuedGiftEvidence } from '@/lib/sales/gift-issuance-evidence'
 import { canActOnStoredOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
@@ -230,45 +232,6 @@ function repriceLegacySaleTax(
     ),
   )
   return matches ? { perItemTax, taxBreakdown } : null
-}
-
-/**
- * The GL tax and breakdown of a legacy single-tender sale whose gift-card
- * face is posted gross on its own gift_card_sale voucher.
- *
- * The gift-card face is posted gross on that separate voucher, so an
- * inclusive tax already contained in that face is not tax of the sale voucher.
- * Exclusive tax of the gift-card line remains tax of the sale voucher, and the
- * ordinary line components stay as the server priced them, even when one
- * account carries both kinds of tax. The persisted order-level tax and line
- * breakdowns are not changed by this projection.
- */
-function giftFaceSeparatedSaleGlTax(
-  lines: readonly ExpandedCartItem[],
-  perItemTax: readonly PerItemTaxResult[] | undefined,
-  giftCardItemIds: ReadonlySet<string>,
-  currency: string,
-): { tax: number; taxBreakdown: TaxBreakdownJson[] | null } | null {
-  if (!perItemTax || perItemTax.length !== lines.length) return null
-  const kept: TaxBreakdownJson[][] = lines.map((line, index) => {
-    const components = perItemTax[index]?.taxBreakdown ?? []
-    const keptComponents = giftCardItemIds.has(line.itemId)
-      ? components.filter((component) => !component.includedInPrice)
-      : components
-    return keptComponents.map((component) => ({
-      taxName: component.taxName,
-      rate: component.rate,
-      amount: moneyText(component.amount, currency),
-      accountId: component.accountId ?? null,
-      includedInPrice: component.includedInPrice,
-    }))
-  })
-  const taxBreakdown = aggregateTaxBreakdownForCurrency(kept, currency, 'exact')
-  const taxText = sumMoney(taxBreakdown.map((component) => component.amount), currency)
-  return {
-    tax: moneyNumber(taxText, currency),
-    taxBreakdown: taxBreakdown.length > 0 ? taxBreakdown : null,
-  }
 }
 
 async function readSaleBranchBusinessType(db: TenantDb, tenantId: string, branchId: string) {
@@ -2348,7 +2311,19 @@ export async function POST(request: NextRequest) {
         const catalogGiftCardItemIds = new Set(
           tenantItems.filter((item) => item.isGiftCard).map((item) => item.id),
         )
-        const giftFlags = expandedCartItems.map((line) => catalogGiftCardItemIds.has(line.itemId))
+        // A restaurant bill is priced by priceBill before this route builds the
+        // sale lines. Its gift classification is the one the pricing (discount
+        // shares and tax bases) was accepted with; the lock check below refuses
+        // any catalogue change between that pricing and issuance.
+        const pricedRestaurantGiftByOrderItemId = restaurant
+          ? new Map(restaurant.lines.map((line, index) => [line.id, restaurant.giftFlags[index] === true]))
+          : null
+        const giftFlags = restaurant
+          ? expandedCartItems.map((line, index) => {
+              const orderItemId = restaurant.ordered[index]?.fields.restaurantOrderItemId
+              return orderItemId ? pricedRestaurantGiftByOrderItemId?.get(orderItemId) === true : false
+            })
+          : expandedCartItems.map((line) => catalogGiftCardItemIds.has(line.itemId))
         const netLineTotalsText = expandedCartItems.map((line) => moneyText(line.total, currency))
         const regularNetText = discountableSubtotal(netLineTotalsText, giftFlags, currency)
         if (!isReturn) {
@@ -3797,15 +3772,22 @@ export async function POST(request: NextRequest) {
                   .map((si) => si.itemId)
                   .filter((itemId): itemId is string => !!itemId),
               ))
-              const originalGiftCards = originalItemIds.length > 0
-                ? await tx
-                    .select({ id: items.id, isGiftCard: items.isGiftCard })
-                    .from(items)
-                    .where(and(inArray(items.id, originalItemIds), eq(items.tenantId, session.user.tenantId)))
-                : []
-              const originalGiftCardItemIds = new Set(
-                originalGiftCards.filter((row) => row.isGiftCard).map((row) => row.id),
+              // SAL-P06-GIFT: the persisted issuance evidence of the original
+              // sale protects its gift-card lines even when the catalogue item
+              // is later reclassified. The current catalogue classification is
+              // still combined with it for historical sales issued before the
+              // gift-card rows existed.
+              const originalGiftEvidence = await resolveIssuedGiftEvidence(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                originalSale.id,
+                originalSaleItems,
+                currency,
               )
+              const originalGiftCardItemIds = new Set(originalGiftEvidence.itemIds)
+              for (const itemId of originalItemIds) {
+                if (originalGiftEvidence.itemIds.has(itemId)) originalGiftCardItemIds.add(itemId)
+              }
 
               // Station 4.3 keeps its precedence over station 4.5: the refusal
               // of a gift card is answered before the source-link validation of
@@ -5051,7 +5033,9 @@ export async function POST(request: NextRequest) {
             }[] = []
 
             const freshHolds = createFreshHoldCache()
-            const giftCardItemIds = new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
+            const giftCardItemIds = !isReturn && lockedGiftCardItemIds
+              ? lockedGiftCardItemIds
+              : new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
             const persistedLineCogs: string[] = []
             for (const cartItem of txCartItems) {
 
@@ -5449,9 +5433,7 @@ export async function POST(request: NextRequest) {
                     unitPrice: cartItem.unitPrice,
                     quantity: cartItem.quantity,
                   })),
-                  giftCardItemIds: new Set(
-                    tenantItems.filter((item) => item.isGiftCard).map((item) => item.id),
-                  ),
+                  giftCardItemIds,
                 })
 
             // Station 3.4 (decision D3): the split of the refund, one share
@@ -6146,11 +6128,16 @@ export async function POST(request: NextRequest) {
               // vouchers' accounts are locked together in identifier order
               // with one fiscal year.
               const retainedGiftCardSale = !isReturn && !part && giftCardItemTotal > 0 && overpaymentCredited > 0
-              // Any legacy single-tender gift sale books the gift face gross
-              // on its separate voucher, retained excess or paid in full.
-              const separatelyPostedGiftFace = !isReturn && !part && !tenderPlan && giftCardItemTotal > 0
-              const giftFaceSeparatedSaleTax = separatelyPostedGiftFace
-                ? giftFaceSeparatedSaleGlTax(txCartItems, perItemTax, giftCardItemIds, currency)
+              // The gift face is carried as a liability on every sale path:
+              // single tender, tender list and split part. Its inclusive tax
+              // is separated once from the sale voucher's tax; the standalone
+              // gift-card voucher (when used) carries the face gross.
+              const giftFaceSeparatedSaleTax = !isReturn && giftCardItemTotal > 0
+                ? giftFaceSeparatedSaleGlTax(
+                    perItemTax,
+                    txCartItems.map((line) => giftCardItemIds.has(line.itemId)),
+                    currency,
+                  )
                 : null
               const saleGlTax = giftFaceSeparatedSaleTax ? giftFaceSeparatedSaleTax.tax : txTax
               const saleGlTaxBreakdown: (TaxBreakdownItem | TaxBreakdownJson)[] | null =
@@ -6307,7 +6294,7 @@ export async function POST(request: NextRequest) {
                   sale: { id: newSale.id, invoiceNo: newSale.invoiceNo },
                   totals: {
                     subtotal: txSubtotal,
-                    tax: txTax,
+                    tax: saleGlTax,
                     discount: txDiscount,
                     total: txTotal,
                   },
@@ -6320,12 +6307,12 @@ export async function POST(request: NextRequest) {
                   deliveryFee,
                   customerId: customerId || null,
                   costCenterId: costCenterId || null,
-                  taxBreakdown: txTaxBreakdown ?? null,
+                  taxBreakdown: saleGlTaxBreakdown ?? null,
                   isReturn,
                   serviceAmount: saleServicePosting,
                   originalServicePosting,
                 })
-              } else if (regularTotal > 0 || hasDeliveryFee || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0) ||
+              } else if (regularTotal > 0 || hasDeliveryFee || isReturn || compareMoney(totalCOGS,"0",currency)>0 ||
                 compareMoney(saleServicePosting ?? '0', '0', currency) > 0 || retainedGiftCardSale) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the

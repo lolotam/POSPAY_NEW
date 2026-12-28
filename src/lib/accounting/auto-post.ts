@@ -105,13 +105,7 @@ export async function getAccountingConfig(
  * company when the locked row is read; the seller keeps the prepared ID and
  * never re-resolves the mapping.
  */
-function preparedBankAccountCheck(
-  tenantId: string,
-  paymentMethod: string,
-  accountId: string | null | undefined,
-): GLAccountExpectation | null {
-  const method = normalizeMethodKey(paymentMethod)
-  if (!accountId || (method !== 'card' && method !== 'bank_transfer')) return null
+function bankAccountCheck(tenantId: string, accountId: string): GLAccountExpectation {
   return {
     accountId,
     check(account) {
@@ -121,6 +115,16 @@ function preparedBankAccountCheck(
       }
     },
   }
+}
+
+function preparedBankAccountCheck(
+  tenantId: string,
+  paymentMethod: string,
+  accountId: string | null | undefined,
+): GLAccountExpectation | null {
+  const method = normalizeMethodKey(paymentMethod)
+  if (!accountId || (method !== 'card' && method !== 'bank_transfer')) return null
+  return bankAccountCheck(tenantId, accountId)
 }
 
 /**
@@ -596,6 +600,7 @@ export async function postSaleToGL(
     }
   }
   const entries: GLEntryInput[] = []
+  const fundingBankAccountIds = new Set<string>()
 
   if(data.splitInvoice || data.strictAccounts){
     const needsCost=compareMoney(data.costOfGoodsSold,'0',currency)>0
@@ -1001,6 +1006,13 @@ export async function postSaleToGL(
         const giftCardAccountId = compareMoney(giftCardPart, '0', currency) > 0
           ? await resolveGiftCardTenderAccount(tx, tenantId, tender.method, config)
           : null
+        // A card or bank transfer that funds a gift card must still be an
+        // active bank account of the company on the LOCKED row, whether or not
+        // the sale retained an excess.
+        const fundingMethod = normalizeMethodKey(tender.method)
+        if (giftCardAccountId && (fundingMethod === 'card' || fundingMethod === 'bank_transfer')) {
+          fundingBankAccountIds.add(giftCardAccountId)
+        }
         const ordinaryAccountId = compareMoney(ordinaryPart, '0', currency) > 0
           ? await resolveTenderAccount(tx, tenantId, spendsGiftCard ? 'gift_card' : tender.method, config)
           : null
@@ -1092,6 +1104,12 @@ export async function postSaleToGL(
       // account.
       if (!resolvedPaymentAccountId) {
         throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
+      }
+      if (compareMoney(giftCardItemAmount, '0', currency) > 0) {
+        const method = normalizeMethodKey(data.paymentMethod)
+        if (method === 'card' || method === 'bank_transfer') {
+          fundingBankAccountIds.add(resolvedPaymentAccountId)
+        }
       }
 
       const receivableCredit = subMoney(data.amountPaid, cashOverpayment, currency)
@@ -1214,6 +1232,11 @@ export async function postSaleToGL(
   )
   if (preparedBankCheck && entries.some((entry) => entry.accountId === preparedBankCheck.accountId)) {
     accountChecks.push(preparedBankCheck)
+  }
+  for (const accountId of fundingBankAccountIds) {
+    if (accountChecks.some((check) => check.accountId === accountId)) continue
+    if (!entries.some((entry) => entry.accountId === accountId)) continue
+    accountChecks.push(bankAccountCheck(tenantId, accountId))
   }
   if (!data.isReturn && deliveryFeePosting) {
     accountChecks.push({
@@ -2261,7 +2284,7 @@ export async function postGiftCardSaleToGL(
   const preparedBankCheck = preparedBankAccountCheck(
     tenantId,
     data.paymentMethod,
-    data.preparedAccounts?.paymentAccountId,
+    paymentAccountId,
   )
 
   return createGLEntries(tx, {
@@ -2312,6 +2335,7 @@ export async function postGiftCardReloadToGL(
 
   const paymentMethod = data.paymentMethod || 'cash'
   const paymentAccountId = await resolveGiftCardTenderAccount(tx, tenantId, paymentMethod, config)
+  const preparedBankCheck = preparedBankAccountCheck(tenantId, paymentMethod, paymentAccountId)
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
@@ -2341,6 +2365,7 @@ export async function postGiftCardReloadToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    accountChecks: preparedBankCheck ? [preparedBankCheck] : undefined,
   })
 }
 

@@ -24,4 +24,29 @@ describe('SAL-P06-GIFT: the discountable base excludes gift-card issuance lines'
     expect(discountedLineTotals(['10.999', '2.000'], [true, false], '0.000', 'KWD'))
       .toEqual(['10.999', '2.000'])
   })
+
+  it('keeps the previewed 1.800 of a discounted ordinary line exact in the execution allocation', () => {
+    // The screen of a cart that carries the face 10.999 and an ordinary line
+    // of 2.000 shows the ordinary line at 1.800 under the 0.200 invoice
+    // discount. The server allocates the same 1.800 as the execution base of
+    // the line (its tax and its commission follow it), and the return of that
+    // line refunds exactly 1.800 (return-amount-quantity.test.ts).
+    expect(discountableSubtotal(['10.999', '2.000'], [true, false], 'KWD')).toBe('2.000')
+    expect(discountedLineTotals(['10.999', '2.000'], [true, false], '0.200', 'KWD'))
+      .toEqual(['10.999', '1.800'])
+  })
+
+  it('lands the sequential rounding mill on the ordinary lines, never on the face', () => {
+    // The discounted net 3.999 over the ordinary weights 2.000 + 1.000 +
+    // 1.000 is one largest-remainder allocation over the ordinary lines in
+    // their stored order: the 2.000 line rounds down to 1.999 and the two
+    // 1.000 lines carry the mill whole. The face keeps its full 10.999 and
+    // never receives a share or a remainder.
+    expect(discountedLineTotals(
+      ['10.999', '2.000', '1.000', '1.000'],
+      [true, false, false, false],
+      '0.001',
+      'KWD',
+    )).toEqual(['10.999', '1.999', '1.000', '1.000'])
+  })
 })

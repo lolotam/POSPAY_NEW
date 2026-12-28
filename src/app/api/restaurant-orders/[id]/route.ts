@@ -18,10 +18,11 @@ import { requireAnyPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantBillParts, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
+import { giftFaceSeparatedSaleGlTax } from '@/lib/accounting/gift-face-tax'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
+import { eq, and, asc, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -1491,33 +1492,6 @@ export async function PUT(
               // the person.
               requireBranchAccess(scopeOf(session), stockLocation.warehouseBranchId)
 
-              // The cost of the goods of this invoice, for the voucher.
-              const lineItemIds = orderItems
-                .map((orderItem) => orderItem.itemId)
-                .filter((itemId): itemId is string => !!itemId)
-              const costRows = lineItemIds.length > 0
-                ? await tx
-                    .select({ id: items.id, costPrice: items.costPrice, isGiftCard: items.isGiftCard })
-                    .from(items)
-                    .where(and(
-                      eq(items.tenantId, session.user.tenantId),
-                      inArray(items.id, lineItemIds),
-                    ))
-                : []
-              const costById = new Map(costRows.map((row) => [row.id, row]))
-              const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
-                const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
-                if (!row || row.isGiftCard) return '0'
-                return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
-              }
-              const cogsText = sumMoney(orderItems.map(costOfLine), currency)
-              const giftCardItemTotal = sumMoney(
-                orderItems
-                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
-                  .map((orderItem) => mulMoney(orderItem.unitPrice, Number(orderItem.quantity), currency)),
-                currency,
-              )
-
               // Lock order (station 1.10, F4): restaurant order -> customer ->
               // nextCounterNumber -> the insert of the sale. The customer row is locked before the
               // counter, so an invoice that waits for the counter cannot block a return that
@@ -1549,6 +1523,60 @@ export async function PUT(
               // Station 1.9, K6: the invoice lands in the branch of the order,
               // so that branch has to be inside the scope of the person.
               requireBranchAccess(scopeOf(session), orderBranchId)
+
+              // Lock the catalogue rows of the invoice (slot 11a, after the
+              // counter) and revalidate the gift classification the bill was
+              // priced with before issuing cards or posting the voucher.
+              const lineItemIds = orderItems
+                .map((orderItem) => orderItem.itemId)
+                .filter((itemId): itemId is string => !!itemId)
+              const costRows = lineItemIds.length > 0
+                ? await tx
+                    .select({
+                      id: items.id, costPrice: items.costPrice,
+                      trackStock: items.trackStock, isGiftCard: items.isGiftCard,
+                    })
+                    .from(items)
+                    .where(and(
+                      eq(items.tenantId, session.user.tenantId),
+                      inArray(items.id, lineItemIds),
+                    ))
+                    .orderBy(asc(items.id))
+                    .for('update')
+                : []
+              const costById = new Map(costRows.map((row) => [row.id, row]))
+              const pricedGiftByOrderItemId = new Map(
+                settlement!.lines.map((line, index) => [line.id, settlement!.giftFlags[index] === true]),
+              )
+              for (const orderItem of orderItems) {
+                if (!orderItem.itemId) continue
+                const expectedGift = pricedGiftByOrderItemId.get(orderItem.id) === true
+                const actualGift = costById.get(orderItem.itemId)?.isGiftCard === true
+                if (expectedGift !== actualGift) {
+                  refuse(
+                    'Item classification changed while the order was being settled. Please refresh and try again.',
+                    409,
+                    'CATALOG_CHANGED',
+                  )
+                }
+              }
+              const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
+                const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
+                if (!row || row.isGiftCard) return '0'
+                return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
+              }
+              const cogsText = sumMoney(orderItems.map(costOfLine), currency)
+              const giftCardItemIds = new Set(
+                orderItems
+                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
+                  .map((orderItem) => orderItem.itemId as string),
+              )
+              const giftCardItemTotal = sumMoney(
+                orderItems
+                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
+                  .map((orderItem) => mulMoney(orderItem.unitPrice, Number(orderItem.quantity), currency)),
+                currency,
+              )
 
               // Create sale record with tax template data
               const saleResult = await tx.insert(sales).values(salesInsert({
@@ -1684,14 +1712,37 @@ export async function PUT(
               }
 
               // B9 P1: the voucher of the invoice in the general ledger, the
-              // voucher the POS posts for the same cart. A bill of zero posts
-              // no voucher: there is no money and no revenue to post.
-              // The voucher is not posted HERE: the ledger locks the accounts
-              // of the voucher, and the stock of the settle (the lines of the
-              // invoice and the ingredients of their recipes) has to be
-              // written before those locks. The voucher is posted at the end
-              // of the settle, with the same amounts.
-              if (tenderPlan) {
+              // voucher the POS posts for the same cart. A bill of zero still
+              // posts its COGS when goods left the stock; a zero-cost bill
+              // takes no voucher. The voucher is not posted HERE: the ledger
+              // locks the accounts of the voucher, and the stock of the settle
+              // (the lines of the invoice and the ingredients of their recipes)
+              // has to be written before those locks. The voucher is posted at
+              // the end of the settle, with the same amounts.
+              if (tenderPlan || compareMoney(cogsText, '0', currency) > 0) {
+                const zero = roundMoney('0', currency)
+                const voucherTenderPlan: TenderPlan = tenderPlan ?? {
+                  tenders: [],
+                  moneyTenders: [],
+                  onAccountTenders: [],
+                  moneyTotal: zero,
+                  onAccountTotal: zero,
+                  cashTendered: zero,
+                  change: zero,
+                  largestMethod: 'cash',
+                  netMoneyReceived: zero,
+                }
+                const giftFaceSeparatedSaleTax = compareMoney(giftCardItemTotal, '0', currency) > 0
+                  ? giftFaceSeparatedSaleGlTax(
+                      settlement!.tax.perItemTax,
+                      settlement!.giftFlags,
+                      currency,
+                    )
+                  : null
+                const saleVoucherTax = giftFaceSeparatedSaleTax ? giftFaceSeparatedSaleTax.tax : taxAmountStr
+                const saleVoucherTaxBreakdown = giftFaceSeparatedSaleTax
+                  ? giftFaceSeparatedSaleTax.taxBreakdown
+                  : saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null
                 glVoucher = {
                   tx,
                   tenantId: session.user.tenantId,
@@ -1699,11 +1750,11 @@ export async function PUT(
                   sale: { id: sale.id, invoiceNo: sale.invoiceNo },
                   totals: {
                     subtotal: subtotalStr,
-                    tax: taxAmountStr,
+                    tax: saleVoucherTax,
                     discount: settlement!.header.discountAmount,
                     total: totalStr,
                   },
-                  tenderPlan,
+                  tenderPlan: voucherTenderPlan,
                   costOfGoodsSold: cogsText,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee: settlement?.deliveryFee,
@@ -1716,7 +1767,7 @@ export async function PUT(
                     : undefined,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
-                  taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,
+                  taxBreakdown: saleVoucherTaxBreakdown,
                 }
               }
 
@@ -1725,11 +1776,6 @@ export async function PUT(
               // the liability the voucher books is the liability of a card
               // that exists, and the card is never issued outside the money
               // of this invoice.
-              const giftCardItemIds = new Set(
-                orderItems
-                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
-                  .map((orderItem) => orderItem.itemId as string),
-              )
               if (giftCardItemIds.size > 0) {
                 await issueGiftCardsForSale({
                   tx,

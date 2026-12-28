@@ -60,6 +60,8 @@ import {
   sumPriorServiceReversals,
   type OriginalServiceChargeEvidence,
 } from '@/lib/sales/service-charge-return'
+import { invoiceDiscountShares as canonicalInvoiceDiscountShares } from '@/lib/pos/gift-discount'
+import { resolveIssuedGiftEvidence } from '@/lib/sales/gift-issuance-evidence'
 import { assertComponents, evidence, money, projectedPrice, type Components } from './cost'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import {
@@ -1046,6 +1048,28 @@ function parseTaxBreakdown(raw: unknown, currency: string): ParsedTaxBreakdown {
   return { items, minors, exclusiveMinor }
 }
 
+/**
+ * The portion of one stored monetary component a return takes: the per-return
+ * prorated share, capped at what remains, and the exact remainder on the last
+ * return. This is the bigint mirror of `proratedRefundMills` in the server
+ * return amount, so the preview and the accepted return never disagree on a
+ * repeated partial return or a rounding fil.
+ */
+function proratedRefundMinor(
+  storedMinor: bigint,
+  soldBaseMills: bigint,
+  returnedBaseMills: bigint,
+  alreadyRefundedMinor: bigint,
+  alreadyReturnedBaseMills: bigint,
+): bigint {
+  const remaining = storedMinor - alreadyRefundedMinor
+  const boundedRemaining = storedMinor >= ZERO && remaining <= ZERO ? ZERO : remaining
+  if (alreadyReturnedBaseMills + returnedBaseMills >= soldBaseMills) return boundedRemaining
+  const prorated = roundHalfUpRatio(storedMinor * returnedBaseMills, soldBaseMills)
+  if (storedMinor >= ZERO && prorated > boundedRemaining) return boundedRemaining
+  return prorated
+}
+
 /** Largest-remainder split of an unsigned minor amount over non-negative weights. */
 function allocateMinorTotal(total: bigint, weights: readonly bigint[]): bigint[] {
   if (weights.length === 0) return []
@@ -1881,8 +1905,27 @@ export async function previewSaleReturn(
   const saleNetBeforeExclusive = maxZero(saleSubtotalMinor - saleDiscountMinor)
   const saleHasExclusiveTaxFallback = saleTotalMinor > saleNetBeforeExclusive
 
-  const subtotalWeights = merchandiseRows.map((line) => storedMoneyMinor(line.total, currency))
-  const invoiceDiscountShares = allocateMinorTotal(saleDiscountMinor, subtotalWeights)
+  // SAL-P06-GIFT: the issued gift-card lines are the persisted issuance
+  // evidence of the sale, not only the current catalogue classification, and
+  // the invoice discount is distributed with the same accepted per-line rule
+  // the sale and the return engine use (gift lines carry no share).
+  const giftEvidence = await resolveIssuedGiftEvidence(
+    db,
+    tenantId,
+    sale.id,
+    merchandiseRows,
+    currency,
+  )
+  const merchandiseGiftFlags = merchandiseRows.map((line) =>
+    (line.itemId ? giftEvidence.itemIds.has(line.itemId) : false) ||
+    giftEvidence.lineIds.has(line.id),
+  )
+  const acceptedInvoiceDiscountShares = canonicalInvoiceDiscountShares(
+    merchandiseRows.map((line) => moneyText(line.total, currency)),
+    merchandiseGiftFlags,
+    moneyText(sale.discountAmount ?? '0', currency),
+    currency,
+  ).map((share) => storedMoneyMinor(share, currency))
 
   const states: OriginalLineState[] = []
   for (const [index, line] of merchandiseRows.entries()) {
@@ -1917,7 +1960,7 @@ export async function previewSaleReturn(
       discount: lineDiscountMinor,
       tax: taxMinor,
       exclusiveTax: exclusiveMinor,
-      invoiceDiscount: invoiceDiscountShares[index] ?? ZERO,
+      invoiceDiscount: acceptedInvoiceDiscountShares[index] ?? ZERO,
       cost: costMinor,
       loyalty: ZERO,
     }
@@ -1945,6 +1988,7 @@ export async function previewSaleReturn(
     priorReturnedTotalsMinor,
     priorReturnedLineTotalSum,
     priorReturnedMoneySum,
+    priorReturnedSaleDiscountMinor,
     priorReturnedDeliveryFeeMinor,
     priorDeliveryFeeRefunded,
     priorServiceReversalsText,
@@ -1998,7 +2042,26 @@ export async function previewSaleReturn(
     for (const activeReturn of activeReturns) {
       const lines = (returnItemsBySale.get(activeReturn.id) ?? []).filter((line) => line.lineKind !== 'service_charge')
       if (lines.length === 0) continue
-      const returnLineWeights = lines.map((line) => storedMoneyMinor(line.total, currency))
+      const returnLineWeights = lines.map((line) => {
+        const matchReturnedState = (): OriginalLineState | undefined => {
+          if (line.originalSaleItemId) {
+            return byOriginalId.get(line.originalSaleItemId.toLowerCase())
+          }
+          const itemId = line.itemId ? line.itemId.toLowerCase() : null
+          const priceKey = normalizeUnitPriceKey(line.unitPrice, currency)
+          const sameItem = states.filter((state) => {
+            const stateItemId = state.line.itemId ? state.line.itemId.toLowerCase() : null
+            return stateItemId === itemId
+          })
+          return sameItem.find((state) =>
+            normalizeUnitPriceKey(state.line.unitPrice, currency) === priceKey,
+          ) ?? sameItem[0]
+        }
+        const matchedState = matchReturnedState()
+        if (!matchedState || matchedState.components.invoiceDiscount <= ZERO) return ZERO
+        const returnedBase = absStoredBaseMills(line.baseQuantity ?? line.quantity)
+        return matchedState.components.invoiceDiscount * returnedBase
+      })
       const returnDiscountShares = allocateMinorTotal(
         storedMoneyMinor(activeReturn.discountAmount, currency),
         returnLineWeights,
@@ -2017,6 +2080,10 @@ export async function previewSaleReturn(
 
     const priorReturnedTotalsMinor = activeReturns.reduce(
       (sum, row) => sum + storedMoneyMinor(row.total, currency),
+      ZERO,
+    )
+    const priorReturnedSaleDiscountMinor = activeReturns.reduce(
+      (sum, row) => sum + storedMoneyMinor(row.discountAmount, currency),
       ZERO,
     )
     const priorReturnedLineTotalSum = sumMoney(
@@ -2041,6 +2108,7 @@ export async function previewSaleReturn(
       priorReturnedTotalsMinor,
       priorReturnedLineTotalSum,
       priorReturnedMoneySum,
+      priorReturnedSaleDiscountMinor,
       priorReturnedDeliveryFeeMinor,
       priorDeliveryFeeRefunded,
       priorServiceReversalsText,
@@ -2092,6 +2160,18 @@ export async function previewSaleReturn(
     quantity: string
     total: string
   }> = []
+  const useServerProration = saleDiscountMinor > ZERO
+  const discountedLineMeta: Array<{
+    line: ReturnPreviewLineResult
+    index: number
+    state: OriginalLineState
+    lineTotalRefund: bigint
+    provisionalInvoiceDiscount: bigint
+    originalInvoiceDiscount: bigint
+    priorInvoiceDiscount: bigint
+    exclusiveTax: bigint
+    netMinor: bigint
+  }> = []
 
   for (const requestedLine of request.items) {
     const state = byOriginalId.get(requestedLine.originalSaleItemId.toLowerCase())
@@ -2111,7 +2191,11 @@ export async function previewSaleReturn(
     if (!originalItemId) throw uomError('UOM_REFERENCE_INVALID')
     const itemContext = await loadCachedItem(itemCache, db, tenantId, originalItemId)
     if (!itemContext) throw uomError('UOM_REFERENCE_INVALID')
-    if (itemContext.isGiftCard) {
+    if (
+      itemContext.isGiftCard ||
+      giftEvidence.itemIds.has(originalItemId) ||
+      giftEvidence.lineIds.has(state.line.id)
+    ) {
       throw new GiftCardNotReturnableError(state.line.itemName || itemContext.name)
     }
     if (requestedLine.itemId !== null) {
@@ -2166,14 +2250,102 @@ export async function previewSaleReturn(
       currency,
     })
 
-    if (state.taxBreakdown.length > 0) {
-      const allocatedTaxMinor = taxAllocation.allocatedMinorByIndex.reduce((sum, value) => sum + value, ZERO)
-      const priorTaxMinor = state.allocated.tax
-      const priorExclusiveMinor = state.allocated.exclusiveTax
-      result.allocated.tax = allocatedTaxMinor
-      result.allocated.exclusiveTax = taxAllocation.exclusiveMinor
-      result.nextAllocated.tax = priorTaxMinor + allocatedTaxMinor
-      result.nextAllocated.exclusiveTax = priorExclusiveMinor + taxAllocation.exclusiveMinor
+    const priorAllocated = state.allocated
+    let taxItemsForLine = taxAllocation.items
+    let taxAllocatedForLine = taxAllocation.allocatedMinorByIndex
+    let taxBreakdownToApply = taxAllocation.allocatedMinorByIndex
+    let serverLineTotalRefund: bigint | null = null
+    let serverLineInvoiceDiscount: bigint | null = null
+
+    if (useServerProration) {
+      const originalLineTotalMinor = maxZero(state.components.gross - state.components.discount)
+      const priorLineTotalMinor = maxZero(priorAllocated.gross - priorAllocated.discount)
+      const lineDiscountRefund = proratedRefundMinor(
+        state.components.discount,
+        state.baseMills,
+        unit.baseMills,
+        priorAllocated.discount,
+        state.returnedBaseMills,
+      )
+      const lineTotalRefund = proratedRefundMinor(
+        originalLineTotalMinor,
+        state.baseMills,
+        unit.baseMills,
+        priorLineTotalMinor,
+        state.returnedBaseMills,
+      )
+      const lineTaxRefund = proratedRefundMinor(
+        state.components.tax,
+        state.baseMills,
+        unit.baseMills,
+        priorAllocated.tax,
+        state.returnedBaseMills,
+      )
+      let exclusiveTax = ZERO
+      if (state.taxBreakdown.length > 0) {
+        taxBreakdownToApply = allocateMinorTotal(lineTaxRefund, state.taxBreakdownMinors)
+        for (const [index, component] of state.taxBreakdown.entries()) {
+          if (component.includedInPrice !== true) exclusiveTax += taxBreakdownToApply[index] ?? ZERO
+        }
+        taxAllocatedForLine = taxBreakdownToApply
+        taxItemsForLine = taxAllocation.items.map((item, index) => ({
+          ...item,
+          amount: amountFromMinor(taxBreakdownToApply[index] ?? ZERO, currency),
+        }))
+      } else {
+        exclusiveTax = saleHasExclusiveTaxFallback ? lineTaxRefund : ZERO
+      }
+      const lineInvoiceDiscount = proratedRefundMinor(
+        state.components.invoiceDiscount,
+        state.baseMills,
+        unit.baseMills,
+        priorAllocated.invoiceDiscount,
+        state.returnedBaseMills,
+      )
+      const grossAllocation = lineTotalRefund + lineDiscountRefund
+      result.allocated.gross = grossAllocation
+      result.allocated.discount = lineDiscountRefund
+      result.allocated.tax = lineTaxRefund
+      result.allocated.exclusiveTax = exclusiveTax
+      result.allocated.invoiceDiscount = lineInvoiceDiscount
+      result.nextAllocated.gross = priorAllocated.gross + grossAllocation
+      result.nextAllocated.discount = priorAllocated.discount + lineDiscountRefund
+      result.nextAllocated.tax = priorAllocated.tax + lineTaxRefund
+      result.nextAllocated.exclusiveTax = priorAllocated.exclusiveTax + exclusiveTax
+      result.nextAllocated.invoiceDiscount = priorAllocated.invoiceDiscount + lineInvoiceDiscount
+      serverLineTotalRefund = lineTotalRefund
+      serverLineInvoiceDiscount = lineInvoiceDiscount
+    } else {
+      if (state.taxBreakdown.length > 0) {
+        const allocatedTaxMinor = taxAllocation.allocatedMinorByIndex.reduce((sum, value) => sum + value, ZERO)
+        const priorTaxMinor = state.allocated.tax
+        const priorExclusiveMinor = state.allocated.exclusiveTax
+        result.allocated.tax = allocatedTaxMinor
+        result.allocated.exclusiveTax = taxAllocation.exclusiveMinor
+        result.nextAllocated.tax = priorTaxMinor + allocatedTaxMinor
+        result.nextAllocated.exclusiveTax = priorExclusiveMinor + taxAllocation.exclusiveMinor
+      }
+      const nextReturnedBaseForDiscount = result.nextReturnedBaseMills
+      const priorInvoiceDiscount = state.allocated.invoiceDiscount
+      const remainingInvoiceDiscount = state.components.invoiceDiscount > priorInvoiceDiscount
+        ? state.components.invoiceDiscount - priorInvoiceDiscount
+        : ZERO
+      let lineInvoiceDiscountAllocation = ZERO
+      if (remainingInvoiceDiscount > ZERO) {
+        if (nextReturnedBaseForDiscount >= state.baseMills) {
+          lineInvoiceDiscountAllocation = remainingInvoiceDiscount
+        } else {
+          const prorated = roundHalfUpRatio(
+            state.components.invoiceDiscount * unit.baseMills,
+            state.baseMills,
+          )
+          lineInvoiceDiscountAllocation = prorated > remainingInvoiceDiscount
+            ? remainingInvoiceDiscount
+            : prorated
+        }
+      }
+      result.allocated.invoiceDiscount = lineInvoiceDiscountAllocation
+      result.nextAllocated.invoiceDiscount = priorInvoiceDiscount + lineInvoiceDiscountAllocation
     }
 
     const nextReturnedBase = result.nextReturnedBaseMills
@@ -2193,10 +2365,13 @@ export async function previewSaleReturn(
     state.allocated = result.nextAllocated
     state.priorNetBeforeTaxAllocatedMinor += allocatedNetBeforeTax
     for (let index = 0; index < state.breakdownAllocated.length; index += 1) {
-      state.breakdownAllocated[index] += taxAllocation.allocatedMinorByIndex[index] ?? ZERO
+      state.breakdownAllocated[index] += taxBreakdownToApply[index] ?? ZERO
     }
 
-    const netMinor = maxZero(allocatedNetBeforeTax + result.allocated.exclusiveTax)
+    const netBeforeTaxMinor = serverLineTotalRefund !== null
+      ? maxZero(serverLineTotalRefund - (serverLineInvoiceDiscount ?? ZERO))
+      : allocatedNetBeforeTax
+    const netMinor = maxZero(netBeforeTaxMinor + result.allocated.exclusiveTax)
     const { line, breakdownRows: lineRows } = buildLineResult({
       originalLineId: state.line.id,
       originalIdField: 'originalSaleItemId',
@@ -2206,12 +2381,25 @@ export async function previewSaleReturn(
       priorReturnedBaseMills: priorReturnedBase,
       originalComponents: state.components,
       result,
-      taxItems: taxAllocation.items,
-      taxAllocatedMinorByIndex: taxAllocation.allocatedMinorByIndex,
+      taxItems: taxItemsForLine,
+      taxAllocatedMinorByIndex: useServerProration ? taxAllocatedForLine : taxAllocation.allocatedMinorByIndex,
       netMinor,
       currency,
       kind: 'sale',
     })
+    if (useServerProration && serverLineTotalRefund !== null && serverLineInvoiceDiscount !== null) {
+      discountedLineMeta.push({
+        line,
+        index: lines.length,
+        state,
+        lineTotalRefund: serverLineTotalRefund,
+        provisionalInvoiceDiscount: serverLineInvoiceDiscount,
+        originalInvoiceDiscount: state.components.invoiceDiscount,
+        priorInvoiceDiscount: priorAllocated.invoiceDiscount,
+        exclusiveTax: result.allocated.exclusiveTax,
+        netMinor,
+      })
+    }
     lines.push(line)
     lineNetMinors.push(netMinor)
     lineStatesForPreview.push(state)
@@ -2223,6 +2411,62 @@ export async function previewSaleReturn(
   }
 
   const allOriginalLinesReturned = states.every((state) => state.returnedBaseMills >= state.baseMills)
+  if (useServerProration && discountedLineMeta.length > 0) {
+    const remainingSaleDiscountMinor = maxZero(saleDiscountMinor - priorReturnedSaleDiscountMinor)
+    const provisionalInvoiceTotal = discountedLineMeta.reduce(
+      (sum, meta) => sum + meta.provisionalInvoiceDiscount,
+      ZERO,
+    )
+    const returnedLineSubtotalMinor = discountedLineMeta.reduce(
+      (sum, meta) => sum + meta.lineTotalRefund,
+      ZERO,
+    )
+    const cappedBySubtotal = provisionalInvoiceTotal < remainingSaleDiscountMinor
+      ? (provisionalInvoiceTotal < returnedLineSubtotalMinor ? provisionalInvoiceTotal : returnedLineSubtotalMinor)
+      : (remainingSaleDiscountMinor < returnedLineSubtotalMinor ? remainingSaleDiscountMinor : returnedLineSubtotalMinor)
+    const allowedInvoiceTotal = allOriginalLinesReturned
+      ? remainingSaleDiscountMinor
+      : maxZero(cappedBySubtotal)
+    const needsCappedDistribution = allowedInvoiceTotal !== provisionalInvoiceTotal ||
+      discountedLineMeta.some((meta) => meta.provisionalInvoiceDiscount > meta.lineTotalRefund)
+    const cappedShares = needsCappedDistribution
+      ? allocateMinorTotal(
+          allowedInvoiceTotal,
+          discountedLineMeta.map((meta) => meta.lineTotalRefund),
+        )
+      : null
+    const stateInvoiceAdjustments = new Map<OriginalLineState, bigint>()
+    for (let index = 0; index < discountedLineMeta.length; index += 1) {
+      const meta = discountedLineMeta[index]
+      const newInvoiceDiscount = cappedShares
+        ? (cappedShares[index] ?? ZERO)
+        : meta.provisionalInvoiceDiscount
+      const delta = newInvoiceDiscount - meta.provisionalInvoiceDiscount
+      const adjustmentBefore = stateInvoiceAdjustments.get(meta.state) ?? ZERO
+      const remainingInvoiceDiscount = maxZero(
+        meta.originalInvoiceDiscount -
+        (meta.priorInvoiceDiscount + adjustmentBefore + newInvoiceDiscount),
+      )
+      meta.line.remainingComponentsAfter.invoiceDiscount =
+        amountFromMinor(remainingInvoiceDiscount, currency)
+      stateInvoiceAdjustments.set(
+        meta.state,
+        adjustmentBefore + delta,
+      )
+      if (newInvoiceDiscount === meta.provisionalInvoiceDiscount) continue
+      const newNet = maxZero(meta.lineTotalRefund - newInvoiceDiscount + meta.exclusiveTax)
+      const invoiceText = amountFromMinor(newInvoiceDiscount, currency)
+      meta.line.invoiceDiscount = invoiceText
+      meta.line.components.invoiceDiscount = invoiceText
+      const netText = amountFromMinor(newNet, currency)
+      meta.line.netRefund = netText
+      meta.line.refund = netText
+      lineNetMinors[meta.index] = newNet
+      totalNetMinor += newNet - meta.netMinor
+      totalAllocated.invoiceDiscount += delta
+      meta.netMinor = newNet
+    }
+  }
   const serviceReversalText = serviceEvidence.hasPositiveService
     ? serviceChargeEntitlementForReturn({
       evidence: serviceEvidence,

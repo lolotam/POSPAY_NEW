@@ -280,6 +280,25 @@ describe('a gift card on the invoice of the original sale (SAL-P06-GIFT)', () =>
     expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
   })
 
+  it('refuses a return of a line whose item the catalogue reclassified into a gift card', () => {
+    // The classification is read from the catalogue of the transaction: the
+    // set of gift items arrives from the locked rows of the items table, so a
+    // line that was ordinary at issuance and whose item the catalogue turned
+    // into a gift card after the invoice left is refused as a gift card, on
+    // the truthfully named item of the request.
+    const result = computeReturnAmount({
+      ...invoice,
+      giftCardItemIds: new Set([MUG_ITEM_ID]),
+      existingReturns: [],
+      existingReturnLines: [],
+      cartLines: [returnOf(-1)],
+    })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+  })
+
   it('returns the ordinary line at exactly its discounted 1.800', () => {
     const result = computeReturnAmount({
       ...invoice,

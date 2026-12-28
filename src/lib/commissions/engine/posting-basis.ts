@@ -36,7 +36,6 @@
  */
 
 import {
-  allocate,
   allocateInclusiveTaxes,
   currencyDecimals,
   percentOf,
@@ -45,6 +44,7 @@ import {
   sumMoney,
   toMinor,
 } from '@/lib/money';
+import { invoiceDiscountShares } from '@/lib/pos/gift-discount';
 
 import { assertMoney } from './domain';
 import { allocateInvoiceDiscount } from './invoice-discount';
@@ -428,19 +428,13 @@ export function computeCommissionBasis(input: {
     );
   }
 
+  // The gross distribution is the exact per-line distribution the sale
+  // accepted (the same remaining-total allocation as the tax lines and the
+  // return engine), not a second independent rounding of the discount.
   const grossAllocations = new Map<string, string>();
-  const allocatedParts = positiveGross.length > 0
-    ? allocate(invoiceDiscount, positiveGross, currency)
-    : [];
-  let positiveIndex = 0;
+  const shareTexts = invoiceDiscountShares(grossTexts, giftFlags, invoiceDiscount, currency);
   for (const [index, line] of ordered.entries()) {
-    if (!giftFlags[index] && toMinor(grossTexts[index], currency) > ZERO) {
-      grossAllocations.set(line.lineId, allocatedParts[positiveIndex]);
-      positiveIndex += 1;
-    } else {
-      // A gift line or a nonpositive weight carries no share of the proportion.
-      grossAllocations.set(line.lineId, roundMoney('0', currency));
-    }
+    grossAllocations.set(line.lineId, shareTexts[index] ?? roundMoney('0', currency));
   }
 
   // Steps 2 and 3: the net before and after the gross allocation, and Dnet.

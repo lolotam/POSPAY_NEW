@@ -77,3 +77,20 @@ export function discountedLineTotals(
     return discounted ?? total
   })
 }
+
+/**
+ * The exact per-line share of an invoice discount, allocated by the same
+ * remaining-total rule as discountedLineTotals. Gift-card lines receive no
+ * share and no rounding remainder.
+ */
+export function invoiceDiscountShares(
+  totals: readonly string[],
+  gifts: readonly boolean[],
+  discount: string,
+  currency: string,
+): string[] {
+  const discounted = discountedLineTotals(totals, gifts, discount, currency)
+  return totals.map((total, index) =>
+    gifts[index] ? subMoney(total, total, currency) : subMoney(total, discounted[index], currency),
+  )
+}

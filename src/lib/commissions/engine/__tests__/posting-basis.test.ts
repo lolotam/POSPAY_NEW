@@ -152,6 +152,14 @@ describe('the mixed receipt of the plan', () => {
 
 describe('the sub-fils receipt of the plan', () => {
   it('keeps the gross allocation and the net bases at the fil', () => {
+    // Sol R5 P2 #5: the per-line shares of the invoice discount are the exact
+    // shares the sale accepts — the unified discountedLineTotals allocation
+    // of the remaining total over the eligible lines. For the receipt below:
+    // allocate(0.006, [0.011, 0.001]) leaves [0.006, 0.000], so the shares
+    // are total - remaining = [0.005, 0.001]. Both exact remainders of the
+    // allocation are 0.5, and the tie must never decide a fil of its own:
+    // Dnet always matches the invoice net discount of the receipt, whatever
+    // the inclusive rounding of every line does to its own net.
     const result = basis(
       [
         line('inclusive', 0, '0.011', resolved([INCLUSIVE_10])),
@@ -161,12 +169,20 @@ describe('the sub-fils receipt of the plan', () => {
     );
 
     expect(result.lines.map((entry) => entry.grossDiscountMinor)).toEqual([
-      BigInt(6),
-      BigInt(0),
+      BigInt(5),
+      BigInt(1),
     ]);
     expect(result.lines.map((entry) => entry.netMinor)).toEqual([BigInt(10), BigInt(1)]);
-    expect(result.lines.map((entry) => entry.postNetMinor)).toEqual([BigInt(5), BigInt(1)]);
-    expect(result.dnetMinor).toBe(BigInt(5));
+    expect(result.lines.map((entry) => entry.postNetMinor)).toEqual([BigInt(5), BigInt(0)]);
+    // The commission Dnet is the invoice net discount: the whole 0.006 of the
+    // receipt reaches the nets (0.005 on the taxed line with its VAT, 0.001
+    // on the untaxed line) and no fil diverges between the invoice and the
+    // commission.
+    expect(result.dnetMinor).toBe(BigInt(6));
+    expect(result.lines.map((entry) => entry.allocatedNetDiscountMinor)).toEqual([
+      BigInt(5),
+      BigInt(1),
+    ]);
   });
 });
 
@@ -707,6 +723,43 @@ describe('the gift-card issuance line of a basis (SAL-P06-GIFT)', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(CommissionBasisError);
       expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_INVALID');
+    }
+  });
+});
+
+describe('the rounding parity of a mill across a taxed and an untaxed line (Sol R5 P2 #5)', () => {
+  const INCLUSIVE_5: BasisTaxComponent = {
+    taxName: 'VAT',
+    rate: 5,
+    accountId: null,
+    includedInPrice: true,
+  };
+
+  it('keeps Dnet at the invoice net discount of 0.001 across two ordinary lines of 0.011', () => {
+    // Two ordinary lines of the same 0.011 gross: the first carries 5% VAT
+    // inside the price, the second is untaxed, and the invoice discount is a
+    // single mill. Whatever the inclusive rounding of each line does to its
+    // own net, the net discount of the basis (Dnet) must stay the mill the
+    // invoice carries — the commission base must never swallow it as 0.000,
+    // and the per-line net allocations must add up to the same mill.
+    const result = basis([
+      line('taxed', 0, '0.011', resolved([INCLUSIVE_5])),
+      line('untaxed', 1, '0.011', UNTAXED),
+    ], '0.001');
+
+    expect(result.dnetMinor).toBe(BigInt(1));
+
+    const allocatedSum = result.lines.reduce(
+      (sum, line) => sum + line.allocatedNetDiscountMinor,
+      BigInt(0),
+    );
+    expect(allocatedSum).toBe(BigInt(1));
+
+    // Each line carries part of the mill and nothing more: no line may take
+    // the whole basis discount twice and none may go negative.
+    for (const line of result.lines) {
+      expect(line.allocatedNetDiscountMinor).toBeGreaterThanOrEqual(BigInt(0));
+      expect(line.allocatedNetDiscountMinor).toBeLessThanOrEqual(BigInt(1));
     }
   });
 });

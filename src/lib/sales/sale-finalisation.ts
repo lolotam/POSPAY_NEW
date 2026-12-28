@@ -53,7 +53,7 @@ import { computeEffectiveReservedMills, loadFreshHeldStockReservationsMills } fr
 import { uomError } from '@/lib/uom/errors'
 import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { isValidUuid } from '@/lib/uom/snapshot'
-import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
+import type { TaxBreakdownItem, TaxBreakdownJson } from '@/lib/utils/tax-template'
 import type { TenderPlan } from '@/lib/sales/tenders'
 
 /**
@@ -1044,7 +1044,7 @@ export async function postSaleVoucherToGL(input: {
   deliveryFee?: MoneyInput
   customerId?: string | null
   costCenterId?: string | null
-  taxBreakdown?: TaxBreakdownItem[] | null
+  taxBreakdown?: (TaxBreakdownItem | TaxBreakdownJson)[] | null
   isReturn?: boolean
   /** Station 5.2: accepted service charge or actual service reversal of the voucher. */
   serviceAmount?: MoneyInput
@@ -1059,7 +1059,7 @@ export async function postSaleVoucherToGL(input: {
   if (compareMoney(total, '0', currency) <= 0 && tenderPlan.moneyTenders.length === 0 &&
     compareMoney(input.deliveryFee ?? '0', '0', currency) <= 0 &&
     compareMoney(input.serviceAmount ?? '0', '0', currency) <= 0 &&
-    (!input.splitInvoice||compareMoney(moneyText(input.costOfGoodsSold,currency),'0',currency)<=0)) return
+    compareMoney(moneyText(input.costOfGoodsSold, currency), '0', currency) <= 0) return
 
   // Every amount of the voucher is handed over as text: the ledger keeps
   // three decimals, and the money of the sale is never carried as a float

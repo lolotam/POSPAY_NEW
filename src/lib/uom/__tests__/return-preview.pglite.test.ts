@@ -3897,4 +3897,331 @@ describe('US4 FR-050/FR-051/FR-052 return-preview routes (T103 backend)', () => 
       expect(totals.netRefund).toBe('0.000')
     })
   })
+
+  describe('SAL-P06-GIFT R5: the return preview of a discounted mixed invoice', () => {
+    /** The gift-card item of this suite's company: the face sells at 10.999. */
+    async function seedGiftItem(sku: string): Promise<string> {
+      return (await pg.query<{ id: string }>(
+        `INSERT INTO items (
+           tenant_id, name, sku, unit, selling_price, cost_price,
+           track_stock, requires_whole_quantity, is_gift_card, is_active
+         ) VALUES ($1, 'Fixture Gift Card', $2, 'pcs', '10.999', '0.000', false, true, true, true)
+         RETURNING id`,
+        [tenantA.tenantId, sku],
+      )).rows[0].id
+    }
+
+    /**
+     * Seeds the two-line invoice of the owner decision: the face 10.999
+     * beside the ordinary fractional 2.000, with the 0.200 invoice discount
+     * on the ordinary line alone. The lines are stored structured — the way
+     * the sale route stores them, with a unit snapshot and a line cost — and
+     * the issued card is planted like issueGiftCardsForSale plants it.
+     */
+    async function seedMixedDiscountedSale(sku: string) {
+      const giftItemId = await seedGiftItem(sku)
+      const saleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return
+         ) VALUES ($1, $2, $3, $4, $5, '12.999', '0.200', '0.000', '12.799', '12.799', 'completed', false)
+         RETURNING id`,
+        [tenantA.tenantId, nextNo('INV-MIX'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId],
+      )).rows[0].id
+      const giftLineId = (await pg.query<{ id: string }>(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs
+         ) VALUES ($1, $2, $3, 'Fixture Gift Card', '1.000', '10.999', '10.999',
+           '0.000', '0.000', '0.00', '0.000', NULL) RETURNING id`,
+        [tenantA.tenantId, saleId, giftItemId],
+      )).rows[0].id
+      const ordinaryLineId = (await pg.query<{ id: string }>(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES ($1, $2, $3, 'Fixture Fractional', '1.000', '2.000', '2.000',
+           '0.000', '0.000', '0.00', '0.000', NULL,
+           $4, 'pcs', 'pcs', '1.000000000', '0.0010', 1, '1.000') RETURNING id`,
+        [tenantA.tenantId, saleId, legacyItemA.itemId, legacyItemA.baseMappingId],
+      )).rows[0].id
+      await pg.query(
+        `INSERT INTO payments (tenant_id, sale_id, branch_id, amount, applied_amount, method, sort_order)
+         VALUES ($1, $2, $3, '12.799', '12.799', 'cash', 0)`,
+        [tenantA.tenantId, saleId, tenantA.branchId],
+      )
+      await pg.query(
+        `INSERT INTO gift_cards (tenant_id, card_number, initial_balance, current_balance, status, purchase_sale_id)
+         VALUES ($1, $2, '10.999', '10.999', 'active', $3)`,
+        [tenantA.tenantId, `GC-R5-${sku}`, saleId],
+      )
+      return { saleId, giftLineId, ordinaryLineId, giftItemId }
+    }
+
+    /**
+     * Seeds an executed return exactly the way POST /api/sales persists it:
+     * the header carries the negative subtotal and total with the invoice
+     * discount the return settles, and the structured return line points at
+     * its original line with the returned quantity, the negative line total
+     * and the returned cost.
+     */
+    async function seedExecutedReturn(input: {
+      originalSaleId: string
+      originalSaleItemId: string
+      itemId: string
+      itemUnitId: string
+      unitPrice: string
+      quantity: string
+      lineTotal: string
+      subtotal: string
+      discount: string
+      total: string
+    }): Promise<string> {
+      const returnSaleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id, original_branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return, return_against
+         ) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, '0.000', $8, '0.000', 'completed', true, $9)
+         RETURNING id`,
+        [
+          tenantA.tenantId, nextNo('RET-MIX'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId,
+          input.subtotal, input.discount, input.total, input.originalSaleId,
+        ],
+      )).rows[0].id
+      await pg.query(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, original_sale_item_id, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES ($1, $2, $3, 'Fixture Fractional', $4, $5, $6,
+           '0.000', '0.000', '0.00', $7, NULL, '0.000',
+           $8, 'pcs', 'pcs', '1.000000000', '0.0010', 1, $9)`,
+        [
+          tenantA.tenantId, returnSaleId, input.itemId, `-${input.quantity}`,
+          input.unitPrice, `-${input.lineTotal}`, input.originalSaleItemId,
+          input.itemUnitId, `-${input.quantity}`,
+        ],
+      )
+      await pg.query(
+        `INSERT INTO refunds (tenant_id, sale_id, original_sale_id, branch_id, amount, method)
+         VALUES ($1, $2, $3, $4, $5, 'cash')`,
+        [tenantA.tenantId, returnSaleId, input.originalSaleId, tenantA.branchId, input.total.replace('-', '')],
+      )
+      return returnSaleId
+    }
+
+    function previewLineOf(res: { body: Record<string, unknown> }): Record<string, unknown> {
+      return ((res.body.lines as Array<Record<string, unknown>>)[0])
+    }
+
+    it('previews the full return of the ordinary line at its discounted 1.800', async () => {
+      const sale = await seedMixedDiscountedSale(`R5A-${nextNo('S').slice(-6)}`)
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: sale.ordinaryLineId,
+          itemId: legacyItemA.itemId,
+          itemUnitId: legacyItemA.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        }],
+      })
+      expect(res.status).toBe(200)
+      const lines = res.body.lines as Array<Record<string, unknown>>
+      expect(lines).toHaveLength(1)
+      // The ordinary line refunds exactly the 2.000 it grossed minus the
+      // 0.200 of the invoice discount it earned: 1.800. The old
+      // whole-subtotal proration sent 1.969 back and trapped 0.031 of the
+      // discount inside the face forever; neither may appear.
+      expect(previewLineOf(res)).toMatchObject({ gross: '2.000', netRefund: '1.800' })
+      expect(res.body.totals).toMatchObject({ netRefund: '1.800' })
+      expect(lines[0].netRefund).not.toBe('1.969')
+      expect(lines[0].netRefund).not.toBe('0.031')
+    })
+
+    it('previews the remaining 0.500 after an executed partial return of 0.500 with no snapshot refusal', async () => {
+      const sale = await seedMixedDiscountedSale(`R5B-${nextNo('S').slice(-6)}`)
+      // The executed first return of 0.500 of the ordinary line: 1.000 of the
+      // line with the 0.100 share of the invoice discount it earned, 0.900
+      // refunded — the shape POST /api/sales persists for this return.
+      await seedExecutedReturn({
+        originalSaleId: sale.saleId,
+        originalSaleItemId: sale.ordinaryLineId,
+        itemId: legacyItemA.itemId,
+        itemUnitId: legacyItemA.baseMappingId,
+        unitPrice: '2.000',
+        quantity: '0.500',
+        lineTotal: '1.000',
+        subtotal: '-1.000',
+        discount: '0.100',
+        total: '-0.900',
+      })
+
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: sale.ordinaryLineId,
+          itemId: legacyItemA.itemId,
+          itemUnitId: legacyItemA.baseMappingId,
+          unitVersion: 1,
+          quantity: '0.5',
+        }],
+      })
+      // The second partial preview must succeed: a snapshot refusal
+      // (UOM_SNAPSHOT_INVALID) after a valid executed partial return is the
+      // regression this pins.
+      expect(res.status).toBe(200)
+      expect(res.body.code).toBeUndefined()
+      const lines = res.body.lines as Array<Record<string, unknown>>
+      expect(lines).toHaveLength(1)
+      // The remaining 0.500 carries the remaining 0.100 of the discount: the
+      // refund is the discounted 0.900, exactly like the first leg.
+      expect(previewLineOf(res)).toMatchObject({ gross: '1.000', netRefund: '0.900' })
+      expect(res.body.totals).toMatchObject({ netRefund: '0.900' })
+    })
+
+    it('keeps the per-line refunds of a two-line sequential return identical in both orders', async () => {
+      // Two ordinary lines of 1.000 and 3.000 under a 0.001 invoice discount:
+      // by the largest-remainder rule the mill sits on line B alone. Whatever
+      // line returns first, every line must refund the same amount — no fil
+      // of discount may transfer from one line to the other across the return
+      // order, and the whole discount must come back exactly once.
+      const buildTwoLineSale = async () => {
+        const saleId = (await pg.query<{ id: string }>(
+          `INSERT INTO sales (
+             tenant_id, invoice_no, customer_id, warehouse_id, branch_id,
+             subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return
+           ) VALUES ($1, $2, $3, $4, $5, '4.000', '0.001', '0.000', '3.999', '3.999', 'completed', false)
+           RETURNING id`,
+          [tenantA.tenantId, nextNo('INV-MILL'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId],
+        )).rows[0].id
+        const lineAId = (await pg.query<{ id: string }>(
+          `INSERT INTO sale_items (
+             tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+             discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+             item_unit_id, unit_code, base_unit_code, conversion_factor,
+             quantity_increment, unit_version, base_quantity
+           ) VALUES ($1, $2, $3, 'Fixture WD', '1.000', '1.000', '1.000',
+             '0.000', '0.000', '0.00', '0.000', NULL,
+             $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '1.000') RETURNING id`,
+          [tenantA.tenantId, saleId, wdA.itemId, wdA.baseMappingId],
+        )).rows[0].id
+        const lineBId = (await pg.query<{ id: string }>(
+          `INSERT INTO sale_items (
+             tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+             discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+             item_unit_id, unit_code, base_unit_code, conversion_factor,
+             quantity_increment, unit_version, base_quantity
+           ) VALUES ($1, $2, $3, 'Fixture WD', '1.000', '3.000', '3.000',
+             '0.000', '0.000', '0.00', '0.000', NULL,
+             $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '1.000') RETURNING id`,
+          [tenantA.tenantId, saleId, wdA.itemId, wdA.baseMappingId],
+        )).rows[0].id
+        await pg.query(
+          `INSERT INTO payments (tenant_id, sale_id, branch_id, amount, applied_amount, method, sort_order)
+           VALUES ($1, $2, $3, '3.999', '3.999', 'cash', 0)`,
+          [tenantA.tenantId, saleId, tenantA.branchId],
+        )
+        return { saleId, lineAId, lineBId }
+      }
+
+      loginAs({ tenant: tenantA })
+
+      // The clean invoice: line A refunds 1.000 and line B refunds 2.999 —
+      // the mill of the discount sits on line B alone.
+      const clean = await buildTwoLineSale()
+      const cleanA = await callSalePreview(clean.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: clean.lineAId,
+          itemId: wdA.itemId,
+          itemUnitId: wdA.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        }],
+      })
+      const cleanB = await callSalePreview(clean.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: clean.lineBId,
+          itemId: wdA.itemId,
+          itemUnitId: wdA.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        }],
+      })
+      expect(cleanA.status).toBe(200)
+      expect(cleanB.status).toBe(200)
+      const aRefund = previewLineOf(cleanA).netRefund as string
+      const bRefund = previewLineOf(cleanB).netRefund as string
+      expect(aRefund).toBe('1.000')
+      expect(bRefund).toBe('2.999')
+
+      // Order one: A returns first (it carries no share of the mill), then B
+      // is previewed.
+      const firstA = await buildTwoLineSale()
+      await seedExecutedReturn({
+        originalSaleId: firstA.saleId,
+        originalSaleItemId: firstA.lineAId,
+        itemId: wdA.itemId,
+        itemUnitId: wdA.baseMappingId,
+        unitPrice: '1.000',
+        quantity: '1.000',
+        lineTotal: '1.000',
+        subtotal: '-1.000',
+        discount: '0.000',
+        total: '-1.000',
+      })
+      const bAfterA = await callSalePreview(firstA.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: firstA.lineBId,
+          itemId: wdA.itemId,
+          itemUnitId: wdA.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        }],
+      })
+      expect(bAfterA.status).toBe(200)
+      expect(previewLineOf(bAfterA).netRefund).toBe('2.999')
+
+      // Order two: B returns first (it takes the mill with it), then A is
+      // previewed.
+      const firstB = await buildTwoLineSale()
+      await seedExecutedReturn({
+        originalSaleId: firstB.saleId,
+        originalSaleItemId: firstB.lineBId,
+        itemId: wdA.itemId,
+        itemUnitId: wdA.baseMappingId,
+        unitPrice: '3.000',
+        quantity: '1.000',
+        lineTotal: '3.000',
+        subtotal: '-3.000',
+        discount: '0.001',
+        total: '-2.999',
+      })
+      const aAfterB = await callSalePreview(firstB.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: firstB.lineAId,
+          itemId: wdA.itemId,
+          itemUnitId: wdA.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        }],
+      })
+      expect(aAfterB.status).toBe(200)
+      expect(previewLineOf(aAfterB).netRefund).toBe('1.000')
+
+      // No fils transferred across the return orders: every line refunds the
+      // same amount in both orders and in the clean preview.
+      expect(previewLineOf(bAfterA).netRefund).toBe(bRefund)
+      expect(previewLineOf(aAfterB).netRefund).toBe(aRefund)
+    })
+  })
 })

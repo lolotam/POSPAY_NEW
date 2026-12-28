@@ -503,6 +503,10 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.customers.id, TENANT_A.customerId))
     await db.delete(schema.refunds)
     await db.delete(schema.giftCardTransactions)
+    // A checkout that issues a gift card leaves the card pointing at its
+    // sale: the cards go before the sales, or the reset of the test that
+    // follows fails on the foreign key of the purchase.
+    await db.delete(schema.giftCards)
     await db.delete(schema.sales)
     await db.delete(schema.restaurantOrderItems)
     await db.delete(schema.restaurantOrders)
@@ -636,6 +640,189 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const { id } = await sale.json()
     const [saved] = await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id, order.id))
     expect(saved.saleId).toBe(id)
+  })
+
+  /**
+   * SAL-P06-GIFT R5: the direct checkout of a mixed bill whose face 10.999
+   * carries its 5% VAT inside the price and whose ordinary line 2.000 carries
+   * 5% on top, with the fixed invoice discount of 1.000 on the ordinary line
+   * alone. The bill prices to 12.049 and the checkout books the money of the
+   * invoice: tax 0.050, revenue 1.000 and the liability 10.999 of the face.
+   */
+  async function seedDiscountedTaxedMixedBill(skuSuffix: string) {
+    const [giftLiability] = await db.insert(schema.chartOfAccounts).values({
+      tenantId: TENANT_A.tenantId, currency: 'KWD', name: 'Gift Card Liability',
+      accountNumber: '2400', rootType: 'liability', accountType: 'current_liability',
+    }).returning()
+    const [taxAccount] = await db.insert(schema.chartOfAccounts).values({
+      tenantId: TENANT_A.tenantId, currency: 'KWD', name: 'Tax Payable',
+      accountNumber: '2200', rootType: 'liability', accountType: 'payable',
+    }).returning()
+    const [inclusive, exclusive] = await db.insert(schema.taxTemplates).values([
+      { tenantId: TENANT_A.tenantId, name: 'VAT 5 inclusive' },
+      { tenantId: TENANT_A.tenantId, name: 'VAT 5 exclusive' },
+    ]).returning()
+    await db.insert(schema.taxTemplateItems).values([
+      {
+        tenantId: TENANT_A.tenantId, taxTemplateId: inclusive.id, taxName: 'VAT',
+        rate: '5.00', accountId: taxAccount.id, includedInPrice: true,
+      },
+      {
+        tenantId: TENANT_A.tenantId, taxTemplateId: exclusive.id, taxName: 'VAT',
+        rate: '5.00', accountId: taxAccount.id, includedInPrice: false,
+      },
+    ])
+    const [giftItem, regularItem] = await db.insert(schema.items).values([
+      {
+        tenantId: TENANT_A.tenantId, name: 'Gift card', sku: `BRG-GIFT-${skuSuffix}`,
+        sellingPrice: '10.999', isGiftCard: true, trackStock: false,
+        taxTemplateId: inclusive.id,
+      },
+      {
+        tenantId: TENANT_A.tenantId, name: 'Salad', sku: `BRG-SALAD-${skuSuffix}`,
+        sellingPrice: '2.000', costPrice: '0.100', trackStock: false,
+        taxTemplateId: exclusive.id,
+      },
+    ]).returning()
+    await db.update(schema.accountingSettings)
+      .set({ defaultGiftCardLiabilityAccountId: giftLiability.id })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_A.tenantId))
+
+    const [order] = await db.insert(schema.restaurantOrders).values({
+      tenantId: TENANT_A.tenantId,
+      branchId: TENANT_A.branchId,
+      orderNo: 'GIFT-MIXED-DISCOUNT',
+      customerId: TENANT_A.customerId,
+      orderType: 'takeaway',
+      status: 'closed',
+      subtotal: '12.999',
+      taxAmount: '0.574',
+      tipAmount: '0.000',
+      total: '12.049',
+      discountType: 'fixed',
+      discountValue: '1.000',
+      discountReason: 'Promotion',
+      createdBy: TENANT_A.userId,
+    }).returning()
+    const lines = await db.insert(schema.restaurantOrderItems).values([
+      {
+        tenantId: TENANT_A.tenantId, orderId: order.id, itemId: giftItem.id,
+        itemName: 'Gift card', quantity: 1, unitPrice: '10.999',
+      },
+      {
+        tenantId: TENANT_A.tenantId, orderId: order.id, itemId: regularItem.id,
+        itemName: 'Salad', quantity: 1, unitPrice: '2.000',
+      },
+    ]).returning()
+    return { order, lines, giftLiability, taxAccount }
+  }
+
+  function mixedBillBody(order: typeof schema.restaurantOrders.$inferSelect,
+    lines: (typeof schema.restaurantOrderItems.$inferSelect)[],
+    payment: Record<string, unknown>) {
+    return validSaleBody(TENANT_A, {
+      restaurantOrderId: order.id,
+      orderType: order.orderType,
+      expectedUpdatedAt: order.updatedAt.toISOString(),
+      discountType: 'fixed',
+      discountReason: 'Promotion',
+      cartItems: lines.map((line) => ({
+        restaurantOrderItemId: line.id,
+        itemId: line.itemId,
+        name: line.itemName,
+        quantity: 1,
+        unitPrice: line.unitPrice,
+        total: line.unitPrice,
+        discount: '0.000',
+      })),
+      subtotal: '12.999',
+      discount: '1.000',
+      tax: '0.574',
+      total: '12.049',
+      creditAmount: '0.000',
+      ...payment,
+    })
+  }
+
+  it('checks the discounted taxed mixed bill out as one legacy cash tender', async () => {
+    const { order, lines, giftLiability, taxAccount } = await seedDiscountedTaxedMixedBill('CASH')
+    const sale = await createSale(saleRequest(
+      mixedBillBody(order, lines, { paymentMethod: 'cash', amountPaid: '12.049' }),
+      KEY_2,
+    ))
+    expect(sale.status).toBe(200)
+    const { id: saleId } = await sale.json() as { id: string }
+    const [saved] = await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id, order.id))
+    expect(saved.saleId).toBe(saleId)
+
+    const rows = await db.select().from(schema.glEntries).where(and(
+      eq(schema.glEntries.tenantId, TENANT_A.tenantId),
+      eq(schema.glEntries.voucherId, saleId),
+    ))
+    const sumOf = (list: typeof rows, key: 'debit' | 'credit') =>
+      list.reduce((acc, row) => addMoney(acc, row[key], 'KWD'), '0.000')
+    const of = (list: typeof rows, accountId: string) => list.filter((row) => row.accountId === accountId)
+    const cashId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '1200'))))[0]!.id
+    const incomeId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '4100'))))[0]!.id
+
+    // The face settles on its own voucher and the discounted ordinary part
+    // (its VAT included) on the voucher of the sale: both balanced, both on
+    // the drawer, 12.049 in total, nothing negative.
+    const saleRows = rows.filter((row) => row.voucherType === 'sale')
+    const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+    expect(saleRows.length).toBeGreaterThan(0)
+    expect(giftRows.length).toBeGreaterThan(0)
+    expect(sumOf(saleRows, 'debit')).toBe(sumOf(saleRows, 'credit'))
+    expect(sumOf(giftRows, 'debit')).toBe(sumOf(giftRows, 'credit'))
+    expect(sumOf(of(giftRows, giftLiability.id), 'credit')).toBe('10.999')
+    expect(sumOf(of(giftRows, giftLiability.id), 'debit')).toBe('0.000')
+    expect(sumOf(of(giftRows, cashId), 'debit')).toBe('10.999')
+    expect(sumOf(of(saleRows, cashId), 'debit')).toBe('1.050')
+    expect(sumOf(of(saleRows, incomeId), 'credit')).toBe('1.000')
+    expect(sumOf(of(saleRows, incomeId), 'debit')).toBe('0.000')
+    expect(sumOf(of(saleRows, taxAccount.id), 'credit')).toBe('0.050')
+    expect(sumOf(of(saleRows, taxAccount.id), 'debit')).toBe('0.000')
+  })
+
+  it('checks the discounted taxed mixed bill out through a tender list on one voucher', async () => {
+    const { order, lines, giftLiability, taxAccount } = await seedDiscountedTaxedMixedBill('LIST')
+    const sale = await createSale(saleRequest(
+      mixedBillBody(order, lines, {
+        paymentMethod: undefined,
+        amountPaid: undefined,
+        payments: [{ method: 'cash', amount: '12.049' }],
+      }),
+      KEY_3,
+    ))
+    expect(sale.status).toBe(200)
+    const { id: saleId } = await sale.json() as { id: string }
+
+    const rows = await db.select().from(schema.glEntries).where(and(
+      eq(schema.glEntries.tenantId, TENANT_A.tenantId),
+      eq(schema.glEntries.voucherId, saleId),
+    ))
+    const sumOf = (list: typeof rows, key: 'debit' | 'credit') =>
+      list.reduce((acc, row) => addMoney(acc, row[key], 'KWD'), '0.000')
+    const of = (list: typeof rows, accountId: string) => list.filter((row) => row.accountId === accountId)
+    const cashId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '1200'))))[0]!.id
+    const incomeId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '4100'))))[0]!.id
+
+    // One voucher carries the whole invoice: the tenders 12.049 against the
+    // revenue 1.000, the tax 0.050 and the liability 10.999 of the face.
+    expect(new Set(rows.map((row) => row.voucherType))).toEqual(new Set(['sale']))
+    expect(sumOf(rows, 'debit')).toBe(sumOf(rows, 'credit'))
+    expect(sumOf(of(rows, cashId), 'debit')).toBe('12.049')
+    expect(sumOf(of(rows, cashId), 'credit')).toBe('0.000')
+    expect(sumOf(of(rows, incomeId), 'credit')).toBe('1.000')
+    expect(sumOf(of(rows, incomeId), 'debit')).toBe('0.000')
+    expect(sumOf(of(rows, taxAccount.id), 'credit')).toBe('0.050')
+    expect(sumOf(of(rows, taxAccount.id), 'debit')).toBe('0.000')
+    expect(sumOf(of(rows, giftLiability.id), 'credit')).toBe('10.999')
+    expect(sumOf(of(rows, giftLiability.id), 'debit')).toBe('0.000')
   })
 
   it('rejects a new detached checkout and a legacy linked request with a mismatched tip', async () => {
