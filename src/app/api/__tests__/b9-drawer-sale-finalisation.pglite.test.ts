@@ -891,11 +891,40 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
       .from(schema.stockMovements)
       .where(eq(schema.stockMovements.tenantId, TENANT_ID))
     expect(movements).toHaveLength(1)
+    // A bill of zero still moves tracked stock out of the warehouse, so the
+    // perpetual inventory posts its cost (Neon R5 P2 #6): postSaleVoucherToGL
+    // no longer skips the non-split zero-total sale, and the two units at a
+    // 1.500 cost post exactly Dr Cost of goods sold 3.000 / Cr Stock 3.000.
+    // The ledger never drifts away from warehouse_stock. Nothing else posts
+    // for the zero bill: no revenue, no receivable, no payment and no tax
+    // lines.
     const glLines = await db
-      .select()
+      .select({
+        accountId: schema.glEntries.accountId,
+        debit: schema.glEntries.debit,
+        credit: schema.glEntries.credit,
+        voucherType: schema.glEntries.voucherType,
+        remarks: schema.glEntries.remarks,
+      })
       .from(schema.glEntries)
       .where(eq(schema.glEntries.tenantId, TENANT_ID))
-    expect(glLines).toHaveLength(0)
+      .orderBy(schema.glEntries.remarks)
+    expect(glLines).toEqual([
+      {
+        accountId: ACCOUNTS.cogs,
+        debit: '3.000',
+        credit: '0.000',
+        voucherType: 'sale',
+        remarks: 'Cost of goods sold',
+      },
+      {
+        accountId: ACCOUNTS.stock,
+        debit: '0.000',
+        credit: '3.000',
+        voucherType: 'sale',
+        remarks: 'Inventory reduction on sale',
+      },
+    ])
     expect((await saleRow()).total).toBe('0.000')
   })
 
