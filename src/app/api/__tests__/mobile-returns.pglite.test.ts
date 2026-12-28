@@ -29,6 +29,7 @@ const BIND = '/api/mobile/drafts/bind'
 const PREVIEW = '/api/mobile/returns/preview'
 const CONFIRM = '/api/mobile/returns/confirm'
 const RETURNS = '/api/mobile/returns'
+const POS = '/api/mobile/pos'
 const INSTALLATION = '37000000-0000-4000-8000-0000000000e1'
 
 // The demo routes run only on the isolated pospay_android_demo database
@@ -88,6 +89,7 @@ let bindPost: Handler
 let previewPost: Handler
 let confirmPost: Handler
 let returnStatusGet: IdHandler
+let posGet: Handler
 
 interface DraftBinding {
   installationId: string
@@ -198,6 +200,21 @@ function confirm(token: string, body: unknown) {
 
 function returnStatus(token: string, id: string) {
   return returnStatusGet(request(`${RETURNS}/${id}`, { token }), { params: Promise.resolve({ id }) })
+}
+
+function readPos(token: string) {
+  return posGet(request(POS, { token }))
+}
+
+/** The POS projection of the bound member: the live processReturns flag is carried only when granted. */
+async function expectPosReturnFlag(token: string, expected: boolean) {
+  const response = await readPos(token)
+  expect(response.status).toBe(200)
+  expectPrivate(response)
+  const body = await response.json() as { canProcessReturns?: unknown; items: unknown[] }
+  if (expected) expect(body.canProcessReturns).toBe(true)
+  else expect(body.canProcessReturns).not.toBe(true)
+  return body
 }
 
 function sqlText(query: unknown): string {
@@ -367,6 +384,7 @@ beforeAll(async () => {
   previewPost = (await import('@/app/api/mobile/returns/preview/route')).POST
   confirmPost = (await import('@/app/api/mobile/returns/confirm/route')).POST
   returnStatusGet = (await import('@/app/api/mobile/returns/[id]/route')).GET
+  posGet = (await import('@/app/api/mobile/pos/route')).GET
 }, 240_000)
 
 beforeEach(async () => {
@@ -449,18 +467,26 @@ describe('037-D T027 linked and partial returns', () => {
     })
     expect(viewBody.lines).toHaveLength(2)
 
+    // The bound manager is granted processReturns: the POS projection of the
+    // same bound member carries the return capability.
+    await expectPosReturnFlag(token, true)
+
     // An unknown invoice answers the same 404 as a foreign one.
     await expectError(await preview(token, {
       installationId: binding.installationId, binding: binding.binding, invoiceId: randomUUID(),
     }), 404, 'NOT_FOUND')
 
-    // A cashier without processReturns cannot preview.
+    // A cashier without processReturns cannot preview, keeps the POS but its
+    // projection carries no granted return capability.
     const cashierToken = await login(STAFF.email)
     await bindContext(cashierToken)
     const cashierBinding = await bound(cashierToken)
     await expectError(await preview(cashierToken, {
       installationId: cashierBinding.installationId, binding: cashierBinding.binding, invoiceId: invoice.saleId,
     }), 403, 'MOBILE_NOT_ALLOWED')
+    const cashierPos = await expectPosReturnFlag(cashierToken, false)
+    expect(cashierPos).toMatchObject({ items: expect.any(Array) })
+    expect(cashierPos.items.length).toBeGreaterThan(0)
 
     // A manager of another branch of the same tenant cannot see this branch's invoice.
     const otherBranch = await seedMember({
@@ -701,17 +727,23 @@ describe('037-D T027 linked and partial returns', () => {
     await expectError(await confirm(token, body), 400, 'SHIFT_NOT_OPEN')
     await database.query(`UPDATE mobile_demo.demo_shifts SET status = 'open' WHERE id = $1`, [returnShift])
 
-    // Revoking processReturns seals the confirmation.
+    // Revoking processReturns seals the confirmation and withdraws the POS
+    // return capability, while the bound member keeps the POS projection itself.
+    await expectPosReturnFlag(token, true)
     await database.query(
       `INSERT INTO role_permission_overrides (tenant_id, role, permission_key, is_granted)
        VALUES ($1, 'manager', 'processReturns', false)`, [ALPHA.id])
     try {
       await expectError(await confirm(token, body), 403, 'MOBILE_NOT_ALLOWED')
+      const revokedPos = await expectPosReturnFlag(token, false)
+      expect(revokedPos).toMatchObject({ items: expect.any(Array), customers: expect.any(Array) })
+      expect(revokedPos.items.length).toBeGreaterThan(0)
     } finally {
       await database.query(
         `DELETE FROM role_permission_overrides WHERE tenant_id = $1 AND role = 'manager' AND permission_key = 'processReturns'`,
         [ALPHA.id])
     }
+    await expectPosReturnFlag(token, true)
 
     // The cashier without processReturns cannot confirm.
     const cashierToken = await login(STAFF.email)
