@@ -114,20 +114,21 @@ test.describe('UI — Setup Infrastructure (All Business Types)', () => {
         const company = state.companies[type]
         test.skip(!company?.slug, `${type} not set up`)
 
+        // Durable readiness instead of networkidle + sleep: the settings account
+        // card renders the session tenant slug inside <bdi dir="ltr"> only after
+        // the page and its session data load, making it a concrete loaded anchor
+        // unique to the settings screen with locale-independent selectors.
         await page.goto(`/c/${company!.slug}/settings`)
-        await page.waitForLoadState('networkidle')
-        await page.waitForTimeout(1000)
-
-        // After setup wizard completion, settings should load (not redirect to /setup)
-        // If we're still on /setup, the wizard wasn't completed — skip gracefully
-        const url = page.url()
-        if (url.includes('/setup')) {
-          console.log(`[${type}] Still on setup wizard — skipping settings verification`)
-          return
-        }
-
         const main = page.locator('main')
-        await expect(main).toBeVisible({ timeout: 10_000 })
+        await expect(main).toBeVisible({ timeout: 15_000 })
+        await expect(main.locator('bdi').filter({ hasText: company!.slug })).toBeVisible({ timeout: 15_000 })
+
+        // Exact route: a redirect back to /setup now fails the test instead of
+        // skipping it silently.
+        await expect(page).toHaveURL(
+          (url) => url.pathname === `/c/${company!.slug}/settings`,
+          { timeout: 15_000 },
+        )
       })
 
       test(`SETUP-${type}-004: Create Warehouse A via API`, async () => {
