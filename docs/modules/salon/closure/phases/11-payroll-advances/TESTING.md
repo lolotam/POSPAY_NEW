@@ -2,7 +2,7 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
-JOB #73b 52/52 historical only. No current supervised payroll rerun.
+Historical JOB #73b and separate 52/52 reruns on af00b109 and the F5 product blobs in f29fa5af. See [supervised receipt](../../SALON-TESTING.md#windows-supervised-rerun). T069/T041 HOLD for staging, review and acceptance.
 
 Use [controlled environments](../../SALON-TESTING.md). Seed separate disposable companies A and B with restricted staff, owner and revoked user. Exercise `src/app/c/[slug]/hr/payroll-runs/page.tsx`.
 

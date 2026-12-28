@@ -4,7 +4,7 @@
 
 **HELD** · Agent 2 / T2 · P1 · Heavy risk for implementation.
 
-JOB #73b 52/52 historical only. No current supervised payroll rerun.
+Historical JOB #73b and separate 52/52 reruns on af00b109 and the F5 product blobs in f29fa5af. See [supervised receipt](../../SALON-TESTING.md#windows-supervised-rerun). T069/T041 HOLD for staging, review and acceptance.
 
 Open — Resolve F5 rollback on advance cancellation (payroll-corrections.md L192–201). Verify Phase A on staging before Phase B merge. Reconcile T041/T069 including slips and races.
 

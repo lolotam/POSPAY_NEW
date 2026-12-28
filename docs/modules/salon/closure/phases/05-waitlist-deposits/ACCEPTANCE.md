@@ -13,4 +13,4 @@ T033 local matrix and operator evidence. See [final gate register](../../SALON-A
 
 ## T033 correction
 
-The 016 step 2 named single-worker batch passed 250/250 in 32 files on af00b109. Keep it separate from JOB #65d, which covered rows 1–3 of the follow-up by OQ-12 simulation only. Owner visual walkthrough across eight layouts and separate source mutation evidence remain outstanding. Real provider evidence belongs to PM-B6. Never send a live payment to complete this checklist.
+The 016 step 2 named single-worker batch passed 250/250 in 32 files on af00b109. Keep it separate from JOB #65d, which covered rows 1–3 of the follow-up by OQ-12 simulation only. See [red and restore](../../SALON-TESTING.md#deposit-source-controls). Owner visual walkthrough across eight layouts remains outstanding. Real provider evidence belongs to PM-B6. Never send a live payment to complete this checklist.

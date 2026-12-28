@@ -6,11 +6,11 @@
 
 P1 · Heavy · Agent 2 / T2 · HELD · PAYROLL · existing implementation verification
 
-Sources `032:T041`, `033:T068`, `033:T069`. Start at `src/app/c/[slug]/hr/payroll-runs/page.tsx`. Dependencies — 08, 10, HR, GL. Review, tests, proof and exit requirements are linked above. Candidate and PR pending.
+Sources `032:T041`, `033:T068`, `033:T069`. Start at `src/app/c/[slug]/hr/payroll-runs/page.tsx`. Dependencies — 08, 10, HR, GL. Review, tests, proof and exit requirements are linked above. First F5 candidate f29fa5af in PR #555. Corrections pending after review.
 
 ### A. Previously implemented and verified
 
-JOB #73b 52/52 historical only. No current supervised payroll rerun.
+Historical JOB #73b and separate 52/52 reruns on af00b109 and the F5 product blobs in f29fa5af. See [supervised receipt](../../SALON-TESTING.md#windows-supervised-rerun). T069/T041 HOLD for staging, review and acceptance.
 
 ### B. Previously implemented but needs regression
 
