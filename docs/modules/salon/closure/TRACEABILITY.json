@@ -6709,5 +6709,117 @@
       }
     }
   },
-  "digestMethod": "SHA-256 of source bytes after CRLF to LF conversion. Other bytes unchanged."
+  "digestMethod": "SHA-256 of source bytes after CRLF to LF conversion. Other bytes unchanged.",
+  "candidateReceipts": {
+    "06.07": {
+      "head": "ce1cbb709a3d345e7221dee0e6b77c455f956a6e",
+      "base": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",
+      "pr": 563,
+      "state": "draft / hold",
+      "source": "phases/06-pos-sales-payments/TESTING.md",
+      "postgres": "18.7",
+      "remaining": "Raw SQL 40P01, paid-sale over-allocation, pending terminal conflict, second-opening cash deadlock",
+      "runs": {
+        "red4": {
+          "passed": 16,
+          "total": 18,
+          "privateJsonSha256": "660981f75ae88639e394294a2d3d4f1a9caaf3cf429d577b236cfd34e1dce574"
+        },
+        "regGreen1": {
+          "passed": 17,
+          "total": 18,
+          "privateJsonSha256": "bd397acf61589588bb0691503751aaaf36b8f1178d0003f7badebb146b49c77a"
+        },
+        "actualLocks": {
+          "passed": 2,
+          "total": 2,
+          "privateJsonSha256": "0884d72e3a868936c6f31c303dd6b4f9606e9353036280873faaeb27961bbb82"
+        },
+        "neighbor1": {
+          "passed": 222,
+          "total": 222,
+          "privateJsonSha256": "ab03fa78901f4a717971d1eaf32db14b1a28e4158e1465aa4e865b919760c05a"
+        },
+        "regGreen3": {
+          "passed": 17,
+          "failed": 1,
+          "filtered": 0,
+          "privateJsonSha256": "70c72d7ac042ab6dd04f3781a714c037af5f235c0b21620a7395c5efed5e3966"
+        },
+        "scopes1": {
+          "passed": 187,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "4133da928904f66204fab72e55907f726d086ba2994309100a3635655c11cda7"
+        },
+        "cashBase1": {
+          "passed": 0,
+          "failed": 2,
+          "filtered": 0,
+          "privateJsonSha256": "83903b698d59bc32486a8e4db48020140fa01cf008604454e538e57e2ccc5661"
+        },
+        "cashfirst1": {
+          "passed": 0,
+          "failed": 2,
+          "filtered": 0,
+          "privateJsonSha256": "a01ad91edcbbeb4c57ef303a2c5832d4de3925d3674daddaff12bcedb7ad3e43"
+        },
+        "reverseOriginal": {
+          "passed": 3,
+          "failed": 0,
+          "filtered": 18,
+          "privateJsonSha256": "5f4a8574a0d0fda80132707c0b78bf23ba5822948c9125550ea05d965b277c0e"
+        },
+        "reverse1": {
+          "passed": 2,
+          "failed": 1,
+          "filtered": 18,
+          "privateJsonSha256": "8895eb54d35e0fb32a14815fcc37b23a0a331d0bd9f1deeb25b060446bb3dd89"
+        },
+        "rollback2": {
+          "passed": 1,
+          "failed": 0,
+          "filtered": 20,
+          "privateJsonSha256": "4c02304d65f9c5da07f6bd34d7b69efabcda88036b7c0d88e714ee13f77dfa90"
+        },
+        "twoOpenings1": {
+          "passed": 0,
+          "failed": 1,
+          "adapter": false,
+          "privateJsonSha256": "17ce4922d9d6a5fee9039187c7ede24e8d58124fdb73c7232f37549a74b2546f"
+        },
+        "twoOpeningsBase": {
+          "passed": 0,
+          "failed": 1,
+          "adapter": false,
+          "privateJsonSha256": "12fa311cada090606c1451c92219b343f232ff3e48e0a907d7ae8a8f12b8d377"
+        },
+        "cashOrderOnly1": {
+          "passed": 1,
+          "failed": 0,
+          "adapter": true,
+          "privateJsonSha256": "825a098233dc6aef51e8d912ef1c28b61d4e7b80ab4bf041a7da4b6da51972e7"
+        }
+      },
+      "testRevision": "c6406ce4626f8ccb1c377dc86ca8442a2d0b6eba",
+      "r2": "Scoped pass at c6406ce4 only. Integration held."
+    },
+    "010:T077": {
+      "head": "3a011037166f3cc7df8ec4692de2d6db814262ae",
+      "pr": 562,
+      "source": "phases/03-staff-management/TESTING.md",
+      "combinedTree": "68628874bc49c2700f12daebb22190f56a0cdc16",
+      "peerRetestEach": [
+        118,
+        118
+      ],
+      "peerCombinedRerun": {
+        "suites": 67,
+        "passed": 1145,
+        "failed": 0,
+        "skipped": 0
+      },
+      "r1": "Changes requested at 3a011037, one P1, seven P2 and two P3."
+    }
+  }
 }

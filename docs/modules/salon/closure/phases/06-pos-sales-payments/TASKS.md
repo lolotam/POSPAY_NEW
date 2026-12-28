@@ -1,5 +1,13 @@
 # SAL-P06-GIFT · TASKS
 
+## 2026-12-28 - 06.07 direct collection clarification
+
+A second open shift in the same branch bypasses the incidental wait on the original shift. Exercise collection of the 2.250 outstanding on the second opening while reconciliation holds the sale. Require observed blocking, successful allocation of both receipts exactly once, stale cash refusal and no duplicate tender or journal. Compare NO KEY UPDATE on the split parent with the current stronger lock. Preserve exclusive sale lock, shift and branch locks, non-split paths and balance checks. No new business rule or schema change in this scope. Rollout and recovery remain under [acceptance](ACCEPTANCE.md).
+
+## 2026-12-28 - 06.07 residual gate
+
+Keep the existing raw gateway vs settlement regression intact. Identify a safe lock or schema correction for status UPDATE vs deferred parent checks. Verify both orders of arrival on PostgreSQL 18.7, including replay and ledger invariants. Coordinate any migration independently. Reconcile R1 and CI before considering the affected candidate.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 - Narrowed execution scope

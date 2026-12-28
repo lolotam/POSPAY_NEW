@@ -1,5 +1,13 @@
 # SAL-P06-GIFT · STATUS
 
+## 2026-12-28 - 06.07 financial hold
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) c6406ce4 retains the narrower protection change and fixes two review notes in its regression. Raw SQL concurrency and pre-existing accounting conflicts remain unresolved. See [results](TESTING.md) and [holds](ACCEPTANCE.md).
+
+## 2026-12-28 - 06.07 partial correction
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at ce1cbb70 addresses the real reconciliation vs later protection race. Both new cases pass. The independent direct SQL failure still blocks integration. [PG comparison](TESTING.md). No change to gift, provider or operator acceptance.
+
 ## 2026-12-28 - 06.07 application reproduction
 
 06.07 remains P1. The two-receipt application writer reached a deadlock. Require a separately reviewed correction, stale collection refusal without deadlock, exact replay and ledger checks and the original split regression. See [TESTING](TESTING.md).

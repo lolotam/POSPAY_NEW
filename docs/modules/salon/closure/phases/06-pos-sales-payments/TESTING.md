@@ -1,5 +1,34 @@
 # SAL-P06-GIFT · TESTING
 
+## 2026-12-28 - Direct cash on a second opening
+
+PM scratch case with a second actor and an existing distinct opening in the same branch, real PostgreSQL 18.7. On c6406ce4 the collection waited on the sale. Accounting aborted with 40P01 at the deferred KEY SHARE check of restaurant_orders. Cash succeeded and no receipt references remained. On 4a701e2c the same 40P01 appeared in the server log and handler result, although the polling window missed the blocked writer. Both cases are red. This supersedes the earlier uncertainty for cash, not void. Keep the first same-opening probes for comparison.
+
+## 2026-12-28 - 06.07 revised test and reverse schedules
+
+On [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at `c6406ce4626f8ccb1c377dc86ca8442a2d0b6eba` only the regression harness changed from ce1cbb70. After both R1 notes the finalized test bounded PID sampling and released hooks on failure. regGreen3 on real PostgreSQL 18.7 passed 17/18, including both new cases. The old raw SQL case still produced a deadlock. Earlier intermediate red5 and regGreen2 counts were 16/18 and 17/18 and are not additional coverage. The same application on ce1cbb70 passed 187/187 in 16 separate Jest suites including branch, credit, split payments and collection guards.
+
+Isolated reverse-order diagnostics compare the original 4a701e2c application with ce1cbb70. Protection held the sale, accounting was a confirmed lock waiter, then the protection committed. For both one and two receipts the invoice reached 2.500, the entire batch reconciled, and one pending terminal marker survived. This is an unsafe observation even though the characterization assertions passed. The initial rollback control released its lock before sampling and missed the wait. The corrected control observed the wait before abort, zero pending markers and successful allocation. The corrected base control passed 3/3. On the candidate the first run passed 2/3, then the corrected rollback alone passed 1/1. No real terminal or payment provider was used.
+
+Separate cash-first controls cashBase1 and cashfirst1 failed 2/2 each. On both revisions a fully collected 2.500 KWD invoice rose to 4.750 after a further 2.250 was allocated in either one or two receipts. Ledger balance alone cannot detect this error. These observations concern synthetic records only. No historical balance correction is authorized.
+
+## 2026-12-28 - 06.07 split protection candidate
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563), `ce1cbb709a3d345e7221dee0e6b77c455f956a6e` against `4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672`. This is separate from gift issuance. Isolated PostgreSQL 18.7 with the same augmented restaurant-bill-split-concurrency.pg.test.ts on both application revisions.
+
+| Receipt | Result | Interpretation |
+| --- | --- | --- |
+| red4 | 16/18 | Original application. The two-receipt handler race yielded 40P01. Raw settlement SQL also deadlocked. |
+| regGreen1 | 17/18 | Narrowed order and part locks. Both new cases passed. The unchanged raw SQL gateway vs settlement case still deadlocked at Promise.all. |
+| actualLocks | 2/2 | Separate one- and two-receipt controls, real candidate SQL. Across both schedules and both parents, KEY SHARE succeeded while SHARE, NO KEY UPDATE and UPDATE returned 55P03 with NOWAIT. 16/16 observations within these controls. |
+| neighbor1 | 222/222 | Seven adjacent Jest suites covering bill, split, residual, service charge, terminal and app-role lock guards. |
+
+The accounting batch returned 200, stale protection returned 409 SPLIT_CHANGED and no pending key remained. Allocations 1.000 and 1.250 plus the 0.250 cash tender settled 2.500 KWD. Two payment ledger vouchers, customer balance 0.000 and unchanged balanced GL counts were checked. The separate replay reconciled zero additional receipts and left balances unchanged. No UI or live provider involved. TypeScript noEmit, scoped ESLint and migration numbering (193 files) passed. Do not add overlapping observations or credit the raw SQL case.
+
+## 2026-12-28 - Independent lock compatibility control
+
+A disposable PostgreSQL 18.7 diagnostic held later collection behind each of the single- and double-receipt batches. The query adapter substituted both parent locks on 4a701e2c. A separate connection probed both tables with NOWAIT before releasing the commit barrier. On each schedule and each parent, KEY SHARE succeeded, while SHARE, NO KEY UPDATE and UPDATE each returned 55P03. All 16 matrix observations matched. Both diagnostic cases passed. This is mechanism evidence only. Repeat against the real candidate without SQL substitution. Private diagWriters.json SHA-256: da1d7786c7e31f7dab5a77fbd98b2654387a2b7a77c49b330e5b5e7ae5675fbd.
+
 ## 2026-12-28 - Separate collection control
 
 With cash collection in place of protection, the two-receipt run returned 200/409 twice but parked on pos_opening_entries rather than the expected sale. The blocker predicate failed. Do not count these probes as green or extrapolate a route change from the protection finding. The first independent test draft also failed fixture setup with 14 values for eight placeholders. After the binding fix, the second draft failed with 401 and never reached the barrier. Neither draft is the real red control. Keep them separate from the two real handler deadlocks.

@@ -1,5 +1,17 @@
 # Salon checkpoint • 2026-12-28
 
+## 2026-12-28 - Second opening and staff findings
+
+The direct-cash risk is now reproduced on both heads. A scratch SQL adapter control returned 200/409 after narrowing order locks. It also intercepted setup queries and is not application verification. Sol and Neon R2 on c6406ce4 apply only to the earlier later-protection change. T077 needs repairs despite the successful five-input run. No further review authority inferred for the closure PR.
+
+## 2026-12-28 - R1 retest and financial hold
+
+The 06.07 regression was rerun on c6406ce4. Both new cases passed. The original SQL deadlock and the independent cash-first and pending-attempt findings keep the gate open. [P06 evidence](phases/06-pos-sales-payments/TESTING.md). The separate 67-suite staff rerun passed, excluding this change.
+
+## 2026-12-28 - 06.07 and T077
+
+Opened [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) as a draft for the later protection lock correction on ce1cbb70. [06.07](phases/06-pos-sales-payments/TESTING.md) remains held at 17/18. Added the separate [T077](phases/03-staff-management/TESTING.md) receipt. No integration, deployment, production migration or phase closure.
+
 ## 2026-12-28 - Peer handoff
 
 Interim T077 and SAL-P16-GATE receipts in [staff testing](phases/03-staff-management/TESTING.md) and [release testing](phases/16-final-closure/TESTING.md). T077 stays with the separate UI owner. No duplicate assignment.

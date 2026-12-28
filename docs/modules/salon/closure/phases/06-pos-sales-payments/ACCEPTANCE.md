@@ -1,5 +1,9 @@
 # SAL-P06-GIFT · ACCEPTANCE
 
+## 2026-12-28 - 06.07 accounting follow-up
+
+Do not close on serialization alone. Recheck the locked outstanding before allocating receipts, protect unresolved terminal attempts, verify atomic disposition for mixed batches and preserve already-consumed replay semantics. Cover single, double, both writer orders, rollback, competing branches and exact minor units. Preserve the raw settlement SQL regression and require a fresh combined financial run for any changed inputs.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 - 06.07 lock cycle

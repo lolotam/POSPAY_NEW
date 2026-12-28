@@ -1,5 +1,9 @@
 # QA ledger
 
+## 2026-12-28 - Split receipt and staff retest
+
+[06.07 handler comparison](phases/06-pos-sales-payments/TESTING.md) on ce1cbb70 and [T077 fixture retest](phases/03-staff-management/TESTING.md) on 3a011037 supersede earlier observations only for those cases. The earlier assembled snapshot does not contain both changes.
+
 ## 2026-12-28 · Isolated candidate
 
 Branch heads before this checkpoint follow. All three are open against main 4a701e2c. Each input has a successful ci-gate, 22 successes, two skips and one neutral result. No result automatically applies to a later push.

@@ -1,5 +1,9 @@
 # SAL-P03-FILE · STATUS
 
+## 2026-12-28 - Navigation review hold
+
+T077 remains on hold after [R1 findings](REVIEW.md), despite the corrected combined [test run](TESTING.md). Recheck the same behaviors on the revised UI and its integration tree.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

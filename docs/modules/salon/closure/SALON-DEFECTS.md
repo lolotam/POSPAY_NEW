@@ -1,8 +1,20 @@
 # Finding register
 
+## 2026-12-28 - Direct cash P1 confirmed
+
+06.07 now includes a confirmed second-opening cash cycle against receipt reconciliation. [Phase 06 tests](phases/06-pos-sales-payments/TESTING.md) distinguish this schedule from the same-opening control. Void remains unconfirmed. No operator, device or gift-card attribution.
+
+## 2026-12-28 - 06.07 reconciliation follow-up
+
+P1 open on both baseline and correction. A submitted receipt can over-allocate a paid sale. A competing reconciliation also consumes the balance of a pending protected terminal collection. Hold the accounting and payment boundary. Require no excess allocation, no loss of protection and no partial accounting side effects contrary to the agreed batch disposition. [Isolated comparisons](phases/06-pos-sales-payments/TESTING.md). Direct collection and void lock cycles remain hypotheses. Cash waited on the opening in the prior probe.
+
+## 2026-12-28 - 06.07 P1 remains open
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) has a passing application regression for later protection on ce1cbb70. The historic settlement status UPDATE vs gateway SQL remains red on both revisions. Keep these results distinct. See [the evidence](phases/06-pos-sales-payments/TESTING.md).
+
 ## 2026-12-28 - 06.07 application reproduction
 
-**P1 ? 06.07 ? open, reachable through product handlers.** A second investigation on isolated combined tree `eb767504edd7a38ef3aa2d347605723f7811428b` exercised reconciliation POST against `protect_payment / later_collection`. This supersedes the previous uncertainty about the second sale write. One receipt returned 200/409. Two receipts returned 200/40P01. This is a shared restaurant split and receivables path. No attribution to gift issuance, no evidence of a Salon till failure, and no correction of historical balances. Hold the affected integration. See [the phase evidence](phases/06-pos-sales-payments/TESTING.md).
+**P1 - 06.07 - open, reachable through product handlers.** A second investigation on isolated combined tree `eb767504edd7a38ef3aa2d347605723f7811428b` exercised reconciliation POST against `protect_payment / later_collection`. This supersedes the previous uncertainty about the second sale write. One receipt returned 200/409. Two receipts returned 200/40P01. This is a shared restaurant split and receivables path. No attribution to gift issuance, no evidence of a Salon till failure, and no correction of historical balances. Hold the affected integration. See [the phase evidence](phases/06-pos-sales-payments/TESTING.md).
 
 
 ## 2026-12-28 · Isolated candidate

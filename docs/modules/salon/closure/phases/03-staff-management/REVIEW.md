@@ -1,5 +1,9 @@
 # SAL-P03-FILE · REVIEW
 
+## 2026-12-28 - T077 - R1 changes requested
+
+Peer disposition on 3a011037. Two reviewers, ten distinct findings. P1 icon contrast. Seven P2s across navigation order, pending reads, retry focus, touch and overlap, spacing, dismissal and coverage. Two P3s for translated roles and dialog title. Chromium reproduced fallback icon contrast of 1.49:1 light and 2.54:1 dark, 36 px link height, stale PUT navigation and focus loss. No authorization regression reported. The UI owner is correcting this separately. The 67-suite pass is not approval.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

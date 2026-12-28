@@ -1,5 +1,17 @@
 # SAL-P06-GIFT · REVIEW
 
+## 2026-12-28 - 06.07 dual R2
+
+Sol and Neon independently approved the scoped change at c6406ce4626f8ccb1c377dc86ca8442a2d0b6eba. Both P3s closed. TypeScript passed again. These approvals do not cover further changes. The direct cash risk from R1 is now reproduced on another opening. Void remains a hypothesis.
+
+## 2026-12-28 - 06.07 R1 disposition
+
+Sol and Neon approved the narrow ce1cbb70 application correction, with two Neon P3 test findings. c6406ce4 bounds polling and resets probes in finally. Dual R2 requested on `c6406ce4626f8ccb1c377dc86ca8442a2d0b6eba`. CI on the first head reported 22 passed and one skipped. It cannot clear the revised head. Keep raw SQL, accounting and potential adjacent contention separate. A peer merge-tree check of ce1cbb70 with 59ea6a43 yielded 52264f5c07f24748dde794fcdf5ef641a95c3ad1 without a textual conflict. No integrated runtime proof.
+
+## 2026-12-28 - 06.07 review boundary
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at ce1cbb709a3d345e7221dee0e6b77c455f956a6e. DeepSeek wrote application code and GLM wrote the independent regression. Sol and Neon R1 requested on the same revision. The earlier design challenge is not a code approval. No new gift-card review round.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 - 06.07 parent lock challenge

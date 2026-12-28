@@ -1,5 +1,13 @@
 # SAL-P03-FILE · TESTING
 
+## 2026-12-28 - T077 corrected combined run
+
+Five-input tree 68628874bc49c2700f12daebb22190f56a0cdc16 passed 1145/1145 in 67 suites, 0 skipped, 530.618 s per the peer. Local verified67.json independently checked for counts, SHA-256 896cf32301fc396f7b9f523f30db3d503fe412d25b8a07cda4730451a7dd05c3. [CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52358169329) on 3a011037 was reported green by its owner with 16/16 shards and the conditional related job skipped. R1 requested. No split change included. The combined result supersedes the earlier 1144/1145 for this tree only.
+
+## 2026-12-28 - T077 clock fixture retest
+
+Peer receipt for [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) on 3a011037166f3cc7df8ec4692de2d6db814262ae. The sole change since c6616d0a preserves performance in the dropdown-relative-time.test.tsx fake timers. Assertions unchanged. GLM reproduced 1/2 then 2/2. The prior assembled tree 3352c75c built with webpack, 481/481 route checks and postbuild server.js, with jsqr deferred. Its 67 suites passed 1144/1145, including the clock failure. The prior standalone head passed tsc, lint (155 warnings) and 193 migration numbering checks. New head and assembled tree 68628874bc49c2700f12daebb22190f56a0cdc16 each passed the same 118/118 checks in 8 suites. Seven touched paths clean on ESLint. Four touch runs covered EN and AR at 390 and 820, close, backdrop, resize and a single Staff File destination. Do not sum overlapping checks or transfer the old build. Full rerun, CI, R1 and acceptance were outstanding at this receipt.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 - Navigation candidate

@@ -1,5 +1,13 @@
 # Status at evidence capture
 
+## 2026-12-28 - Current delivery holds
+
+[06.07](phases/06-pos-sales-payments/TESTING.md) has two approvals for c6406ce4 but remains blocked by the original SQL regression and adjacent accounting and second-opening findings. [010:T077](phases/03-staff-management/REVIEW.md) has outstanding UI findings on 3a011037. No new closure or release credit.
+
+## 2026-12-28 - Candidate follow-up
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) held on the outstanding raw SQL gate. [Staff navigation](phases/03-staff-management/TESTING.md) retested at 3a011037. These are separate candidates outside the earlier assembled build. Acceptance counters unchanged.
+
 ## 2026-12-28 · Isolated candidate
 
 **0/17 signed, 0/68 acceptance entries, 0/9 packages.** Read this update before the earlier snapshots below. The guide ranges identify the applicable manual cases. They are not pass counts. See the [QA ledger](SALON-TESTING.md) and [trace](TRACEABILITY.json).
