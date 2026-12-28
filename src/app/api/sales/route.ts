@@ -26,6 +26,7 @@ import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { MOBILE_VERSION_HEADER } from '@/lib/mobile/contract'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, costCenters, itemUnits, unitsOfMeasure, modifiers, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
@@ -978,6 +979,20 @@ function assertUomSaleTotal(submitted: string, calculated: string, currency: str
 
 // POST create new sale
 export async function POST(request: NextRequest) {
+  // 037-D T025: mobile money mutations are deny-by-default on shared HTTP
+  // routes (the mobile contract's enforcement points). A request that
+  // carries the mobile plugin's version header is a mobile client, and a
+  // mobile client never writes a sale through this direct shared writer: an
+  // eligible mobile sale runs only through the operation fence of
+  // /api/mobile/operations/[id]/confirm, which reserves, revalidates and
+  // serializes the write. The refusal precedes every session read, so no
+  // mobile credential can authenticate here at all.
+  if (request.headers.get(MOBILE_VERSION_HEADER) !== null) {
+    return NextResponse.json(
+      { error: 'Mobile requests are denied on shared sale routes', code: 'MOBILE_DIRECT_WRITE_DENIED' },
+      { status: 403 },
+    )
+  }
   // The company of the request, for the log of a refused posting (R36): the
   // refusal is logged outside the transaction, where the session is gone.
   let requestTenantId: string | undefined

@@ -135,6 +135,7 @@
     "src/app/api/mobile/drafts/[draftId]/review-access/route.ts": "account",
     "src/app/api/mobile/drafts/bind/route.ts": "account",
     "src/app/api/mobile/operations/[id]/close/route.ts": "account",
+    "src/app/api/mobile/operations/[id]/confirm/route.ts": "account",
     "src/app/api/mobile/operations/[id]/external/route.ts": "account",
     "src/app/api/mobile/operations/[id]/resolve/route.ts": "account",
     "src/app/api/mobile/operations/[id]/route.ts": "account",

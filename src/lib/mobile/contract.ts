@@ -78,7 +78,7 @@ export function mobileIngressRefusal(request: NextRequest, path: string): NextRe
   return null
 }
 
-type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve'
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm'
 
 export function mobileValidationUnavailable(operation: MobileOperation) {
   // Database exceptions may include bound values, so log only the fixed operation name.

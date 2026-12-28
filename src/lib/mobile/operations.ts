@@ -41,6 +41,7 @@ export type MobileOperationErrorCode =
   | 'INVALID_REQUEST'
   | 'SHIFT_NOT_OPEN'
   | 'INSUFFICIENT_STOCK'
+  | 'IDEMPOTENCY_CONFLICT'
   | 'OPERATION_STALE'
   | 'OPERATION_CONFLICT'
   | 'OPERATION_NOT_CLOSABLE'
@@ -165,9 +166,11 @@ const DISCOVERY_LIMIT = 100
  * `-`, then every line sorted by itemId as `itemId|quantity|price`, each
  * newline terminated, SHA-256 over the UTF-8 text. The presented
  * termsFingerprint is trusted only when it equals this recomputation, and
- * the recomputed digest is what matching and freezing use.
+ * the recomputed digest is what matching and freezing use. The 037-D T025
+ * confirm path recomputes the same digest over the re-presented terms, so a
+ * confirmation can only run for exactly the cart the reserve froze.
  */
-function computeOperationTermsFingerprint(
+export function computeOperationTermsFingerprint(
   shiftId: string,
   customerId: string | null,
   lines: ReadonlyArray<{ itemId: string; quantity: number; price: string }>,

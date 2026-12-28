@@ -30,7 +30,7 @@ const MOBILE_DRAFT_HANDLE_PATH =
 // The operation endpoints of one operation id: a lowercase UUID optionally
 // followed by exactly one enumerated action, never a wildcard segment.
 const MOBILE_OPERATION_HANDLE_PATH =
-  /^\/api\/mobile\/operations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/(?:close|external|resolve))?$/
+  /^\/api\/mobile\/operations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/(?:close|external|resolve|confirm))?$/
 
 export function handleMobileRequestFailure(res: Pick<ServerResponse, 'headersSent' | 'writeHead' | 'end' | 'destroy'>): void {
   if (res.headersSent) {

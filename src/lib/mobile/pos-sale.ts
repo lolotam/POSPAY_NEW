@@ -86,13 +86,14 @@ function cartFingerprint(input: DemoSaleInput): string {
 }
 
 /** Sums duplicate item lines of one cart into a single quantity per item, keeping the cart's first-seen order. */
-function mergeCartLines(lines: ReadonlyArray<{ itemId: string; quantity: number }>): Map<string, number> {
+export function mergeCartLines(lines: ReadonlyArray<{ itemId: string; quantity: number }>): Map<string, number> {
   const quantities = new Map<string, number>()
   for (const line of lines) quantities.set(line.itemId, (quantities.get(line.itemId) ?? 0) + line.quantity)
   return quantities
 }
 
-async function demoCustomerExists(tx: TenantDb, ctx: DemoPosContext, customerId: string): Promise<boolean> {
+/** The active scoped demo customer check; shared by the beta writer and the 037-D confirm writer. */
+export async function demoCustomerExists(tx: TenantDb, ctx: DemoPosContext, customerId: string): Promise<boolean> {
   const [customer] = await tx.select({ id: demoCustomers.id }).from(demoCustomers).where(and(
     eq(demoCustomers.tenantId, ctx.tenantId), eq(demoCustomers.branchId, ctx.branchId),
     eq(demoCustomers.id, customerId), eq(demoCustomers.isActive, true),
@@ -128,7 +129,8 @@ function priceCart(items: CartItem[], quantities: Map<string, number>, clientTot
   return { ok: true, lines, totalMills }
 }
 
-function demoReceiptNo(saleId: string): string {
+/** The receipt number of one demo sale; shared by the beta writer and the 037-D confirm writer. */
+export function demoReceiptNo(saleId: string): string {
   return `DEMO-${saleId.replace(/-/g, '').slice(0, 8).toUpperCase()}`
 }
 

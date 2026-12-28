@@ -61,6 +61,46 @@ export const mobileOperationExternalSchema = z.discriminatedUnion('action', [
 
 export type MobileOperationExternalInput = z.output<typeof mobileOperationExternalSchema>
 
+/**
+ * The body of POST /api/mobile/operations/[id]/confirm (037-D T025, FR-008/
+ * FR-009/FR-012). The request re-presents exactly the frozen terms of the
+ * reservation — the bound draft binding, the shift, the optional customer and
+ * the reviewed lines with their reviewed prices — together with the accepted
+ * revision, the active confirmation generation and the fingerprint of the
+ * reviewed terms; the server recomputes that fingerprint with the same
+ * DraftStore recipe and refuses any changed cart. `tenders` are the
+ * simulated tenders that collect the frozen total: cash carries the optional
+ * change that goes back to the customer, `knet`/`card` are simulated
+ * terminal tenders and `credit` is the on-account tender of a named
+ * customer. The tender list is required for a reserved generation and the
+ * NET amounts of the legs (cash keeps tendered less change; the other legs
+ * their amount) must balance the server-computed total exactly; it stays
+ * optional for the settlement of an approved external collection, whose
+ * tender comes from the linked attempt, and is refused when it contradicts
+ * that attempt.
+ */
+export const mobileOperationConfirmSchema = z.strictObject({
+  installationId: mobileUuid,
+  binding: operationToken,
+  revision: operationRevision,
+  generation: z.number().int().min(1).max(2147483647),
+  termsFingerprint: operationFingerprint,
+  shiftId: mobileUuid,
+  customerId: mobileUuid.optional(),
+  lines: z.array(z.strictObject({
+    itemId: mobileUuid,
+    quantity: z.number().int().min(1).max(1000),
+    price: kwdAmount,
+  })).min(1).max(100),
+  tenders: z.array(z.strictObject({
+    method: z.enum(['cash', 'knet', 'card', 'credit']),
+    amount: kwdAmount,
+    change: kwdAmount.optional(),
+  })).min(1).max(20).optional(),
+})
+
+export type MobileOperationConfirmInput = z.output<typeof mobileOperationConfirmSchema>
+
 /** The request body ceiling of the operation endpoints; a cart of 100 lines stays far below it. */
 export const MOBILE_OPERATION_MAX_BODY_BYTES = 16384
 
