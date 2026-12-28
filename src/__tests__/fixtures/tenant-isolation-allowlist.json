@@ -73,12 +73,12 @@
     "src/app/api/export/template/route.ts": "tenant-session-no-db",
     "src/app/api/geoip/route.ts": "public",
     "src/app/api/health/route.ts": "public",
-
     "src/app/api/import/jobs/[jobId]/route.ts": "tenant-session-no-db",
     "src/app/api/import/parse-headers/route.ts": "tenant-session-no-db",
     "src/app/api/invites/[token]/accept/route.ts": "auth-flow",
     "src/app/api/invites/[token]/route.ts": "auth-flow",
     "src/app/api/lookup-tenant/route.ts": "auth-or-internal",
+    "src/app/api/mobile/session/route.ts": "auth-flow",
     "src/app/api/my-companies/route.ts": "account",
     "src/app/api/pos-opening-entries/[id]/close/route.ts": "wrapped-plus-raw-db",
     "src/app/api/pricing/route.ts": "public",
@@ -127,7 +127,10 @@
     "src/app/api/vehicle-makes/route.ts": "tenant-raw-db",
     "src/app/api/vehicle-models/[id]/route.ts": "tenant-raw-db",
     "src/app/api/vehicle-models/route.ts": "tenant-raw-db",
-    "src/app/api/warehouses/[id]/stock/route.ts": "wrapped-plus-raw-db"
+    "src/app/api/warehouses/[id]/stock/route.ts": "wrapped-plus-raw-db",
+    "src/app/api/auth/staff-reset-password/route.ts": "auth-or-internal",
+    "src/app/api/mobile/account/[action]/route.ts": "account",
+    "src/app/api/mobile/context/route.ts": "account"
   },
   "rawDbModules": {
     "src/app/(dashboard)/dashboard/page.tsx": "reads only tenants.currency by the tenant id from authWithCompany(); operational reads use withTenant(session), with branch and warehouse filters where applicable",
@@ -161,6 +164,7 @@
     "src/lib/payments/gateways/webhook.ts": "reads and writes gateway_transactions for the owner of the transaction (platform rows today); the table is under RLS",
     "src/lib/billing/settings.ts": "cached reads of global system_settings keys for volume discounts, contact details and seasonal offers (no tenant column)",
     "src/lib/billing/usable-credit.ts": "reads account_subscription_credits by account id (account-level billing table, no tenant column)",
+    "src/lib/mobile/session.ts": "verifies global account credentials and manages mobile-scoped account_sessions; reads the account session-version aggregate for invalidation, not tenant business records",
     "src/lib/notifications/account-locale.ts": "reads the global accounts table (no tenant column) for the saved language of a recipient address, of a linked account or of an account id; no tenant rows",
     "src/lib/staff-documents/object-lock.ts": "takes the advisory lock of the key of one object of the reserved namespace on ONE connection of the shared pool and holds it while the work runs; it reads no row of a company and writes none",
     "src/lib/staff-documents/scheduler-runtime.ts": "the scheduler of the staff file enumerates the identifiers of the companies and reads the two reserved progress records of the platform; every company is visited in its own tenant context, so no row of a company is read in the context of another one",
@@ -168,7 +172,13 @@
     "src/lib/utils/activity-log.ts": "global db is used only as a type; logActivity uses withTenant(systemTenant) and the other writers receive the caller's scoped database",
     "src/lib/utils/file-cleanup.ts": "deleteFilesByDocument finds files by tenant and document type/id, deletes by file and tenant id, and delegates object removal to the tenant-scoped reference check",
     "src/lib/appointments/test-support/service-deposit-postgres.ts": "the harness of the deposit interleaves builds throwaway databases on a local test_ target only (validateDepositPgTarget refuses every other target); it owns its own pool and never reads a row of a company",
-    "src/lib/files/r2-cleanup.ts": "sys-control platform-wide R2 orphan scan across information_schema and referenced URL/key columns for super-admin bucket cleanup (extracted from src/app/api/sys-control/r2-cleanup/route.ts)"
+    "src/lib/files/r2-cleanup.ts": "sys-control platform-wide R2 orphan scan across information_schema and referenced URL/key columns for super-admin bucket cleanup (extracted from src/app/api/sys-control/r2-cleanup/route.ts)",
+    "src/lib/auth/register-account.ts": "Creates a global account before membership. Only the isolated demo creates its own initial workspace in this transaction.",
+    "src/lib/auth/reset-password.ts": "Verifies the account recovery token before changing credentials. Staff recovery uses the tenant in the verified token.",
+    "src/lib/auth/schedule-password-recovery.ts": "Looks up the global account or tenant by signup identity before dispatching a recovery link for that identity.",
+    "src/lib/billing/create-company.ts": "Checks the authenticated account and its plan before creating a new company and its initial membership.",
+    "src/lib/billing/read-company-eligibility.ts": "Reads the authenticated account and its own company memberships before any tenant is selected.",
+    "src/lib/mobile/context.ts": "Discovers accepted memberships by authenticated account ID. Each branch list is loaded under the linked user scope."
   },
   "withoutTenantCallers": {
     "src/app/api/users/invites/[id]/resend/route.ts": "one privileged transaction reads the ACTIVE row of the caller, checks the grant and extends staff_invites: app_user holds no UPDATE on that platform table (migration 0138), so the write cannot run inside withTenant; the actor row, the branch scope of that row and the tenant name are filtered on the tenant of the session",
@@ -179,8 +189,12 @@
     "src/lib/ai/error-logger.ts": "system-wide ai_error_logs write when no tenant is known; dedup scoped to tenant_id IS NULL",
     "src/lib/auth/resolve-user.ts": "reads accounts/account_tenants (no RLS) before creating the user with withTenant",
     "src/lib/auth/sync-account-password.ts": "one transaction updates accounts and every users row keyed on users.accountId = that account (owner decision: account password and its company copies change all or nothing; AC6)",
+    "src/lib/mobile/session.ts": "locks the authenticated account, checks the session baseline and records a verifier in global account_sessions before tenant selection",
     "src/lib/payments/gateways/db-connection-source.ts": "reads the payment connection of a company with the privileged login (superuser or BYPASSRLS) to decrypt the credentials a webhook is verified with; the privilege of the login is checked before the read, so a login without it fails loudly instead of reading no row",
     "src/lib/payments/tenant-connectors/connected-count.ts": "counts the companies that have a payment connection for the admin view; a privileged read of a number, no secret is decrypted",
-    "src/lib/appointments/deposits/work.ts": "the sweeper of the deposit work lists the companies that have due work without a tenant context, and then visits every one of them in its own tenant context (systemTenant), so no row of a company is read in the context of another one"
+    "src/lib/appointments/deposits/work.ts": "the sweeper of the deposit work lists the companies that have due work without a tenant context, and then visits every one of them in its own tenant context (systemTenant), so no row of a company is read in the context of another one",
+    "src/lib/billing/create-company.ts": "The target company does not exist yet. Provisioning creates its initial owner from the authenticated account.",
+    "src/lib/mobile/account-team.ts": "Resolves global staff identities and reads roles with live membership and management grants bound to the selected tenant and branch.",
+    "src/lib/mobile/invites.ts": "Binds the global account to a tenant invitation. Rechecks the issuer and branches before applying the invitation grant atomically."
   }
 }

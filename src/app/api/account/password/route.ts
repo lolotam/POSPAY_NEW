@@ -5,7 +5,6 @@ import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { logError } from '@/lib/ai/error-logger'
-import { revokeAllSessions } from '@/lib/auth/session-manager'
 import { setAccountPassword } from '@/lib/auth/sync-account-password'
 import { validateBody } from '@/lib/validation'
 import { changePasswordSchema } from '@/lib/validation/schemas/auth'
@@ -45,15 +44,12 @@ export async function PUT(request: Request) {
     // users keep their own copy of the hash, so account and copies change in one transaction:
     // the old password must stop working on direct company login too.
     const changedAt = new Date()
-    const applied = await setAccountPassword(session.user.accountId, newPasswordHash, changedAt)
+    const applied = await setAccountPassword(session.user.accountId, newPasswordHash, changedAt, {
+      revoke: { reason: 'password_changed', exceptToken: session.user.sessionToken },
+    })
     if (!applied) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 })
     }
-
-    // Revoke all other sessions (keep current)
-    const currentSessionToken = session.user.sessionToken
-    revokeAllSessions(session.user.accountId, currentSessionToken, 'password_changed')
-      .catch(err => console.error('[Password] Failed to revoke sessions:', err))
 
     return NextResponse.json({ success: true, message: 'Password updated successfully' })
   } catch (error) {

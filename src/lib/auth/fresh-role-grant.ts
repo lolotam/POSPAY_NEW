@@ -235,11 +235,11 @@ function holdsOf(
  * @param target - The role that is handed out, read from its locked row
  * @returns The grant is allowed, or the typed reason it is refused
  */
-export async function checkFreshRoleGrant(
+async function freshGrant(
   tx: TenantDb,
   actor: RoleGrantActor,
   target: RoleGrantTarget,
-): Promise<FreshRoleGrantDecision> {
+): Promise<{ decision: FreshRoleGrantDecision; holds: RoleGrantHolds | null }> {
   let snapshot: GrantSnapshot | null
   try {
     snapshot = await readSnapshot(tx, actor, target)
@@ -249,15 +249,32 @@ export async function checkFreshRoleGrant(
 
   if (!snapshot) {
     return {
-      kind: 'refused',
-      code: ROLE_GRANT_UNREADABLE,
-      reason: 'The permissions of the company could not be read.',
-      unreadable: true,
+      decision: {
+        kind: 'refused',
+        code: ROLE_GRANT_UNREADABLE,
+        reason: 'The permissions of the company could not be read.',
+        unreadable: true,
+      },
+      holds: null,
     }
   }
 
-  const check = checkRoleGrant(actor, target, holdsOf(snapshot, actor, target))
-  if (check.allowed) return { kind: 'allowed' }
+  const holds = holdsOf(snapshot, actor, target)
+  const check = checkRoleGrant(actor, target, holds)
+  return {
+    decision: check.allowed ? { kind: 'allowed' } : { kind: 'refused', code: check.code, reason: check.message, unreadable: false },
+    holds,
+  }
+}
 
-  return { kind: 'refused', code: check.code, reason: check.message, unreadable: false }
+export async function checkFreshRoleGrant(tx: TenantDb, actor: RoleGrantActor, target: RoleGrantTarget) {
+  return (await freshGrant(tx, actor, target)).decision
+}
+
+export async function previewFreshRoleGrant(tx: TenantDb, actor: RoleGrantActor, target: RoleGrantTarget) {
+  const { decision, holds } = await freshGrant(tx, actor, target)
+  if (!holds || decision.kind !== 'allowed') return { decision, permissions: [] }
+  const permissions = (Object.keys(ROLE_PERMISSIONS) as Permission[])
+    .filter((permission) => holds(target.role, permission, actor.tenantId, target.customRoleId ?? null))
+  return { decision, permissions }
 }

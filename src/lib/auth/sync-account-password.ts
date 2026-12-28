@@ -1,4 +1,5 @@
 import { withoutTenant } from '@/lib/db'
+import { revokeAllSessions } from '@/lib/auth/session-manager'
 import { accounts, users } from '@/lib/db/schema'
 import { and, eq, isNull, lt, or } from 'drizzle-orm'
 import { notifySessionsEnded, raiseSessionVersion, type EndedSessions } from '@/lib/auth/session-bump'
@@ -24,7 +25,11 @@ export async function setAccountPassword(
   accountId: string,
   passwordHash: string,
   changedAt: Date,
-  opts: { issuedBefore?: Date } = {}
+  opts: {
+    issuedBefore?: Date
+    activeNonPlatformEmail?: string
+    revoke?: { reason: 'password_changed'; exceptToken?: string } | { reason: 'password_reset' }
+  } = {}
 ): Promise<boolean> {
   const outcome = await withoutTenant(async (tx) => {
     const guard = opts.issuedBefore
@@ -34,7 +39,9 @@ export async function setAccountPassword(
     const [updated] = await tx
       .update(accounts)
       .set({ passwordHash, passwordChangedAt: changedAt, updatedAt: changedAt })
-      .where(and(eq(accounts.id, accountId), guard))
+      .where(and(eq(accounts.id, accountId), guard, opts.activeNonPlatformEmail === undefined ? undefined : and(
+        eq(accounts.isActive, true), eq(accounts.isSuperAdmin, false), eq(accounts.email, opts.activeNonPlatformEmail),
+      )))
       .returning({ id: accounts.id })
 
     if (!updated) return null
@@ -53,6 +60,10 @@ export async function setAccountPassword(
       .where(eq(users.accountId, accountId))
       .returning({ tenantId: users.tenantId, userId: users.id })
 
+    if (opts.revoke) {
+      const except = opts.revoke.reason === 'password_changed' ? opts.revoke.exceptToken : undefined
+      await revokeAllSessions(accountId, except, opts.revoke.reason, tx)
+    }
     return ended
   })
 

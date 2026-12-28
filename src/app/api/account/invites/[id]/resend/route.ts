@@ -8,6 +8,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { isMobileInviteVerifier } from '@/lib/mobile/invite-token'
 
 // POST /api/account/invites/[id]/resend - Resend invite email (account-level)
 export async function POST(
@@ -29,7 +30,7 @@ export async function POST(
       where: eq(staffInvites.id, id),
     })
 
-    if (!invite) {
+    if (!invite || isMobileInviteVerifier(invite.token)) {
       return NextResponse.json({ error: 'Invite not found' }, { status: 404 })
     }
 

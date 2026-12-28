@@ -1,0 +1,70 @@
+# Run from this directory. Only the gateway belongs on an ingress network.
+name: pospay-android-demo
+x-service: &service
+  build:
+    context: ../..
+    dockerfile: deploy/mobile-demo/Dockerfile
+    target: service
+  environment:
+    POSPAY_MOBILE_DEMO: "1"
+  networks: [sandbox]
+  volumes: [credentials:/keys:ro]
+services:
+  keys:
+    image: node:24-bookworm-slim
+    network_mode: none
+    volumes: [credentials:/keys, admin:/admin]
+    command:
+      - node
+      - -e
+      - |
+        const fs = require('node:fs')
+        for (const name of ['postgres', 'tenant', 'privileged', 'auth', 'internal']) {
+          const file = (name === 'postgres' ? '/admin/' : '/keys/') + name
+          if (!fs.existsSync(file)) {
+            fs.writeFileSync(file, require('node:crypto').randomBytes(32).toString('hex'), {mode: name === 'postgres' ? 0o444 : 0o400})
+            fs.chownSync(file, 1000, 1000)
+          }
+        }
+  demo-db:
+    image: postgres:18.7
+    restart: unless-stopped
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_DB: pospay_android_demo
+      POSTGRES_PASSWORD_FILE: /admin/postgres
+    volumes: [database:/var/lib/postgresql, admin:/admin:ro]
+    networks: [sandbox]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pospay_android_demo"]
+      interval: 3s
+      retries: 30
+  bootstrap:
+    <<: *service
+    volumes: [credentials:/keys:ro, admin:/admin:ro]
+    command: ["node", "deploy/mobile-demo/bootstrap.mjs"]
+    depends_on:
+      demo-db: {condition: service_healthy}
+  demo-api:
+    <<: *service
+    restart: unless-stopped
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+  gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/mobile-demo/Dockerfile
+      target: gateway
+    restart: unless-stopped
+    depends_on: [demo-api]
+    networks: [sandbox, edge]
+    ports: ["127.0.0.1:37435:8080"]
+networks:
+  sandbox:
+    internal: true
+  edge: {}
+volumes:
+  database: {}
+  credentials: {}
+  admin: {}

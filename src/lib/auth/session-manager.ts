@@ -1,10 +1,13 @@
 import crypto from 'crypto'
-import { db } from '@/lib/db'
+import { db, type TenantDb } from '@/lib/db'
 import { accountSessions } from '@/lib/db/schema'
-import { eq, and, lt, ne, or } from 'drizzle-orm'
+import { eq, and, lt, ne, or, inArray } from 'drizzle-orm'
 
 // Session lifetime: 24 hours (DB record), JWT is 15 min (handled by NextAuth)
 const SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000
+
+// Mobile rows hold verifiers and their expiry must not be extended by a web heartbeat.
+const WEB_SESSION_SCOPES = ['account', 'company'] as const
 
 interface CreateSessionOptions {
   /** Pre-generated session token (if not provided, one is generated) */
@@ -44,7 +47,8 @@ export async function createSession(
 }
 
 /**
- * Validate a session token. Returns the session record if valid, null otherwise.
+ * Validate a web session token (account or company scope). Returns the session
+ * record if valid, null otherwise, and null for a session of any other scope.
  * A session is valid if: exists, not revoked, not expired.
  */
 export async function validateSession(sessionToken: string) {
@@ -52,6 +56,7 @@ export async function validateSession(sessionToken: string) {
     where: and(
       eq(accountSessions.sessionToken, sessionToken),
       eq(accountSessions.isRevoked, false),
+      inArray(accountSessions.scope, WEB_SESSION_SCOPES),
     ),
     columns: {
       id: true,
@@ -73,8 +78,9 @@ export async function validateSession(sessionToken: string) {
 }
 
 /**
- * Update the lastActivityAt timestamp on a session (called by heartbeat).
- * Also extends the expiry by SESSION_LIFETIME_MS from now.
+ * Update the lastActivityAt timestamp on a web session (called by heartbeat).
+ * Also extends the expiry by SESSION_LIFETIME_MS from now. A session of another
+ * scope is left untouched: its expiry is fixed.
  */
 export async function touchSession(sessionToken: string): Promise<void> {
   const now = new Date()
@@ -89,6 +95,7 @@ export async function touchSession(sessionToken: string): Promise<void> {
       and(
         eq(accountSessions.sessionToken, sessionToken),
         eq(accountSessions.isRevoked, false),
+        inArray(accountSessions.scope, WEB_SESSION_SCOPES),
       )
     )
 }
@@ -116,7 +123,8 @@ export async function revokeSession(
 export async function revokeAllSessions(
   accountId: string,
   exceptToken?: string,
-  reason: string = 'user_revoked'
+  reason: string = 'user_revoked',
+  connection: Pick<TenantDb, 'update'> = db,
 ): Promise<void> {
   const conditions = [
     eq(accountSessions.accountId, accountId),
@@ -127,7 +135,7 @@ export async function revokeAllSessions(
     conditions.push(ne(accountSessions.sessionToken, exceptToken))
   }
 
-  await db.update(accountSessions)
+  await connection.update(accountSessions)
     .set({
       isRevoked: true,
       revokedAt: new Date(),

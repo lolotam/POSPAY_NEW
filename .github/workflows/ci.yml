@@ -86,6 +86,14 @@ jobs:
             eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*', 'eslint-rules/**') }}-
       - run: npx eslint . --cache --cache-strategy content --cache-location ~/.cache/pospay-ci/eslint/
       - run: npm run validate:migrations
+      - name: Check packaged mobile client
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run build
+          npm test
 
   related:
     needs: changes

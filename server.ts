@@ -19,6 +19,7 @@ import { hasPermission } from './src/lib/auth/roles'
 import { readAccountSessionState } from './src/lib/auth/account-session-version'
 import { accountTenants, customRoles, rolePermissionOverrides, insuranceEstimates, users, warehouses, workOrders } from './src/lib/db/schema'
 import { emptyScope, loadBranchScope } from './src/lib/branches/scope'
+import { allowMobileRequest, handleMobileRequestFailure } from './src/lib/mobile/ingress'
 
 /**
  * Hand the WebSocket manager the two database readers it needs (station 1.9b.ii,
@@ -389,7 +390,22 @@ app.prepare().then(async () => {
   await verifyDatabaseLogins()
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    // Next can rewrite the request before throwing; mobile exceptions must not reach the web logger.
+    const isMobileRequest = req.url?.startsWith('/api/mobile/') === true
     try {
+      // The Next matcher excludes APIs, service workers and internal transports.
+      if (!allowMobileRequest(req.headers.host, req.url ?? '')) {
+        res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        res.end('{"error":"NOT_FOUND"}')
+        return
+      }
+      if (isMobileRequest) {
+        delete req.headers.forwarded
+        delete req.headers['x-forwarded-host']
+        delete req.headers['x-original-host']
+        delete req.headers['x-mobile-mode']
+      }
+
       // Handle SSE connections first (before Next.js)
       if (await handleSSE(req, res)) return
 
@@ -402,9 +418,9 @@ app.prepare().then(async () => {
         return
       }
 
-      // Let Next.js handle all other requests (central API wrapper: any error bubbling out is logged)
       await handle(req, res)
     } catch (err) {
+      if (isMobileRequest) return handleMobileRequestFailure(res)
       const url = req.url ? new URL(req.url, `http://${req.headers.host}`).pathname : undefined
       logError('api-route-handler', err, { path: url })
       console.error('Error handling request:', err)
@@ -426,6 +442,11 @@ app.prepare().then(async () => {
 
   // Handle ALL upgrade requests - route to appropriate handler
   server.on('upgrade', (req, socket, head) => {
+    if (!allowMobileRequest(req.headers.host, req.url ?? '', true)) {
+      socket.destroy()
+      return
+    }
+
     const url = new URL(req.url || '', `http://${req.headers.host}`)
 
     if (url.pathname === '/ws') {

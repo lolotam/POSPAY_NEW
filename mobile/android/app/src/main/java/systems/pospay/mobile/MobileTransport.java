@@ -1,0 +1,264 @@
+package systems.pospay.mobile;
+
+import android.util.JsonReader;
+import android.util.JsonToken;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import okhttp3.Call;
+import okhttp3.CookieJar;
+import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class MobileTransport {
+    enum Action {
+        LOGIN, STATUS, READ_BRANCH, LOGOUT,
+        CONTEXT(null, true), SELECT_CONTEXT(null, true),
+        REGISTER("register", false), FORGOT_PASSWORD("forgot-password", false), RESET_PASSWORD("reset-password", false),
+        ELIGIBILITY("eligibility", true), CREATE_COMPANY("create-company", true), ROLES("roles", true),
+        INVITE("invite", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true);
+
+        final String accountPath;
+        final boolean protectedAccount;
+        final boolean accountProtocol;
+
+        Action() {
+            accountPath = null;
+            protectedAccount = false;
+            accountProtocol = false;
+        }
+
+        Action(String accountPath, boolean protectedAccount) {
+            this.accountPath = accountPath;
+            this.protectedAccount = protectedAccount;
+            accountProtocol = true;
+        }
+
+        static Action accountAction(String name) {
+            for (Action action : values()) if (name.equals(action.accountPath)) return action;
+            return null;
+        }
+    }
+
+    private static final String SESSION = "/api/mobile/session";
+    private static final String CONTEXT = "/api/mobile/context";
+    private static final String ACCOUNT = "/api/mobile/account/";
+    private static final String BRANCH = "/api/mobile/branch";
+    private static final MediaType JSON = MediaType.get("application/json");
+    private static final int LIMIT = 4096;
+    private static final int ACCOUNT_RESPONSE_LIMIT = 256 * 1024;
+    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .addNetworkInterceptor(chain -> {
+            // Some HTTP statuses can trigger follow-ups even with connection retries off.
+            if (!chain.request().tag(AtomicBoolean.class).compareAndSet(false, true)) throw new Failure(0, "INVALID_RESPONSE");
+            return chain.proceed(chain.request());
+        })
+        .build();
+
+    private MobileTransport() {}
+
+    static Call request(Action action, String token, String first, String second) throws Failure, JSONException {
+        String origin = BuildConfig.POSPAY_MOBILE_API_ORIGIN;
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (action != Action.LOGIN && (token == null || !MobilePolicy.validToken(token))) {
+            throw new Failure(401, "UNAUTHENTICATED");
+        }
+        HttpUrl.Builder target = HttpUrl.get(origin + (action == Action.READ_BRANCH ? BRANCH : SESSION)).newBuilder();
+        Request.Builder request = new Request.Builder()
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json");
+        if (action != Action.LOGIN) request.header("Authorization", "Bearer " + token);
+        switch (action) {
+            case LOGIN:
+                String body = new JSONObject().put("email", first).put("password", second).toString();
+                if (body.getBytes(StandardCharsets.UTF_8).length > LIMIT) throw new Failure(400, "INVALID_REQUEST");
+                request.post(RequestBody.create(body, JSON));
+                break;
+            case READ_BRANCH:
+                target.addQueryParameter("tenantId", first).addQueryParameter("branchId", second);
+                request.get();
+                break;
+            case LOGOUT:
+                request.delete();
+                break;
+            case STATUS:
+                request.get();
+                break;
+            default:
+                throw new Failure(400, "INVALID_REQUEST");
+        }
+        return CLIENT.newCall(request.url(target.build()).build());
+    }
+
+    static Call accountRequest(Action action, String token, JSONObject input) throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (!action.accountProtocol) throw new Failure(400, "INVALID_REQUEST");
+        String path = action.accountPath == null ? CONTEXT : ACCOUNT + action.accountPath;
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + path)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json");
+        if (action.protectedAccount) {
+            if (token == null || !MobilePolicy.validToken(token)) throw new Failure(401, "UNAUTHENTICATED");
+            request.header("Authorization", "Bearer " + token);
+        }
+        if (action == Action.CONTEXT) request.get();
+        else {
+            String body = input.toString();
+            if (body.getBytes(StandardCharsets.UTF_8).length > LIMIT) throw new Failure(400, "INVALID_REQUEST");
+            request.post(RequestBody.create(body, JSON));
+        }
+        return CLIENT.newCall(request.build());
+    }
+
+    static JSONObject exchange(Action action, Call request) throws IOException, JSONException {
+        try (Response response = request.execute()) {
+            int status = response.code();
+            if (status >= 300 && status < 400) throw new Failure(0, "INVALID_RESPONSE");
+            JSONObject data = readJson(response.body(), action.accountProtocol && status >= 200 && status < 300);
+            if (status == 200 || action.accountProtocol && status == 201) return data;
+            Object error = data.opt("error");
+            if (data.length() == 1 && error instanceof String && allowedError(status, (String) error, action)) {
+                throw new Failure(status, (String) error);
+            }
+            throw new Failure(0, "INVALID_RESPONSE");
+        }
+    }
+
+    private static boolean allowedError(int status, String code, Action action) {
+        if (action.accountProtocol) {
+            switch (status) {
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
+                    || "INVALID_LINK".equals(code) || "PASSWORD_MISMATCH".equals(code) || "INVALID_OR_EXPIRED_LINK".equals(code)
+                    || "INVITE_INVALID".equals(code) || "RESET_LINK_INVALID".equals(code) || "COUNTRY_NOT_SUPPORTED".equals(code)
+                    || "INVITE_ACCEPT_FAILED".equals(code) || "INVITE_ALREADY_PENDING".equals(code)
+                    || "EMAIL_ALREADY_REGISTERED".equals(code) || "MOBILE_ALREADY_REGISTERED".equals(code);
+                case 401: return action.protectedAccount ? "UNAUTHENTICATED".equals(code) : "INVALID_CREDENTIALS".equals(code);
+                case 403: return "MOBILE_NOT_ALLOWED".equals(code) || "BRANCH_DENIED".equals(code) || "CONTEXT_DENIED".equals(code)
+                    || "FORBIDDEN".equals(code) || "COMPANY_CREATION_DENIED".equals(code);
+                case 404: return "NOT_FOUND".equals(code) || "INVALID_LINK".equals(code) || "INVITE_INVALID".equals(code);
+                case 409: return "CONFLICT".equals(code) || "ALREADY_EXISTS".equals(code) || "SLUG_TAKEN".equals(code)
+                    || "INVITE_ALREADY_PENDING".equals(code) || "EMAIL_ALREADY_REGISTERED".equals(code) || "MOBILE_ALREADY_REGISTERED".equals(code);
+                case 410: return "INVALID_LINK".equals(code) || "INVALID_OR_EXPIRED_LINK".equals(code);
+                case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+                case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+                default: return false;
+            }
+        }
+        switch (status) {
+            case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
+            case 401: return (action == Action.LOGIN ? "INVALID_CREDENTIALS" : "UNAUTHENTICATED").equals(code);
+            case 403: return (action == Action.LOGIN ? "MOBILE_NOT_ALLOWED" : "BRANCH_DENIED").equals(code);
+            case 404: return "NOT_FOUND".equals(code);
+            case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+            case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+            default: return false;
+        }
+    }
+
+    private static JSONObject readJson(ResponseBody body, boolean accountSuccess) throws IOException, JSONException {
+        int limit = accountSuccess ? ACCOUNT_RESPONSE_LIMIT : LIMIT;
+        MediaType type = body == null ? null : body.contentType();
+        if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype()) || body.contentLength() > limit) {
+            throw new Failure(0, "INVALID_RESPONSE");
+        }
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        try (InputStream input = body.byteStream()) {
+            byte[] buffer = new byte[1024];
+            for (int count; (count = input.read(buffer)) != -1;) {
+                if (data.size() + count > limit) throw new Failure(0, "INVALID_RESPONSE");
+                data.write(buffer, 0, count);
+            }
+        }
+        JSONObject object = new JSONObject();
+        try (JsonReader reader = new JsonReader(new InputStreamReader(
+            new ByteArrayInputStream(data.toByteArray()), StandardCharsets.UTF_8.newDecoder()
+        ))) {
+            if (accountSuccess) {
+                JSONObject account = readAccountObject(reader, 0);
+                if (reader.peek() != JsonToken.END_DOCUMENT) throw new Failure(0, "INVALID_RESPONSE");
+                return account;
+            }
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String name = reader.nextName();
+                if (object.has(name) || object.length() == 2) throw new Failure(0, "INVALID_RESPONSE");
+                if (reader.peek() == JsonToken.STRING) object.put(name, reader.nextString());
+                else if (reader.peek() == JsonToken.BOOLEAN) object.put(name, reader.nextBoolean());
+                else throw new Failure(0, "INVALID_RESPONSE");
+            }
+            reader.endObject();
+            if (reader.peek() != JsonToken.END_DOCUMENT) throw new Failure(0, "INVALID_RESPONSE");
+            return object;
+        } catch (IllegalStateException | IOException malformed) {
+            throw new Failure(0, "INVALID_RESPONSE");
+        }
+    }
+
+    private static JSONObject readAccountObject(JsonReader reader, int depth) throws IOException, JSONException {
+        if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
+        JSONObject object = new JSONObject();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String key = reader.nextName();
+            if (key.length() > 128 || object.has(key) || object.length() >= 400) throw new Failure(0, "INVALID_RESPONSE");
+            object.put(key, readAccountValue(reader, depth + 1));
+        }
+        reader.endObject();
+        return object;
+    }
+
+    private static Object readAccountValue(JsonReader reader, int depth) throws IOException, JSONException {
+        if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
+        switch (reader.peek()) {
+            case BEGIN_OBJECT: return readAccountObject(reader, depth);
+            case BEGIN_ARRAY:
+                JSONArray array = new JSONArray();
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    if (array.length() >= 500) throw new Failure(0, "INVALID_RESPONSE");
+                    array.put(readAccountValue(reader, depth + 1));
+                }
+                reader.endArray();
+                return array;
+            case NULL:
+                reader.nextNull();
+                return JSONObject.NULL;
+            case STRING: return reader.nextString();
+            case BOOLEAN: return reader.nextBoolean();
+            default: throw new Failure(0, "INVALID_RESPONSE");
+        }
+    }
+
+    static final class Failure extends IOException {
+        final int status;
+        final String code;
+
+        Failure(int status, String code) {
+            this.status = status;
+            this.code = code;
+        }
+    }
+}
