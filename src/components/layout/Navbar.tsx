@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession, signOut } from 'next-auth/react'
@@ -39,6 +39,8 @@ import { ICON_MAP } from '@/components/workspace/icon-map'
 import { cn } from '@/lib/utils'
 import { translateNavLabel } from '@/i18n/nav-label'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
 
 interface NavbarProps {
   tenantName: string
@@ -51,11 +53,18 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const t = useTranslations('layout')
   const tNav = useTranslations('nav')
   const tAccount = useTranslations('account')
+  const tSettings = useTranslations('settings')
+  const tCommon = useTranslations('common')
   const navLabel = useCallback((english: string) => translateNavLabel(tNav, english), [tNav])
   const roleLabel = useCallback((role: string) => {
-    const key = `common.roles.${role}` as Parameters<typeof tAccount.has>[0]
-    return tAccount.has(key) ? tAccount(key) : role
-  }, [tAccount])
+    const accountKey = `common.roles.${role}` as Parameters<typeof tAccount.has>[0]
+    if (tAccount.has(accountKey)) return tAccount(accountKey)
+    const companyKey = `rolePermissions.roles.${role}` as Parameters<typeof tSettings.has>[0]
+    if (tSettings.has(companyKey)) return tSettings(companyKey)
+    const staffKey = `staff.roles.${role}` as Parameters<typeof tSettings.has>[0]
+    if (tSettings.has(staffKey)) return tSettings(staffKey)
+    return role
+  }, [tAccount, tSettings])
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
@@ -79,6 +88,8 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const userMenuRef = useRef<HTMLDivElement>(null)
   const helpMenuRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchToggleRef = useRef<HTMLButtonElement>(null)
+  const searchRestoreFocusRef = useRef(false)
   const isDesktop = useBreakpoint('lg', 'up')
   const isCompact = !isDesktop
 
@@ -122,6 +133,12 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
     }
   }, [searchExpanded, isCompact])
 
+  useEffect(() => {
+    if (searchExpanded || !searchRestoreFocusRef.current) return
+    searchRestoreFocusRef.current = false
+    searchToggleRef.current?.focus()
+  }, [searchExpanded])
+
   // Persist theme change to API
   const handleThemeChange = useCallback((theme: 'light' | 'dark' | 'system') => {
     fetch('/api/account/preferences', {
@@ -135,13 +152,31 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
     setMobileOpen(!mobileOpen)
   }
 
+  function closeSearch(restoreFocus: boolean) {
+    searchRestoreFocusRef.current = restoreFocus
+    setSearchExpanded(false)
+  }
+
   function handleSearchToggle() {
-    if (isCompact) {
-      setSearchExpanded(!searchExpanded)
-      if (!searchExpanded && searchInputRef.current) {
-        setTimeout(() => searchInputRef.current?.focus(), 100)
-      }
+    if (!isCompact) return
+    if (searchExpanded) {
+      closeSearch(true)
+      return
     }
+    searchRestoreFocusRef.current = false
+    setSearchExpanded(true)
+  }
+
+  function handleSearchBlur(event: ReactFocusEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    closeSearch(false)
+  }
+
+  function handleSearchKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    closeSearch(true)
   }
 
   // User initials for avatar
@@ -232,7 +267,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
   return (
     <header
-      className="sticky top-0 z-50 h-12 flex items-center shrink-0"
+      className="sticky top-0 z-50 h-12 min-h-[46px] flex items-center shrink-0"
       style={{
         backgroundColor: 'var(--navbar-bg)',
         borderBottom: '1px solid rgba(255,255,255,0.1)',
@@ -329,52 +364,66 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       {/* Right section */}
       <div className="flex items-center gap-0.5 shrink-0 ml-auto px-3">
         {/* Search - Expanded overlay on compact mode */}
-        {isCompact && searchExpanded ? (
-          <div className="absolute top-0 left-0 right-0 h-12 flex items-center px-3 z-[60]" style={{ backgroundColor: 'var(--navbar-bg)' }}>
+        {isCompact && searchExpanded && (
+          <div
+            id="compact-search"
+            className="absolute inset-x-0 top-0 h-12 min-h-[46px] flex items-center px-3 z-[60]"
+            style={{ backgroundColor: 'var(--navbar-bg)' }}
+            onBlur={handleSearchBlur}
+            onKeyDown={handleSearchKeyDown}
+          >
             <div className="relative flex-1">
               <Search
-                className="absolute left-3 top-1/2 transform -translate-y-1/2"
+                className="absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 size={18}
                 style={{ color: 'var(--navbar-text-muted)' }}
+                aria-hidden="true"
               />
-              <input
+              <Input
                 ref={searchInputRef}
                 type="text"
+                aria-label={t('search.label')}
                 placeholder={t('navbar.searchPlaceholder')}
-                className="w-full pl-10 pr-10 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                onBlur={() => setSearchExpanded(false)}
+                className="w-full h-auto ps-10 pe-16 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
-              <button
-                onClick={() => setSearchExpanded(false)}
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 p-1"
+              <Button
+                type="button"
+                onClick={() => closeSearch(true)}
+                aria-label={tCommon('close')}
+                className="absolute end-3 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 p-0 border-0 bg-transparent rounded transition-colors hover:bg-white/10"
                 style={{ color: 'var(--navbar-text-muted)' }}
               >
-                <X size={18} />
-              </button>
+                <X size={18} aria-hidden="true" />
+              </Button>
             </div>
           </div>
-        ) : (
-          <>
-            {/* Desktop search */}
-            <div className="hidden lg:block w-52 lg:w-64">
-              <GlobalSearch />
-            </div>
+        )}
 
-            {/* Compact search toggle */}
-            {isCompact && (
-              <button
-                type="button"
-                onClick={handleSearchToggle}
-                className="p-1.5 rounded transition-colors"
-                style={{ color: 'var(--navbar-text-muted)' }}
-                onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
-                onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-                aria-label={t('navbar.search')}
-              >
-                <Search size={18} />
-              </button>
+        {/* Desktop search */}
+        <div className="hidden lg:block w-52 lg:w-64">
+          <GlobalSearch />
+        </div>
+
+        {/* Compact search toggle */}
+        {isCompact && (
+          <Button
+            ref={searchToggleRef}
+            type="button"
+            onClick={handleSearchToggle}
+            aria-label={t('navbar.search')}
+            aria-expanded={searchExpanded}
+            aria-controls="compact-search"
+            hidden={searchExpanded}
+            className={cn(
+              'inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 p-0 border-0 bg-transparent rounded transition-colors',
+              searchExpanded && 'hidden',
             )}
-          </>
+            style={{ color: 'var(--navbar-text-muted)' }}
+            onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
+            onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+          >
+            <Search size={18} aria-hidden="true" />
+          </Button>
         )}
 
         {/* Connection status (desktop only) */}

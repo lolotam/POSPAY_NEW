@@ -66,25 +66,100 @@ export function NotificationDropdown() {
   const [singleReadInFlight, setSingleReadInFlight] = useState(0)
   const requestIdRef = useRef(0)
   const requestInFlightRef = useRef(false)
-  const pendingMarkIdsRef = useRef<Set<string>>(new Set())
+  const readWritesRef = useRef<Map<string, Promise<boolean>>>(new Map())
+  const readWriteMetaRef = useRef<Map<string, { coveredByCount: boolean }>>(new Map())
+  const confirmedReadIdsRef = useRef<Set<string>>(new Set())
+  const notificationsRef = useRef<Notification[]>([])
+  const unreadCountRef = useRef(0)
+  const bulkReadVersionRef = useRef(0)
+  const activeWritesRef = useRef(0)
+  const writeEpochRef = useRef(0)
+  const writeCompletionSeqRef = useRef(0)
+  const countRequestSeqRef = useRef(0)
+  const countRequestsInFlightRef = useRef(0)
+  const refreshCountAfterWritesRef = useRef(false)
+  const authoritativeCountInFlightRef = useRef(false)
   const markingAllRef = useRef(false)
   const navigatingRef = useRef(false)
   const sessionRef = useRef(0)
   const selectionSeqRef = useRef(0)
   const contentRef = useRef<HTMLDivElement>(null)
+  const markAllRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    notificationsRef.current = notifications
+  }, [notifications])
+
+  useEffect(() => {
+    unreadCountRef.current = unreadCount
+  }, [unreadCount])
+
+  function rememberConfirmedRead(id: string) {
+    const ids = confirmedReadIdsRef.current
+    ids.add(id)
+    while (ids.size > 100) {
+      const oldest = ids.values().next().value
+      if (oldest === undefined) break
+      ids.delete(oldest)
+    }
+  }
 
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
+    const requestSeq = ++countRequestSeqRef.current
+    const epochAtStart = writeEpochRef.current
+    const completionAtStart = writeCompletionSeqRef.current
+    const writesAtStart = activeWritesRef.current
+    if (writesAtStart > 0) refreshCountAfterWritesRef.current = true
+    countRequestsInFlightRef.current += 1
     try {
       const res = await fetch('/api/account/notifications/count')
-      if (res.ok) {
-        const data = await res.json()
-        setUnreadCount(data.unreadCount)
+      if (!res.ok) return
+      const data = await res.json()
+      if (requestSeq !== countRequestSeqRef.current) return
+      if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
+      const activeWrites = activeWritesRef.current
+      if (activeWrites > 0) refreshCountAfterWritesRef.current = true
+      setUnreadCount(data.unreadCount)
+      if (activeWrites === 1 && readWriteMetaRef.current.size === 1 && data.unreadCount < unreadCountRef.current) {
+        const meta = readWriteMetaRef.current.values().next().value
+        if (meta) meta.coveredByCount = true
       }
     } catch {
       // Silently fail
+    } finally {
+      countRequestsInFlightRef.current = Math.max(0, countRequestsInFlightRef.current - 1)
     }
   }, [])
+
+  const scheduleCountRefresh = useCallback(() => {
+    if (activeWritesRef.current > 0 || !refreshCountAfterWritesRef.current || authoritativeCountInFlightRef.current) return
+    authoritativeCountInFlightRef.current = true
+    const run = async () => {
+      try {
+        while (activeWritesRef.current === 0 && refreshCountAfterWritesRef.current) {
+          refreshCountAfterWritesRef.current = false
+          await fetchUnreadCount()
+        }
+      } finally {
+        authoritativeCountInFlightRef.current = false
+      }
+    }
+    void run()
+  }, [fetchUnreadCount])
+
+  function beginWrite() {
+    writeEpochRef.current += 1
+    activeWritesRef.current += 1
+    if (countRequestsInFlightRef.current > 0) refreshCountAfterWritesRef.current = true
+    return writeEpochRef.current
+  }
+
+  function endWrite() {
+    writeCompletionSeqRef.current += 1
+    activeWritesRef.current = Math.max(0, activeWritesRef.current - 1)
+    if (activeWritesRef.current === 0) scheduleCountRefresh()
+  }
 
   // Real-time unread count via WebSocket
   useRealtimeData(fetchUnreadCount, { entityType: 'account-notification' })
@@ -93,6 +168,9 @@ export function NotificationDropdown() {
     if (requestInFlightRef.current) return
     requestInFlightRef.current = true
     const requestId = ++requestIdRef.current
+    const epochAtStart = writeEpochRef.current
+    const writesAtStart = activeWritesRef.current
+    const bulkVersionAtStart = bulkReadVersionRef.current
     setLoading(true)
     setLoadFailed(false)
     try {
@@ -100,8 +178,24 @@ export function NotificationDropdown() {
       if (!res.ok) throw new Error('load-failed')
       const data = await res.json()
       if (requestId !== requestIdRef.current) return
-      setNotifications(data.notifications || [])
-      setUnreadCount(data.unreadCount)
+      const bulkChanged = bulkReadVersionRef.current !== bulkVersionAtStart
+      const nextNotifications: Notification[] = (data.notifications || []).map((notification: Notification) => (
+        bulkChanged || confirmedReadIdsRef.current.has(notification.id)
+          ? { ...notification, isRead: true }
+          : notification
+      ))
+      setNotifications(nextNotifications)
+      const overlapped =
+        writesAtStart > 0 ||
+        activeWritesRef.current > 0 ||
+        epochAtStart !== writeEpochRef.current ||
+        bulkChanged
+      if (overlapped) {
+        refreshCountAfterWritesRef.current = true
+        scheduleCountRefresh()
+      } else {
+        setUnreadCount(data.unreadCount)
+      }
     } catch {
       if (requestId === requestIdRef.current) setLoadFailed(true)
     } finally {
@@ -110,7 +204,7 @@ export function NotificationDropdown() {
         setLoading(false)
       }
     }
-  }, [])
+  }, [scheduleCountRefresh])
 
   useEffect(() => {
     if (!isOpen) return
@@ -129,76 +223,90 @@ export function NotificationDropdown() {
     setIsOpen(open)
   }, [])
 
-  const markAsRead = async (id: string) => {
-    if (markingAllRef.current) return false
+  const markAsRead = (id: string): Promise<boolean> => {
+    if (confirmedReadIdsRef.current.has(id)) return Promise.resolve(true)
+    const existing = readWritesRef.current.get(id)
+    if (existing) return existing
+    if (markingAllRef.current) return Promise.resolve(false)
+    beginWrite()
+    const meta = { coveredByCount: false }
+    readWriteMetaRef.current.set(id, meta)
     setSingleReadInFlight(count => count + 1)
-    try {
-      const res = await fetch('/api/account/notifications', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notificationIds: [id] }),
-      })
-      if (!res.ok) return false
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n))
-      setUnreadCount(prev => Math.max(0, prev - 1))
-      return true
-    } catch {
-      // Silently fail
-      return false
-    } finally {
-      setSingleReadInFlight(count => Math.max(0, count - 1))
-    }
+    const write = (async () => {
+      try {
+        const res = await fetch('/api/account/notifications', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notificationIds: [id] }),
+        })
+        if (!res.ok) return false
+        rememberConfirmedRead(id)
+        setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n))
+        if (!meta.coveredByCount) setUnreadCount(prev => Math.max(0, prev - 1))
+        return true
+      } catch {
+        // Silently fail
+        return false
+      } finally {
+        readWritesRef.current.delete(id)
+        readWriteMetaRef.current.delete(id)
+        setSingleReadInFlight(count => Math.max(0, count - 1))
+        endWrite()
+      }
+    })()
+    readWritesRef.current.set(id, write)
+    return write
   }
 
   const markAllAsRead = async () => {
-    if (markingAllRef.current || pendingMarkIdsRef.current.size > 0 || singleReadInFlight > 0 || unreadCount <= 0) return
+    if (markingAllRef.current || readWritesRef.current.size > 0 || singleReadInFlight > 0 || unreadCount <= 0) return
+    if (markAllRef.current && document.activeElement === markAllRef.current) {
+      contentRef.current?.focus()
+    }
     markingAllRef.current = true
     setMarkAllPending(true)
+    beginWrite()
     try {
       const res = await fetch('/api/account/notifications', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ markAllRead: true }),
       })
-      if (res.ok) {
-        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })))
-        setUnreadCount(0)
-      }
+      if (!res.ok) return
+      bulkReadVersionRef.current += 1
+      notificationsRef.current.forEach(notification => rememberConfirmedRead(notification.id))
+      setNotifications(prev => prev.map(notification => ({ ...notification, isRead: true })))
+      setUnreadCount(0)
     } catch {
       // Silently fail
     } finally {
       markingAllRef.current = false
       setMarkAllPending(false)
+      endWrite()
     }
   }
 
   const handleNotificationClick = async (notification: Notification) => {
-    if (pendingMarkIdsRef.current.has(notification.id)) return
     const session = sessionRef.current
     const selectionId = ++selectionSeqRef.current
-    pendingMarkIdsRef.current.add(notification.id)
-    try {
-      if (!notification.isRead && !markingAllRef.current) {
-        await markAsRead(notification.id)
-      }
-      if (selectionId !== selectionSeqRef.current || session !== sessionRef.current) return
-      if (!notification.link || !notification.link.startsWith('/')) return
-      // A reminder of the staff file carries ONE approved destination: the
-      // protected entry of the file of the company. Any other link is
-      // refused, so a record that was tampered with opens nothing.
-      if (
-        notification.type === STAFF_DOCUMENT_NOTIFICATION_TYPE &&
-        !isStaffReminderLink(notification.link)
-      ) {
-        return
-      }
-      if (navigatingRef.current) return
-      navigatingRef.current = true
-      setIsOpen(false)
-      router.push(notification.link)
-    } finally {
-      pendingMarkIdsRef.current.delete(notification.id)
+    if (!notification.isRead && !confirmedReadIdsRef.current.has(notification.id) && !markingAllRef.current) {
+      await markAsRead(notification.id)
     }
+    if (selectionId !== selectionSeqRef.current || session !== sessionRef.current) return
+    if (!notification.link || !notification.link.startsWith('/')) return
+    // A reminder of the staff file carries ONE approved destination: the
+    // protected entry of the file of the company. Any other link is
+    // refused, so a record that was tampered with opens nothing.
+    if (
+      notification.type === STAFF_DOCUMENT_NOTIFICATION_TYPE &&
+      !isStaffReminderLink(notification.link)
+    ) {
+      return
+    }
+    if (navigatingRef.current) return
+    navigatingRef.current = true
+    setIsOpen(false)
+    router.push(notification.link)
   }
 
   const handleViewAll = () => {
@@ -246,6 +354,7 @@ export function NotificationDropdown() {
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <button
+                ref={markAllRef}
                 type="button"
                 onClick={markAllAsRead}
                 disabled={markAllDisabled}

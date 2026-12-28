@@ -51,6 +51,9 @@ beforeAll(() => {
 
 const push = jest.fn()
 
+/** The callback the WebSocket hook registers, for the tests to fire. */
+const mockRealtimeCallback = { current: undefined as (() => void) | undefined }
+
 /** The language the tests render the inbox in; every render reads it. */
 const mockLocale = { current: 'en' as 'en' | 'ar' }
 
@@ -83,7 +86,10 @@ jest.mock('next/navigation', () => ({
 }))
 
 jest.mock('@/hooks', () => ({
-  useRealtimeData: () => {},
+  // The tests fire the registered callback themselves, like a WebSocket push.
+  useRealtimeData: (callback: () => void) => {
+    mockRealtimeCallback.current = callback
+  },
 }))
 
 jest.mock('@/hooks/useListReferenceTime', () => ({
@@ -265,6 +271,58 @@ function installRetryInbox(firstAnswer: ListAnswer) {
     releaseList() {
       resolvers.shift()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
     },
+  }
+}
+
+/**
+ * A stand-in whose writes and count reads stay pending until the test
+ * releases them, so a test decides when the server commits and answers.
+ */
+function installRaceInbox(listAnswer: Record<string, unknown>) {
+  let answer = listAnswer
+  const putResolvers: Array<(response: unknown) => void> = []
+  const putBodies: string[] = []
+  const countResolvers: Array<(response: unknown) => void> = []
+  const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/account/notifications/count')) {
+      return new Promise((resolve) => {
+        countResolvers.push(resolve)
+      })
+    }
+    if (url.startsWith('/api/account/notifications')) {
+      if (init?.method === 'PUT') {
+        putBodies.push(String(init.body))
+        return new Promise((resolve) => {
+          putResolvers.push(resolve)
+        })
+      }
+      return jsonResponse(answer)
+    }
+    return jsonResponse({ success: true })
+  })
+  global.fetch = fetchMock as unknown as typeof fetch
+  return {
+    fetchMock,
+    setListAnswer(next: Record<string, unknown>) {
+      answer = next
+    },
+    putCount: () => putBodies.length,
+    putBody: (index: number) => JSON.parse(putBodies[index]) as Record<string, unknown>,
+    /** Releases the oldest pending write with an OK answer. */
+    releasePut() {
+      putResolvers.shift()!(jsonResponse({ success: true }))
+    },
+    /** Releases the oldest pending count read with the given value. */
+    releaseCount(unreadCount: number) {
+      countResolvers.shift()!(jsonResponse({ unreadCount }))
+    },
+    /** Releases the NEWEST pending count read with the given value. */
+    releaseLatestCount(unreadCount: number) {
+      countResolvers.pop()!(jsonResponse({ unreadCount }))
+    },
+    /** How many count reads are still waiting for their answer. */
+    pendingCounts: () => countResolvers.length,
   }
 }
 
@@ -831,6 +889,205 @@ describe('the retry through its states (station 010 R1, finding 4)', () => {
     expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
     server.releaseList()
     await screen.findByText(STAFF_TITLE)
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(bell)
+  })
+})
+
+describe('the same row chosen again after a close (station 010 R2, finding 1)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('sends the write once and navigates once to the row when it completes', async () => {
+    const user = userEvent.setup({ delay: null })
+    const server = installGatedInbox({
+      notifications: [staffNotification({ id: 'notification-a' })],
+      unreadCount: 1,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+
+    fireEvent.click(bell)
+    await screen.findByText(STAFF_TITLE)
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    expect(server.putBody(0)).toEqual({ notificationIds: ['notification-a'] })
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // The person chooses the SAME row again while its write is in flight.
+    fireEvent.click(bell)
+    await screen.findByText(STAFF_TITLE)
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    expect(server.putCount()).toBe(1)
+
+    // The write completes: exactly one navigation, to the row chosen again.
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    expect(push).toHaveBeenCalledWith(APPROVED_LINK)
+    expect(push).not.toHaveBeenCalledWith(APPROVED_LINK_B)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('the unread count against the writes (station 010 R2, finding 2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('keeps the fresh count when the write of a linkless row completes', async () => {
+    const server = installRaceInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: APPROVED_LINK_B }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    await screen.findByText(STAFF_TITLE)
+    expect(screen.getByText('2')).toBeInTheDocument()
+
+    // One write of a linkless row is in flight.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+
+    // The real-time refresh answers the count after the commit on the server.
+    mockRealtimeCallback.current?.()
+    server.releaseCount(1)
+    await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
+
+    // The write returns: the fresh count must survive it.
+    await act(async () => {
+      server.releasePut()
+    })
+
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+    expect(server.putCount()).toBe(1)
+  })
+
+  it('lets a stale count answer lose against the success of the write', async () => {
+    const server = installRaceInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: APPROVED_LINK_B }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    await screen.findByText(STAFF_TITLE)
+
+    // A count read issued before the write commits.
+    mockRealtimeCallback.current?.()
+
+    // The write completes first.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
+
+    // The stale pre-commit answer arrives afterwards.
+    await act(async () => {
+      server.releaseCount(2)
+    })
+
+    // It must not overwrite the success of the write.
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.queryByText('2')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+  })
+
+  it('does not let a count snapshot taken during a pending read win after it completes', async () => {
+    const server = installRaceInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: APPROVED_LINK_B }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    await screen.findByText(STAFF_TITLE)
+    expect(screen.getByText('2')).toBeInTheDocument()
+
+    // The read of the count starts while the write is in flight, and its
+    // snapshot is pre-commit.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    mockRealtimeCallback.current?.()
+
+    // The write completes.
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
+
+    // One authoritative refresh after the write is allowed, answered 1.
+    mockRealtimeCallback.current?.()
+    await act(async () => {
+      server.releaseLatestCount(1)
+    })
+    await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
+
+    // The stale pre-commit snapshot replies afterwards.
+    if (server.pendingCounts() > 0) {
+      await act(async () => {
+        server.releaseCount(2)
+      })
+    }
+
+    // It must not leave 2 instead of 1.
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.queryByText('2')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+    expect(server.putCount()).toBe(1)
+  })
+})
+
+describe('the bulk read focus (station 010 R2, finding 3)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('keeps the keyboard focus inside the popup when the bulk read unmounts its control', async () => {
+    const user = userEvent.setup({ delay: null })
+    const server = installGatedInbox({
+      notifications: [staffNotification(), otherNotification()],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    await screen.findByText(STAFF_TITLE)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    const markAll = screen.getByRole('button', { name: MARK_ALL_EN })
+
+    markAll.focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    expect(markAll).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(screen.queryByText('2')).not.toBeInTheDocument())
+
+    // The control is gone; the focus must stay inside the open popup.
     expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
 
     await user.keyboard('{Escape}')

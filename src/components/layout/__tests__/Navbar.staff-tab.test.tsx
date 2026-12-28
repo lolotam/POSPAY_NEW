@@ -587,3 +587,118 @@ describe('the compact menu of the Navbar (station 010 R1, finding 8)', () => {
     })
   })
 })
+
+describe('the role label of the fallback menus (station 010 R2, finding 4)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+  })
+
+  it('translates hr_manager from the settings roles in the user menu in Arabic', () => {
+    mockSessionRole.value = 'hr_manager'
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'AL' }))
+
+    expect(screen.getByText('مدير الموارد البشرية')).toBeInTheDocument()
+    expect(screen.queryByText('hr_manager')).toBeNull()
+  })
+
+  it('translates hr_manager from the settings roles in the compact menu in Arabic', async () => {
+    mockSessionRole.value = 'hr_manager'
+    mockIsDesktop.mockReturnValue(false)
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    fireEvent.click(screen.getByLabelText('إجراءات أخرى'))
+    const panel = await screen.findByRole('dialog', { name: 'إجراءات أخرى' })
+
+    expect(within(panel).getByText('مدير الموارد البشرية')).toBeInTheDocument()
+    expect(within(panel).queryByText('hr_manager')).toBeNull()
+  })
+
+  it('preserves an unknown role in the compact menu', async () => {
+    mockSessionRole.value = 'wizard'
+    mockIsDesktop.mockReturnValue(false)
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+    )
+
+    fireEvent.click(screen.getByLabelText('More actions'))
+    const panel = await screen.findByRole('dialog', { name: 'More actions' })
+
+    expect(within(panel).getByText('wizard')).toBeInTheDocument()
+  })
+})
+
+describe('the compact search (station 010 R2, finding 5)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+    mockIsDesktop.mockReturnValue(false)
+  })
+
+  afterEach(() => {
+    mockIsDesktop.mockReturnValue(true)
+  })
+
+  function renderCompactNavbar(locale: 'en' | 'ar' = 'en') {
+    return renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+      { locale },
+    )
+  }
+
+  it('moves the focus to its dismiss by Tab, closes by Enter, and returns to the toggle in English', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderCompactNavbar()
+    const trigger = screen.getByLabelText('Search')
+
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    const field = await screen.findByPlaceholderText('Search...')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+
+    // Tab reaches the dismiss itself while the field stays open, and the
+    // dismiss carries the words of the product (common.close).
+    await user.keyboard('{Tab}')
+    const dismiss = await screen.findByRole('button', { name: 'Close' })
+    expect(document.activeElement).toBe(dismiss)
+    expect(dismiss).toBeVisible()
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByPlaceholderText('Search...')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('moves the focus to its dismiss by Tab, closes by Enter, and returns to the toggle in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderCompactNavbar('ar')
+    const trigger = screen.getByLabelText('بحث')
+
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    const field = await screen.findByPlaceholderText('ابحث...')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+
+    await user.keyboard('{Tab}')
+    const dismiss = await screen.findByRole('button', { name: 'إغلاق' })
+    expect(document.activeElement).toBe(dismiss)
+    expect(dismiss).toBeVisible()
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByPlaceholderText('ابحث...')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(trigger)
+  })
+})
