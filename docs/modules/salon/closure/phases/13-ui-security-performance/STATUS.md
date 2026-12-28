@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+14 suites, 138 passes on access and UI. Offline Next compilation exposed seven unrecognized account font URLs. Strict allowlist fixed in ddb3479c with five passing regression checks. Offline build, deferred jsqr bundle check (chunk 9173) and T089 warm openings passed on 666ec242. T096 and the commission matrix passed. Subscription 404s and console output remain under investigation. No real-font layout or performance certification from offline substitute faces.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **UI, access and performance** · PARTIAL at main 4a701e2c. No standalone product delta attributed to this phase. Its closure records are on the shared documentation branch with local edits. None of the three candidates has merged.

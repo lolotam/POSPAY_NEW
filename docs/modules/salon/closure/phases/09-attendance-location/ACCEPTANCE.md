@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Local results cannot close T100. No new sign-off.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **OPEN · 0/4 recorded checks (0%).** Real clock evidence deferred. Source notes alone cannot prove physical timing. Test denial, QR reuse, location edge, server time and correction read-back in browser. Keep phone clocks in P15. Record the tested revision, results, independent verdict and required sign-offs in the [decision register](../../SALON-ACCEPTANCE.md) before changing status.

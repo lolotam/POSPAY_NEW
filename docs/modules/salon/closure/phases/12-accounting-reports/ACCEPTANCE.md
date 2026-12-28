@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Fixture repair alone does not close the financial ledger. No new sign-off.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **OPEN · 0/4 recorded checks (0%).** Depends on the financial and payroll candidates. No combined receipt. Check exact debit/credit, reversal once, missing configuration, closed year and reports on the integrated revision. Record the tested revision, results, independent verdict and required sign-offs in the [decision register](../../SALON-ACCEPTANCE.md) before changing status.

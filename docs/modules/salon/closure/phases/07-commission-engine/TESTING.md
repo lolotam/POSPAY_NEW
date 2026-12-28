@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+07.01–07.03 in the [field guide](../../SALON-TESTING-AND-FIXING.md). Commission engine checks share the combined QA run with phases 06 and 08. The first 75 files across 06–08 returned 1,113/1,124. All 11 setup-timeout cases passed alone without a timeout change. The shared void/commission order check passed 2/2. Two statement and GL interleaving files passed 5/5. See `executionEvidence.phases.SAL-P07-RULE` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 70/70 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

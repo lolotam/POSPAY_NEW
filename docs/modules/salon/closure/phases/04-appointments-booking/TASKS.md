@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Keep the real device and linked appointment-to-sale journey open. T105 still requires rehearsal on an integrated build.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Validate the test-only UOM teardown fix. Reproduce the historical dual-message 503 case before changing UI.

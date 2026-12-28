@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+03.01–03.04 in the [field guide](../../SALON-TESTING-AND-FIXING.md). 15 staff suites, 295 passes including document and reminder checks. T096 passed 2/2 on 666ec242 with synthetic storage (faults intentional), responsive RTL/LTR, touch, document replacement, expiry and revocation. The independent staff-document concurrency rerun belongs to the shared PG-B cohort. See `executionEvidence.phases.SAL-P03-FILE` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 23/23 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

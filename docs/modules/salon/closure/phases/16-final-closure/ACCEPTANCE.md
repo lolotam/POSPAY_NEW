@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+No release certification from topic checks. PM-TEST-002, B7 and G8 remain separate. No new sign-off.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **OPEN · 0/4 recorded checks (0%).** No release approval. A deployment-triggering merge requires scoped G8 separately. Recheck journal, snapshots, drift, reviews and CI on the integrated candidate. Record owners and any explicit scoped exceptions. Record the tested revision, results, independent verdict and required sign-offs in the [decision register](../../SALON-ACCEPTANCE.md) before changing status.

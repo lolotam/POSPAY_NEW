@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Calendar 28, work-order 1 and booking 8 passed. First invalid DB target due to mixed-case scratch name was corrected before rerun. Negative control 1 and restored 8 counted separately. Booking concurrency included 100 competing pairs on PostgreSQL. T105 reached the preview form offline without sending the POST. After the isolated Chromium context reconnected over loopback it passed in 42.7 s, including 503 recovery. The restored eight repeat booking coverage. Require the UI and conflict matrix on the agreed revision.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **Booking, calendar and conversion** · PARTIAL at main 4a701e2c. Booking and leave fixtures published together. The T068 correction and this reconciliation are local. No change to live booking or leave behavior established. None of the three candidates has merged.

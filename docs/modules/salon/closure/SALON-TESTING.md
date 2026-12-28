@@ -1,5 +1,143 @@
 # QA ledger
 
+## 2026-12-28 · Isolated candidate
+
+Branch heads before this checkpoint follow. All three are open against main 4a701e2c. Each input has a successful ci-gate, 22 successes, two skips and one neutral result. No result automatically applies to a later push.
+
+- [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) · [CI 5ef311b5](https://github.com/lolotam/POSPAY_NEW/actions/runs/52322655084)
+- [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) · [CI 59ea6a43](https://github.com/lolotam/POSPAY_NEW/actions/runs/52321528103)
+- [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) · [CI d23c3d33](https://github.com/lolotam/POSPAY_NEW/actions/runs/52206415442)
+
+A and B ran independent local tests. C ran native PostgreSQL 18.7 twice per input. D verified 96 source digests, 694 original keys, snapshot/journal linkage, zero drift on a temporary copy and 138/138 across 14 suites. The Windows combined export contains the 6,203 Git blobs in the local QA tree, including 156 disjoint delta paths. Never add reruns, controls or cross-phase counts. See executionEvidence in [TRACEABILITY.json](TRACEABILITY.json) for hashes of private receipts and path-level tuples (pass, fail, pending).
+
+| Run | Input | Files | Pass | Fail | Pending |
+|---|---|---:|---:|---:|---:|
+| A/p01_setup02.run | 5ef311b5 scoped | 19 | 197 | 0 | 0 |
+| A/p02_setupServiceAccess.run | 5ef311b5 scoped | 10 | 75 | 0 | 0 |
+| A/p04_bookingFixed.run | 5ef311b5 scoped | 3 | 37 | 0 | 0 |
+| A/p04_negative.run | 5ef311b5 scoped | 1 | 1 | 0 | 0 |
+| A/p04_restored.run | 5ef311b5 scoped | 1 | 8 | 0 | 0 |
+| B/P1-presentation | 5ef311b5 scoped | 1 | 6 | 0 | 0 |
+| B/P2-staff-files | 5ef311b5 scoped | 15 | 295 | 0 | 0 |
+| B/P3-qr-policy-roster | 5ef311b5 scoped | 8 | 83 | 0 | 0 |
+| B/P4-leave-overtime-pg | 5ef311b5 scoped | 3 | 85 | 0 | 0 |
+| B/P5-roster-pg | 5ef311b5 scoped | 1 | 4 | 0 | 0 |
+| C/c1 | 59ea6a43 | 1 | 15 | 1 | 0 |
+| C/c2 | 59ea6a43 | 1 | 15 | 1 | 0 |
+| C/m1 | 4a701e2c | 1 | 15 | 1 | 0 |
+| C/m2 | 4a701e2c | 1 | 15 | 1 | 0 |
+| QA/win11-12-0 | d75db948 contents | 15 | 272 | 0 | 0 |
+| QA/win11-12-15 | d75db948 contents | 11 | 303 | 0 | 0 |
+| QA/win5-0 | d75db948 contents | 15 | 90 | 2 | 0 |
+| QA/win5-15 | d75db948 contents | 15 | 70 | 0 | 0 |
+| QA/win5-30 | d75db948 contents | 12 | 141 | 0 | 0 |
+| QA/win6-7-8-0 | d75db948 contents | 15 | 212 | 0 | 0 |
+| QA/win6-7-8-15 | d75db948 contents | 15 | 163 | 0 | 0 |
+| QA/win6-7-8-30 | d75db948 contents | 15 | 108 | 11 | 0 |
+| QA/win6-7-8-45 | d75db948 contents | 15 | 432 | 0 | 0 |
+| QA/win6-7-8-60 | d75db948 contents | 15 | 198 | 0 | 0 |
+| TZ/cash-Kuwait | d75db948 contents | 1 | 7 | 2 | 0 |
+| TZ/cash-UTC | d75db948 contents | 1 | 9 | 0 | 0 |
+| TZ/fixedcash-Kuwait | 5ef311b5 + UTC fixture | 1 | 9 | 0 | 0 |
+| TZ/fixedcash-UTC | 5ef311b5 + UTC fixture | 1 | 9 | 0 | 0 |
+| repeat/posting-Kuwait | d75db948 contents | 1 | 11 | 0 | 0 |
+| PG-C/book.jest | d75db948 contents | 1 | 2 | 0 | 0 |
+| PG-C/depA.jest | d75db948 contents | 4 | 27 | 0 | 0 |
+| PG-C/depB.jest | d75db948 contents | 3 | 11 | 0 | 0 |
+| PG-C/s46.jest | d75db948 contents | 2 | 5 | 0 | 0 |
+| PG-B/B2-clock-concurrency | d75db948 contents | 1 | 14 | 0 | 0 |
+| PG-B/B2-past-correction | d75db948 contents | 1 | 8 | 0 | 0 |
+| PG-B/B2-period-protection | d75db948 contents | 1 | 5 | 0 | 0 |
+| PG-B/B2-require-fresh-permission | d75db948 contents | 1 | 2 | 0 | 0 |
+| PG-B/B2-staff-documents-concurrency | d75db948 contents | 1 | 12 | 0 | 0 |
+| QA2/coverage0 | 666ec242 scratch | 14 | 103 | 0 | 0 |
+| QA2/coverage14 | 666ec242 scratch | 14 | 116 | 0 | 0 |
+| QA2/coverage28 | 666ec242 scratch | 14 | 85 | 0 | 0 |
+| QA2/coverage42 | 666ec242 scratch | 14 | 129 | 0 | 0 |
+| QA2/coverage56 | 666ec242 scratch | 14 | 119 | 0 | 0 |
+| QA2/coverage70 | 666ec242 scratch | 14 | 98 | 0 | 0 |
+| QA2/coverage84 | 666ec242 scratch | 14 | 76 | 0 | 0 |
+| QA2/coverage98 | 666ec242 scratch | 7 | 37 | 0 | 0 |
+| PG18/payVerified28 | d75db948 contents | 4 | 52 | 0 | 0 |
+
+**Browser** · Development mode T097 first attempt stopped on a 15 s API timeout and SERVICE_UNAVAILABLE. Browser captured EvalError. Retest using start mode. Neither attempt proves a business defect. OQ-12 on d75db948 only. MyFatoorah, Tap and UPayments mock health checks passed over loopback. T032 first hit HTTP 500. After correcting the synthetic tenant role the next dev run timed out on PUT /api/tenant. Warming that route moved the 15 s timeout to POST /api/service-appointments/preview. Two EvalErrors and one intentional egress denial in that run. No provider acceptance. A further warmup on d75db948 reached the deposit GET timeout. On the separate isolated candidate 666ec242 (build 676OUwx7MMjDW8BDiHTgF), webpack, Next type checking, 481 static pages and postbuild passed. Original heads did not receive this build result. The owner separately approved loopback T032 and deposit simulation only on this second build. No T110, external payment, staging or production. On this build each of the three mock endpoints responded HTTP 200 before Playwright. T032 passed once standalone in 2.6 minutes. The scheduled deposit group includes T032 again, because the group title also contains CASE-. Do not sum the two observations. The full deposits.spec.ts run passed all three tests (5.8 min), covering CASE-01–18 and T032. Remaining tenants in that database: zero. Mock processes stopped. The 169 browser error events include 89 failed-resource messages and 80 unclassified. Network included 80 subscription 404s, eight deposit 422s, two blocked requests, 69 aborts and one transport failure. Invalid webhook and unknown order controls were exercised. No clean console claim.
+
+**Test repairs** · ddb3479c5ff6a579372769bda0c24e80554ec749 changes test fixtures only. The lead reran 14/14 cases across the two affected suites, plus ESLint. The 86 selector checks and 193 migration numbers passed. No migration changed.
+
+**Build isolation** · Next rejected the optional first argument of GET on the pre-existing restaurant delivery-platforms route. The isolated diagnostic candidate 666ec2423073cf659b2d7f60d7c437a90522ea71 replaces the unused argument and includes the three test repair files. The separate route experiment returned 28/28 and clean lint. It is outside the committed fixture change and the OQ-12 payment scope.
+
+**Split diagnostics** · Customer-facing impact is not established. PostgreSQL reproduced 40P01 with two updates under both lock holders. Native logs showed the deferred sales_restaurant_order_id_fkey checking restaurant_orders FOR KEY SHARE at commit. Removing the generated expression in a disposable control eliminated the conflict, but restoring it with SET EXPRESSION returned 55000. No migration is proposed. The duplicate response does not prove a successful real posting. Probe runs are diagnostic and contain failures, kept apart from the application suite.
+
+**Native gateway follow-up** · p16–p20 were unsuccessful controls. On 59ea6a43 the final p21 probe exercised the actual gateway with open accounting and receivables. A 2.500 part, 0.250 cash and 2.250 received online produced two balanced entries and no duplicate on replay. This isolates the successful one-update case. It cannot waive the failing two-write regression or establish safety for multiple references to one sale in payment reconciliation.
+
+**Chromium** · people1 returned 12/13. T097 (8), T096 (2), T089 and 4.8 passed. T105 timed out. There were 117 console errors including 58 failed resource messages and 59 unclassified. HTTP 404 at company subscription (48), document upload rejections (8 HTTP 400), one conflict and no page response 5xx. Storage 503 was a deliberate injection. The observer failed in booking1 before completion. The two synthetic remnants were quarantined and a fresh database received the same 193 migrations. Booking2 showed an offline message and no preview POST. Booking3 used Playwright offline then online at context creation with the same OS egress denial. Preview 200, controlled 503 and creation 201, 1/1 passed. Sixteen subscription 404s and 33 console errors prevent a clean console sign-off. No residual tenants after this retry. Counts are browser observations, not all server-side API calls.
+
+**Build blocker** · [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) from fix/salon-next-route-build at fd93ba175a1d633478fc03a0caef1010cd160340 against 4a701e2c changes only the GET signature. Topic lint and settings tests 28/28. GPT-6.2 Sol and Gemini 4 Neon approved the topic at R1. A build of the combined diagnostic tree does not replace verification of this PR. The QA2 batches on the combined tree used a separate nonprivileged test process with no DB credentials. All 763 cases in 105 previously unmatched Jest files passed. No rerun was used to overwrite old results.
+
+**Browser diagnostics** · The private run names below map to the sanitized count hashes in the trace. No passwords, headers or page payloads are included. The subscription endpoint returns 404 for absent subscriptions. Investigate the trial banner in the no-subscription fixtures before signing console quality. Response totals exclude direct request-context calls.
+
+**Isolated stations** · The first commission fixture lacked its required database marker. The next attempt had an incorrect synthetic email domain (three failures and one unexecuted). A fresh correctly named database and generated fixture identity produced comm3 4/4, including the two intended statement 403s. There were 12 console errors and 12 warnings. Attendance seed initially lacked server-only resolution. The global react-server condition was incompatible with client UI dependencies. Resolving just that server marker to the Next server implementation in private seed setup yielded qr3 10/10. There were 89 HTTP 404s, 16 HTTP 403s, 289 console errors and 20 warnings. No credential or source changes were needed. No real camera, processor or storage was used.
+
+**Registration** · The first wrapper failed before execution (webServer shape). reg2 used the original closure server and the repository registration spec filtered to fresh visitor and Salon. 6/6 in 13.9 seconds. Customer tests attempted before wizard completion redirected to setup. Distinguish those preconditions from any actual CRUD finding.
+
+**Additional native tests** · PG-B ran five files for 41/41. PG-C ran ten files for 45/45 including deposit, waitlist, void, GL and payment ordering. These runs use the verified 6,203-file export, separate PostgreSQL 18.7 clusters and synthetic data. All nine clusters were torn down after use. The failing external-to-map restaurant split regression remains an additional obligation.
+
+**Coverage boundaries** · The 316 mapped paths consist of 309 Jest files and seven browser files. Each mapped Jest file has a complete pass somewhere in this checkpoint across distinct inputs. The additional restaurant concurrency file is outside the mapping and remains red. Six browser files have passing observations across attempts. The connected phase4-closure spec was not run. No percentage here implies an integrated release result.
+
+**Local test overlays** · 7abc84bd70253c5ce718c205693b30542eb59d78 supplies the source for setup5 and clients5 on the isolated 666ec242 application. Use the Salon closure start-mode service with outbound traffic denied, a disposable onboarded tenant, and an isolated Playwright project selecting the new critical/salon-customer.spec.ts. SALON_CLIENT_QA=1 requires loopback port 3197 and synthetic fixture owner. No provider test was repeated against a different application. Both files linted without errors. Nine existing unused-import warnings remain in the shared setup workflow. No changes to the generic customer test. Diagnostic overlays are not a build of the published topic branch.
+
+**Client diagnostics** · clients5 had 12 Failed to fetch errors, eight warnings and 197 aborted requests (194 GET and three POST) despite passing UI and persistence assertions. Captured browser HTTP responses were 200 or 304. Correlate aborted calls with navigation on a dedicated run before attributing cause. No console clearance.
+
+| Run | QA | Cases / scope | Passed | Failed | Not run | Console error / warning |
+|---|---|---|---:|---:|---:|---:|
+| people1 | 666ec242 | T096 2, T097 8, T089 1, non-device 1, T105 timeout | 12 | 1 | 0 | 117 / 0 |
+| booking1 | 666ec242 | observer failure, excluded | 0 | 1 | 0 | 0 / 0 |
+| booking2 | 666ec242 | T105 offline refusal | 0 | 1 | 0 | 8 / 0 |
+| booking3 | 666ec242 | T105 browser reconnected, OS isolation retained | 1 | 0 | 0 | 33 / 0 |
+| oq12b | d75db948 | T032 tenant timeout | 0 | 1 | 0 | 0 / 0 |
+| oq12c | d75db948 | T032 preview timeout | 0 | 1 | 0 | 0 / 0 |
+| oq12d | d75db948 | T032 deposit timeout | 0 | 1 | 0 | 0 / 0 |
+| pay1 | 666ec242 | T032 standalone | 1 | 0 | 0 | 21 / 0 |
+| deposit1 | 666ec242 | CASE-01–18 + repeated T032 | 3 | 0 | 0 | 169 / 0 |
+| comm2 | 666ec242 | wrong synthetic domain | 0 | 3 | 1 | 0 / 6 |
+| comm3 | 666ec242 | 4.6 statement lifecycle and access | 4 | 0 | 0 | 12 / 12 |
+| qr3 | 666ec242 | 4.8 intercepted camera/UI paths | 10 | 0 | 0 | 289 / 20 |
+| reg2 | 666ec242 | Arabic default, API creation, UI sign-in, visible main | 6 | 0 | 0 | 0 / 0 |
+| setup1 | 666ec242 | SETUP-salon-000–002 pass, 003 timed out | 3 | 1 | 8 | 1 / 0 |
+| setup2 | 666ec242 | 003 timed out again | 0 | 1 | 8 | 1 / 0 |
+| setup3 | 666ec242 | 004–011 after setup API | 8 | 0 | 0 | 0 / 0 |
+| customers1 | 666ec242 | setup prerequisite | 0 | 3 | 0 | 0 / 6 |
+| customers2 | 666ec242 | generic create locator timeout | 2 | 1 | 0 | 15 / 6 |
+| setup4 | 666ec242 | 003 slug loaded but URL glob failed | 0 | 1 | 0 | 1 / 0 |
+| setup5 | 666ec242 | 003 slug and exact pathname, test overlay | 1 | 0 | 0 | 0 / 0 |
+| clients3 | 666ec242 | create, search, details pass. Edit readback locator failed | 3 | 1 | 0 | 22 / 8 |
+| clients4 | 666ec242 | persisted phone after reload | 4 | 0 | 0 | 12 / 8 |
+| clients5 | 666ec242 | final guarded client suite | 4 | 0 | 0 | 12 / 8 |
+
+### This checkpoint only
+
+Unique linked Jest files by phase across the inputs above, excluding the negative control. Mixed means a complete pass and an earlier failure or partial record. Failed only counts failed files without a full pass. No new result includes Playwright and unmapped-to-run paths. The overlap between phases and the different revisions prevent a product pass rate. Manual counts are signed journeys only, all still open. See pathObservations in the trace.
+
+| Phase | Mapped files | Green only | Mixed runs | Failed only | Partial or pending only | No new Jest result | Manual signed / listed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SAL-P00-MAP | 4 | 3 | 0 | 0 | 0 | 1 | 0/3 |
+| SAL-P01-ACCESS | 14 | 14 | 0 | 0 | 0 | 0 | 0/3 |
+| SAL-P02-CAT | 5 | 5 | 0 | 0 | 0 | 0 | 0/3 |
+| SAL-P03-FILE | 23 | 23 | 0 | 0 | 0 | 0 | 0/4 |
+| SAL-P04-CLEAN | 19 | 19 | 0 | 0 | 0 | 0 | 0/5 |
+| SAL-P05-HOLD | 50 | 48 | 1 | 0 | 0 | 1 | 0/4 |
+| SAL-P06-GIFT | 6 | 6 | 0 | 0 | 0 | 0 | 0/7 |
+| SAL-P07-RULE | 70 | 69 | 1 | 0 | 0 | 0 | 0/3 |
+| SAL-P08-NET | 75 | 73 | 1 | 0 | 0 | 1 | 0/3 |
+| SAL-P09-CLOCK | 75 | 74 | 0 | 0 | 0 | 1 | 0/4 |
+| SAL-P10-RACE | 114 | 112 | 0 | 0 | 0 | 2 | 0/4 |
+| SAL-P11-PAY | 27 | 27 | 0 | 0 | 0 | 0 | 0/4 |
+| SAL-P12-BOOKS | 2 | 1 | 1 | 0 | 0 | 0 | 0/3 |
+| SAL-P13-VIEW | 14 | 14 | 0 | 0 | 0 | 0 | 0/3 |
+| SAL-P14-DAY | 7 | 0 | 0 | 0 | 0 | 7 | 0/3 |
+| SAL-P15-PHONE | 4 | 3 | 0 | 0 | 0 | 1 | 0/3 |
+| SAL-P16-GATE | 1 | 0 | 0 | 0 | 0 | 1 | 0/3 |
+
 ## Reconciliation · 2026-12-28
 
 The [trace](TRACEABILITY.json) retains 41 earlier receipts and adds five file-level receipts with hashes. The revision field on a local run identifies its Git parent. Inspect scope and manifest before attributing a result. No tests rerun for this document checkpoint.

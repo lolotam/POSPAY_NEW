@@ -1,5 +1,9 @@
 # Decision register
 
+## 2026-12-28 · Isolated candidate
+
+The owner separately approved local T032 and deposit simulation on `d75db948f4179d52042fd8e8b40b47730206e883` and `666ec2423073cf659b2d7f60d7c437a90522ea71` only. PM confirmed loopback-only isolation for T032 and deposit checks. T110 on the final build and all real-provider activity remain outside this approval. Keep T033, T069, T100, T116–118, all nine package decisions, PM-TEST-002, Item 22, B7 and G8 open. The two Android emulators discovered are not operator devices. No physical iOS target was available. Review, staging and release decisions are independent.
+
 ## Reconciliation · 2026-12-28
 
 0/9 package units accepted. The dependency column counts direct DONE records in this snapshot. Zero recorded dependencies does not confer acceptance. See [executionUnits](TRACEABILITY.json) for exact edge lists.

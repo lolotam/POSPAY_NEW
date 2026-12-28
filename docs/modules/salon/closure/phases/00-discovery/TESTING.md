@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+00.01–00.03 in the [field guide](../../SALON-TESTING-AND-FIXING.md). Reconciled 96/96 normalized sources and 694 task identities. The 156 paths across the three deltas have disjoint ownership. See `executionEvidence.phases.SAL-P00-MAP` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 3/4 (75.0%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/salon/phase4-closure.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

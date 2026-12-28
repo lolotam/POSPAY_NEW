@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+05.01–05.04 in the [field guide](../../SALON-TESTING-AND-FIXING.md). 42 non-native suites selected for deposits and adjacent paths. First pass 301/303 including two restaurant fixture failures shared with phase 12. After the fixture correction the affected file passed all nine cases in each timezone. The combined batch has not been rerun. On 666ec242 the isolated T032 matrix passed in 2.6 min for the three simulators, and CASE-01 through CASE-17 passed in the separate deposit run. The grouped run passed 3/3 in 5.8 min, including CASE-18 in both locales across four widths and the repeat T032. Independent native PG deposit and waitlist tests returned 27/27 plus 11/11 in two clusters. See `executionEvidence.phases.SAL-P05-HOLD` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 49/50 (98.0%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/salon/deposits.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

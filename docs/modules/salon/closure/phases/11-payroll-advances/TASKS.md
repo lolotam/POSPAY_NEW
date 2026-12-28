@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Stage the Phase A selector on the approved staging environment. Compare HR, employee and PDF outputs for §4.4 in Arabic and English against every §4.5 identity, including adjustments, totals and RTL. Attach build, date and redacted outputs before Phase B.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Validate Phase A on staging before integrating Phase B. Recover the original 032:T041 debate or obtain a recorded owner disposition.

@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Commission engine checks share the combined QA run with phases 06 and 08. The first 75 files across 06–08 returned 1,113/1,124. All 11 setup-timeout cases passed alone without a timeout change. The shared void/commission order check passed 2/2. Two statement and GL interleaving files passed 5/5. Check allocation, rounding and return evidence on the same visit.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **Earnings and commission rules** · PARTIAL at main 4a701e2c. No standalone product delta attributed to this phase. Its closure records are on the shared documentation branch with local edits. None of the three candidates has merged.

@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+04.01–04.05 in the [field guide](../../SALON-TESTING-AND-FIXING.md). Calendar 28, work-order 1 and booking 8 passed. First invalid DB target due to mixed-case scratch name was corrected before rerun. Negative control 1 and restored 8 counted separately. Booking concurrency included 100 competing pairs on PostgreSQL. T105 reached the preview form offline without sending the POST. After the isolated Chromium context reconnected over loopback it passed in 42.7 s, including 503 recovery. See `executionEvidence.phases.SAL-P04-CLEAN` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 19/19 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

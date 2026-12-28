@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+14.01–14.03 in the [field guide](../../SALON-TESTING-AND-FIXING.md). Temporary candidate d75db948 combines the three snapshots without changing an integration branch. Additional 666ec242 checks were separate fixture runs. They do not constitute a single day or an integrated trace. See `executionEvidence.phases.SAL-P14-DAY` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 0/7 (0.0%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/attendance/salon-qr-attendance.spec.ts’, ‘e2e/tests/salon-commission-statements.spec.ts’, ‘e2e/tests/salon/deposits.spec.ts’, ‘e2e/tests/salon/leave-overtime-t097.spec.ts’, ‘e2e/tests/salon/phase4-closure.spec.ts’, ‘e2e/tests/salon/staff-file-t096.spec.ts’, ‘e2e/tests/salon/stations-48-410-t089.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

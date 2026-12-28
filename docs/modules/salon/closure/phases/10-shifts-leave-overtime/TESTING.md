@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+10.01–10.04 in the [field guide](../../SALON-TESTING-AND-FIXING.md). Real PG leave/overtime 85/85. Roster 4/4 also covers phase 09. Roster scratch disposal removes fixtures left after pool teardown. T097 passed 8/8 in Chromium on 666ec242 including notices, employee transfer, roster changes, cross-year leave, overtime, role denial, competing approvals and payroll protection. See the PG-B follow-up for period and access checks. See `executionEvidence.phases.SAL-P10-RACE` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 111/114 (97.4%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/attendance/salon-qr-attendance.spec.ts’, ‘e2e/tests/salon/leave-overtime-t097.spec.ts’, ‘src/components/attendance/__tests__/presentation.test.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

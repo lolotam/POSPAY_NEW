@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+08.01–08.03 in the [field guide](../../SALON-TESTING-AND-FIXING.md). Statement testing shares the commission run. Do not add duplicate suite counts. The 4.6 station passed 4/4 with manager, payer and refused stylist on an isolated tenant. It covered prepare, approve, export, settle, keyboard and layout. See the independent 5/5 PG-C/s46 interleaving cohort shared with phase 07. See `executionEvidence.phases.SAL-P08-NET` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 74/75 (98.7%) across earlier runs. Unmatched in the original 41 receipts — ‘e2e/tests/salon-commission-statements.spec.ts’. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+F5 at d23c3d33 has two recorded approvals. The previous 82 checks belong to F5 and do not prove staging. The assembled QA export passed 52/52 in a supervised disposable PostgreSQL 18.7 cluster (20 process, 14 settlement, 10 locks, 8 salary). The 26-file payroll and GL batch returned 575/575, shared with phase 12. Preserve the T068 F5 receipt at d23c3d33 separately from this combined 52. Phase A on approved staging is mandatory before integration. T041 evidence remains separate.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **Payroll, advances and reversals** · HELD at main 4a701e2c. Advance-cancellation rollback and GL reversal candidate published. No local F5 product delta found. Integration awaits staging. None of the three candidates has merged.

@@ -1,5 +1,9 @@
 # Execution queue
 
+## 2026-12-28 · Isolated candidate
+
+Use the [phase-specific next actions](SALON-STATUS.md) with the [defect register](SALON-DEFECTS.md). First disposition the 40P01 lock cycle and failed tests. Preserve the rule against gift issuance discounts and allocate invoice discounts to ordinary items only. Continue independent checks without assigning new owners or modifying the 389 planning states.
+
 ## Reconciliation · 2026-12-28
 
 The linked phase sheets list the primary P/U/B IDs for investigation along with source rows. 225 unchecked source rows and 94 rows without an I signal overlap. Neither group is a count of missing features. The 389 execution units retain their recorded states. No new assignment or admission.

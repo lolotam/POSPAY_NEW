@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Real PG leave/overtime 85/85. Roster 4/4 also covers phase 09. Roster scratch disposal removes fixtures left after pool teardown. T097 passed 8/8 in Chromium on 666ec242 including notices, employee transfer, roster changes, cross-year leave, overtime, role denial, competing approvals and payroll protection. See the PG-B follow-up for period and access checks. Require authenticated persistence and negative cases beyond the PG race.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 **Leave, shifts and overtime** · PARTIAL at main 4a701e2c. Booking and leave fixtures published together. The T068 correction and this reconciliation are local. No change to live booking or leave behavior established. None of the three candidates has merged.

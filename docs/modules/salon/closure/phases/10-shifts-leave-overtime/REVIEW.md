@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+Fixture PR #552 (SAL-P04-CLEAN / SAL-P10-RACE) has no accepted current pair. The fourth round cannot be transferred.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Published reviewer approvals — 1/2 (50%) shared. Verify the registry mirrors and collect owner permission for one R5 before rerunning both reviewers on the corrected head. [Candidate ledger](../../SALON-STATUS.md). Scope and original verdicts follow.

@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 · Isolated candidate
+
+01.01–01.03 in the [field guide](../../SALON-TESTING-AND-FIXING.md). 19 suites, 197 passes for setup, entitlements and related access. A separate synthetic Salon registration ran 6/6 on 666ec242 (reg2). Fresh Arabic default, API registration and company creation and UI sign-in passed. Initial dashboard navigation redirected to setup, so a visible main area alone cannot certify dashboard readiness. SETUP-salon-000–002 passed. The database confirmed setup_completed_at for the one synthetic Salon. The settings test timed out on networkidle, leaving eight cases unexecuted in setup1. SETUP-salon-003 repeated the 30 s timeout. The independent 004–011 run passed all eight. The probe then failed on a glob treated as literal. The final slug and exact pathname assertions passed in 7.6 s with no console errors (setup5). This gives 12 distinct passing Salon checks across runs. Other business types were not rerun. See `executionEvidence.phases.SAL-P01-ACCESS` in the trace for matching receipts. File overlap does not prove manual cases.
+
+[Run ledger](../../SALON-TESTING.md) · [Current matrix](../../SALON-STATUS.md)
+
 ## Reconciliation · 2026-12-28
 
 Path evidence 14/14 (100.0%) across earlier runs. Every phase path has at least one historical pass. This does not establish correctness on an integrated candidate. [Run boundaries](../../SALON-TESTING.md).

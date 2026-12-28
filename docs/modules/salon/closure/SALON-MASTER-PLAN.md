@@ -2,6 +2,10 @@
 
 [Single-file testing and repair checklist](SALON-TESTING-AND-FIXING.md) · operator steps, original tasks, edge cases, model and tool guidance, receipts and release gates.
 
+## 2026-12-28 · Isolated candidate
+
+Follow the [latest matrix](SALON-STATUS.md) before using earlier reconciliation tables. Scope and original IDs are unchanged. A covers 01/02/04, B 03/09/10, C 05–08/11/12 and D 00/13–16. PM owns evidence and serializes browser runs. Only a candidate branch may be published. No merge, deployment or production migration.
+
 ## Reconciliation · 2026-12-28
 
 **No phase has final sign-off.** 12 partial, five held (05, 11, 14, 15, 16). Main has none of the three open deliveries. The scope and counts below are a working plan. Use [per-phase denominators](SALON-STATUS.md), [next checks](SALON-TASKS.md), the [run ledger](SALON-TESTING.md), [defects](SALON-DEFECTS.md) and [decisions](SALON-ACCEPTANCE.md) together.
