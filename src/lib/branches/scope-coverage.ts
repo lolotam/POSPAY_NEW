@@ -47,6 +47,7 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'payments',
   'posClosingEntries',
   'posOpeningEntries',
+  'mobileOperations',
   'posPaymentAttempts',
   'posProfiles',
   'purchaseOrders',
@@ -99,6 +100,9 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'appointments',
   'dayEndSessions',
   'heldSales',
+  // 037 mobile (T022/T023): the coordination registry carries the branch
+  // stamp and a RESTRICTIVE branch_scope_policy of its own (migration 0194).
+  'mobileOperations',
   'payments',
   'posClosingEntries',
   'posOpeningEntries',
@@ -756,6 +760,10 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/mobile/pos/open/route.ts#POST': { d: 'B', reason: 'The bound demo branch is checked against the fresh actor scope and the live createSales permission before the demo shift of the bound user is opened.' },
   'src/app/api/mobile/pos/sale/route.ts#POST': { d: 'B', reason: 'The bound demo branch is checked against the fresh actor scope and the live createSales permission; the simulated sale locks the shift and catalog rows of that branch only.' },
   'src/app/api/mobile/pos/close/route.ts#POST': { d: 'B', reason: 'The bound demo branch is checked against the fresh actor scope and the live createSales permission before the demo shift of the bound user is closed.' },
+  'src/app/api/mobile/operations/route.ts#POST': { d: 'B', reason: 'Reserve authorizes the live mobile session, membership, branch scope and createSales permission, checks requireBranchAccess on the bound branch, and then freezes the intent in the mobile_operations registry of that branch only; prices and stock are revalidated read-only and no business write is made.' },
+  'src/app/api/mobile/operations/route.ts#GET': { d: 'B', reason: 'Discovery lists only the unresolved operations of the bound branch after requireBranchAccess on the fresh actor scope; RLS and the branch filter disclose nothing of other branches.' },
+  'src/app/api/mobile/operations/[id]/route.ts#GET': { d: 'B', reason: 'Status answers one operation of the bound branch after requireBranchAccess on the fresh actor scope; unknown, foreign and out-of-scope ids all answer the same 404 with no foreign details.' },
+  'src/app/api/mobile/operations/[id]/close/route.ts#POST': { d: 'B', reason: 'Close authorizes the live session, checks requireBranchAccess on the bound branch, then locks the mobile_operations row FOR UPDATE (slot 0) and seals the terminal generation without touching any business writer.' },
   'src/app/api/mobile/session/route.ts#POST': { d: 'T', reason: 'Authenticates a global account and issues a mobile-only session; no branch data.' },
   'src/app/api/mobile/session/route.ts#GET': { d: 'T', reason: 'Validates the current mobile session without returning business data.' },
   'src/app/api/mobile/session/route.ts#DELETE': { d: 'T', reason: 'Revokes only the authenticated mobile account session.' },

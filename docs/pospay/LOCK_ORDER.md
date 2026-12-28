@@ -10,6 +10,22 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
 
 ## The order
 
+0. `mobile_operations` — the scoped operation row of one mobile write, taken
+   `FOR UPDATE` (037-D T023, in implementation — its paths join **Verified
+   paths** only after the station lands on `main` and passes its PG18
+   contention tests). The request authorizes first — the live mobile session,
+   membership, branch scope and permission reads take no business row lock —
+   and then takes the row of the operation through `lockMobileOperation`
+   (`src/lib/mobile/operations.ts`), before the generic idempotency
+   reservation and before slot 1. Every confirm, close and resolution path
+   serializes on that row, and the caller re-checks the state, the accepted
+   revision, the terms fingerprint and the generation after the wait. The
+   guard trigger of migration `0194` freezes identity, the accepted revision,
+   the terms fingerprint, the generation and the terminal state, so a late
+   confirm cannot revive a closed generation. No writer that already holds a
+   later business lock may acquire slot 0, and the standalone approval of an
+   external collection finishes before settlement enters slot 0 — its attempt
+   lock is never held across the wait.
 1. `pos_opening_entries` — the row of the shift, when the request writes cash.
 2. The POS branch-bills advisory lock — `pg_advisory_xact_lock('pos_open_table_bills', …)`,
    one per branch, taken in the order of the branch ids
@@ -717,6 +733,11 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   (`POST /api/sales`, the void of an invoice, the completion of a layaway, the invoice
   of a work order). The cancellation of a work order used to take the accounts first
   and the stock after them, and met those writers in the opposite order.
+- **The operation row before the shift (slot 0).** A mobile confirm, close or
+  resolution locks its `mobile_operations` row first, so two of them that share one
+  operation meet on it in one order and the terminal seal of a close is serialized
+  against the confirm of the same generation. The authorization reads of the mobile
+  session precede slot 0 by design and take no business row lock.
 
 ## Verified paths
 

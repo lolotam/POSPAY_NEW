@@ -8,6 +8,7 @@ export const MOBILE_POS_OPEN_PATH = '/api/mobile/pos/open'
 export const MOBILE_POS_SALE_PATH = '/api/mobile/pos/sale'
 export const MOBILE_POS_CLOSE_PATH = '/api/mobile/pos/close'
 export const MOBILE_DRAFTS_BIND_PATH = '/api/mobile/drafts/bind'
+export const MOBILE_OPERATIONS_PATH = '/api/mobile/operations'
 
 export const MOBILE_VERSION_HEADER = 'X-PosPay-Mobile-Version'
 export const MOBILE_CONTRACT_VERSION = '1'
@@ -34,6 +35,9 @@ export type MobileErrorCode =
   | 'SHIFT_NOT_OPEN'
   | 'INSUFFICIENT_STOCK'
   | 'IDEMPOTENCY_CONFLICT'
+  | 'OPERATION_STALE'
+  | 'OPERATION_CONFLICT'
+  | 'OPERATION_NOT_CLOSABLE'
 
 export type MobileRefusalStatus = 400 | 401 | 403 | 404 | 429 | 503
 
@@ -72,7 +76,7 @@ export function mobileIngressRefusal(request: NextRequest, path: string): NextRe
   return null
 }
 
-type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale'
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close'
 
 export function mobileValidationUnavailable(operation: MobileOperation) {
   // Database exceptions may include bound values, so log only the fixed operation name.

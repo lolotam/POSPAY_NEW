@@ -19,12 +19,18 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/pos/sale',
   '/api/mobile/pos/close',
   '/api/mobile/drafts/bind',
+  '/api/mobile/operations',
 ])
 
 // The draft endpoints of one sealed handle: a lowercase installation UUID
 // followed by exactly one enumerated action, never a wildcard segment.
 const MOBILE_DRAFT_HANDLE_PATH =
   /^\/api\/mobile\/drafts\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:quote|review-access)$/
+
+// The operation endpoints of one operation id: a lowercase UUID optionally
+// followed by exactly one enumerated action, never a wildcard segment.
+const MOBILE_OPERATION_HANDLE_PATH =
+  /^\/api\/mobile\/operations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/close)?$/
 
 export function handleMobileRequestFailure(res: Pick<ServerResponse, 'headersSent' | 'writeHead' | 'end' | 'destroy'>): void {
   if (res.headersSent) {
@@ -69,7 +75,9 @@ export function allowMobileRequest(host: string | undefined, url: string, upgrad
   const path = url.split('?', 1)[0]
 
   if (typeof host !== 'string') return !namesMobileApi(path)
-  if (host === mobileHost) return !upgrade && (MOBILE_PATHS.has(path) || MOBILE_DRAFT_HANDLE_PATH.test(path))
+  if (host === mobileHost) {
+    return !upgrade && (MOBILE_PATHS.has(path) || MOBILE_DRAFT_HANDLE_PATH.test(path) || MOBILE_OPERATION_HANDLE_PATH.test(path))
+  }
   if (mobileHost !== undefined && namesApiHost(host, mobileHost)) return false
   return !namesMobileApi(path)
 }
