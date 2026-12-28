@@ -1,5 +1,9 @@
 # Salon checkpoint • 2026-12-28
 
+## 2026-12-28 - Peer handoff
+
+Interim T077 and SAL-P16-GATE receipts in [staff testing](phases/03-staff-management/TESTING.md) and [release testing](phases/16-final-closure/TESTING.md). T077 stays with the separate UI owner. No duplicate assignment.
+
 ## 2026-12-28 - 06.07 application reproduction
 
 PM retained sole QA coordination for the financial correction on `fix/salon-split-reconcile-lock-order` from `4a701e2c`. Separate from PR #553 (SAL-P06-GIFT). One application writer only after the Heavy plan challenge and independent failing control. GLM owns the test only. The T077 team owns its notification/navigation scope and isolated browser resources. No change to review counts, staging, G8 or release acceptance.

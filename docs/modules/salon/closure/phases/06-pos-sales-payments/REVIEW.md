@@ -2,6 +2,10 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - 06.07 parent lock challenge
+
+Heavy design challenge, GPT-6.3 Astra and Gemini 4 Neon. The proposed order-only fix missed the deferred split_sale_part foreign key. Accepted objection: an order-only SQL adapter still deadlocked at COMMIT, now waiting on restaurant_bill_parts. Rejected a shared lockInvoiceExposure change because some callers already hold sale locks. Candidate direction: scope compatible parent locks to later collection, preserve tenant/branch checks, parent-before-sale order, writer exclusion and sales FOR UPDATE. Do not alter defaults, void or issue paths. This is preimplementation analysis only. Earlier raw SQL failures remain independently binding, contrary to the suggestion that a status-only UPDATE would always take a weaker lock.
+
 ## 2026-12-28 - 06.07 lock cycle
 
 06.07 is a separate shared receivables defect. The Heavy challenge must resolve reader compatibility, order-row updates, parent discovery and multi-invoice ordering before a single financial writer edits application code. Independent test author GLM. Require a failing control before implementation, independent rerun, two outside-family approvals on the candidate and full applicable CI. No transfer of prior approvals or reopening of the gift review.

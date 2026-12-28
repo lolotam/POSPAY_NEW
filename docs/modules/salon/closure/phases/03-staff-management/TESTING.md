@@ -2,6 +2,14 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - Navigation candidate
+
+[PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) was open as a draft against main at c6616d0aca5304594e8348ec228cba7bc4a83abb. Baseline failed 5 notification and 9 Navbar checks out of 45. The 116 results below include those 45 and 71 adjacent regressions. Peer test hash prefixes: 489859e8c1a9, fe0321452b11 and 83bc83af1b1b. Full CI in progress at handoff. R1 planned by its owner. Local assembled tree 3352c75cbc23d77c5426cf327b3a262c4aa954ca combines a1b244f5, 59ea6a43, d23c3d33, fd93ba17 and c6616d0a. It excludes any split repair. No final sign-off.
+
+## 2026-12-28 - Peer handoff
+
+Interim peer receipt for 010:T077 (X-HR-010-T077), c6616d0aca5304594e8348ec228cba7bc4a83abb on 4a701e2c. Three shell/navigation components by DeepSeek and three independent test files by GLM. Peer reports 14 failures on baseline, then 45/45 and 116/116 across seven suites. Isolated browser in both shells, Arabic and English, widths 390, 820, 1024 and 1440: 34 initial failures then 110/110. Do not add the counts. This covers the navigation slice only. No acceptance of every T077 screen, T078, integration or release.
+
 ## 2026-12-28 · Isolated candidate
 
 03.01–03.04 in the [field guide](../../SALON-TESTING-AND-FIXING.md). 15 staff suites, 295 passes including document and reminder checks. T096 passed 2/2 on 666ec242 with synthetic storage (faults intentional), responsive RTL/LTR, touch, document replacement, expiry and revocation. The independent staff-document concurrency rerun belongs to the shared PG-B cohort. See `executionEvidence.phases.SAL-P03-FILE` in the trace for matching receipts. File overlap does not prove manual cases.

@@ -2,6 +2,10 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - Peer handoff
+
+A peer independently reports a webpack build at fd93ba175a1d633478fc03a0caef1010cd160340, 481/481 static pages, postbuild server.js and deferred bundle result 90060 on PostgreSQL 18.7 with 193 migrations. No plan-load warning. This is topic-only evidence. A later combined rerun hit Docker 500/502 and low disk capacity. Do not credit combined verification or staging.
+
 ## 2026-12-28 · Isolated candidate
 
 16.01–16.03 in the [field guide](../../SALON-TESTING-AND-FIXING.md). No schema drift on the tested copy. All three recorded input ci-gates passed. The one-line build repair is separate on fd93ba17. All 105 supplemental Jest files on 666ec242 passed (763 assertions, no skips). Independent R1 static reviews of fd93ba17 by GPT-6.2 Sol and Gemini 4 Neon both approved. CI is separate. See `executionEvidence.phases.SAL-P16-GATE` in the trace for matching receipts. File overlap does not prove manual cases.

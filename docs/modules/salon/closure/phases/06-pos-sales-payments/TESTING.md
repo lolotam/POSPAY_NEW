@@ -1,5 +1,13 @@
 # SAL-P06-GIFT · TESTING
 
+## 2026-12-28 - Separate collection control
+
+With cash collection in place of protection, the two-receipt run returned 200/409 twice but parked on pos_opening_entries rather than the expected sale. The blocker predicate failed. Do not count these probes as green or extrapolate a route change from the protection finding. The first independent test draft also failed fixture setup with 14 values for eight placeholders. After the binding fix, the second draft failed with 401 and never reached the barrier. Neither draft is the real red control. Keep them separate from the two real handler deadlocks.
+
+## 2026-12-28 - 06.07 parent lock challenge
+
+Scratch adapter controls against 4a701e2c on PostgreSQL 18.7. Order lock substitution alone returned one pass and one SQLSTATE 40P01. Server CONTEXT named the second FK lookup FOR KEY SHARE on restaurant_bill_parts. Substituting NO KEY UPDATE for both parent selects yielded 2/2 (one and two receipts). Adapter probes instrumented selects broadly for diagnosis. They are not candidate passes. Retest the actual narrow production predicate and independent assertions.
+
 ## 2026-12-28 - 06.07 application reproduction
 
 Peer reproduction on isolated PostgreSQL 18.7, tree `eb767504edd7a38ef3aa2d347605723f7811428b`. The 2.500 KWD invoice has 0.250 cash paid. One 2.250 receipt returned reconciliation 200 and protection 409. With 1.000 + 1.250 the second sale update reached the pre-COMMIT barrier. Protection 242 waited for sale lock held by 243. COMMIT 243 waited on 242. Protection raised SQLSTATE 40P01. Both references totaled 2.250, paid 2.500, 12 journal rows before and after, imbalance 0.000. This proves the cycle, not the precise parent lock at COMMIT. Parent and lock mode confirmed in the separate run below. Wallet, replay and no duplicate voucher checks remain required.

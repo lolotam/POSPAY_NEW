@@ -2,6 +2,10 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - Narrowed execution scope
+
+After the challenge, target only protect_payment when operation is later_collection. Explicitly request FOR NO KEY UPDATE on the order and its ordered parts. Retain full FOR UPDATE on sales, all scope filters and in-lock outstanding checks. Keep all other order lock modes unchanged. No changes to accounting, direct cash collection, schema, receipt validation or buyer exposure. The two cash probes did not establish the same cycle. Keep the historical raw SQL failure separately open.
+
 ## 2026-12-28 - 06.07 lock cycle
 
 **06.07 split - Heavy specification, preimplementation.** For a submitted customer receipt applied to the same eligible split invoice as a later collection, both transaction orders must serialize without a cycle. The server must revalidate the locked invoice before protecting any tender. In the reconciliation-first schedule both references post exactly once and the stale collection is refused. Preserve company and branch scope, exact currency, transaction atomicity and original eligibility rules. No migration, new provider, retry loop or repair of past balances.
