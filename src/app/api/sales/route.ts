@@ -60,7 +60,8 @@ import {
 } from '@/lib/uom/sale'
 import { assertBaseQuantityAssertion, assertFactorAssertion, hasOwnKey, isValidUuid } from '@/lib/uom/snapshot'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
-import { postSaleToGL, postGiftCardSaleToGL, resolveServiceChargeReturnPosting } from '@/lib/accounting/auto-post'
+import { getAccountingConfig, postGiftCardSaleToGL, postSaleToGL, resolveGiftCardSaleAccountIds, resolveServiceChargeReturnPosting } from '@/lib/accounting/auto-post'
+import { planGLPosting } from '@/lib/accounting/gl'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
@@ -2853,11 +2854,19 @@ export async function POST(request: NextRequest) {
                   : roundMoney('0', currency)
               // What the invoice still owes once the sources that bring no
               // money in are taken off the part that is NOT a gift card. When
-              // it is negative, one of them would fund the new gift card.
+              // it is negative, one of them would fund the new gift card. The
+              // deposit of an appointment is already held as the liability of
+              // the customer, so it is one of those sources too: after the
+              // face value of the new gift card, the real tender must still
+              // cover the retained excess credited to the customer.
               const fundedWithoutMoney = subMoney(
                 subMoney(
-                  subMoney(moneyText(totalAmount, currency), giftCardAmountText, currency),
-                  moneyText(creditUsed, currency),
+                  subMoney(
+                    subMoney(moneyText(totalAmount, currency), giftCardAmountText, currency),
+                    moneyText(creditUsed, currency),
+                    currency,
+                  ),
+                  moneyText(appliedDeposit, currency),
                   currency,
                 ),
                 addMoney(moneyText(onAccountTotalText, currency), giftCardTenderText, currency),
@@ -6000,6 +6009,33 @@ export async function POST(request: NextRequest) {
               const deliveryFee = saleDeliveryFee
               const hasDeliveryFee = compareMoney(deliveryFee ?? '0', '0', currency) > 0
 
+              // A legacy gift-card sale retaining an excess posts a sale
+              // voucher and a gift-card sale voucher in this transaction: read
+              // one configuration and declare the gift-card voucher accounts
+              // on this transaction before the sale voucher writes, so both
+              // vouchers' accounts are locked together in identifier order
+              // with one fiscal year.
+              const retainedGiftCardSale = !isReturn && !part && giftCardItemTotal > 0 && overpaymentCredited > 0
+              const postingConfig = retainedGiftCardSale
+                ? await getAccountingConfig(tx, session.user.tenantId)
+                : undefined
+              let retainedGiftCardAccounts: { paymentAccountId: string; liabilityAccountId: string } | undefined
+              if (retainedGiftCardSale && postingConfig?.autoPostSales && postingConfig.currentFiscalYearId) {
+                retainedGiftCardAccounts = await resolveGiftCardSaleAccountIds(
+                  tx,
+                  session.user.tenantId,
+                  effectivePaymentMethod,
+                  postingConfig,
+                )
+                planGLPosting(tx, {
+                  fiscalYearIds: [postingConfig.currentFiscalYearId],
+                  accountIds: [
+                    retainedGiftCardAccounts.paymentAccountId,
+                    retainedGiftCardAccounts.liabilityAccountId,
+                  ].sort(),
+                })
+              }
+
               // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
               //
               // Station 3.4: the cost of the goods of the cart is exact decimal
@@ -6133,7 +6169,7 @@ export async function POST(request: NextRequest) {
                   originalServicePosting,
                 })
               } else if (regularTotal > 0 || hasDeliveryFee || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0) ||
-                compareMoney(saleServicePosting ?? '0', '0', currency) > 0) {
+                compareMoney(saleServicePosting ?? '0', '0', currency) > 0 || retainedGiftCardSale) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the
                 // tenders settle. It never goes below zero.
@@ -6166,6 +6202,7 @@ export async function POST(request: NextRequest) {
                   overpaymentCredit: !isReturn && overpaymentCredited > 0
                     ? overpaymentCredited
                     : undefined,
+                  ...(postingConfig !== undefined ? { accountingConfig: postingConfig } : {}),
                   costOfGoodsSold: totalCOGS,
                   paymentMethod: effectivePaymentMethod,
                   // GL-CASH-CHANGE: a single cash tender posts its change as a line
@@ -6218,6 +6255,8 @@ export async function POST(request: NextRequest) {
                   paymentMethod: effectivePaymentMethod,
                   customerId: customerId || null,
                   costCenterId: costCenterId || null,
+                  ...(postingConfig !== undefined ? { accountingConfig: postingConfig } : {}),
+                  ...(retainedGiftCardAccounts !== undefined ? { preparedAccounts: retainedGiftCardAccounts } : {}),
                 })
               }
             }

@@ -9,6 +9,10 @@
  * requested credit is never consumed and the sale receivable never turns
  * negative. This suite covers both FR-012 (the legacy single-tender credit
  * cap) and FR-013 (mixed gift-card retained excess).
+ *
+ * It also covers SAL-P06-GIFT (docs/pospay/handoff/04-SALON.md, "Gift-card-only
+ * overpayment"): a sale of gift-card items alone has regularTotal === 0 and
+ * must still post its retained cash excess to Customer Advances exactly once.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -1478,6 +1482,268 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
       const cards = await issuedGiftCardsOfSale(saleId)
       expect(cards).toHaveLength(1)
       expect(cards[0].status).toBe('inactive')
+
+      await expectVoucherNetZero('sale', saleId)
+      await expectVoucherNetZero('gift_card_sale', saleId)
+    })
+  })
+
+  describe('SAL-P06-GIFT: a gift-card-only sale posts its retained cash excess', () => {
+    /** Every GL row of the sale, whatever voucher it was booked on. */
+    function allVoucherRowsOfSale(saleId: string) {
+      return withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.tenantId, KWD_TENANT_ID),
+          eq(schema.glEntries.voucherId, saleId),
+        )))
+    }
+
+    function requestGiftCardOnlySale(idempotencyKey?: string) {
+      return requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      }, idempotencyKey)
+    }
+
+    /**
+     * SAL-P06-GIFT (docs/pospay/handoff/04-SALON.md, "Gift-card-only
+     * overpayment"): on a sale whose cart is gift-card items alone,
+     * regularTotal is 0, so the posting branch skipped postSaleToGL and the
+     * wallet rose by the retained cash excess without the cash-to-Customer-
+     * Advances entry both reviewers required on PR #449. FR-013 and the money
+     * principle of the constitution (II) require the excess in the ledger
+     * exactly once when auto-posting is on: the whole 11.235 of cash posted,
+     * the gift-card liability kept at 10.999, a single 0.236 Customer
+     * Advances credit, no receivable or income movement, and an idempotent
+     * replay with no second posting. The excess may be booked on either
+     * voucher of the sale, so the assertions are made over every GL row of
+     * the sale instead of one voucher type.
+     */
+    it('books the 0.236 gift-card-only excess once and replays idempotently', async () => {
+      // Fixture guard: the customer opens with exactly the seeded 15.000.
+      expect(await customerBalanceOf()).toBe('15.000')
+
+      const idempotencyKey = randomUUID()
+      const first = await requestGiftCardOnlySale(idempotencyKey)
+      expect(first.status).toBe(200)
+      const { id: saleId } = (await first.json()) as { id: string }
+
+      // The drawer kept the whole 11.235 and nothing came back as change.
+      expect(await saleRecord(saleId)).toMatchObject({ changeAmount: '0.000' })
+      expect(await paymentsOfSale(saleId)).toEqual([
+        { method: 'cash', amount: '11.235', appliedAmount: '10.999' },
+      ])
+
+      // The wallet rose by the retained excess alone, exactly once.
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      // The issued card keeps its full 10.999 value.
+      const cards = await withoutTenant((tx) => tx
+        .select({
+          initialBalance: schema.giftCards.initialBalance,
+          currentBalance: schema.giftCards.currentBalance,
+          status: schema.giftCards.status,
+        })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      expect(cards).toHaveLength(1)
+      expect(cards[0]).toMatchObject({
+        initialBalance: '10.999',
+        currentBalance: '10.999',
+        status: 'active',
+      })
+
+      // The ledger: every voucher of the sale balances on its own, the whole
+      // 11.235 of cash is posted once, the card liability stays at 10.999 and
+      // the excess is a single 0.236 Customer Advances credit with no
+      // receivable and no income on a cart of gift cards alone.
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const voucherType of new Set(rows.map((row) => row.voucherType))) {
+        const voucherRows = rows.filter((row) => row.voucherType === voucherType)
+        expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+      }
+
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(debitOf(rows, cash)).toBe('11.235')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual([])
+      expect(linesOf(rows, receivable, 'credit')).toEqual([])
+      expect(netOf(rows, income)).toBe('0.000')
+
+      // The replay of the same request is the same sale with no second
+      // posting, wallet row or payment.
+      const replayed = await requestGiftCardOnlySale(idempotencyKey)
+      expect(replayed.status).toBe(200)
+      const replayedBody = (await replayed.json()) as { id: string }
+      expect(replayedBody.id).toBe(saleId)
+
+      const firstSale = await withoutTenant((tx) => tx
+        .select({ id: schema.sales.id })
+        .from(schema.sales)
+        .where(eq(schema.sales.tenantId, KWD_TENANT_ID)))
+      expect(firstSale).toHaveLength(1)
+      expect(firstSale[0]?.id).toBe(saleId)
+
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await paymentsOfSale(saleId)).toHaveLength(1)
+      expect(await customerBalanceOf()).toBe('15.236')
+      const replayedRows = await allVoucherRowsOfSale(saleId)
+      expect(replayedRows).toHaveLength(rows.length)
+      expect(linesOf(replayedRows, advance, 'credit')).toEqual(['0.236'])
+    })
+
+    /** The reversal of a voucher is complete and leaves every account at zero. */
+    async function expectVoucherNetZero(voucherType: 'sale' | 'gift_card_sale', voucherId: string) {
+      const rows = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.tenantId, KWD_TENANT_ID),
+          eq(schema.glEntries.voucherType, voucherType),
+          eq(schema.glEntries.voucherId, voucherId),
+        )))
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter((row) => row.remarks?.startsWith('Reversal:')).length).toBeGreaterThan(0)
+      for (const accountId of new Set(rows.map((row) => row.accountId))) {
+        expect(netOf(rows, accountId)).toBe('0.000')
+      }
+    }
+
+    async function giftCardsOfSaleCount(saleId: string) {
+      const cards = await withoutTenant((tx) => tx
+        .select({ id: schema.giftCards.id })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      return cards.length
+    }
+
+    it('writes no ledger entries for the gift-card-only excess when auto-posting is off', async () => {
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: false })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+
+      const response = await requestGiftCardOnlySale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      // The wallet still keeps the retained excess; with auto-posting off the
+      // tenant writes no voucher at all, not even the voucher of the gift
+      // cards.
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const glRows = await withoutTenant((tx) => tx.select().from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)))
+      expect(glRows).toHaveLength(0)
+    })
+
+    it('rolls back the gift-card-only sale when the Customer Advances account is missing', async () => {
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: true, defaultAdvanceReceivedAccountId: null })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+
+      const response = await requestGiftCardOnlySale(randomUUID())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'GL_ACCOUNTS_MISSING' })
+      expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      expect(await customerBalanceOf()).toBe('15.000')
+      const cardsAfter = await withoutTenant((tx) => tx
+        .select({ id: schema.giftCards.id })
+        .from(schema.giftCards)
+        .where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)))
+      expect(cardsAfter).toHaveLength(0)
+    })
+
+    it('gives the 0.236 gift-card-only excess back as change with no wallet or advance posting', async () => {
+      const response = await requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: false,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await saleRecord(saleId)).toMatchObject({ changeAmount: '0.236' })
+      expect(await paymentsOfSale(saleId)).toEqual([
+        { method: 'cash', amount: '11.235', appliedAmount: '10.999' },
+      ])
+      expect(await walletRowsOfSale(saleId)).toEqual([])
+      expect(await customerBalanceOf()).toBe('15.000')
+
+      // Nothing is booked as an advance and the card liability stays 10.999.
+      // The cash of the ledger equals the cash of the drawer after the change
+      // left it, whatever voucher carries the change line after the fix.
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      const { receivable, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(creditOf(rows, advance)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(subMoney(debitOf(rows, cash), creditOf(rows, cash), 'KWD')).toBe('10.999')
+    })
+
+    /**
+     * Red on the unposted implementation for the same root cause as the
+     * booking test: the sale voucher does not exist to be reversed, so the
+     * reversal of both vouchers is only provable after the fix lands.
+     */
+    it('voids the gift-card-only sale: restores credit, closes the card and reverses both vouchers', async () => {
+      const response = await requestGiftCardOnlySale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const voidResponse = await voidSale(
+        new NextRequest('http://localhost/api/sales', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ voidReason: 'Test void' }),
+        }),
+        { params: Promise.resolve({ id: saleId }) },
+      )
+      expect(voidResponse.status).toBe(200)
+      expect(await customerBalanceOf()).toBe('15.000')
+      expect(await giftCardsOfSaleCount(saleId)).toBe(1)
+
+      const cards = await withoutTenant((tx) => tx
+        .select({ status: schema.giftCards.status })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      expect(cards[0]).toMatchObject({ status: 'inactive' })
 
       await expectVoucherNetZero('sale', saleId)
       await expectVoucherNetZero('gift_card_sale', saleId)

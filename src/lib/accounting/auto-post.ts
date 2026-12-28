@@ -83,7 +83,7 @@ export function accountingConfigFromSettings(
 /**
  * Fetch accounting settings for a tenant. Returns null if not configured.
  */
-async function getAccountingConfig(
+export async function getAccountingConfig(
   tx: DbOrTx,
   tenantId: string
 ): Promise<AccountingConfig | null> {
@@ -895,9 +895,12 @@ export async function postSaleToGL(
     }
 
     const advanceAccountId = config.defaultAdvanceReceivedAccountId
-    const overpaymentCredit = data.overpaymentCredit ?? '0'
+    const overpaymentCredit = moneyText(data.overpaymentCredit ?? '0', currency)
+    if (compareMoney(overpaymentCredit, '0', currency) > 0 && !advanceAccountId) {
+      throw new Error('GL_ACCOUNTS_MISSING: Cannot post a sale with customer overpayment — missing Customer Advances account. Configure in Settings → Accounting.')
+    }
     const overpayment = advanceAccountId && compareMoney(overpaymentCredit, '0', currency) > 0
-      ? moneyText(overpaymentCredit, currency)
+      ? overpaymentCredit
       : moneyText('0', currency)
     // The overpayment that was credited to the customer is never more than the
     // money that was handed over.
@@ -2125,6 +2128,23 @@ async function resolveGiftCardTenderAccount(
   return paymentAccountId
 }
 
+/**
+ * The accounts of the gift-card sale voucher for one configuration: the
+ * payment account of the tender and the liability of the gift cards.
+ */
+export async function resolveGiftCardSaleAccountIds(
+  tx: DbOrTx,
+  tenantId: string,
+  paymentMethod: string,
+  config: AccountingConfig,
+): Promise<{ paymentAccountId: string; liabilityAccountId: string }> {
+  if (!config.defaultGiftCardLiabilityAccountId) throw new GLAccountsMissingError()
+  return {
+    paymentAccountId: await resolveGiftCardTenderAccount(tx, tenantId, paymentMethod, config),
+    liabilityAccountId: config.defaultGiftCardLiabilityAccountId,
+  }
+}
+
 interface GiftCardSalePostingData {
   saleId: string
   invoiceNumber: string
@@ -2133,6 +2153,10 @@ interface GiftCardSalePostingData {
   paymentMethod: string
   customerId?: string | null
   costCenterId?: string | null
+  /** Caller-supplied configuration snapshot; omitted callers keep existing lookup behavior. */
+  accountingConfig?: AccountingConfig | null
+  /** Internal: accounts already resolved from the same configuration and planned on this transaction. */
+  preparedAccounts?: { paymentAccountId: string; liabilityAccountId: string }
 }
 
 export async function postGiftCardSaleToGL(
@@ -2140,7 +2164,9 @@ export async function postGiftCardSaleToGL(
   tenantId: string,
   data: GiftCardSalePostingData
 ): Promise<string[] | null> {
-  const config = await getAccountingConfig(tx, tenantId)
+  const config = data.accountingConfig !== undefined
+    ? data.accountingConfig
+    : await getAccountingConfig(tx, tenantId)
   if (!config || !config.autoPostSales) return null
 
   if (!config.currentFiscalYearId) {
@@ -2156,7 +2182,9 @@ export async function postGiftCardSaleToGL(
   const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
-  const paymentAccountId = await resolveGiftCardTenderAccount(tx, tenantId, data.paymentMethod, config)
+  const { paymentAccountId, liabilityAccountId } = data.preparedAccounts ?? await resolveGiftCardSaleAccountIds(
+    tx, tenantId, data.paymentMethod, config,
+  )
 
   const entries: GLEntryInput[] = [
     {
@@ -2169,7 +2197,7 @@ export async function postGiftCardSaleToGL(
       remarks: 'Gift card sale - payment received',
     },
     {
-      accountId: config.defaultGiftCardLiabilityAccountId,
+      accountId: liabilityAccountId,
       credit: amount,
       costCenterId,
       remarks: 'Gift card liability created',
