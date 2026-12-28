@@ -12,7 +12,8 @@ const ITEM_TIME = '2026-01-10T08:59:00Z'
 const originalFetch = globalThis.fetch
 
 beforeEach(() => {
-  jest.useFakeTimers().setSystemTime(SCREEN_TIME)
+  // The popup engine reads performance entries; fake only the clock.
+  jest.useFakeTimers({ doNotFake: ['performance'] }).setSystemTime(SCREEN_TIME)
 })
 
 afterEach(() => {
