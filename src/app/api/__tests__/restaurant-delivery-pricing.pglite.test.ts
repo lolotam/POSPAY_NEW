@@ -66,7 +66,7 @@ async function createGovernedAcceptedOrder(options: { tip?: string; status?: str
         'accepted','Salmiya',now(),3,
         1,6.000,0.750,3.000,
         10.000,0.750,$8::jsonb,$9)
-     returning updated_at`,
+     returning updated_at AT TIME ZONE 'UTC' AS updated_at`,
     [
       id, f.a.tenantId, f.a1.branchId, id, options.status ?? 'closed',
       tip, headerTotal, JSON.stringify(decision), f.cashier,

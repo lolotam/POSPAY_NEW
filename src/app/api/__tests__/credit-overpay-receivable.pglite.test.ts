@@ -1995,16 +1995,28 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
 
     it('resolves one payment account for the gift voucher and the sale voucher', async () => {
       const modeAccountId = randomUUID()
+      const alternateAccountId = randomUUID()
       await withoutTenant(async (tx) => {
-        await tx.insert(schema.chartOfAccounts).values({
-          id: modeAccountId,
-          tenantId: KWD_TENANT_ID,
-          name: 'Main Drawer B',
-          accountNumber: '1205',
-          rootType: 'asset',
-          accountType: 'cash',
-          currency: 'KWD',
-        })
+        await tx.insert(schema.chartOfAccounts).values([
+          {
+            id: modeAccountId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Main Drawer B',
+            accountNumber: '1205',
+            rootType: 'asset',
+            accountType: 'cash',
+            currency: 'KWD',
+          },
+          {
+            id: alternateAccountId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Alternate Drawer',
+            accountNumber: '1206',
+            rootType: 'asset',
+            accountType: 'cash',
+            currency: 'KWD',
+          },
+        ])
         await tx.insert(schema.modesOfPayment).values({
           tenantId: KWD_TENANT_ID,
           name: 'Cash',
@@ -2015,29 +2027,93 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         })
       })
 
-      const response = await requestGiftCardOnlySale()
-      expect(response.status).toBe(200)
-      const { id: saleId } = (await response.json()) as { id: string }
+      // Test-only instrumentation at the pool boundary: after the FIRST read
+      // of the mode of payment inside the request, the row is repointed at the
+      // alternate account. Any second read — a voucher that resolved the
+      // account again instead of reusing the prepared one — would settle on
+      // the alternate account and fail the assertions below. The proxy is
+      // removed and the mode row deleted even when the test fails.
+      const realConnect = testPool.connect
+      let modeReads = 0
+      const instrumentation = {
+        /** The account ids the FIRST mode read of the request resolved. */
+        firstReadAccounts: [] as string[],
+        /** The row the repointing returned: proof the alternate mapping took effect. */
+        flipReturned: [] as string[],
+      }
+      /** The account ids of a query result, whatever row mode answered it: the
+       * drizzle session of the pool reads arrays, a direct pglite query reads
+       * named objects. */
+      function accountIdsOf(result: unknown) {
+        const values: string[] = []
+        for (const row of ((result as { rows?: unknown[] }).rows) ?? []) {
+          if (Array.isArray(row)) {
+            if (row[0] !== null && row[0] !== undefined) values.push(String(row[0]))
+          } else if (row && typeof row === 'object' &&
+            (row as { default_account_id?: unknown }).default_account_id !== undefined) {
+            values.push(String((row as { default_account_id: unknown }).default_account_id))
+          }
+        }
+        return values
+      }
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            if (text.includes('modes_of_payment')) {
+              modeReads += 1
+              if (modeReads === 1) {
+                instrumentation.firstReadAccounts.push(...accountIdsOf(result))
+                const repointed = await pglite.query(
+                  'UPDATE modes_of_payment SET default_account_id=$2 WHERE tenant_id=$1 AND method_key=$3 RETURNING default_account_id',
+                  [KWD_TENANT_ID, alternateAccountId, 'cash'],
+                )
+                instrumentation.flipReturned.push(...accountIdsOf(repointed))
+              }
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await requestGiftCardOnlySale()
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
 
-      const rows = await allVoucherRowsOfSale(saleId)
-      const { cash, advance, giftCard } = KWD_LEDGER.accounts
-      // Both vouchers settle the cash on the account of the mode of payment:
-      // one resolution of the mode serves the face voucher and the excess
-      // voucher, and the default cash account is never touched.
-      expect(debitOf(rows, modeAccountId)).toBe('11.235')
-      expect(debitOf(rows, cash)).toBe('0.000')
-      expect(creditOf(rows, giftCard)).toBe('10.999')
-      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
-      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
-      expect(await walletRowsOfSale(saleId)).toEqual([
-        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
-      ])
-      expect(await customerBalanceOf()).toBe('15.236')
-
-      // The row of the mode is a fixture of this test alone: the following
-      // tests of this suite must resolve the default cash account again.
-      await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
-        .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+        const rows = await allVoucherRowsOfSale(saleId)
+        const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+        const saleRows = rows.filter((row) => row.voucherType === 'sale')
+        const { cash, advance, giftCard } = KWD_LEDGER.accounts
+        // Both vouchers settle the cash on the account the request resolved
+        // once: the face carries 10.999 and the retained excess 0.236, each on
+        // its own voucher, and neither the alternate account the mode was
+        // repointed at nor the default cash account is ever touched.
+        expect(debitOf(giftRows, modeAccountId)).toBe('10.999')
+        expect(debitOf(saleRows, modeAccountId)).toBe('0.236')
+        expect(debitOf(rows, alternateAccountId)).toBe('0.000')
+        expect(debitOf(rows, cash)).toBe('0.000')
+        expect(creditOf(rows, giftCard)).toBe('10.999')
+        expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+        expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+        expect(await walletRowsOfSale(saleId)).toEqual([
+          { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+        ])
+        expect(await customerBalanceOf()).toBe('15.236')
+        // The instrumentation is not vacuous: exactly one read of the mode of
+        // payment happened inside the request, that single read resolved the
+        // prepared account, and the repointing provably matched its row and
+        // moved it to the alternate account.
+        expect(modeReads).toBe(1)
+        expect(instrumentation.firstReadAccounts).toEqual([modeAccountId])
+        expect(instrumentation.flipReturned).toEqual([alternateAccountId])
+      } finally {
+        testPool.connect = realConnect
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
     })
 
     it('keeps a tenant A gift-card-only sale away from every tenant B row', async () => {

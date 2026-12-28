@@ -6016,8 +6016,6 @@ export async function POST(request: NextRequest) {
               // vouchers' accounts are locked together in identifier order
               // with one fiscal year.
               const retainedGiftCardSale = !isReturn && !part && giftCardItemTotal > 0 && overpaymentCredited > 0
-              const retainedGiftCardSettlementOnly = retainedGiftCardSale
-                && compareMoney(regularTotal, '0', currency) === 0
               const postingConfig = retainedGiftCardSale
                 ? await getAccountingConfig(tx, session.user.tenantId)
                 : undefined
@@ -6142,6 +6140,24 @@ export async function POST(request: NextRequest) {
               const originalServicePosting = isReturn
                 ? (returnServicePosting?.originalPosting ?? null)
                 : null
+              // The excess-only settlement voucher is reserved for a sale made
+              // of gift cards alone, with no other economic leg: delivery (even
+              // when a discount offsets it), service, tip, discount, loyalty,
+              // cost of goods or credit/deposit settlement keeps the ordinary
+              // voucher path so its own posting is never suppressed.
+              const allLinesAreGiftCards = txCartItems.length > 0 && txCartItems.every((line) =>
+                giftCardItemIds.has(line.itemId)
+                && compareMoney(line.discount, '0', currency) === 0)
+              const retainedGiftCardSettlementOnly = retainedGiftCardSale
+                && compareMoney(regularTotal, '0', currency) === 0
+                && allLinesAreGiftCards
+                && compareMoney(deliveryFee ?? '0', '0', currency) === 0
+                && compareMoney(txDiscount, '0', currency) === 0
+                && compareMoney(saleTipText, '0', currency) === 0
+                && compareMoney(saleServicePosting ?? '0', '0', currency) === 0
+                && compareMoney(salonLoyaltyRedeemed, '0', currency) === 0
+                && compareMoney(totalCOGS, '0', currency) === 0
+                && compareMoney(saleCreditAmount, '0', currency) === 0
               if (tenderPlan) {
                 await postSaleVoucherToGL({
                   splitInvoice:Boolean(part||returnPart),
