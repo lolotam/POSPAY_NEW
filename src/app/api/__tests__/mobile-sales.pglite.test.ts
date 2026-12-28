@@ -93,6 +93,7 @@ let statusGet: IdHandler
 let closePost: IdHandler
 let externalPost: IdHandler
 let resolvePost: IdHandler
+let confirmPost: IdHandler
 
 interface CartLine {
   itemId: string
@@ -234,6 +235,12 @@ function resolveOp(token: string, id: string, body: unknown) {
   })
 }
 
+function confirm(token: string, id: string, body: unknown) {
+  return confirmPost(request(`${OPERATIONS}/${id}/confirm`, { method: 'POST', token, body }), {
+    params: Promise.resolve({ id }),
+  })
+}
+
 async function expectDiscovery(token: string, expected: DiscoveryExpectation[]) {
   const response = await discover(token)
   expect(response.status).toBe(200)
@@ -322,16 +329,74 @@ async function seedDemoCatalog() {
             ($4, $8, $9, 'Beta Water', '2.000', 4)`,
     [ITEM_A, ITEM_B, ITEM_OTHER, ITEM_BETA, ALPHA.id, ALPHA.branchId, ALPHA.otherBranchId, BETA.id, BETA.branchId],
   )
+  await database.query(
+    `INSERT INTO mobile_demo.demo_customers (id, tenant_id, branch_id, name) VALUES ($1, $2, $3, 'Demo Customer')`,
+    [CUSTOMER, ALPHA.id, ALPHA.branchId],
+  )
 }
 
-async function openShift(tenantId: string, branchId: string, userId: string): Promise<string> {
+async function openShift(
+  tenantId: string, branchId: string, userId: string, expectedCash = '0.000',
+): Promise<string> {
   const id = randomUUID()
   await database.query(
     `INSERT INTO mobile_demo.demo_shifts (id, tenant_id, branch_id, user_id, opening_cash, expected_cash)
-     VALUES ($1, $2, $3, $4, '0.000', '0.000')`,
-    [id, tenantId, branchId, userId],
+     VALUES ($1, $2, $3, $4, '0.000', $5)`,
+    [id, tenantId, branchId, userId, expectedCash],
   )
   return id
+}
+
+async function shiftState(id: string): Promise<{ status: string; expected_cash: string }> {
+  const result = await database.query<{ status: string; expected_cash: string }>(
+    'SELECT status, expected_cash::text AS expected_cash FROM mobile_demo.demo_shifts WHERE id = $1', [id])
+  return result.rows[0]
+}
+
+async function confirmEffects() {
+  const result = await database.query<{
+    demoSales: number; demoSaleLines: number; demoSaleTenders: number; demoOutputIntents: number
+    sales: number; saleItems: number; payments: number; journalEntries: number; creditTransactions: number
+  }>(
+    `SELECT (SELECT count(*)::int FROM mobile_demo.demo_sales) AS "demoSales",
+            (SELECT count(*)::int FROM mobile_demo.demo_sale_lines) AS "demoSaleLines",
+            (SELECT count(*)::int FROM mobile_demo.demo_sale_tenders) AS "demoSaleTenders",
+            (SELECT count(*)::int FROM mobile_demo.demo_output_intents) AS "demoOutputIntents",
+            (SELECT count(*)::int FROM sales) AS sales,
+            (SELECT count(*)::int FROM sale_items) AS "saleItems",
+            (SELECT count(*)::int FROM payments) AS payments,
+            (SELECT count(*)::int FROM journal_entries) AS "journalEntries",
+            (SELECT count(*)::int FROM customer_credit_transactions) AS "creditTransactions"`,
+  )
+  return result.rows[0]
+}
+
+function confirmBody(binding: DraftBinding, options: {
+  shiftId: string
+  lines: CartLine[]
+  revision?: number
+  generation?: number
+  customerId?: string | null
+  termsFingerprint?: string
+  tenders?: unknown
+}): Record<string, unknown> {
+  const customerId = options.customerId ?? null
+  const body: Record<string, unknown> = {
+    installationId: binding.installationId,
+    binding: binding.binding,
+    revision: options.revision ?? 1,
+    generation: options.generation ?? 1,
+    termsFingerprint: options.termsFingerprint ?? draftDigest(options.shiftId, customerId, options.lines),
+    shiftId: options.shiftId,
+    lines: options.lines,
+  }
+  if (customerId) body.customerId = customerId
+  if (options.tenders !== undefined) body.tenders = options.tenders
+  return body
+}
+
+function demoReceiptNumber(saleId: string): string {
+  return `DEMO-${saleId.replace(/-/g, '').slice(0, 8).toUpperCase()}`
 }
 
 async function demoStock(itemId: string): Promise<number | undefined> {
@@ -482,6 +547,7 @@ beforeAll(async () => {
   const closeModule = '@/app/api/mobile/operations/[id]/close/route'
   const externalModule = '@/app/api/mobile/operations/[id]/external/route'
   const resolveModule = '@/app/api/mobile/operations/[id]/resolve/route'
+  const confirmModule = '@/app/api/mobile/operations/[id]/confirm/route'
   sessionHandlers = await import(sessionModule)
   contextHandlers = await import(contextModule)
   bindPost = (await import(bindModule)).POST
@@ -492,6 +558,7 @@ beforeAll(async () => {
   closePost = (await import(closeModule)).POST
   externalPost = (await import(externalModule)).POST
   resolvePost = (await import(resolveModule)).POST
+  confirmPost = (await import(confirmModule)).POST
 }, 240_000)
 
 beforeEach(async () => {
@@ -499,8 +566,8 @@ beforeEach(async () => {
   process.env.POSPAY_MOBILE_DEMO = '1'
   await database.exec('TRUNCATE mobile_operations, pos_payment_attempts, account_sessions, rate_limit_attempts')
   await database.exec(
-    'TRUNCATE mobile_demo.demo_sale_lines, mobile_demo.demo_sales, mobile_demo.demo_shifts, ' +
-    'mobile_demo.demo_items, mobile_demo.demo_customers',
+    'TRUNCATE mobile_demo.demo_sale_lines, mobile_demo.demo_sale_tenders, mobile_demo.demo_sales, ' +
+    'mobile_demo.demo_output_intents, mobile_demo.demo_shifts, mobile_demo.demo_items, mobile_demo.demo_customers',
   )
   await seedDemoCatalog()
 })
@@ -1419,6 +1486,461 @@ describe('037-D T024 external collection and review', () => {
     await expectDiscovery(cashierToken, [])
     expect(await businessCounts()).toMatchObject({
       sales: 0, saleItems: 0, kitchen: 0, orders: 0, demoSales: 0, demoSaleLines: 0,
+    })
+  }, 60_000)
+})
+
+describe('037-D T025 fenced sale confirmation', () => {
+  async function seedManager() {
+    const manager = await seedMember({
+      email: uniqueEmail('confirm-manager'), tenantId: ALPHA.id, role: 'manager', branchIds: [ALPHA.branchId],
+    })
+    const managerToken = await login(manager.email)
+    await bindContext(managerToken)
+    return { manager, managerToken }
+  }
+
+  async function setupCashier(shiftExpected = '0.000') {
+    const token = await login(STAFF.email)
+    await bindContext(token)
+    const binding = await bound(token)
+    const shiftId = await openShift(ALPHA.id, ALPHA.branchId, STAFF.userId, shiftExpected)
+    return { token, binding, shiftId }
+  }
+
+  async function reserveOp(
+    token: string, binding: DraftBinding, shiftId: string, lines: CartLine[], customerId: string | null = null,
+  ) {
+    const operationId = randomUUID()
+    const response = await reserve(token, reserveBody(binding, {
+      shiftId, lines, workRef: randomUUID(), proposedOperationId: operationId, customerId,
+    }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ status: 'reserved', operationId })
+    return operationId
+  }
+
+  async function demoTenders(saleId: string) {
+    const result = await database.query<{ method: string; amount: string; change: string; sort_order: number }>(
+      `SELECT method, amount::text AS amount, change::text AS change, sort_order
+         FROM mobile_demo.demo_sale_tenders WHERE sale_id = $1 ORDER BY sort_order`, [saleId])
+    return result.rows
+  }
+
+  it('confirms a scoped cash sale once with exact change, stock, drawer and output effects and refuses changed or replayed terms', async () => {
+    const { token, binding, shiftId } = await setupCashier()
+    const lines: CartLine[] = [{ itemId: ITEM_A, quantity: 1, price: '1.500' }]
+    const operationId = await reserveOp(token, binding, shiftId, lines)
+    const before = await confirmEffects()
+    const stockBefore = await demoStock(ITEM_A)
+    // Cash handed over 2.000 with 0.500 change: the net 1.500 is what balances the total.
+    const tenders = [{ method: 'cash', amount: '2.000', change: '0.500' }]
+    const body = confirmBody(binding, { shiftId, lines, tenders })
+
+    const confirmed = await confirm(token, operationId, body)
+    expect(confirmed.status).toBe(200)
+    expectPrivate(confirmed)
+    const view = await confirmed.json()
+    expect(view).toEqual({
+      operationId, state: 'committed', revision: 1, generation: 1,
+      resultRef: expect.any(String),
+      receipt: {
+        saleId: expect.any(String), receiptNo: expect.stringMatching(/^DEMO-[0-9A-F]{8}$/), total: '1.500',
+        payment: 'simulated',
+        lines: [{ itemId: ITEM_A, name: 'Demo Water', quantity: 1, price: '1.500', subtotal: '1.500' }],
+      },
+      tenders: [{ method: 'cash', amount: '2.000', change: '0.500' }],
+      cashKept: '1.500', change: '0.500',
+      outputIntent: { kind: 'receipt', documentId: view.resultRef, revision: 1, state: 'unclaimed', created: true },
+      settledAttempt: null,
+    })
+    expect(view.receipt.saleId).toBe(view.resultRef)
+    expect(view.receipt.receiptNo).toBe(demoReceiptNumber(view.resultRef))
+
+    // The single atomic commit: sale, line, tender, output intent, stock and drawer once.
+    expect(await operationRow(operationId)).toMatchObject({
+      state: 'committed', result_ref: view.resultRef, revision: 1, generation: 1, payment_attempt_id: null,
+    })
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 1, demoSaleLines: 1, demoSaleTenders: 1, demoOutputIntents: 1,
+    })
+    expect(await demoTenders(view.resultRef)).toEqual([
+      { method: 'cash', amount: '2.000', change: '0.500', sort_order: 0 },
+    ])
+    const storedSale = await database.query<{ idempotency_key: string; total: string; customer_id: string | null }>(
+      `SELECT idempotency_key::text AS idempotency_key, total::text AS total, customer_id
+         FROM mobile_demo.demo_sales WHERE id = $1`, [view.resultRef])
+    expect(storedSale.rows[0]).toMatchObject({ idempotency_key: operationId, total: '1.500', customer_id: null })
+    const storedIntent = await database.query<{ state: string; revision: number; document_id: string }>(
+      `SELECT state, revision, document_id FROM mobile_demo.demo_output_intents WHERE document_id = $1`,
+      [view.resultRef])
+    expect(storedIntent.rows).toEqual([{ state: 'unclaimed', revision: 1, document_id: view.resultRef }])
+    expect(await demoStock(ITEM_A)).toBe((stockBefore ?? 0) - 1)
+    expect(await shiftState(shiftId)).toEqual({ status: 'open', expected_cash: '1.500' })
+
+    // A matching replay returns the stored result and writes nothing again.
+    const replay = await confirm(token, operationId, body)
+    expect(replay.status).toBe(200)
+    expectPrivate(replay)
+    expect(await replay.json()).toEqual({ ...view, outputIntent: { ...view.outputIntent, created: false } })
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 1, demoSaleLines: 1, demoSaleTenders: 1, demoOutputIntents: 1,
+    })
+    expect(await demoStock(ITEM_A)).toBe((stockBefore ?? 0) - 1)
+    expect(await shiftState(shiftId)).toEqual({ status: 'open', expected_cash: '1.500' })
+
+    // A replay under the same operation key with changed tenders is refused.
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'cash', amount: '1.500' }],
+    })), 400, 'IDEMPOTENCY_CONFLICT')
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'knet', amount: '1.500' }],
+    })), 400, 'IDEMPOTENCY_CONFLICT')
+
+    // A changed cart or a changed revision/generation is refused.
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines: [{ itemId: ITEM_A, quantity: 2, price: '1.500' }], termsFingerprint: draftDigest(shiftId, null, lines),
+      tenders: [{ method: 'cash', amount: '3.000' }],
+    })), 400, 'INVALID_REQUEST')
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines: [{ itemId: ITEM_A, quantity: 2, price: '1.500' }], tenders: [{ method: 'cash', amount: '3.000' }],
+    })), 400, 'OPERATION_STALE')
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, revision: 2, tenders,
+    })), 400, 'OPERATION_STALE')
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, generation: 2, tenders,
+    })), 400, 'OPERATION_STALE')
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 1, demoSaleLines: 1, demoSaleTenders: 1, demoOutputIntents: 1,
+    })
+
+    // A late confirmation of a closed generation is refused.
+    const closedId = await reserveOp(token, binding, shiftId, lines)
+    expect((await close(token, closedId)).status).toBe(200)
+    await expectError(await confirm(token, closedId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'cash', amount: '1.500' }],
+    })), 400, 'OPERATION_STALE')
+
+    // Another cashier of the same branch, the other tenant and a malformed id disclose nothing.
+    const second = await seedMember({
+      email: uniqueEmail('confirm-second'), tenantId: ALPHA.id, role: 'cashier', branchIds: [ALPHA.branchId],
+    })
+    const secondToken = await login(second.email)
+    await bindContext(secondToken)
+    const secondBinding = await bound(secondToken)
+    await expectError(await confirm(secondToken, operationId, confirmBody(secondBinding, {
+      shiftId, lines, tenders,
+    })), 404, 'NOT_FOUND')
+    const ownerToken = await login(OWNER.email)
+    await bindContext(ownerToken)
+    const ownerBinding = await bound(ownerToken)
+    await expectError(await confirm(ownerToken, operationId, confirmBody(ownerBinding, {
+      shiftId, lines, tenders,
+    })), 404, 'NOT_FOUND')
+    await expectError(await confirm(token, 'NOT-AN-OPERATION', body), 404, 'NOT_FOUND')
+    await expectError(await confirmPost(request(`${OPERATIONS}/${operationId}/confirm`, {
+      method: 'POST', host: 'alpha.pospay.test', token, body,
+    }), { params: Promise.resolve({ id: operationId }) }), 404, 'NOT_FOUND')
+    await expectError(await confirmPost(request(`${OPERATIONS}/${operationId}/confirm`, {
+      method: 'POST', token, version: '2', body,
+    }), { params: Promise.resolve({ id: operationId }) }), 400, 'MOBILE_VERSION_UNSUPPORTED')
+  }, 60_000)
+
+  it('records the supported tender combinations and exact scale-3 totals and refuses unready tenders', async () => {
+    const { token, binding, shiftId } = await setupCashier()
+    const before = await confirmEffects()
+
+    // Mixed cash and knet: 1.500 + 2.250 = 3.750; only cash touches the drawer.
+    const mixedLines: CartLine[] = [
+      { itemId: ITEM_A, quantity: 1, price: '1.500' },
+      { itemId: ITEM_B, quantity: 1, price: '2.250' },
+    ]
+    const mixedId = await reserveOp(token, binding, shiftId, mixedLines)
+    const mixed = await confirm(token, mixedId, confirmBody(binding, {
+      shiftId, lines: mixedLines,
+      tenders: [{ method: 'cash', amount: '2.000' }, { method: 'knet', amount: '1.750' }],
+    }))
+    expect(mixed.status).toBe(200)
+    const mixedView = await mixed.json()
+    expect(mixedView.receipt.total).toBe('3.750')
+    expect(mixedView.tenders).toEqual([
+      { method: 'cash', amount: '2.000', change: '0.000' },
+      { method: 'knet', amount: '1.750', change: '0.000' },
+    ])
+    expect(mixedView.cashKept).toBe('2.000')
+    expect(mixedView.change).toBe('0.000')
+    expect(await demoTenders(mixedView.resultRef)).toEqual([
+      { method: 'cash', amount: '2.000', change: '0.000', sort_order: 0 },
+      { method: 'knet', amount: '1.750', change: '0.000', sort_order: 1 },
+    ])
+    expect(await shiftState(shiftId)).toEqual({ status: 'open', expected_cash: '2.000' })
+    expect(await demoStock(ITEM_A)).toBe(9)
+    expect(await demoStock(ITEM_B)).toBe(4)
+
+    // Credit on account of the named customer: no drawer movement, receivable grows.
+    const creditLines: CartLine[] = [{ itemId: ITEM_A, quantity: 1, price: '1.500' }]
+    const creditId = await reserveOp(token, binding, shiftId, creditLines, CUSTOMER)
+    const credit = await confirm(token, creditId, confirmBody(binding, {
+      shiftId, lines: creditLines, customerId: CUSTOMER,
+      tenders: [{ method: 'credit', amount: '1.500' }],
+    }))
+    expect(credit.status).toBe(200)
+    const creditView = await credit.json()
+    expect(creditView.tenders).toEqual([{ method: 'credit', amount: '1.500', change: '0.000' }])
+    expect(creditView.cashKept).toBe('0.000')
+    expect(await shiftState(shiftId)).toEqual({ status: 'open', expected_cash: '2.000' })
+    const customer = await database.query<{ receivable: string }>(
+      'SELECT receivable::text AS receivable FROM mobile_demo.demo_customers WHERE id = $1', [CUSTOMER])
+    expect(customer.rows[0].receivable).toBe('1.500')
+
+    // Exact scale-3 arithmetic: 3 x 0.333 = 0.999 without float drift.
+    const roundItem = '37000000-0000-4000-8000-000000000055'
+    await database.query(
+      `INSERT INTO mobile_demo.demo_items (id, tenant_id, branch_id, name, price, stock)
+       VALUES ($1, $2, $3, 'Demo Mills', '0.333', 5)`,
+      [roundItem, ALPHA.id, ALPHA.branchId],
+    )
+    const roundLines: CartLine[] = [{ itemId: roundItem, quantity: 3, price: '0.333' }]
+    const roundId = await reserveOp(token, binding, shiftId, roundLines)
+    const rounded = await confirm(token, roundId, confirmBody(binding, {
+      shiftId, lines: roundLines, tenders: [{ method: 'cash', amount: '0.999' }],
+    }))
+    expect(rounded.status).toBe(200)
+    const roundView = await rounded.json()
+    expect(roundView.receipt.total).toBe('0.999')
+    expect(roundView.receipt.lines).toEqual([
+      { itemId: roundItem, name: 'Demo Mills', quantity: 3, price: '0.333', subtotal: '0.999' },
+    ])
+    expect(roundView.cashKept).toBe('0.999')
+    expect(await shiftState(shiftId)).toEqual({ status: 'open', expected_cash: '2.999' })
+    expect(await demoStock(roundItem)).toBe(2)
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 3, demoSaleLines: 4, demoSaleTenders: 4, demoOutputIntents: 3,
+    })
+
+    // Unsupported or unready tenders are refused with no effect.
+    const refusedBefore = await confirmEffects()
+    const badId = await reserveOp(token, binding, shiftId, creditLines)
+    await expectError(await confirm(token, badId, confirmBody(binding, { shiftId, lines: creditLines })),
+      400, 'INVALID_REQUEST')
+    await expectError(await confirm(token, badId, confirmBody(binding, {
+      shiftId, lines: creditLines, tenders: [{ method: 'cash', amount: '1.000' }],
+    })), 400, 'INVALID_REQUEST')
+    await expectError(await confirm(token, badId, confirmBody(binding, {
+      shiftId, lines: creditLines, tenders: [{ method: 'cash', amount: '2.000', change: '1.500' }],
+    })), 400, 'INVALID_REQUEST')
+    await expectError(await confirm(token, badId, confirmBody(binding, {
+      shiftId, lines: creditLines, tenders: [{ method: 'knet', amount: '1.500', change: '0.100' }],
+    })), 400, 'INVALID_REQUEST')
+    await expectError(await confirm(token, badId, confirmBody(binding, {
+      shiftId, lines: creditLines, tenders: [{ method: 'credit', amount: '1.500' }],
+    })), 400, 'INVALID_REQUEST')
+    await expectError(await confirm(token, badId, confirmBody(binding, {
+      shiftId, lines: creditLines, tenders: [{ method: 'gift_card', amount: '1.500' }],
+    })), 400, 'INVALID_REQUEST')
+    expect(await confirmEffects()).toEqual(refusedBefore)
+    expect(await operationRow(badId)).toMatchObject({ state: 'reserved', result_ref: null })
+  }, 60_000)
+
+  it('settles a verified approved external collection once with its canonical sale and keeps unresolved exposure refused', async () => {
+    const { token, binding, shiftId } = await setupCashier()
+    const { managerToken } = await seedManager()
+    const lines: CartLine[] = [{ itemId: ITEM_A, quantity: 1, price: '1.500' }]
+    const operationId = await reserveOp(token, binding, shiftId, lines)
+    const attemptKey = randomUUID()
+    expect((await external(token, operationId, startBody(attemptKey, '1.500'))).status).toBe(200)
+    const linked = await operationRow(operationId)
+    const attemptId = linked.payment_attempt_id as string
+
+    // Pending exposure: confirmation is refused and nothing is written.
+    const before = await confirmEffects()
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'knet', amount: '1.500' }],
+    })), 400, 'EXTERNAL_COLLECTION_BLOCKED')
+    expect(await confirmEffects()).toEqual(before)
+    expect(await operationRow(operationId)).toMatchObject({ state: 'reserved', result_ref: null })
+
+    // Approved evidence keeps the block until the manager records verified_approved.
+    expect((await external(token, operationId, evidenceBody(attemptKey, 1))).status).toBe(200)
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'knet', amount: '1.500' }],
+    })), 400, 'OPERATION_RESOLUTION_REFUSED')
+    const resolved = await resolveOp(managerToken, operationId, resolutionBody(attemptKey, 2, 'verified_approved', {
+      terminalResults: [{
+        legIndex: 0, ...TERMINAL, currency: 'KWD', reference: '000101', method: 'knet', amount: '1.500', result: 'approved',
+      }],
+    }))
+    expect(resolved.status).toBe(200)
+    expect(await resolved.json()).toMatchObject({
+      decision: 'verified_approved', attempt: { state: 'approved', attemptRevision: 3 },
+    })
+
+    // A presented tender that contradicts the verified approval is refused.
+    await expectError(await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'knet', amount: '1.400' }],
+    })), 400, 'OPERATION_RESOLUTION_REFUSED')
+    expect(await confirmEffects()).toEqual(before)
+
+    // The settlement presents the verified tender verbatim and commits once.
+    const settled = await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'knet', amount: '1.500' }],
+    }))
+    expect(settled.status).toBe(200)
+    expectPrivate(settled)
+    const settledView = await settled.json()
+    expect(settledView).toMatchObject({
+      operationId, state: 'committed', revision: 1, generation: 1,
+      resultRef: expect.any(String),
+      receipt: { saleId: settledView.resultRef, total: '1.500', payment: 'simulated' },
+      tenders: [{ method: 'knet', amount: '1.500', change: '0.000' }],
+      cashKept: '0.000', change: '0.000',
+      outputIntent: { kind: 'receipt', documentId: settledView.resultRef, revision: 1, state: 'unclaimed', created: true },
+      settledAttempt: { attemptKey, state: 'settled', attemptRevision: 4 },
+    })
+
+    // The attempt's settled marker links the canonical real sale the 0180 FK demands.
+    const settledAttempt = await attemptRow(attemptId)
+    expect(settledAttempt).toMatchObject({ state: 'settled', version: 4, sale_id: expect.any(String) })
+    const realSaleId = settledAttempt.sale_id as string
+    const realSale = await database.query<{
+      tenant_id: string; branch_id: string; invoice_no: string; status: string; subtotal: string; total: string;
+      paid_amount: string; payment_method: string; is_return: boolean; created_by: string
+    }>(
+      `SELECT tenant_id, branch_id, invoice_no, status::text AS status, subtotal::text AS subtotal, total::text AS total,
+              paid_amount::text AS paid_amount, payment_method::text AS payment_method, is_return, created_by
+         FROM sales WHERE id = $1`, [realSaleId])
+    expect(realSale.rows[0]).toMatchObject({
+      tenant_id: ALPHA.id, branch_id: ALPHA.branchId, status: 'completed', subtotal: '1.500', total: '1.500',
+      paid_amount: '1.500', payment_method: 'knet', is_return: false, created_by: STAFF.userId,
+    })
+    expect(realSale.rows[0].invoice_no).toMatch(/^INV-\d{6}$/)
+    const realLines = await database.query<{ item_name: string; quantity: string; unit_price: string; total: string }>(
+      `SELECT item_name, quantity::text AS quantity, unit_price::text AS unit_price, total::text AS total
+         FROM sale_items WHERE sale_id = $1`, [realSaleId])
+    expect(realLines.rows).toEqual([
+      { item_name: 'Demo Water', quantity: '1.000', unit_price: '1.500', total: '1.500' },
+    ])
+    const realPayments = await database.query<{
+      method: string; amount: string; reference: string; terminal_id: string; terminal_business_date: string;
+      received_by: string; sort_order: number
+    }>(
+      `SELECT method::text AS method, amount::text AS amount, reference, terminal_id,
+              terminal_business_date::text AS terminal_business_date, received_by, sort_order
+         FROM payments WHERE sale_id = $1`, [realSaleId])
+    expect(realPayments.rows).toEqual([{
+      method: 'knet', amount: '1.500', reference: '000101', terminal_id: 'TERM-01',
+      terminal_business_date: '2026-12-28', received_by: STAFF.userId, sort_order: 0,
+    }])
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 1, demoSaleLines: 1, demoSaleTenders: 1, demoOutputIntents: 1,
+      sales: before.sales + 1, saleItems: before.saleItems + 1, payments: before.payments + 1,
+    })
+    expect(await demoStock(ITEM_A)).toBe(9)
+    expect(await shiftState(shiftId)).toEqual({ status: 'open', expected_cash: '0.000' })
+    expect(await operationRow(operationId)).toMatchObject({
+      state: 'committed', result_ref: settledView.resultRef, payment_attempt_id: attemptId,
+    })
+
+    // The composite FK on the attempt's sale reference is still enforced.
+    const strayAttemptKey = randomUUID()
+    const strayAttemptId = randomUUID()
+    await database.query(
+      `INSERT INTO pos_payment_attempts (tenant_id, id, branch_id, attempt_key, actor, terms, amount, currency, state)
+       VALUES ($1, $2, $3, $4, $5, '{}'::jsonb, '1.500', 'KWD', 'approved')`,
+      [ALPHA.id, strayAttemptId, ALPHA.branchId, strayAttemptKey, STAFF.userId],
+    )
+    await expect(database.query(
+      `UPDATE pos_payment_attempts SET state = 'settled', sale_id = $1 WHERE id = $2`,
+      [randomUUID(), strayAttemptId],
+    )).rejects.toMatchObject({ code: '23503', constraint: 'pos_payment_attempts_sale_fk' })
+    expect((await attemptRow(strayAttemptId)).state).toBe('approved')
+
+    // A matching replay returns the same answer and writes nothing again.
+    const replay = await confirm(token, operationId, confirmBody(binding, {
+      shiftId, lines, tenders: [{ method: 'knet', amount: '1.500' }],
+    }))
+    expect(replay.status).toBe(200)
+    const replayed = await replay.json()
+    expect(replayed).toEqual({
+      ...settledView,
+      outputIntent: { ...settledView.outputIntent, created: false },
+      settledAttempt: { attemptKey, state: 'settled', attemptRevision: 4 },
+    })
+    expect(await attemptRow(attemptId)).toMatchObject({ state: 'settled', version: 4, sale_id: realSaleId })
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 1, demoSaleLines: 1, demoSaleTenders: 1, demoOutputIntents: 1,
+      sales: before.sales + 1, saleItems: before.saleItems + 1, payments: before.payments + 1,
+    })
+
+    // Terminal markers persist: close reports committed and a repeat reserve is stale.
+    const closed = await close(token, operationId)
+    expect(closed.status).toBe(200)
+    expect(await closed.json()).toEqual({
+      operationId, status: 'committed', generation: 1, resultRef: settledView.resultRef,
+    })
+    await expectError(await reserve(token, reserveBody(binding, {
+      shiftId, lines, workRef: linked.work_ref, proposedOperationId: operationId,
+    })), 400, 'OPERATION_STALE')
+    expect(await (await status(token, operationId)).json()).toMatchObject({
+      operationId, state: 'committed', resultRef: settledView.resultRef, paymentAttemptId: attemptId,
+    })
+  }, 60_000)
+
+  it('refuses confirmation when the shift is closed or foreign, or createSales is revoked, without effects', async () => {
+    const { token, binding, shiftId } = await setupCashier()
+    const lines: CartLine[] = [{ itemId: ITEM_A, quantity: 1, price: '1.500' }]
+    const operationId = await reserveOp(token, binding, shiftId, lines)
+    const body = confirmBody(binding, { shiftId, lines, tenders: [{ method: 'cash', amount: '1.500' }] })
+    const before = await confirmEffects()
+    const stockBefore = await demoStock(ITEM_A)
+
+    // A closed shift cannot confirm.
+    await database.query(`UPDATE mobile_demo.demo_shifts SET status = 'closed' WHERE id = $1`, [shiftId])
+    await expectError(await confirm(token, operationId, body), 400, 'SHIFT_NOT_OPEN')
+    await database.query(`UPDATE mobile_demo.demo_shifts SET status = 'open' WHERE id = $1`, [shiftId])
+
+    // Revoking createSales seals confirmation.
+    await database.query(
+      `INSERT INTO role_permission_overrides (tenant_id, role, permission_key, is_granted)
+       VALUES ($1, 'cashier', 'createSales', false)`, [ALPHA.id])
+    try {
+      await expectError(await confirm(token, operationId, body), 403, 'MOBILE_NOT_ALLOWED')
+    } finally {
+      await database.query(
+        `DELETE FROM role_permission_overrides WHERE tenant_id = $1 AND role = 'cashier' AND permission_key = 'createSales'`,
+        [ALPHA.id])
+    }
+
+    // Another cashier's shift is denied: the confirmation binds the initiating cashier's own shift.
+    const other = await seedMember({
+      email: uniqueEmail('foreign-shift'), tenantId: ALPHA.id, role: 'cashier', branchIds: [ALPHA.branchId],
+    })
+    await database.query(`UPDATE mobile_demo.demo_shifts SET user_id = $1 WHERE id = $2`, [other.userId, shiftId])
+    try {
+      await expectError(await confirm(token, operationId, body), 403, 'BRANCH_DENIED')
+    } finally {
+      await database.query(`UPDATE mobile_demo.demo_shifts SET user_id = $1 WHERE id = $2`, [STAFF.userId, shiftId])
+    }
+
+    // The other tenant's owner cannot confirm this operation.
+    const ownerToken = await login(OWNER.email)
+    await bindContext(ownerToken)
+    const ownerBinding = await bound(ownerToken)
+    await expectError(await confirm(ownerToken, operationId, confirmBody(ownerBinding, {
+      shiftId, lines, tenders: [{ method: 'cash', amount: '1.500' }],
+    })), 404, 'NOT_FOUND')
+
+    // None of the refusals wrote anything.
+    expect(await confirmEffects()).toEqual(before)
+    expect(await demoStock(ITEM_A)).toBe(stockBefore)
+    expect(await operationRow(operationId)).toMatchObject({ state: 'reserved', result_ref: null })
+
+    // The same request succeeds once the shift is open and the permission is present.
+    const confirmed = await confirm(token, operationId, body)
+    expect(confirmed.status).toBe(200)
+    expect(await confirmEffects()).toEqual({
+      ...before, demoSales: 1, demoSaleLines: 1, demoSaleTenders: 1, demoOutputIntents: 1,
     })
   }, 60_000)
 })
