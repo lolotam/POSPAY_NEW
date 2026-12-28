@@ -176,13 +176,13 @@ export function demoIdempotencyKey(request: NextRequest): string | null {
   return header && IDEMPOTENCY_KEY_PATTERN.test(header) ? header.toLowerCase() : null
 }
 
-const DEMO_CATALOG: ReadonlyArray<{ name: string; price: string; stock: number }> = [
-  { name: 'Water 500ml', price: '0.250', stock: 120 },
-  { name: 'Bread Loaf', price: '0.150', stock: 80 },
-  { name: 'Milk 1L', price: '0.450', stock: 60 },
-  { name: 'Coffee Beans 250g', price: '1.750', stock: 40 },
-  { name: 'Chocolate Bar', price: '0.500', stock: 100 },
-  { name: 'Notebook A5', price: '0.750', stock: 50 },
+const DEMO_CATALOG: ReadonlyArray<{ name: string; priceMills: bigint; stock: number }> = [
+  { name: 'Water 500ml', priceMills: BigInt(250), stock: 120 },
+  { name: 'Bread Loaf', priceMills: BigInt(150), stock: 80 },
+  { name: 'Milk 1L', priceMills: BigInt(450), stock: 60 },
+  { name: 'Coffee Beans 250g', priceMills: BigInt(1750), stock: 40 },
+  { name: 'Chocolate Bar', priceMills: BigInt(500), stock: 100 },
+  { name: 'Notebook A5', priceMills: BigInt(750), stock: 50 },
 ]
 
 const DEMO_CUSTOMER_NAMES = ['Walk-in Customer', 'Fatma', 'Khalid', 'Mariam'] as const
@@ -193,7 +193,7 @@ async function ensureDemoCatalog(tx: TenantDb, ctx: DemoPosContext): Promise<voi
     .where(and(eq(demoItems.tenantId, ctx.tenantId), eq(demoItems.branchId, ctx.branchId))).limit(1)
   if (existing) return
   await tx.insert(demoItems).values(DEMO_CATALOG.map((entry) => ({
-    tenantId: ctx.tenantId, branchId: ctx.branchId, name: entry.name, price: entry.price, stock: entry.stock,
+    tenantId: ctx.tenantId, branchId: ctx.branchId, name: entry.name, price: formatKwdMills(entry.priceMills), stock: entry.stock,
   }))).onConflictDoNothing()
   await tx.insert(demoCustomers).values(DEMO_CUSTOMER_NAMES.map((name) => ({
     tenantId: ctx.tenantId, branchId: ctx.branchId, name,
