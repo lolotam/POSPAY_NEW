@@ -75,6 +75,8 @@ export function NotificationDropdown() {
   const writeEpochRef = useRef(0)
   const writeCompletionSeqRef = useRef(0)
   const countRequestSeqRef = useRef(0)
+  const readOrderSeqRef = useRef(0)
+  const acceptedBadgeReadOrderRef = useRef(0)
   const countRequestsInFlightRef = useRef(0)
   const refreshCountAfterWritesRef = useRef(false)
   const authoritativeCountInFlightRef = useRef(false)
@@ -112,6 +114,7 @@ export function NotificationDropdown() {
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
     const requestSeq = ++countRequestSeqRef.current
+    const readOrder = ++readOrderSeqRef.current
     const epochAtStart = writeEpochRef.current
     const completionAtStart = writeCompletionSeqRef.current
     const writesAtStart = activeWritesRef.current
@@ -123,9 +126,12 @@ export function NotificationDropdown() {
       const data = await res.json()
       if (requestSeq !== countRequestSeqRef.current) return
       if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
+      if (typeof data?.unreadCount !== 'number') return
       const activeWrites = activeWritesRef.current
       if (activeWrites > 0) refreshCountAfterWritesRef.current = true
       if (activeWrites > 1) return
+      if (readOrder <= acceptedBadgeReadOrderRef.current) return
+      acceptedBadgeReadOrderRef.current = readOrder
       setUnreadCount(data.unreadCount)
       if (activeWrites === 1 && readWriteMetaRef.current.size === 1 && data.unreadCount < unreadCountRef.current) {
         const meta = readWriteMetaRef.current.values().next().value
@@ -175,8 +181,20 @@ export function NotificationDropdown() {
     requestInFlightRef.current = true
     if (markingAllRef.current) listOverlappedBulkRef.current = true
     const requestId = ++requestIdRef.current
+    const readOrder = ++readOrderSeqRef.current
     const epochAtStart = writeEpochRef.current
     const writesAtStart = activeWritesRef.current
+    const content = contentRef.current
+    const active = document.activeElement
+    if (
+      content &&
+      active instanceof HTMLElement &&
+      active !== content &&
+      content.contains(active) &&
+      active.closest('[data-notification-list]')
+    ) {
+      content.focus()
+    }
     setLoading(true)
     setLoadFailed(false)
     try {
@@ -197,7 +215,11 @@ export function NotificationDropdown() {
       if (overlapped) {
         refreshCountAfterWritesRef.current = true
         scheduleCountRefresh()
-      } else {
+      } else if (
+        typeof data?.unreadCount === 'number' &&
+        readOrder > acceptedBadgeReadOrderRef.current
+      ) {
+        acceptedBadgeReadOrderRef.current = readOrder
         setUnreadCount(data.unreadCount)
       }
     } catch {
@@ -215,6 +237,7 @@ export function NotificationDropdown() {
     navigatingRef.current = false
     fetchNotifications()
     return () => {
+      isOpenRef.current = false
       sessionRef.current += 1
       requestIdRef.current += 1
       requestInFlightRef.current = false
@@ -386,7 +409,7 @@ export function NotificationDropdown() {
         </div>
 
         {/* Notification List */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto" data-notification-list>
           {loading ? (
             <div className="flex items-center justify-center py-8" role="status">
               <Loader2 className="w-5 h-5 animate-spin text-gray-400 dark:text-gray-500" aria-hidden="true" />

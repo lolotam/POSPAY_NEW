@@ -372,6 +372,10 @@ function installBulkInbox(firstList: ListAnswer) {
     releaseList() {
       listResolvers.shift()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
     },
+    /** Releases the NEWEST pending list read with the current answer. */
+    releaseLatestList() {
+      listResolvers.pop()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
+    },
     /** How many list reads are still waiting for their answer. */
     pendingLists: () => listResolvers.length,
     putCount: () => putBodies.length,
@@ -1211,6 +1215,111 @@ describe('a bulk write crossing a stale list read (station 010 R4, Sol P2)', () 
     fireEvent.click(notificationRow(STAFF_TITLE_B))
     expect(server.putCount()).toBe(1)
     expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
+  })
+})
+
+describe('the count against the delayed lists (station 010 R5, Sol P2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  /** Stages the state the R4 contract leaves behind: the real-time count 1
+   * landed before opening, the bulk write succeeded over the stale first
+   * list, and the fresh list read of that contract is in flight, delayed. */
+  async function stageBulkOverStaleList(server: ReturnType<typeof installBulkInbox>) {
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+    fireEvent.click(bell)
+    fireEvent.click(screen.getByRole('button', { name: MARK_ALL_EN }))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    await act(async () => {
+      server.releasePut()
+    })
+    // The fresh list read of the R4 contract is in flight, delayed.
+    await waitFor(() => expect(server.pendingLists()).toBeGreaterThanOrEqual(2))
+    return bell
+  }
+
+  it('does not let the delayed stale list clear a newer real-time count', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined })],
+      unreadCount: 1,
+    })
+    const bell = await stageBulkOverStaleList(server)
+
+    // The row C arrives on the server, and the newer real-time count of 1
+    // commits.
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+
+    // The delayed list snapshot predates C: its count must not clear the
+    // badge, while its rows are still supplied.
+    server.setListAnswer({
+      notifications: [
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined, isRead: true }),
+      ],
+      unreadCount: 0,
+    })
+    await act(async () => {
+      server.releaseLatestList()
+    })
+
+    expect(bell.textContent).toBe('1')
+    expect(screen.getByText(STAFF_TITLE_B)).toBeInTheDocument()
+  })
+
+  it('does not let an older count response replace a newer list count', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined })],
+      unreadCount: 1,
+    })
+    const bell = await stageBulkOverStaleList(server)
+
+    // A count read is issued before the new row arrives: its snapshot is 0.
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+
+    // The row C arrives, and the reopened panel loads the authoritative list
+    // with it.
+    const user = userEvent.setup({ delay: null })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(bell)
+    server.setListAnswer({
+      notifications: [
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined, isRead: true }),
+        staffNotification({ id: 'notification-c', title: STAFF_TITLE_C, link: undefined }),
+      ],
+      unreadCount: 1,
+    })
+    await act(async () => {
+      server.releaseLatestList()
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+    expect(screen.getByText(STAFF_TITLE_C)).toBeInTheDocument()
+
+    // The older count response arrives afterwards: it must not replace the
+    // newer list count, and the list keeps supplying its rows.
+    await act(async () => {
+      server.releaseCount(0)
+    })
+
+    expect(bell.textContent).toBe('1')
+    expect(screen.getByText(STAFF_TITLE_C)).toBeInTheDocument()
   })
 })
 
