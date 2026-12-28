@@ -117,7 +117,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
                   <Link
                     href={fullHref}
                     aria-current={item.attendance && isActive ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-xl:min-h-[44px] max-xl:min-w-[44px]' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
+                    className={`flex items-center gap-2.5 rounded transition-colors duration-100 max-lg:min-h-[44px] max-lg:min-w-[44px]${item.attendance ? ' max-xl:min-h-[44px] max-xl:min-w-[44px]' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
                     style={{
                       padding: '8px 12px',
                       fontSize: '14px',
@@ -176,16 +176,18 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
             borderInlineEnd: '1px solid var(--sidebar-border)',
           }}
         >
-          <DrawerTitle className="sr-only">{tNav('moduleNavigation')}</DrawerTitle>
-          {/* Mobile close button */}
-          <DrawerClose
-            type="button"
-            className="absolute top-2 end-2 z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1 transition-colors"
-            style={{ color: 'var(--sidebar-text-muted)' }}
-            aria-label={tNav('moduleSidebar.close')}
-          >
-            <X size={18} aria-hidden="true" />
-          </DrawerClose>
+          <div className="flex min-h-[56px] shrink-0 items-center justify-end px-2">
+            <DrawerTitle className="sr-only">{tNav('moduleNavigation')}</DrawerTitle>
+            {/* Mobile close button */}
+            <DrawerClose
+              type="button"
+              className="inline-flex min-h-[44px] min-w-[44px] h-auto w-auto items-center justify-center gap-0 rounded-md border-0 bg-transparent p-1 transition-colors"
+              style={{ color: 'var(--sidebar-text-muted)' }}
+              aria-label={tNav('moduleSidebar.close')}
+            >
+              <X size={18} aria-hidden="true" />
+            </DrawerClose>
+          </div>
           {sidebarContent}
         </DrawerContent>
       </Drawer>

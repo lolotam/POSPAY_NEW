@@ -37,6 +37,10 @@ const mockUseMyScope = jest.fn()
 const mockHasPermission = jest.fn((permission: string) => mockGrants[permission] === true)
 const mockGrants: Record<string, boolean> = {}
 const mockIsModuleEnabled = jest.fn<boolean, [string]>(() => true)
+/** The viewport the Navbar renders in; the compact tests turn it to a phone. */
+const mockIsDesktop = jest.fn(() => true)
+/** The role of the session; the badge tests vary it. */
+const mockSessionRole = { value: 'technician' }
 
 jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
@@ -50,7 +54,7 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
-    data: { user: { name: 'Ada Lovelace', role: 'technician', businessType: 'salon' } },
+    data: { user: { name: 'Ada Lovelace', role: mockSessionRole.value, businessType: 'salon' } },
     status: 'authenticated',
   }),
   signOut: jest.fn(),
@@ -91,7 +95,7 @@ jest.mock('@/components/modals/BugReportModal', () => ({ BugReportModal: () => n
 jest.mock('@/lib/stores/chat-store', () => ({
   useChatStore: () => ({ toggleWidget: jest.fn(), totalUnreadCount: 0 }),
 }))
-jest.mock('@/hooks/useResponsive', () => ({ useBreakpoint: () => true }))
+jest.mock('@/hooks/useResponsive', () => ({ useBreakpoint: () => mockIsDesktop() }))
 jest.mock('@/hooks/useModuleAccess', () => ({
   useModuleAccess: () => ({ isModuleEnabled: mockIsModuleEnabled, loaded: true, loadError: false }),
 }))
@@ -146,6 +150,8 @@ function resetNavigationState(): void {
   jest.clearAllMocks()
   mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
   for (const key of Object.keys(mockGrants)) delete mockGrants[key]
+  mockIsDesktop.mockReturnValue(true)
+  mockSessionRole.value = 'technician'
 }
 
 describe('the tab of the staff file in the Navbar (station 4.13, P3-4)', () => {
@@ -476,5 +482,108 @@ describe('the mobile drawer of the sidebar (station 010, T077)', () => {
       expect(screen.queryByRole('dialog', { name: 'Module navigation' })).not.toBeInTheDocument()
     })
     expect(document.activeElement).toBe(hamburger)
+  })
+})
+
+describe('the role badge of the person (station 010 R1, finding 9)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+  })
+
+  it('names a known role in the language of the user in the user menu', () => {
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'AL' }))
+
+    expect(screen.getByText('فني')).toBeInTheDocument()
+    expect(screen.queryByText('technician')).toBeNull()
+  })
+
+  it('preserves a role the product does not know', () => {
+    mockSessionRole.value = 'wizard'
+    renderNavbar()
+    fireEvent.click(screen.getByRole('button', { name: 'AL' }))
+
+    expect(screen.getByText('wizard')).toBeInTheDocument()
+  })
+})
+
+describe('the compact menu of the Navbar (station 010 R1, finding 8)', () => {
+  beforeEach(() => {
+    resetNavigationState()
+    mockIsDesktop.mockReturnValue(false)
+  })
+
+  afterEach(() => {
+    mockIsDesktop.mockReturnValue(true)
+    delete (global as { fetch?: unknown }).fetch
+  })
+
+  /** The Navbar on a phone, in the given language. */
+  function renderCompactNavbar(locale: 'en' | 'ar' = 'en') {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+    return renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+      { locale },
+    )
+  }
+
+  it('offers the localized modules and the entry of the staff file in English', async () => {
+    mockGrants.manageStaffDocuments = true
+    renderCompactNavbar()
+
+    fireEvent.click(screen.getByLabelText('More actions'))
+    const panel = await screen.findByRole('dialog', { name: 'More actions' })
+
+    expect(within(panel).getByText('Modules')).toBeInTheDocument()
+    const link = within(panel).getByRole('link', { name: 'HR' })
+    expect(link).toHaveAttribute('href', '/c/acme/hr')
+    expect(within(panel).getByText('technician')).toBeInTheDocument()
+  })
+
+  it('offers the localized modules and the entry of the staff file in Arabic', async () => {
+    mockGrants.manageStaffDocuments = true
+    renderCompactNavbar('ar')
+
+    fireEvent.click(screen.getByLabelText('إجراءات أخرى'))
+    const panel = await screen.findByRole('dialog', { name: 'إجراءات أخرى' })
+
+    expect(within(panel).getByText('الوحدات')).toBeInTheDocument()
+    const link = within(panel).getByRole('link', { name: 'الموارد البشرية' })
+    expect(link).toHaveAttribute('href', '/c/acme/hr')
+    expect(within(panel).getByText('فني')).toBeInTheDocument()
+  })
+
+  it('closes the compact menu with Escape and on a press outside', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <div data-testid="outside">Outside</div>
+        <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+      </CompanyContextProvider>,
+    )
+    const trigger = screen.getByLabelText('More actions')
+
+    await user.click(trigger)
+    await screen.findByRole('dialog', { name: 'More actions' })
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'More actions' })).not.toBeInTheDocument()
+    })
+    expect(document.activeElement).toBe(trigger)
+
+    await user.click(trigger)
+    await screen.findByRole('dialog', { name: 'More actions' })
+    await user.click(screen.getByTestId('outside'))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'More actions' })).not.toBeInTheDocument()
+    })
   })
 })

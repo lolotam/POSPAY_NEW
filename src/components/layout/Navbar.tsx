@@ -50,7 +50,12 @@ interface NavbarProps {
 export function Navbar({ tenantName, userEmail, appVersion, companySlug }: NavbarProps) {
   const t = useTranslations('layout')
   const tNav = useTranslations('nav')
+  const tAccount = useTranslations('account')
   const navLabel = useCallback((english: string) => translateNavLabel(tNav, english), [tNav])
+  const roleLabel = useCallback((role: string) => {
+    const key = `common.roles.${role}` as Parameters<typeof tAccount.has>[0]
+    return tAccount.has(key) ? tAccount(key) : role
+  }, [tAccount])
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
@@ -256,7 +261,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
         <Popover open={appSwitcherOpen} onOpenChange={setAppSwitcherOpen}>
           <PopoverTrigger
             type="button"
-            className="p-1.5 rounded transition-colors hidden lg:flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+            className="p-1.5 rounded transition-colors hidden lg:flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 h-auto w-auto gap-0 border-0 bg-transparent"
             style={{ color: 'var(--navbar-text-muted)' }}
             onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
             onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
@@ -501,7 +506,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 <p className="text-xs text-gray-500 dark:text-gray-400">{userEmail}</p>
                 {session?.user?.role && (
                   <span className="inline-block mt-1 text-xs capitalize bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded">
-                    {session.user.role}
+                    {roleLabel(session.user.role)}
                   </span>
                 )}
               </div>
@@ -550,7 +555,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
             <PopoverTrigger
               type="button"
               aria-label={tNav('moreActions')}
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 border-0 bg-transparent p-0 rounded transition-colors"
               style={{ color: 'var(--navbar-text-muted)' }}
               onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
               onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
@@ -564,7 +569,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
               align="end"
               sideOffset={4}
               collisionPadding={8}
-              className="w-64 max-w-[calc(100vw-2rem)] max-h-[var(--available-height)] overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1"
+              className="w-64 max-w-[calc(100vw-2rem)] max-h-[var(--available-height)] overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1 px-0 gap-0"
             >
               <PopoverTitle className="sr-only">{tNav('moreActions')}</PopoverTitle>
               {/* User info */}
@@ -595,7 +600,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   </div>
                   {session?.user?.role && (
                     <span className="inline-block mt-2 text-xs capitalize bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded">
-                      {session.user.role}
+                      {roleLabel(session.user.role)}
                     </span>
                   )}
                   <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{tenantName}</p>

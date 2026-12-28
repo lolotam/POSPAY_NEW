@@ -6,15 +6,23 @@
  * destination: the protected entry of the file of the company. A record that
  * carries another destination opens nothing.
  *
- * Station 010, T056 and T077: the bell is a panel like any other. It reports
- * its open state, closes with Escape and on a press outside, and restores the
- * focus when it closes. Marking one reminder read sends exactly its id once,
- * marking all sends one request, a request that failed does not break the
- * next open, and a record that was tampered with never navigates.
+ * Station 010, T056 and T077, R1 findings: the bell is a panel like any
+ * other. It reports its open state, closes with Escape and on a press
+ * outside, and restores the focus when it closes. Marking one reminder read
+ * sends exactly its id once, marking all sends one request, a request that
+ * failed does not break the next open, and a record that was tampered with
+ * never navigates. A close through any path drops a navigation that is still
+ * waiting on a write, the bulk read is disabled and unusable while one write
+ * is in flight, the retry keeps the focus inside the popup through loading,
+ * success and failure, and the popup carries ONE localized title.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import accountEn from '../../../../messages/en/account.json'
+import accountAr from '../../../../messages/ar/account.json'
+import commonEn from '../../../../messages/en/common.json'
+import commonAr from '../../../../messages/ar/common.json'
 import { NotificationDropdown } from '../NotificationDropdown'
 
 // jsdom has no ResizeObserver and no CSS.supports surface; the ui-sdk popup
@@ -43,8 +51,31 @@ beforeAll(() => {
 
 const push = jest.fn()
 
+/** The language the tests render the inbox in; every render reads it. */
+const mockLocale = { current: 'en' as 'en' | 'ar' }
+
+const mockMessages = {
+  en: { account: accountEn, common: commonEn },
+  ar: { account: accountAr, common: commonAr },
+}
+
 jest.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  // A translator over the real catalogs of the product, so a test asserts the
+  // words a person reads, in the language they chose.
+  useTranslations: (namespace: string) => {
+    const locale = mockLocale.current
+    const catalog = (mockMessages[locale] as Record<string, Record<string, unknown>>)[namespace]
+    const translate = (key: string) => {
+      const value = key
+        .split('.')
+        .reduce<unknown>(
+          (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+          catalog,
+        )
+      return typeof value === 'string' ? value : key
+    }
+    return Object.assign(translate, { has: (key: string) => translate(key) !== key })
+  },
 }))
 
 jest.mock('next/navigation', () => ({
@@ -64,9 +95,27 @@ jest.mock('../relative-time', () => ({
 }))
 
 const COMPANY = '11111111-1111-4111-8111-111111114630'
+const COMPANY_B = '22222222-2222-4222-8222-222222224630'
 const SLUG = 'salon-a-4630'
 const APPROVED_LINK = `/c/${SLUG}/login?destination=staff-documents&company=${COMPANY}`
+const APPROVED_LINK_B = `/c/${SLUG}/login?destination=staff-documents&company=${COMPANY_B}`
 const STAFF_TITLE = 'The certificate of the staff file expires soon'
+const STAFF_TITLE_B = 'The license of the staff file expires soon'
+
+// The words of the inbox, exactly as the catalogs of the product carry them.
+const BELL_EN = 'Notifications'
+const BELL_AR = 'الإشعارات'
+const EMPTY_EN = 'No notifications yet'
+const EMPTY_AR = 'لا توجد إشعارات بعد'
+const MARK_ALL_EN = 'Mark all read'
+const MARK_ALL_AR = 'تعليم الكل كمقروء'
+const UNEXPECTED_EN = 'An unexpected error occurred'
+const UNEXPECTED_AR = 'حدث خطأ غير متوقع'
+const RETRY_EN = 'Try Again'
+const RETRY_AR = 'إعادة المحاولة'
+const LOADING_EN = 'Loading...'
+const HIDDEN_ALL_TITLE_EN = 'All Notifications'
+const HIDDEN_ALL_TITLE_AR = 'كل الإشعارات'
 
 /** A reminder of the staff file, as the inbox endpoint answers it. */
 function staffNotification(overrides: Record<string, unknown> = {}) {
@@ -143,6 +192,82 @@ function installInboxServer(initialAnswer: ListAnswer) {
   }
 }
 
+/**
+ * A stand-in whose writes stay pending until the test releases them, in
+ * order, so a test decides what completes first.
+ */
+function installGatedInbox(listAnswer: Record<string, unknown>) {
+  let answer = listAnswer
+  const resolvers: Array<(response: unknown) => void> = []
+  const bodies: string[] = []
+  const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/account/notifications/count')) {
+      return jsonResponse({ unreadCount: 0 })
+    }
+    if (url.startsWith('/api/account/notifications')) {
+      if (init?.method === 'PUT') {
+        bodies.push(String(init.body))
+        return new Promise((resolve) => {
+          resolvers.push(resolve)
+        })
+      }
+      return jsonResponse(answer)
+    }
+    return jsonResponse({ success: true })
+  })
+  global.fetch = fetchMock as unknown as typeof fetch
+  return {
+    fetchMock,
+    setListAnswer(next: Record<string, unknown>) {
+      answer = next
+    },
+    putCount: () => bodies.length,
+    putBody: (index: number) => JSON.parse(bodies[index]) as Record<string, unknown>,
+    /** Releases the oldest pending write with an OK answer. */
+    releasePut() {
+      resolvers.shift()!(jsonResponse({ success: true }))
+    },
+  }
+}
+
+/**
+ * A stand-in whose list reads answer at once the FIRST time and stay pending
+ * afterwards, so a retry is observed while it loads.
+ */
+function installRetryInbox(firstAnswer: ListAnswer) {
+  let answer = firstAnswer
+  let firstRead = true
+  const resolvers: Array<(response: unknown) => void> = []
+  const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/account/notifications/count')) {
+      return jsonResponse({ unreadCount: 0 })
+    }
+    if (url.startsWith('/api/account/notifications')) {
+      if (init?.method === 'PUT') return jsonResponse({ success: true })
+      if (firstRead) {
+        firstRead = false
+        return answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer)
+      }
+      return new Promise((resolve) => {
+        resolvers.push(resolve)
+      })
+    }
+    return jsonResponse({ success: true })
+  })
+  global.fetch = fetchMock as unknown as typeof fetch
+  return {
+    setAnswer(next: ListAnswer) {
+      answer = next
+    },
+    /** Releases the oldest pending read with the current answer. */
+    releaseList() {
+      resolvers.shift()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
+    },
+  }
+}
+
 /** The bodies of the write requests that mark records read. */
 function readRequests(fetchMock: jest.Mock): Array<Record<string, unknown>> {
   return fetchMock.mock.calls
@@ -159,8 +284,13 @@ function readRequests(fetchMock: jest.Mock): Array<Record<string, unknown>> {
 function openInbox(listAnswer: Record<string, unknown>) {
   const server = installInboxServer(listAnswer)
   render(<NotificationDropdown />)
-  fireEvent.click(screen.getByRole('button', { name: 'notifications.title' }))
+  fireEvent.click(screen.getByRole('button', { name: mockLocale.current === 'ar' ? BELL_AR : BELL_EN }))
   return server
+}
+
+/** The clickable row of one notification, reached through its title. */
+function notificationRow(title: string): HTMLElement {
+  return screen.getByText(title).closest('button')!
 }
 
 describe('the reminder of the staff file in the inbox (station 4.13, T050)', () => {
@@ -180,11 +310,12 @@ describe('the reminder of the staff file in the inbox (station 4.13, T050)', () 
     global.fetch = fetchMock as unknown as typeof fetch
 
     render(<NotificationDropdown />)
-    fireEvent.click(screen.getByLabelText('notifications.title'))
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
   }
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockLocale.current = 'en'
   })
 
   it('opens the approved destination of a reminder of the staff file', async () => {
@@ -248,12 +379,13 @@ describe('the reminder of the staff file in the inbox (station 4.13, T050)', () 
 describe('the panel of the inbox (station 010, T056 and T077)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockLocale.current = 'en'
   })
 
   it('reports the open state of the inbox on the bell', () => {
     installInboxServer({ notifications: [staffNotification()], unreadCount: 1 })
     render(<NotificationDropdown />)
-    const bell = screen.getByRole('button', { name: 'notifications.title' })
+    const bell = screen.getByRole('button', { name: BELL_EN })
 
     expect(bell).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(bell)
@@ -262,13 +394,13 @@ describe('the panel of the inbox (station 010, T056 and T077)', () => {
     expect(bell).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('closes the inbox with Escape from inside and restores the focus to the bell', async () => {
+  it('closes the inbox with Escape from a focused row and restores the focus to the bell', async () => {
     const user = userEvent.setup({ delay: null })
     openInbox({ notifications: [staffNotification()], unreadCount: 1 })
-    const bell = screen.getByRole('button', { name: 'notifications.title' })
-    const item = await screen.findByText(STAFF_TITLE)
-
-    item.focus()
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    // A row is a real focusable control; the focus moves into it by keyboard.
+    await screen.findByText(STAFF_TITLE)
+    notificationRow(STAFF_TITLE).focus()
     await user.keyboard('{Escape}')
 
     await waitFor(() => {
@@ -277,26 +409,27 @@ describe('the panel of the inbox (station 010, T056 and T077)', () => {
     expect(document.activeElement).toBe(bell)
   })
 
-  it('closes the inbox on a press outside', async () => {
+  it('closes the inbox on a press outside and leaves the outside field focused', async () => {
     const user = userEvent.setup({ delay: null })
     installInboxServer({ notifications: [staffNotification()], unreadCount: 1 })
     render(
       <div>
-        <div data-testid="outside">Outside</div>
+        <input aria-label="External field" data-testid="outside" />
         <NotificationDropdown />
       </div>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'notifications.title' }))
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
     await screen.findByText(STAFF_TITLE)
 
-    await user.click(screen.getByTestId('outside'))
+    await user.click(screen.getByLabelText('External field'))
 
     await waitFor(() => {
       expect(screen.queryByText(STAFF_TITLE)).not.toBeInTheDocument()
     })
+    expect(document.activeElement).toBe(screen.getByLabelText('External field'))
   })
 
-  it('announces the loading of the list while it is in flight', async () => {
+  it('announces the loading of the list in the language of the user', async () => {
     let resolveList: ((response: unknown) => void) | undefined
     const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -312,21 +445,97 @@ describe('the panel of the inbox (station 010, T056 and T077)', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
     render(<NotificationDropdown />)
-    fireEvent.click(screen.getByRole('button', { name: 'notifications.title' }))
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
 
-    // The list is still in flight: the spinner is on, and the state is one a
-    // screen reader can hear.
+    // The list is still in flight: the state is one a screen reader can hear,
+    // with the words of the product.
+    const status = await screen.findByRole('status')
     expect(document.querySelector('.animate-spin')).not.toBeNull()
-    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(status).toHaveTextContent(LOADING_EN)
 
     resolveList?.(jsonResponse({ notifications: [staffNotification()], unreadCount: 1 }))
     expect(await screen.findByText(STAFF_TITLE)).toBeInTheDocument()
   })
 })
 
+describe('the single title of the inbox (station 010 R1, finding 10)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('carries one visible localized title and no hidden second heading', async () => {
+    openInbox({ notifications: [staffNotification()], unreadCount: 1 })
+    const dialog = await screen.findByRole('dialog')
+
+    expect(within(dialog).getAllByRole('heading')).toHaveLength(1)
+    expect(dialog).toHaveAccessibleName(BELL_EN)
+    expect(within(dialog).queryByText(HIDDEN_ALL_TITLE_EN)).toBeNull()
+  })
+
+  it('carries one visible localized title in Arabic', async () => {
+    mockLocale.current = 'ar'
+    openInbox({ notifications: [staffNotification()], unreadCount: 1 })
+    const dialog = await screen.findByRole('dialog')
+
+    expect(within(dialog).getAllByRole('heading')).toHaveLength(1)
+    expect(dialog).toHaveAccessibleName(BELL_AR)
+    expect(within(dialog).queryByText(HIDDEN_ALL_TITLE_AR)).toBeNull()
+  })
+})
+
+describe('the words of the inbox in both languages (station 010 R1, finding 8)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('reads the labels of the product in English', async () => {
+    const server = installInboxServer('fail')
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+
+    // The failure copy is the words of the product, not a key.
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(UNEXPECTED_EN)
+    expect(screen.getByRole('button', { name: RETRY_EN })).toBeInTheDocument()
+
+    server.setListAnswer({ notifications: [], unreadCount: 0 })
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    expect(await screen.findByText(EMPTY_EN)).toBeInTheDocument()
+
+    server.setListAnswer({ notifications: [staffNotification()], unreadCount: 1 })
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    expect(await screen.findByText(STAFF_TITLE)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View all notifications' })).toBeInTheDocument()
+  })
+
+  it('reads the labels of the product in Arabic', async () => {
+    mockLocale.current = 'ar'
+    const server = installInboxServer('fail')
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_AR }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(UNEXPECTED_AR)
+    expect(screen.getByRole('button', { name: RETRY_AR })).toBeInTheDocument()
+
+    server.setListAnswer({ notifications: [staffNotification(), otherNotification()], unreadCount: 2 })
+    fireEvent.click(screen.getByRole('button', { name: BELL_AR }))
+    fireEvent.click(screen.getByRole('button', { name: BELL_AR }))
+    expect(await screen.findByText(STAFF_TITLE)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: MARK_ALL_AR })).toBeInTheDocument()
+    expect(screen.queryByText(EMPTY_AR)).not.toBeInTheDocument()
+  })
+})
+
 describe('marking the reminders read (station 010, T056)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockLocale.current = 'en'
   })
 
   it('marks one reminder read once with its id alone and decrements the badge', async () => {
@@ -361,25 +570,26 @@ describe('marking the reminders read (station 010, T056)', () => {
       notifications: [staffNotification(), otherNotification()],
       unreadCount: 2,
     })
-    const markAll = await screen.findByText('notifications.markAllRead')
+    const markAll = await screen.findByText(MARK_ALL_EN)
 
     fireEvent.click(markAll)
 
     expect(readRequests(server.fetchMock)).toEqual([{ markAllRead: true }])
     expect(push).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByText('2')).not.toBeInTheDocument())
-    expect(screen.queryByText('notifications.markAllRead')).not.toBeInTheDocument()
+    expect(screen.queryByText(MARK_ALL_EN)).not.toBeInTheDocument()
   })
 })
 
 describe('the list of the inbox across opens (station 010, T056)', () => {
   function renderInbox(): HTMLElement {
     render(<NotificationDropdown />)
-    return screen.getByRole('button', { name: 'notifications.title' })
+    return screen.getByRole('button', { name: BELL_EN })
   }
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockLocale.current = 'en'
   })
 
   it('fetches the list once per open and again on reopen', async () => {
@@ -387,7 +597,7 @@ describe('the list of the inbox across opens (station 010, T056)', () => {
     const bell = renderInbox()
 
     fireEvent.click(bell)
-    expect(await screen.findByText('notifications.empty')).toBeInTheDocument()
+    expect(await screen.findByText(EMPTY_EN)).toBeInTheDocument()
     expect(server.listCalls()).toBe(1)
 
     fireEvent.click(bell)
@@ -403,10 +613,9 @@ describe('the list of the inbox across opens (station 010, T056)', () => {
     const bell = renderInbox()
 
     fireEvent.click(bell)
-    // The failure is announced, and the panel offers a retry in place.
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('errorCaptureProvider.unexpected')
-    expect(screen.getByRole('button', { name: 'errorCaptureProvider.retry' })).toBeInTheDocument()
+    expect(alert).toHaveTextContent(UNEXPECTED_EN)
+    expect(screen.getByRole('button', { name: RETRY_EN })).toBeInTheDocument()
 
     fireEvent.click(bell)
     server.setListAnswer({ notifications: [staffNotification()], unreadCount: 1 })
@@ -421,6 +630,7 @@ describe('the list of the inbox across opens (station 010, T056)', () => {
 describe('the destinations of the reminders (station 010, T056)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockLocale.current = 'en'
   })
 
   it('refuses a tampered reminder that carries extra parameters', async () => {
@@ -460,5 +670,171 @@ describe('the destinations of the reminders (station 010, T056)', () => {
     fireEvent.click(item)
 
     await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('a navigation that waits on a write (station 010 R1, finding 2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('navigates only to the row chosen after a close during a pending read', async () => {
+    const user = userEvent.setup({ delay: null })
+    const server = installGatedInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: APPROVED_LINK }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: APPROVED_LINK_B }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+
+    // The person chooses A; the write that marks it read is still in flight.
+    fireEvent.click(bell)
+    await screen.findByText(STAFF_TITLE)
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    expect(server.putBody(0)).toEqual({ notificationIds: ['notification-a'] })
+
+    // The person closes the inbox and reopens it, then chooses B.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(bell)
+    await screen.findByText(STAFF_TITLE_B)
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    await waitFor(() => expect(server.putCount()).toBe(2))
+
+    // The write of A completes first: it must not close the inbox, and it
+    // must not navigate to A.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(push).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText(STAFF_TITLE_B)).toBeInTheDocument()
+
+    // The write of B completes: exactly one navigation, to B.
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    expect(push).toHaveBeenCalledWith(APPROVED_LINK_B)
+    expect(push).not.toHaveBeenCalledWith(APPROVED_LINK)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('drops the pending navigation when the inbox closes without another choice', async () => {
+    const user = userEvent.setup({ delay: null })
+    const server = installGatedInbox({
+      notifications: [staffNotification({ id: 'notification-a' })],
+      unreadCount: 1,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+
+    fireEvent.click(bell)
+    await screen.findByText(STAFF_TITLE)
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+
+    await user.click(bell)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    fireEvent.click(bell)
+    await screen.findByText(STAFF_TITLE)
+    await act(async () => {
+      server.releasePut()
+    })
+
+    expect(push).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText(STAFF_TITLE)).toBeInTheDocument()
+  })
+})
+
+describe('the bulk read while one write is in flight (station 010 R1, finding 3)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('disables the bulk read during a pending single read and keeps it usable after', async () => {
+    const server = installGatedInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: APPROVED_LINK_B }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    fireEvent.click(screen.getByRole('button', { name: BELL_EN }))
+    await screen.findByText(STAFF_TITLE)
+    expect(screen.getByText('2')).toBeInTheDocument()
+    const markAll = screen.getByRole('button', { name: MARK_ALL_EN })
+
+    // One write of a linkless row is in flight.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    expect(server.putBody(0)).toEqual({ notificationIds: ['notification-a'] })
+
+    // The bulk read announces itself disabled and fires no second write.
+    expect(markAll).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(markAll)
+    expect(server.putCount()).toBe(1)
+
+    // The write completes: the bulk read comes back and works.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(markAll).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(markAll)
+    await waitFor(() => expect(server.putCount()).toBe(2))
+    expect(server.putBody(1)).toEqual({ markAllRead: true })
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(screen.queryByText('1')).not.toBeInTheDocument())
+  })
+})
+
+describe('the retry through its states (station 010 R1, finding 4)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('keeps the focus inside the popup through a keyboard retry until Escape', async () => {
+    const user = userEvent.setup({ delay: null })
+    const server = installRetryInbox('fail')
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    await screen.findByRole('alert')
+
+    // A keyboard retry whose read is watched while it loads, landing on
+    // failure again.
+    screen.getByRole('button', { name: RETRY_EN }).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('status')
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    server.releaseList()
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+
+    // The next keyboard retry lands on the list.
+    server.setAnswer({ notifications: [staffNotification()], unreadCount: 1 })
+    screen.getByRole('button', { name: RETRY_EN }).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('status')
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(bell)
   })
 })

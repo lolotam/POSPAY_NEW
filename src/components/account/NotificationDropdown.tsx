@@ -63,12 +63,14 @@ export function NotificationDropdown() {
   const [loading, setLoading] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [markAllPending, setMarkAllPending] = useState(false)
+  const [singleReadInFlight, setSingleReadInFlight] = useState(0)
   const requestIdRef = useRef(0)
   const requestInFlightRef = useRef(false)
   const pendingMarkIdsRef = useRef<Set<string>>(new Set())
   const markingAllRef = useRef(false)
   const navigatingRef = useRef(false)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const sessionRef = useRef(0)
+  const selectionSeqRef = useRef(0)
   const contentRef = useRef<HTMLDivElement>(null)
 
   // Poll unread count every 30s
@@ -115,29 +117,21 @@ export function NotificationDropdown() {
     navigatingRef.current = false
     fetchNotifications()
     return () => {
+      sessionRef.current += 1
       requestIdRef.current += 1
       requestInFlightRef.current = false
     }
   }, [isOpen, fetchNotifications])
 
   const handleOpenChange = useCallback((open: boolean) => {
+    sessionRef.current += 1
     if (open) navigatingRef.current = false
     setIsOpen(open)
   }, [])
 
-  useEffect(() => {
-    if (!isOpen) return
-    function handleMouseDown(event: MouseEvent) {
-      const target = event.target as Node
-      if (triggerRef.current?.contains(target) || contentRef.current?.contains(target)) return
-      setIsOpen(false)
-    }
-    document.addEventListener('mousedown', handleMouseDown)
-    return () => document.removeEventListener('mousedown', handleMouseDown)
-  }, [isOpen])
-
   const markAsRead = async (id: string) => {
     if (markingAllRef.current) return false
+    setSingleReadInFlight(count => count + 1)
     try {
       const res = await fetch('/api/account/notifications', {
         method: 'PUT',
@@ -151,11 +145,13 @@ export function NotificationDropdown() {
     } catch {
       // Silently fail
       return false
+    } finally {
+      setSingleReadInFlight(count => Math.max(0, count - 1))
     }
   }
 
   const markAllAsRead = async () => {
-    if (markingAllRef.current || pendingMarkIdsRef.current.size > 0 || unreadCount <= 0) return
+    if (markingAllRef.current || pendingMarkIdsRef.current.size > 0 || singleReadInFlight > 0 || unreadCount <= 0) return
     markingAllRef.current = true
     setMarkAllPending(true)
     try {
@@ -178,11 +174,14 @@ export function NotificationDropdown() {
 
   const handleNotificationClick = async (notification: Notification) => {
     if (pendingMarkIdsRef.current.has(notification.id)) return
+    const session = sessionRef.current
+    const selectionId = ++selectionSeqRef.current
     pendingMarkIdsRef.current.add(notification.id)
     try {
       if (!notification.isRead && !markingAllRef.current) {
         await markAsRead(notification.id)
       }
+      if (selectionId !== selectionSeqRef.current || session !== sessionRef.current) return
       if (!notification.link || !notification.link.startsWith('/')) return
       // A reminder of the staff file carries ONE approved destination: the
       // protected entry of the file of the company. Any other link is
@@ -209,13 +208,19 @@ export function NotificationDropdown() {
     router.push('/account/notifications')
   }
 
+  const handleRetry = () => {
+    contentRef.current?.focus()
+    void fetchNotifications()
+  }
+
+  const markAllDisabled = markAllPending || singleReadInFlight > 0
+
   return (
     <Popover open={isOpen} onOpenChange={handleOpenChange}>
       <PopoverTrigger
-        ref={triggerRef}
         type="button"
         aria-label={t('notifications.title')}
-        className="relative flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+        className="relative flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 h-auto w-auto gap-0 border-0 bg-transparent p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
       >
         <Bell className="h-5 w-5" aria-hidden="true" />
         {unreadCount > 0 && (
@@ -234,19 +239,19 @@ export function NotificationDropdown() {
         className="w-[min(24rem,calc(100vw-2rem))] max-w-[var(--available-width)] max-h-[min(32rem,var(--available-height))] bg-white dark:bg-gray-800 rounded-md shadow-xl border border-gray-200 dark:border-gray-700 z-50 p-0 gap-0 flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <PopoverTitle className="sr-only">{t('notifications.list.allTitle')}</PopoverTitle>
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
-          <h3 className="font-semibold text-gray-900 dark:text-white">
+          <PopoverTitle render={<h3 />} className="font-semibold text-gray-900 dark:text-white">
             {t('notifications.title')}
-          </h3>
+          </PopoverTitle>
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={markAllAsRead}
+                disabled={markAllDisabled}
                 aria-busy={markAllPending || undefined}
-                aria-disabled={markAllPending || undefined}
-                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 gap-1"
+                aria-disabled={markAllDisabled || undefined}
+                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('notifications.markAllRead')}
@@ -268,7 +273,7 @@ export function NotificationDropdown() {
               <p className="text-sm text-gray-500 dark:text-gray-400">{tCommon('errorCaptureProvider.unexpected')}</p>
               <button
                 type="button"
-                onClick={() => { void fetchNotifications() }}
+                onClick={handleRetry}
                 className="mt-3 inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 text-sm font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
               >
                 {tCommon('errorCaptureProvider.retry')}
