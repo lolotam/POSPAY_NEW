@@ -135,6 +135,7 @@ export function usePaginatedData<T>({
   const requestCounterRef = useRef(0)
   const currentRequestRef = useRef(0)
   const activeControllerRef = useRef<AbortController | null>(null)
+  const activePromiseRef = useRef<Promise<void> | null>(null)
 
   // Debounce search
   const debouncedSearch = useDebouncedValue(search, searchDebounce)
@@ -199,73 +200,93 @@ export function usePaginatedData<T>({
     currentRequestRef.current = thisRequest
 
     activeControllerRef.current?.abort()
+    activePromiseRef.current = null
     const controller = new AbortController()
     activeControllerRef.current = controller
 
-    try {
-      setError(null)
-      const queryString = buildQueryString()
-      const url = `${endpoint}?${queryString}`
+    let settled = false
+    let runPromise: Promise<void> | null = null
+    const run = (async () => {
+      try {
+        setError(null)
+        const queryString = buildQueryString()
+        const url = `${endpoint}?${queryString}`
 
-      const res = await fetch(url, { signal: controller.signal })
+        const res = await fetch(url, { signal: controller.signal })
 
-      // Check if this response is stale (a newer request was made)
-      if (currentRequestRef.current !== thisRequest || controller.signal.aborted) {
-        return // Ignore stale response
-      }
-
-      if (!res.ok) {
-        let errorMessage = `Request failed (${res.status})`
-        try {
-          const errorBody = await res.json()
-          if (errorBody.error) errorMessage = errorBody.error
-          else if (errorBody.message) errorMessage = errorBody.message
-        } catch {
-          // Response body wasn't JSON
+        // Check if this response is stale (a newer request was made)
+        if (currentRequestRef.current !== thisRequest || controller.signal.aborted) {
+          return // Ignore stale response
         }
-        throw new Error(errorMessage)
-      }
 
-      const result = await res.json()
+        if (!res.ok) {
+          let errorMessage = `Request failed (${res.status})`
+          try {
+            const errorBody = await res.json()
+            if (errorBody.error) errorMessage = errorBody.error
+            else if (errorBody.message) errorMessage = errorBody.message
+          } catch {
+            // Response body wasn't JSON
+          }
+          throw new Error(errorMessage)
+        }
 
-      // Double-check staleness after JSON parsing
-      if (currentRequestRef.current !== thisRequest || controller.signal.aborted) {
-        return // Ignore stale response
-      }
+        const result = await res.json()
 
-      // Handle paginated response format { data, pagination }
-      if (result.data && result.pagination) {
-        setData(result.data)
-        setPagination(result.pagination)
-      } else if (Array.isArray(result)) {
-        // Fallback for non-paginated response (backward compatibility)
-        setData(result)
-        setPagination({
-          page: 1,
-          pageSize: result.length,
-          total: result.length,
-          totalPages: 1,
-        })
-      } else {
-        throw new Error('Unexpected response format')
+        // Double-check staleness after JSON parsing
+        if (currentRequestRef.current !== thisRequest || controller.signal.aborted) {
+          return // Ignore stale response
+        }
+
+        // Handle paginated response format { data, pagination }
+        if (result.data && result.pagination) {
+          setData(result.data)
+          setPagination(result.pagination)
+        } else if (Array.isArray(result)) {
+          // Fallback for non-paginated response (backward compatibility)
+          setData(result)
+          setPagination({
+            page: 1,
+            pageSize: result.length,
+            total: result.length,
+            totalPages: 1,
+          })
+        } else {
+          throw new Error('Unexpected response format')
+        }
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return
+        }
+        // Only set error if this is still the current request
+        if (currentRequestRef.current === thisRequest) {
+          console.error('Error fetching paginated data:', err)
+          setError(err instanceof Error ? err.message : 'Failed to fetch data')
+        }
+      } finally {
+        settled = true
+        // Only clear loading if this is still the current request
+        if (currentRequestRef.current === thisRequest && !controller.signal.aborted) {
+          setLoading(false)
+        }
+        if (activeControllerRef.current === controller) {
+          activeControllerRef.current = null
+        }
+        if (runPromise && activePromiseRef.current === runPromise) {
+          activePromiseRef.current = null
+        }
       }
-    } catch (err) {
-      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-        return
-      }
-      // Only set error if this is still the current request
-      if (currentRequestRef.current === thisRequest) {
-        console.error('Error fetching paginated data:', err)
-        setError(err instanceof Error ? err.message : 'Failed to fetch data')
-      }
-    } finally {
-      // Only clear loading if this is still the current request
-      if (currentRequestRef.current === thisRequest && !controller.signal.aborted) {
-        setLoading(false)
-      }
-      if (activeControllerRef.current === controller) {
-        activeControllerRef.current = null
-      }
+    })()
+    runPromise = run
+    if (!settled) {
+      activePromiseRef.current = run
+    }
+
+    let awaited: Promise<void> = run
+    await awaited
+    while (activePromiseRef.current && activePromiseRef.current !== awaited) {
+      awaited = activePromiseRef.current
+      await awaited
     }
   }, [endpoint, buildQueryString])
 
@@ -274,6 +295,7 @@ export function usePaginatedData<T>({
     if (!enabled) {
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
+      activePromiseRef.current = null
       setLoading(false)
       return
     }
@@ -285,6 +307,8 @@ export function usePaginatedData<T>({
   useEffect(() => {
     return () => {
       activeControllerRef.current?.abort()
+      activeControllerRef.current = null
+      activePromiseRef.current = null
     }
   }, [])
 

@@ -198,6 +198,7 @@ export default function CustomersPage() {
     const controller = new AbortController()
     relatedFetchControllerRef.current = controller
 
+    let failed = false
     setLoadingRelated(true)
     try {
       const [vehiclesRes, salesRes, workOrdersRes, estimatesRes] = await Promise.all([
@@ -231,11 +232,13 @@ export default function CustomersPage() {
       }
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
+      failed = true
+      controller.abort()
       console.error('Error fetching related data:', error)
     } finally {
       if (relatedFetchControllerRef.current === controller) {
         relatedFetchControllerRef.current = null
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted || failed) {
           setLoadingRelated(false)
         }
       }

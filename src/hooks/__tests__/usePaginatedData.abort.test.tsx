@@ -191,6 +191,147 @@ describe('usePaginatedData abort hygiene', () => {
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
+  it('keeps a superseded refresh waiting until the replacement chain finishes', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+    let releaseB!: () => void
+    const gateB = new Promise<void>((resolve) => { releaseB = resolve })
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      const call = fetchMock.mock.calls.length
+      if (call === 1) return Promise.resolve(pageOf([]) as Response)
+      if (call === 2) {
+        // Fetch A: pending until the supersede aborts it.
+        return new Promise<Response>((_resolve, reject) => {
+          signals[1]?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'))
+          })
+        })
+      }
+      // Fetch B: pending until the test releases it with fresher rows.
+      return gateB.then(() => pageOf([{ id: 'FRESH_AFTER_SUPERSEDE' }]) as Response)
+    })
+
+    const { result } = renderHook(() =>
+      usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+    )
+    await act(async () => {})
+    expect(result.current.data).toEqual([])
+
+    let aSettled = false
+    let bSettled = false
+    let p1: Promise<void> = Promise.resolve()
+    await act(async () => {
+      p1 = result.current.refresh().then(() => { aSettled = true })
+    })
+    expect(signals[1]).toBeDefined()
+
+    await act(async () => {
+      void result.current.refresh().then(() => { bSettled = true })
+    })
+    await act(async () => {})
+    await act(async () => {})
+
+    // Fetch A was cancelled and the replacement is still pending: the first
+    // caller must keep waiting for the chain that replaces it, so a dialog
+    // awaiting its refresh never closes before the list updates.
+    expect(signals[1]?.aborted).toBe(true)
+    expect(aSettled).toBe(false)
+    expect(bSettled).toBe(false)
+
+    await act(async () => { releaseB() })
+    await act(async () => {})
+    await act(async () => {})
+
+    expect(bSettled).toBe(true)
+    await act(async () => { await p1 })
+    expect(aSettled).toBe(true)
+    expect(result.current.data.map((row) => row.id)).toEqual(['FRESH_AFTER_SUPERSEDE'])
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it('resolves a pending refresh promptly when the query is switched off', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      if (fetchMock.mock.calls.length === 1) return Promise.resolve(pageOf([]) as Response)
+      // The network never answers this read: like a real fetch, only the
+      // abort ends it, rejecting the request with AbortError.
+      return new Promise<Response>((_resolve, reject) => {
+        signals[1]?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        })
+      })
+    })
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer', enabled }),
+      { initialProps: { enabled: true } },
+    )
+    await act(async () => {})
+
+    let settled = false
+    await act(async () => {
+      void result.current.refresh().then(() => { settled = true })
+    })
+    expect(signals[1]).toBeDefined()
+
+    rerender({ enabled: false })
+    await act(async () => {})
+    await act(async () => {})
+
+    // The cancellation must resolve the waiting caller, never hang it.
+    expect(signals[1]?.aborted).toBe(true)
+    expect(settled).toBe(true)
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+    // Nothing else ever answers: the list stays empty.
+    expect(result.current.data).toEqual([])
+  })
+
+  it('resolves a pending refresh promptly when the screen unmounts', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      if (fetchMock.mock.calls.length === 1) return Promise.resolve(pageOf([]) as Response)
+      // The network never answers this read: like a real fetch, only the
+      // abort ends it, rejecting the request with AbortError.
+      return new Promise<Response>((_resolve, reject) => {
+        signals[1]?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        })
+      })
+    })
+
+    const { result, unmount } = renderHook(() =>
+      usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+    )
+    await act(async () => {})
+
+    let settled = false
+    await act(async () => {
+      void result.current.refresh().then(() => { settled = true })
+    })
+    expect(signals[1]).toBeDefined()
+
+    unmount()
+    await act(async () => {})
+    await act(async () => {})
+
+    expect(signals[1]?.aborted).toBe(true)
+    expect(settled).toBe(true)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+    // Nothing else ever answers: the list stays empty.
+    expect(result.current.data).toEqual([])
+  })
+
   it('keeps a genuine network failure loud and sets the error state', async () => {
     fetchMock.mockImplementation(async () => {
       throw new TypeError('Network down')
