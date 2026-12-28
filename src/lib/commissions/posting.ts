@@ -76,6 +76,10 @@ export interface SalonPostingLine {
   readonly ordinal: number
   /** G(i): the line total after the line discount, before the invoice discount. */
   readonly gross: string
+  /** True when the line issues a gift card: it carries no invoice discount weight. */
+  readonly giftCard?: boolean
+  /** Alias accepted for callers that mirror the catalogue column name. */
+  readonly isGiftCard?: boolean
   /** The sold quantity of the line, as decimal text at scale three. */
   readonly quantity: string
   readonly baseQuantity?: string | null
@@ -298,6 +302,7 @@ export function computeSalonPostingBasis(
       lineId: line.lineId,
       ordinal: line.ordinal,
       gross: line.gross,
+      giftCard: line.giftCard === true || line.isGiftCard === true,
       taxFacts: keyedTaxFacts(line.taxFacts),
       clientTax: keyedClientTax(line.clientTax),
     })),
@@ -422,18 +427,29 @@ export async function postSalonCommission(
   // facts the database holds: a mismatch aborts before anything is read further.
   verifyRequest(request, saleLines)
 
+  const saleLineById = new Map(saleLines.map((line) => [line.lineId, line]))
+
   // The basis is pure arithmetic over every finalized line of the invoice, the
-  // excluded and the unassigned merchandise included (section 1.4).
+  // excluded and the unassigned merchandise included (section 1.4). The
+  // catalogue rows of the sale decide which lines are gift cards, so neither
+  // gross nor net discount weights can include a gift line, while every line
+  // (gift cards included) still has its tax evidence verified.
   const basis = computeSalonPostingBasis({
     currency: request.currency,
     invoiceDiscount: request.invoiceDiscount,
     loyaltyRedeemed: request.loyaltyRedeemed ?? '0',
-    lines: request.lines,
+    lines: request.lines.map((line) => ({
+      lineId: line.lineId,
+      ordinal: line.ordinal,
+      gross: line.gross,
+      giftCard: saleLineById.get(line.lineId)?.isGiftCard === true,
+      taxFacts: line.taxFacts,
+      clientTax: line.clientTax,
+    })),
   })
 
   const basisByLine = new Map(basis.lines.map((line) => [line.lineId, line]))
   const requestByLine = new Map(request.lines.map((line) => [line.lineId, line]))
-  const saleLineById = new Map(saleLines.map((line) => [line.lineId, line]))
 
   // 3. A completed replay stops here.
   const existing = await tx

@@ -82,9 +82,10 @@ async function createGovernedAcceptedOrder(options: { tip?: string; status?: str
 
 function saleBody(
   order: Awaited<ReturnType<typeof createGovernedAcceptedOrder>>,
-  options: { tip?: string; total: string; paymentAmount?: string },
+  options: { tip?: string; total: string; paymentAmount?: string; discount?: string },
 ) {
   const tip = options.tip ?? '0.000'
+  const discount = options.discount ?? '0.000'
   return {
     restaurantOrderId: order.id,
     orderType: 'delivery',
@@ -103,7 +104,7 @@ function saleBody(
       taxAmount: '0.300',
     }],
     subtotal: '6.000',
-    discount: '0.000',
+    discount,
     tax: '0.300',
     tipAmount: tip,
     total: options.total,
@@ -210,5 +211,39 @@ describe('US4 server delivery pricing and settlement', () => {
       delivery_fee_charged: '0.750',
     })
     expect(Number((await expectedCash()) - before).toFixed(3)).toBe('7.550')
+  })
+})
+describe('SAL-P06-GIFT: the governed delivery pricing refuses discounts on gift issuance', () => {
+  it('rejects a discount on a governed delivery order whose line issues the gift card', async () => {
+    const giftItemId = crypto.randomUUID()
+    await pg.query(`insert into items (id, tenant_id, name, sku, selling_price, cost_price, is_gift_card, track_stock)
+      values ($1,$2,'Pricing gift card','DG-PRICING',6.000,0,true,false)`, [giftItemId, f.a.tenantId])
+    const orderId = crypto.randomUUID()
+    const lineId = crypto.randomUUID()
+    const { rows: [order] } = await pg.query<{ updated_at: Date }>(`insert into restaurant_orders
+      (id,tenant_id,branch_id,order_no,order_type,status,delivery_status,delivery_policy_state,delivery_accepted_at,
+       delivery_decision_revision,delivery_fee,customer_id,discount_value,discount_amount,subtotal,tax_amount,total,created_by)
+      values ($1,$2,$3,$4,'delivery','closed','pending','manual',now(),1,0.750,null,0.750,0.750,6.000,0.000,6.000,$5)
+      returning updated_at AT TIME ZONE 'UTC' AS updated_at`,
+      [orderId, f.a.tenantId, f.a1.branchId, orderId, f.cashier])
+    await pg.query(`insert into restaurant_order_items (id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+      values ($1,$2,$3,$4,'Pricing gift card',1,6.000)`, [lineId, f.a.tenantId, orderId, giftItemId])
+
+    const response = await postSale(request('sales', 'POST', {
+      restaurantOrderId: orderId,
+      orderType: 'delivery',
+      expectedUpdatedAt: order.updated_at.toISOString(),
+      warehouseId: f.a1.warehouseId,
+      posOpeningEntryId: f.openings[0].id,
+      cartItems: [{ restaurantOrderItemId: lineId, itemId: giftItemId, name: 'Pricing gift card',
+        quantity: 1, unitPrice: '6.000', total: '6.000', modifiers: [], discount: '0.000', taxAmount: '0.000' }],
+      subtotal: '6.000', discount: '0.750', tax: '0.000', total: '6.000',
+      payments: [{ method: 'cash', amount: '6.000' }],
+    }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'DISCOUNT_EXCEEDS_REGULAR_NET' })
+    const sales = await pg.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',
+      [f.a.tenantId, orderId])
+    expect(sales.rows).toEqual([])
   })
 })

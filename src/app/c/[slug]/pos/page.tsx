@@ -32,7 +32,8 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { absMoney, addMoney, allocate, compareMoney, fromMinor, mulMoney, percentOf, roundMoney, subMoney, sumMoney, toMinor, type MoneyInput } from '@/lib/money'
+import { absMoney, addMoney, compareMoney, fromMinor, mulMoney, percentOf, roundMoney, subMoney, sumMoney, toMinor, type MoneyInput } from '@/lib/money'
+import { discountableSubtotal, discountedLineTotals as discountedLineTotalsForCart } from '@/lib/pos/gift-discount'
 import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
@@ -359,6 +360,21 @@ function invoiceLineKey(itemId: string | null | undefined, itemName: string, uni
  */
 function invoiceItemKey(itemId: string | null | undefined, itemName: string): string {
   return itemId && itemId.length > 0 ? itemId : itemName
+}
+
+/**
+ * Whether a line of a sale is a gift-card issuance line.
+ *
+ * The joined catalogue row of the sale line is authoritative; the loaded
+ * catalogue of the register is the fallback for an answer that does not carry
+ * the relation.
+ */
+function saleLineIsGiftCard(
+  line: { itemId?: string | null; item?: { isGiftCard?: boolean } | null },
+  catalogGiftCardIds: ReadonlySet<string>,
+): boolean {
+  if (typeof line.item?.isGiftCard === 'boolean') return line.item.isGiftCard
+  return !!line.itemId && catalogGiftCardIds.has(line.itemId)
 }
 
 async function readPaymentData(url: string) {
@@ -864,6 +880,12 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const taxInclusive = tenantInfo?.taxInclusive || false
   const allowDiscount = posProfile?.allowDiscountChange !== false
   const maxDiscountPct = posProfile ? parseFloat(posProfile.maxDiscountPercent) : 100
+  // The gift-card classification of the tenant catalogue is authoritative
+  // for every line of the register (cart, hold, barcode, restaurant, return).
+  const catalogGiftCardIds = useMemo(
+    () => new Set(items.filter((item) => item.isGiftCard === true).map((item) => item.id)),
+    [items],
+  )
 
   // Enabled payment methods from profile
   const enabledPaymentMethods: PaymentMethodConfig[] = useMemo(() => {
@@ -1820,7 +1842,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     const result = prepareBookingImport({ draft, customers, catalogue: items, currencyCode,
       enableKitchenSend: config.enableKitchenSend, itemLabel: item => formatItemLabel(item, company.businessType) })
     if (result.kind !== 'ready') return result.kind
-    setCart(result.rows)
+    setCart(result.rows.map((row) => {
+      const catalogItem = items.find((item) => item.id === row.itemId)
+      return { ...row, isGiftCard: catalogItem ? catalogItem.isGiftCard === true : row.isGiftCard === true }
+    }))
     setSelectedCustomer(result.customer)
     setBookingCheckout(draft)
     setExcessChoice(undefined)
@@ -1906,6 +1931,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       weight,
       isWeighable: true,
       taxTemplateId: item.taxTemplateId || null,
+      isGiftCard: item.isGiftCard === true,
       // Station 4.3: the people who serve this line.
       performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
       itemKind: item.kind,
@@ -1933,6 +1959,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       total,
       modifiers: modifiers.length > 0 ? modifiers : undefined,
       taxTemplateId: item.taxTemplateId || null,
+      isGiftCard: item.isGiftCard === true,
       // Station 4.3: the people who serve this line.
       performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
       itemKind: item.kind,
@@ -1965,6 +1992,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       total,
       taxTemplateId: item.taxTemplateId || null,
       serialNumberIds: serialIds,
+      isGiftCard: item.isGiftCard === true,
       // Station 4.3: the people who serve this line.
       performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
       itemKind: item.kind,
@@ -2028,6 +2056,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           unitPrice: price,
           total: moneyNumber(mulMoney(toAmountText(price), '-1', currencyCode), currencyCode),
           taxTemplateId: item.taxTemplateId || null,
+          isGiftCard: item.isGiftCard === true,
           performers: undefined,
           itemKind: item.kind,
         }])
@@ -2151,6 +2180,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           // on this id, and the screen caps the quantity of the line with
           // what is left of it.
           originalSaleItemId: invoiceLineId,
+          isGiftCard: item.isGiftCard === true,
           // Station 4.3: a line the cashier adds from the grid does not
           // belong to a line of the original sale, so it has no people of
           // its own. The server copies the people of the original line
@@ -2204,6 +2234,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           unitPrice: price,
           total: price,
           taxTemplateId: item.taxTemplateId || null,
+          isGiftCard: item.isGiftCard === true,
           // Station 4.3: the people who serve this line, and the kind of the
           // item (the picker shows on the lines of a service).
           performers: newPerformers.length > 0 ? newPerformers : undefined,
@@ -2858,6 +2889,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             unitPrice,
             total: moneyNumber(mulMoney(toAmountText(unitPrice), String(adjustedQty), currencyCode), currencyCode),
             taxTemplateId: cartItem.taxTemplateId ?? item.taxTemplateId ?? null,
+            // The catalogue of the register is authoritative on recall: a hold
+            // saved before the classification carries the current one.
+            isGiftCard: item.isGiftCard === true,
             // Station 4.3: the hold keeps the performers of its lines, and the
             // sale that consumes the hold checks them again. The people are
             // checked here too: one of them may have left the branch since
@@ -3012,8 +3046,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       // The screen falls back to the method the cashier picks.
     }
 
-    // Filter out gift card items — they are non-returnable
-    const returnableItems = sale.items.filter(item => !item.item?.isGiftCard)
+    // Filter out gift card items — they are non-returnable. The classification
+    // comes from the authoritative catalogue row of the sale line.
+    const returnableItems = sale.items.filter(item => !saleLineIsGiftCard(item, catalogGiftCardIds))
     const skippedCount = sale.items.length - returnableItems.length
 
     if (returnableItems.length === 0) {
@@ -3195,6 +3230,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             unitPrice,
             total: -unitPrice,
             serialNumberIds: [serialIds[i]],
+            isGiftCard: saleLineIsGiftCard(item, catalogGiftCardIds),
             // Station 4.3: the line of the original sale this return line
             // comes from. The server copies the performers of that exact line.
             originalSaleItemId: item.id,
@@ -3213,6 +3249,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           ...(exact&&{quantityShare:exact,splitDisplayQuantity:remainingNumber,serialNumberIds:serialIds}),
           unitPrice,
           total: moneyNumber(mulMoney(item.unitPrice,String(-remainingNumber),currencyCode),currencyCode),
+          isGiftCard: saleLineIsGiftCard(item, catalogGiftCardIds),
           // Station 4.3: the line of the original sale this return line comes
           // from. The server copies the performers of that exact line, so a
           // line that was sold twice for two people is returned with the right
@@ -3338,18 +3375,60 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const subtotal = moneyNumber(sumMoney(cart.map(item => toAmountText(item.total)), currencyCode), currencyCode)
   const itemCount = Math.abs(sumCartQuantities(cart.map(item => Math.abs(item.quantity))) ?? 0)
 
-  // Station 2.7d: the discount of the cart is a share of the money of the
-  // cart, so the money module computes it (the same `percentOf` the money
-  // of the product uses) and the total after it is a difference of two
-  // amounts of the currency.
-  const discountAmount = saleDiscount.value > 0
-    ? moneyNumber(
-      saleDiscount.type === 'percentage'
-        ? percentOf(toAmountText(Math.abs(subtotal)), String(saleDiscount.value), currencyCode)
-        : toAmountText(saleDiscount.value),
-      currencyCode,
-    )
-    : 0
+  // Station 2.7d / SAL-P06-GIFT: the discount of the cart is earned on the
+  // ordinary lines only. Gift-card issuance lines come from the authoritative
+  // classification of their cart line and are excluded from the base and from
+  // the allocation. A percentage is computed on the ordinary net base, a fixed
+  // discount is capped at that base, and a gift-only cart carries no discount.
+  const cartLineTotals = cart.map((item) => toAmountText(item.total))
+  const cartGiftFlags = cart.map((item) => item.isGiftCard === true)
+  const canPriceCartDiscount = !isReturnMode && cart.length > 0
+  const discountableBaseRaw = canPriceCartDiscount
+    ? discountableSubtotal(cartLineTotals, cartGiftFlags, currencyCode)
+    : roundMoney('0', currencyCode)
+  const discountableBaseText = compareMoney(discountableBaseRaw, '0', currencyCode) > 0
+    ? discountableBaseRaw
+    : roundMoney('0', currencyCode)
+  const discountableBase = moneyNumber(discountableBaseText, currencyCode)
+  const hasDiscountableBase = compareMoney(discountableBaseText, '0', currencyCode) > 0
+
+  const legacyDiscountBase = toAmountText(Math.abs(subtotal))
+  const requestedDiscountText = saleDiscount.value > 0
+    ? saleDiscount.type === 'percentage'
+      ? percentOf(
+          isReturnMode ? legacyDiscountBase : discountableBaseText,
+          String(saleDiscount.value),
+          currencyCode,
+        )
+      : toAmountText(saleDiscount.value)
+    : roundMoney('0', currencyCode)
+  const discountAmount = moneyNumber(
+    !isReturnMode && compareMoney(requestedDiscountText, discountableBaseText, currencyCode) > 0
+      ? discountableBaseText
+      : requestedDiscountText,
+    currencyCode,
+  )
+
+  // A discount that no longer fits the ordinary base left in the cart is
+  // reconciled with the state: the last eligible line removed clears it, and a
+  // fixed discount larger than the remaining base is capped at that base. It
+  // never spills over a gift-card line and the screen, the modal and the
+  // checkout body stay on the same amount.
+  useEffect(() => {
+    if (isReturnMode || saleDiscount.value <= 0) return
+    if (!hasDiscountableBase) {
+      setSaleDiscount({ type: 'percentage', value: 0, reason: '' })
+      return
+    }
+    if (saleDiscount.type === 'fixed' && saleDiscount.value > discountableBase) {
+      setSaleDiscount((current) =>
+        current.type === 'fixed' && current.value > discountableBase
+          ? { ...current, value: discountableBase }
+          : current,
+      )
+    }
+  }, [isReturnMode, hasDiscountableBase, discountableBase, saleDiscount.type, saleDiscount.value])
+
   const afterDiscount = moneyNumber(
     subMoney(
       toAmountText(subtotal),
@@ -3403,35 +3482,24 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       return { tax: 0, saleTaxBreakdown: [] as TaxBreakdownItem[], cartWithTax: cart }
     }
 
-    // The discount of the cart is shared over the lines in proportion to
-    // what every line is worth. The share of a line is money: it is one
-    // exact rational step of the money module (the line times what is left of
-    // the subtotal, over the subtotal), rounded once at the decimals of the
-    // currency. A ratio of two floats multiplied by the line put a fil too
-    // much in the tax of the cart and a total the route of the sale refused
-    // (review round 1, P1).
-    const absSubtotalText = toAmountText(Math.abs(subtotal))
-    const afterDiscountText = subMoney(
-      absSubtotalText,
+    const taxAmounts: string[] = []
+    const allBreakdowns: TaxBreakdownItem[][] = []
+    // The share of the discount that falls on every ordinary line is exact
+    // money (review round 2, P2-5): the ordinary lines share the discount in
+    // proportion to their net amount with the rounding rule of the shared
+    // helper, and a gift-card line keeps its full face value. The allocation
+    // never spills a fil or a remainder onto a gift line.
+    const lineTotals = cart.map((item) => toAmountText(item.total))
+    const giftFlags = cart.map((item) => item.isGiftCard === true)
+    // The discount is already clamped to [0, discountableBaseText] above, so the
+    // shared helper allocates it over the ordinary lines and keeps gift lines at
+    // face value.
+    const discountedLineTotals = discountedLineTotalsForCart(
+      lineTotals,
+      giftFlags,
       toAmountText(discountAmount),
       currencyCode,
     )
-    const hasDiscount =
-      compareMoney(absSubtotalText, '0', currencyCode) > 0 &&
-      compareMoney(discountAmount, '0', currencyCode) !== 0
-
-    const taxAmounts: string[] = []
-    const allBreakdowns: TaxBreakdownItem[][] = []
-    // The share of the discount that falls on every line (review round 2,
-    // P2-5): the amount that is left of the cart is shared over the lines in
-    // proportion to what every line is worth, and the parts always add up to
-    // it. A share that is rounded on its own put a fil too much in the tax of
-    // the cart: two lines of 0.005 with a discount of 0.001 are 0.009, and
-    // the tax of 0.009 at 10% is 0.001, not 0.002.
-    const lineTotals = cart.map((item) => toAmountText(item.total))
-    const discountedLineTotals = hasDiscount
-      ? allocate(afterDiscountText, lineTotals, currencyCode)
-      : lineTotals
     const updatedCart = cart.map((item, index) => {
       // Resolve template: item-level → default → null (zero tax)
       const templateId = item.taxTemplateId
@@ -3457,7 +3525,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       saleTaxBreakdown: aggregateTaxBreakdownForCurrency(allBreakdowns, currencyCode),
       cartWithTax: updatedCart,
     }
-  }, [cart, subtotal, discountAmount, isTaxExempt, isReturnMode, taxTemplatesMap, defaultTaxTemplate, currencyCode])
+  }, [cart, discountAmount, isTaxExempt, isReturnMode, taxTemplatesMap, defaultTaxTemplate, currencyCode])
 
   const [picker,setPicker]=useState<{tableId?:string}|null>(null)
   const [recovery,setRecovery]=useState<string|null>(null)
@@ -3819,10 +3887,13 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         throw new Error('Order unavailable')
       if (selection && (order.updatedAt !== version || order.branchId !== selection.branchId || !isOpenRegisterOrder(order)))
         throw new Error('CONFLICT')
-      const rows:CartItem[]=order.items.map((line:ConfirmedLine & {itemId:string;itemName:string;item?:{taxTemplateId?:string|null}|null;performers?:CartItem['performers']})=>{
+      const rows:CartItem[]=order.items.map((line:ConfirmedLine & {itemId:string;itemName:string;item?:{taxTemplateId?:string|null;isGiftCard?:boolean}|null;performers?:CartItem['performers']})=>{
         if(!line.unitPrice || !line.itemId) throw new Error('Invalid order item')
         return withConfirmedQuantity({cartLineId:line.id,itemId:line.itemId,name:line.itemName,quantity:line.quantity,
           taxTemplateId:line.item?.taxTemplateId ?? null,
+          isGiftCard: typeof line.item?.isGiftCard === 'boolean'
+            ? line.item.isGiftCard
+            : catalogGiftCardIds.has(line.itemId),
           unitPrice:moneyNumber(line.unitPrice,currencyCode),notes:line.notes??undefined,performers:line.performers??undefined,
           modifiers:line.modifiers?.map(m=>({...m,groupId:'',groupName:'',price:moneyNumber(m.price,currencyCode)})),
           total:moneyNumber(mulMoney(line.unitPrice,String(line.quantity),currencyCode),currencyCode)},line)
@@ -3853,7 +3924,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     })
       .finally(()=>{if(!controller.signal.aborted){setRequestedBill(null);setRestaurantPending(false)}})
     return ()=>controller.abort()
-  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId,cancelOutcomeUnknownNow,setCancelAttempt])
+  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId,cancelOutcomeUnknownNow,setCancelAttempt,catalogGiftCardIds])
 
   const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee ?? undefined : undefined
   const confirmedPayable = confirmedBill?.total == null ? undefined :
@@ -3950,6 +4021,15 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       originalService: serviceEvidence.hasPositiveService ? serviceEvidence.originalService : null,
       currency: currencyCode,
     })
+    // SAL-P06-GIFT: the authoritative gift-card lines of the original sale.
+    // The route of the return reads the catalogue of the company for the same
+    // ids; the screen reads the catalogue row of every line of the loaded sale.
+    const returnGiftCardItemIds = new Set<string>()
+    for (const line of returnAgainstSale?.items ?? []) {
+      if (line.itemId && saleLineIsGiftCard(line, catalogGiftCardIds)) {
+        returnGiftCardItemIds.add(line.itemId)
+      }
+    }
     const computed = computeReturnAmount({
       // The lines of the sale, and not the money that was left after the
       // redemption, are what the return of such a sale runs on.
@@ -3957,6 +4037,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       originalSubtotal: returnSale.subtotal,
       originalDiscount: returnSale.discountAmount || '0',
       originalLines: returnSale.items,
+      giftCardItemIds: returnGiftCardItemIds,
       // The returns that were already posted are read on the lines they
       // took back, for the same reason.
       existingReturns: loyaltyBasis.applies
@@ -4000,7 +4081,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       isSplitRefund: false,
       loyaltyBasis,
     }
-  }, [isReturnMode, returnSale, cart, currencyCode])
+  }, [isReturnMode, returnSale, returnAgainstSale, catalogGiftCardIds, cart, currencyCode])
 
   // The amount of the return the screen works with: the server's
   // calculation when it is there, and the cart of the cashier otherwise.
@@ -4240,6 +4321,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       sumMoney(payingTenders.map((tender) => toAmountText(tender.amount)), currencyCode),
       currencyCode,
     )
+    const bodyDiscountText = confirmedBill?.discountAmount ?? moneyText(discountAmount, currencyCode)
+    const hasBodyDiscount = compareMoney(bodyDiscountText, '0', currencyCode) > 0
 
     const body = {
       appointment: bookingCheckout?.appointment && { ...bookingCheckout.appointment,
@@ -4279,9 +4362,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           }))
         : undefined,
       subtotal: confirmedBill?.subtotal ?? moneyText(subtotal, currencyCode),
-      discount: confirmedBill?.discountAmount ?? moneyText(discountAmount, currencyCode),
-      discountType: saleDiscount.value > 0 ? saleDiscount.type : undefined,
-      discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
+      discount: bodyDiscountText,
+      discountType: hasBodyDiscount ? saleDiscount.type : undefined,
+      discountReason: hasBodyDiscount ? saleDiscount.reason : undefined,
       tax: confirmedBill?.taxAmount ?? moneyText(tax, currencyCode),
       taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
       total: payableTotalText,
@@ -5028,7 +5111,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
                 </BillButton>
               </div>
             )}
-            allowDiscount={allowDiscount && !cancelOutcomeUnknown}
+            allowDiscount={allowDiscount && hasDiscountableBase && !cancelOutcomeUnknown}
             onShowDiscount={() => setShowDiscountModal(true)}
             loyaltyProgram={loyaltyProgram}
             orderType={orderType}
@@ -5376,9 +5459,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           discountReason:discount.reason},()=>setSaleDiscount(discount))}
         onRemove={()=>void updateRestaurantHeader({discountType:null},()=>setSaleDiscount({type:'percentage',value:0,reason:''}))}
         currentDiscount={saleDiscount}
-        subtotal={Math.abs(subtotal)}
+        subtotal={discountableBase}
         maxDiscountPercent={maxDiscountPct}
-        allowDiscount={allowDiscount}
+        allowDiscount={allowDiscount && hasDiscountableBase}
       />
 
       {/* Supermarket: Weight Input Modal */}

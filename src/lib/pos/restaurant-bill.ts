@@ -32,6 +32,7 @@ import { assertNoDeliveryAttempt } from './payment-attempts'
 import { lockDeliveryPolicy } from './delivery/locks'
 import { lockKitchenRouting } from './kitchen-stations'
 import type { KitchenRoutingState } from './restaurant-kitchen'
+import { discountableSubtotal } from './gift-discount'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
@@ -162,17 +163,36 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
   }
   const totals = lines.map(line => calculateLineTotal(line.unitPrice, line.quantity, currency))
   const subtotal = sumMoney(totals, currency)
+  const giftFlags = lines.map(line => line.itemId ? giftCards.has(line.itemId) : false)
+  const eligibleSubtotal = discountableSubtotal(totals, giftFlags, currency)
   const value = order.discountValue ?? '0'
   if (compareMoneyExact(value, '0') < 0 || (order.discountType === 'percentage' && compareMoneyExact(value, '100') > 0)) {
     refuse('Invalid discount')
   }
-  const discount = order.discountType === 'percentage' ? percentOf(subtotal, value, currency) : amount(value, currency)
-  if (compareMoney(discount, subtotal, currency) > 0) refuse('Discount exceeds subtotal')
+  const discount = order.discountType === 'percentage'
+    ? percentOf(eligibleSubtotal, value, currency)
+    : amount(value, currency)
+  if (compareMoney(discount, eligibleSubtotal, currency) > 0) {
+    refuse('Discount exceeds the eligible regular merchandise subtotal', 400, 'DISCOUNT_EXCEEDS_REGULAR_NET')
+  }
   if (compareMoney(discount, '0', currency) > 0 && profile && (!profile.allowDiscountChange ||
-    compareMoney(discount, percentOf(subtotal, profile.maxDiscountPercent, currency), currency) > 0)) {
+    compareMoney(discount, percentOf(eligibleSubtotal, profile.maxDiscountPercent, currency), currency) > 0)) {
     refuse('Discount not allowed', 403)
   }
-  const shares = allocateDiscount(totals, discount, currency)
+  // Preserve the existing shares algorithm on the eligible ordinary lines:
+  // a gift-card line carries no share and no rounding remainder.
+  const eligibleShares = allocateDiscount(
+    totals.filter((_, index) => !giftFlags[index]),
+    discount,
+    currency,
+  )
+  let eligibleIndex = 0
+  const shares = totals.map((_, index) => {
+    if (giftFlags[index]) return moneyText('0', currency)
+    const share = eligibleShares[eligibleIndex]
+    eligibleIndex += 1
+    return share ?? moneyText('0', currency)
+  })
   const tax = await recalculateDocumentTax(db, tenantId, lines.map((line, i) => ({
     itemId: line.itemId, lineTotal: subMoney(totals[i], shares[i], currency),
   })), { type: 'sales', taxExempt, result: 'exact' })
@@ -205,7 +225,7 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
   const eligibleAmount = calculateEligibleMerchandise({ currency, subtotal, discount })
   const total = addMoney(addMoney(tax.total, service.amount, currency), order.tipAmount, currency)
   return {
-    lines, totals, shares, tax, currency, service, eligibleAmount,
+    lines, totals, shares, tax, currency, service, eligibleAmount, giftFlags, discountableSubtotal: eligibleSubtotal,
     header: {
       subtotal: stored(subtotal), discountAmount: stored(discount), taxAmount: stored(tax.totalTax),
       taxBreakdown: tax.taxBreakdown, total: stored(total),
@@ -420,6 +440,37 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
     const serviceIssue = verifySplitPartService(partService, order.orderType === 'dine_in', evidence)
     if (serviceIssue) refuse(serviceIssue.message, serviceIssue.status, serviceIssue.code)
     const same=(a:string|undefined,b:string)=>compareMoneyExact(a??'0',b)===0
+    // A split saved before the gift-card exclusion (or before the item became a
+    // gift card) must not settle with stale discount shares. Every selected
+    // gift line carries no discount, the part discount fits the ordinary lines
+    // of the part, and the part total agrees with its line shares.
+    const splitGiftFlags = new Map(bill.lines.map((line, index) => [line.id, bill.giftFlags[index] === true]))
+    if (selected.lines.some(line =>
+      splitGiftFlags.get(line.restaurantOrderItemId) === true && !same(line.discountAmount, '0'))) {
+      refuse('A gift card cannot carry a discount', 400, 'GIFT_LINE_DISCOUNT')
+    }
+    const selectedRegularSubtotal = sumMoney(
+      selected.lines
+        .filter(line => splitGiftFlags.get(line.restaurantOrderItemId) !== true)
+        .map(line => line.grossAmount),
+      bill.currency,
+    )
+    if (compareMoney(selected.discountAmount, selectedRegularSubtotal, bill.currency) > 0) {
+      refuse('Discount exceeds the eligible regular merchandise subtotal', 400, 'DISCOUNT_EXCEEDS_REGULAR_NET')
+    }
+    if (!same(selected.discountAmount, sumMoney(selected.lines.map(line => line.discountAmount), bill.currency))) {
+      refuse('SPLIT_MISMATCH', 409)
+    }
+    const liveSplitDiscount = sumMoney(
+      split.parts.filter(part => !part.voided).map(part => part.discountAmount),
+      bill.currency,
+    )
+    if (!same(liveSplitDiscount, bill.header.discountAmount)) {
+      refuse('SPLIT_MISMATCH', 409)
+    }
+    if (compareMoney(evidence.discount ?? '0', selectedRegularSubtotal, bill.currency) > 0) {
+      refuse('Discount exceeds the eligible regular merchandise subtotal', 400, 'DISCOUNT_EXCEEDS_REGULAR_NET')
+    }
     if(sale.paymentMethod && !['cash','bank_transfer','credit','gift_card','card','knet'].includes(sale.paymentMethod))
       refuse('SPLIT_UNSUPPORTED_TENDER')
     if(same(evidence.total,'0')){
@@ -455,6 +506,10 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
       const share=selected.lines.find(l=>l.restaurantOrderItemId===entry.restaurantOrderItemId)
       const i=bill.lines.findIndex(l=>l.id===entry.restaurantOrderItemId)
       const line=bill.lines[i]
+      if (line && share && splitGiftFlags.get(line.id) === true &&
+          (!same(entry.discount, '0') || !same(share.discountAmount, '0'))) {
+        refuse('A gift card cannot carry a discount', 400, 'GIFT_LINE_DISCOUNT')
+      }
       if(!share||!line||seen.has(line.id)||line.itemId!==input.itemId||(entry.restaurantBillPartLineId && entry.restaurantBillPartLineId!==share.id)||
         (entry.quantityShare ? entry.quantityShare.numerator!==share.quantityNumerator ||
           entry.quantityShare.denominator!==share.quantityDenominator : !same(String(input.quantity),share.postingQuantity))||
@@ -493,6 +548,9 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
     if (evidence.servicePolicyRevision!==undefined && expectedService.policyRevision!==null && evidence.servicePolicyRevision!==String(expectedService.policyRevision)) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
     if (evidence.serviceRemovalId!==undefined && evidence.serviceRemovalId!==(expectedService.removalId ?? undefined)) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
   }
+  if (compareMoney(evidence.discount ?? '0', bill.discountableSubtotal, bill.currency) > 0) {
+    refuse('Discount exceeds the eligible regular merchandise subtotal', 400, 'DISCOUNT_EXCEEDS_REGULAR_NET')
+  }
   if (!same(evidence.subtotal,header.subtotal) || !same(evidence.discount,header.discountAmount) ||
       !same(evidence.tipAmount,order.tipAmount) || !same(evidence.tax,header.taxAmount) ||
       (sale.discountType ?? null)!==order.discountType || (sale.discountReason ?? null)!==order.discountReason ||
@@ -509,6 +567,11 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
     const line=lines[lineIndex]
     const input=sale.cartItems[index]
     const ids=(mods:{id:string}[])=>mods.map(row=>row.id).sort().join(',')
+    if (line && bill.giftFlags[lineIndex] === true &&
+        (compareMoney(item.discount ?? '0', '0', bill.currency) !== 0 ||
+         compareMoney(input.discount ?? 0, '0', bill.currency) !== 0)) {
+      refuse('A gift card cannot carry a discount', 400, 'GIFT_LINE_DISCOUNT')
+    }
     if(!line || seen.has(line.id) || line.itemId!==input.itemId || Number(input.quantity)!==line.quantity ||
         !same(item.unitPrice,line.unitPrice) || !same(item.total,bill.totals[lineIndex]) ||
         !same(item.discount,'0') || (item.taxAmount!==undefined && !same(item.taxAmount,bill.tax.perItemTax[lineIndex].taxAmount)) ||

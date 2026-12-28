@@ -661,3 +661,52 @@ describe('the split of a base of 1.001 between two performers', () => {
     expect(higherCommission).toEqual({ ok: true, amount: BigInt(250) });
   });
 });
+
+describe('the gift-card issuance line of a basis (SAL-P06-GIFT)', () => {
+  // The receipt of the money scenario: the face of a gift card beside an
+  // ordinary line, with the invoice discount that may reach the ordinary
+  // merchandise only.
+  const receipt = [
+    line('gift', 0, '10.999', UNTAXED),
+    line('ordinary', 1, '2.000', UNTAXED),
+  ];
+
+  function withGiftLine(lines: readonly BasisLineInput[]): BasisLineInput[] {
+    return lines.map((entry) => (entry.lineId === 'gift' ? { ...entry, giftCard: true } : entry));
+  }
+
+  it('assigns no gross or net share of the discount to the gift line', () => {
+    const result = basis(withGiftLine(receipt), '0.200');
+
+    // The lines answer in the order of their persisted ordinal.
+    const [gift, ordinary] = result.lines;
+
+    // The face of the gift card carries no share of the discount: not in the
+    // gross allocation and not in the net allocation of Dnet. Its base is the
+    // whole net of the line, and no rounding remainder lands on it.
+    expect(gift.grossDiscountMinor).toBe(BigInt(0));
+    expect(gift.allocatedNetDiscountMinor).toBe(BigInt(0));
+    expect(gift.baseMinor).toBe(BigInt(10999));
+
+    // The ordinary line carries the whole discount: the gross share, the Dnet
+    // allocation and the base that is left.
+    expect(ordinary.grossDiscountMinor).toBe(BigInt(200));
+    expect(ordinary.allocatedNetDiscountMinor).toBe(BigInt(200));
+    expect(ordinary.baseMinor).toBe(BigInt(1800));
+
+    // Dnet is earned on the ordinary line alone.
+    expect(result.dnetMinor).toBe(BigInt(200));
+  });
+
+  it('refuses a discount over the gross of the eligible lines alone', () => {
+    // The old limit compared D with the gross of every line, so a discount of
+    // 12.999 passed while only 2.000 of this receipt may carry it.
+    expect(() => basis(withGiftLine(receipt), '12.999')).toThrow(CommissionBasisError);
+    try {
+      basis(withGiftLine(receipt), '12.999');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CommissionBasisError);
+      expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_INVALID');
+    }
+  });
+});

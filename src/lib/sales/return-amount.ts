@@ -684,24 +684,136 @@ export function computeReturnAmount(input: {
       ? remainingSaleDiscountRaw
       : zero
 
-  const allOriginalLinesReturned = lineStates.every((state) => state.returnedQty >= state.origQty)
+  // SAL-P06-GIFT: the gift-card issuance lines of the original sale. They stay
+  // in the line states: they are never returnable, so the return of the last
+  // ordinary line is never a full return while a gift line remains, and it
+  // must not settle the remaining balance of the sale (which still carries the
+  // gift face) as cash of the ordinary lines.
+  const giftCardItemIds = input.giftCardItemIds
+  const excludedGiftLineStates = giftCardItemIds && giftCardItemIds.size > 0
+    ? lineStates.filter((state) =>
+        typeof state.item.itemId === 'string' && giftCardItemIds.has(state.item.itemId),
+      )
+    : []
+  const hasExcludedGiftLines = excludedGiftLineStates.length > 0
+  const excludedGiftSubtotalText = sumMoney(
+    excludedGiftLineStates.map((state) => state.storedLineTotal),
+    currency,
+  )
+  const eligibleLineStates = hasExcludedGiftLines
+    ? lineStates.filter((state) => !excludedGiftLineStates.includes(state))
+    : lineStates
+  const allOriginalLinesReturned =
+    !hasExcludedGiftLines &&
+    lineStates.every((state) => state.returnedQty >= state.origQty)
+
   let returnSaleDiscountText = zero
   if (allOriginalLinesReturned) {
     returnSaleDiscountText = remainingSaleDiscountText
-  } else if (
-    compareMoney(storedSaleSubtotalText, zero, currency) > 0 &&
-    compareMoney(storedSaleDiscountText, zero, currency) > 0
-  ) {
-    const proratedDiscount = mulDivMoney(
-      storedSaleDiscountText,
-      returnSubtotalText,
-      storedSaleSubtotalText,
-      currency,
-    )
-    returnSaleDiscountText =
-      compareMoney(proratedDiscount, remainingSaleDiscountText, currency) > 0
-        ? remainingSaleDiscountText
-        : proratedDiscount
+  } else {
+    // SAL-P06-GIFT: the invoice discount was earned on the ordinary lines
+    // only. When the invoice carries a positive discount and gift-card lines
+    // (excluded from the discount base), take the excluded gift lines out of
+    // the denominator so a return of the ordinary lines refunds the discount
+    // that actually fell on them. Without both, the old denominator is kept
+    // exactly.
+    let discountBaseSubtotalText = storedSaleSubtotalText
+    if (compareMoney(storedSaleDiscountText, zero, currency) > 0 && hasExcludedGiftLines) {
+      if (compareMoney(excludedGiftSubtotalText, zero, currency) > 0) {
+        const ordinarySubtotalText = subMoney(
+          storedSaleSubtotalText,
+          excludedGiftSubtotalText,
+          currency,
+        )
+        discountBaseSubtotalText = compareMoney(ordinarySubtotalText, zero, currency) > 0
+          ? ordinarySubtotalText
+          : zero
+      }
+    }
+    if (
+      compareMoney(discountBaseSubtotalText, zero, currency) > 0 &&
+      compareMoney(storedSaleDiscountText, zero, currency) > 0
+    ) {
+      if (hasExcludedGiftLines) {
+        const allEligibleLinesReturned =
+          eligibleLineStates.length > 0 &&
+          eligibleLineStates.every((state) => state.returnedQty >= state.origQty)
+        if (allEligibleLinesReturned) {
+          // All ordinary lines are exhausted while the gift line remains. The
+          // return is not the full return of the sale; settle the remaining
+          // invoice discount that was earned on the ordinary lines here.
+          returnSaleDiscountText = remainingSaleDiscountText
+        } else {
+          const proratedDiscount = mulDivMoney(
+            storedSaleDiscountText,
+            returnSubtotalText,
+            discountBaseSubtotalText,
+            currency,
+          )
+          returnSaleDiscountText =
+            compareMoney(proratedDiscount, remainingSaleDiscountText, currency) > 0
+              ? remainingSaleDiscountText
+              : proratedDiscount
+        }
+        // Cap the partial cumulative rounding to the eligible ordinary net:
+        // the discount of the earlier returns may have rounded down, so this
+        // return has to carry at least the discount that keeps the cumulative
+        // refunded ordinary net within the ordinary subtotal less the invoice
+        // discount. The cumulative discount never passes what the invoice
+        // earned, and the discount of this return never passes its own
+        // returned eligible subtotal.
+        const cumulativeOrdinaryReturnedText = sumMoney(
+          eligibleLineStates.map((state) => state.refundedLineTotal),
+          currency,
+        )
+        const eligibleNetRaw = subMoney(
+          discountBaseSubtotalText,
+          storedSaleDiscountText,
+          currency,
+        )
+        const eligibleNetText = compareMoney(eligibleNetRaw, zero, currency) > 0
+          ? eligibleNetRaw
+          : zero
+        const requiredCumulativeRaw = subMoney(
+          cumulativeOrdinaryReturnedText,
+          eligibleNetText,
+          currency,
+        )
+        const requiredCumulativeText =
+          compareMoney(requiredCumulativeRaw, zero, currency) > 0
+            ? requiredCumulativeRaw
+            : zero
+        const requiredThisReturnRaw = subMoney(
+          requiredCumulativeText,
+          alreadyRefundedSaleDiscountText,
+          currency,
+        )
+        let requiredThisReturnText =
+          compareMoney(requiredThisReturnRaw, zero, currency) > 0
+            ? requiredThisReturnRaw
+            : zero
+        if (compareMoney(requiredThisReturnText, remainingSaleDiscountText, currency) > 0) {
+          requiredThisReturnText = remainingSaleDiscountText
+        }
+        if (compareMoney(requiredThisReturnText, returnSaleDiscountText, currency) > 0) {
+          returnSaleDiscountText = requiredThisReturnText
+        }
+        if (compareMoney(returnSaleDiscountText, returnSubtotalText, currency) > 0) {
+          returnSaleDiscountText = returnSubtotalText
+        }
+      } else {
+        const proratedDiscount = mulDivMoney(
+          storedSaleDiscountText,
+          returnSubtotalText,
+          discountBaseSubtotalText,
+          currency,
+        )
+        returnSaleDiscountText =
+          compareMoney(proratedDiscount, remainingSaleDiscountText, currency) > 0
+            ? remainingSaleDiscountText
+            : proratedDiscount
+      }
+    }
   }
 
   const remainingOriginalTotalRaw = subMoney(

@@ -98,6 +98,32 @@ export async function getAccountingConfig(
 }
 
 /**
+ * Post-lock revalidation of a prepared bank account (SAL-P06-GIFT R4).
+ *
+ * The prepared account was only read before the voucher locked its accounts.
+ * For a card or bank transfer it must still be an active bank account of the
+ * company when the locked row is read; the seller keeps the prepared ID and
+ * never re-resolves the mapping.
+ */
+function preparedBankAccountCheck(
+  tenantId: string,
+  paymentMethod: string,
+  accountId: string | null | undefined,
+): GLAccountExpectation | null {
+  const method = normalizeMethodKey(paymentMethod)
+  if (!accountId || (method !== 'card' && method !== 'bank_transfer')) return null
+  return {
+    accountId,
+    check(account) {
+      if (!account || account.tenantId !== tenantId || account.accountType !== 'bank' ||
+          account.isGroup || !account.isActive) {
+        throw new GLAccountInvalidError('The gift card payment account must be an active bank account of this company.')
+      }
+    },
+  }
+}
+
+/**
  * Resolve the GL account for a payment method from the modes_of_payment table.
  * Looks up by method_key matching the POS payment method string.
  * Returns the defaultAccountId or null if not found.
@@ -1181,6 +1207,14 @@ export async function postSaleToGL(
   }
 
   const accountChecks: GLAccountExpectation[] = []
+  const preparedBankCheck = preparedBankAccountCheck(
+    tenantId,
+    data.paymentMethod,
+    data.preparedPaymentAccountId,
+  )
+  if (preparedBankCheck && entries.some((entry) => entry.accountId === preparedBankCheck.accountId)) {
+    accountChecks.push(preparedBankCheck)
+  }
   if (!data.isReturn && deliveryFeePosting) {
     accountChecks.push({
       accountId: deliveryFeePosting.accountId,
@@ -2224,6 +2258,12 @@ export async function postGiftCardSaleToGL(
     },
   ]
 
+  const preparedBankCheck = preparedBankAccountCheck(
+    tenantId,
+    data.paymentMethod,
+    data.preparedAccounts?.paymentAccountId,
+  )
+
   return createGLEntries(tx, {
     tenantId,
     postingDate: data.saleDate,
@@ -2233,6 +2273,7 @@ export async function postGiftCardSaleToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    accountChecks: preparedBankCheck ? [preparedBankCheck] : undefined,
   })
 }
 

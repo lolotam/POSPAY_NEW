@@ -21,6 +21,7 @@ import { splitPartServiceEvidence, splitPartServiceSaleHeader } from '@/lib/pos/
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
+import { discountableSubtotal, discountedLineTotals } from '@/lib/pos/gift-discount'
 import { canActOnStoredOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
@@ -35,7 +36,7 @@ import { generateActivityDescription, logActivityTx, logServiceChargePostingExce
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { fromMinor } from '@/lib/money/money'
 import { depositReturnLegs, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
 import { depositRouteRefusal } from '@/lib/appointments/deposits/route-error'
@@ -2344,6 +2345,24 @@ export async function POST(request: NextRequest) {
           })
         }
 
+        const catalogGiftCardItemIds = new Set(
+          tenantItems.filter((item) => item.isGiftCard).map((item) => item.id),
+        )
+        const giftFlags = expandedCartItems.map((line) => catalogGiftCardItemIds.has(line.itemId))
+        const netLineTotalsText = expandedCartItems.map((line) => moneyText(line.total, currency))
+        const regularNetText = discountableSubtotal(netLineTotalsText, giftFlags, currency)
+        if (!isReturn) {
+          for (const [index, line] of expandedCartItems.entries()) {
+            if (!giftFlags[index]) continue
+            if (compareMoney(moneyText(line.discount, currency), '0', currency) !== 0) {
+              return NextResponse.json(
+                { error: `Gift card "${line.name}" cannot carry a discount`, code: 'GIFT_LINE_DISCOUNT' },
+                { status: 400 },
+              )
+            }
+          }
+        }
+
         // The amounts the client sends are rounded at the currency's decimals.
         let finalSubtotal = isReturn ? 0 : moneyNumber(subtotal, currency)
         const finalDiscount = moneyNumber(discount || 0, currency)
@@ -2382,9 +2401,13 @@ export async function POST(request: NextRequest) {
             }, { status: 400 })
           }
 
-          // Server-side discount validation against calculated subtotal
-          if (finalDiscount > calculatedSubtotal) {
-            return NextResponse.json({ error: 'Discount cannot exceed subtotal' }, { status: 400 })
+          // An invoice discount is measured on the eligible ordinary lines only;
+          // gift-card issuance amounts never carry it.
+          if (compareMoney(finalDiscount, regularNetText, currency) > 0) {
+            return NextResponse.json(
+              { error: 'Discount exceeds the eligible regular merchandise subtotal', code: 'DISCOUNT_EXCEEDS_REGULAR_NET' },
+              { status: 400 },
+            )
           }
 
           // The tax of the document, computed by the server from the templates
@@ -2396,10 +2419,9 @@ export async function POST(request: NextRequest) {
             if (isUomSale) throw uomError('UOM_TOTAL_MISMATCH')
             return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.', code: 'TAX_TOTAL_MISMATCH' }, { status: 400 })
           }
-          const netLineTotals = expandedCartItems.map((line) => line.total)
-          const taxableLineTotals = restaurant ? restaurant.ordered.map(row => row.taxable) : compareMoney(finalDiscount, '0', currency) > 0
-            ? allocate(subMoney(calculatedSubtotal, finalDiscount, currency), netLineTotals, currency)
-            : netLineTotals
+          const taxableLineTotals = restaurant
+            ? restaurant.ordered.map(row => row.taxable)
+            : discountedLineTotals(netLineTotalsText, giftFlags, moneyText(finalDiscount, currency), currency)
           const taxLines = expandedCartItems.map((line, index) => ({
             itemId: line.itemId || null,
             lineTotal: taxableLineTotals[index],
@@ -2480,6 +2502,7 @@ export async function POST(request: NextRequest) {
                   lineId: String(index + 1),
                   ordinal: index,
                   gross: toAmountText(line.total),
+                  giftCard: giftFlags[index] === true,
                   taxFacts: lineTaxFacts(taxFacts, taxLines[index].itemId),
                   clientTax: lineEvidence[index],
                 })),
@@ -2538,48 +2561,49 @@ export async function POST(request: NextRequest) {
             // verifyCheckout already matches the submitted discounts to the saved
             // split. The cap uses the original bill amounts.
             const splitBill = part ? restaurant : null
+            const profileLines = splitBill ? splitBill.accepted.map((line, index) => ({
+              itemId: splitBill.lines[index].itemId,
+              name: line.itemName,
+              unitPrice: line.unitPrice,
+              discount: line.discount,
+              quantity: Number(line.quantity),
+              cataloguePrice: line.unitPrice,
+            })) : preparedUomSale ? preparedUomSale.lines.map((line, index) => {
+              const pricing = line.pricing!
+              const accepted = resumedSnapshots.get(index)
+              const measured = line.measuredQuantity !== null
+              return {
+                itemId: line.itemId,
+                name: line.name,
+                unitPrice: moneyText(expandedCartItems[index].unitPrice, currency),
+                quantity: line.commercialQuantity,
+                discount: pricing.discountAmount,
+                selectedUnitPrice: pricing.priceSource === 'explicit' ? pricing.unitPrice : null,
+                baseUnitPrice: pricing.pricingBaseAmount,
+                conversionFactor: line.conversionFactor,
+                measuredQuantity: line.measuredQuantity,
+                measurementUnitCode: line.measurementUnitCode,
+                modifiersPrice: modifiersPerUnit(index),
+                lineTotal: addMoney(pricing.subtotal, pricing.modifiersTotal, currency),
+                // The adapter already validated measured prices in the selected unit,
+                // which can differ from the unit reported by the scale.
+                authorisedUnitPrice: measured ? pricing.subtotal : accepted?.pricingBaseAmount === null ? accepted.unitPrice : null,
+              }
+            }) : expandedCartItems.map((item) => ({
+              itemId: item.itemId || null,
+              name: item.name,
+              unitPrice: moneyText(item.unitPrice, currency),
+              discount: moneyText(item.discount, currency),
+              quantity: item.quantity,
+              cataloguePrice: linePrices.get(item.cartIndex)?.price ?? null,
+              // QA-014: the weight the request carries on the line of the
+              // cart the item was expanded from.
+              weight: cartItems[item.cartIndex]?.weight ?? null,
+            }))
             const refusal = checkPosProfileRules({
               rules: profileRules,
               currency,
-              lines: splitBill ? splitBill.accepted.map((line, index) => ({
-                itemId: splitBill.lines[index].itemId,
-                name: line.itemName,
-                unitPrice: line.unitPrice,
-                discount: line.discount,
-                quantity: Number(line.quantity),
-                cataloguePrice: line.unitPrice,
-              })) : preparedUomSale ? preparedUomSale.lines.map((line, index) => {
-                const pricing = line.pricing!
-                const accepted = resumedSnapshots.get(index)
-                const measured = line.measuredQuantity !== null
-                return {
-                  itemId: line.itemId,
-                  name: line.name,
-                  unitPrice: moneyText(expandedCartItems[index].unitPrice, currency),
-                  quantity: line.commercialQuantity,
-                  discount: pricing.discountAmount,
-                  selectedUnitPrice: pricing.priceSource === 'explicit' ? pricing.unitPrice : null,
-                  baseUnitPrice: pricing.pricingBaseAmount,
-                  conversionFactor: line.conversionFactor,
-                  measuredQuantity: line.measuredQuantity,
-                  measurementUnitCode: line.measurementUnitCode,
-                  modifiersPrice: modifiersPerUnit(index),
-                  lineTotal: addMoney(pricing.subtotal, pricing.modifiersTotal, currency),
-                  // The adapter already validated measured prices in the selected unit,
-                  // which can differ from the unit reported by the scale.
-                  authorisedUnitPrice: measured ? pricing.subtotal : accepted?.pricingBaseAmount === null ? accepted.unitPrice : null,
-                }
-              }) : expandedCartItems.map((item) => ({
-                itemId: item.itemId || null,
-                name: item.name,
-                unitPrice: moneyText(item.unitPrice, currency),
-                discount: moneyText(item.discount, currency),
-                quantity: item.quantity,
-                cataloguePrice: linePrices.get(item.cartIndex)?.price ?? null,
-                // QA-014: the weight the request carries on the line of the
-                // cart the item was expanded from.
-                weight: cartItems[item.cartIndex]?.weight ?? null,
-              })),
+              lines: profileLines,
               cataloguePrices,
               weighableItemIds,
               headerDiscount: splitBill?.header.discountAmount ?? moneyText(finalDiscount, currency),
@@ -2589,6 +2613,32 @@ export async function POST(request: NextRequest) {
               return NextResponse.json(
                 { error: refusal.error, code: refusal.code },
                 { status: refusal.status },
+              )
+            }
+            // The maximum discount is a share of the eligible ordinary lines
+            // only: a gift-card line never widens the discount limit.
+            const profileGiftFlags = splitBill
+              ? splitBill.lines.map((_, index) => splitBill.giftFlags[index] === true)
+              : preparedUomSale
+                ? preparedUomSale.lines.map((line) => line.itemId ? catalogGiftCardItemIds.has(line.itemId) : false)
+                : expandedCartItems.map((_, index) => giftFlags[index] === true)
+            const ordinaryProfileLines = profileLines.filter((_, index) => !profileGiftFlags[index])
+            const ordinaryProfileSubtotal = splitBill
+              ? discountableSubtotal(splitBill.totals.map((total) => moneyText(total, currency)), splitBill.giftFlags, currency)
+              : regularNetText
+            const ordinaryRefusal = checkPosProfileRules({
+              rules: profileRules,
+              currency,
+              lines: ordinaryProfileLines,
+              cataloguePrices,
+              weighableItemIds,
+              headerDiscount: splitBill?.header.discountAmount ?? moneyText(finalDiscount, currency),
+              subtotal: ordinaryProfileSubtotal,
+            })
+            if (!ordinaryRefusal.ok) {
+              return NextResponse.json(
+                { error: ordinaryRefusal.error, code: ordinaryRefusal.code },
+                { status: ordinaryRefusal.status },
               )
             }
           }
@@ -4611,6 +4661,7 @@ export async function POST(request: NextRequest) {
             const saleTenantId = session.user.tenantId
             let lockedUomPlan: LockedSalePlan | null = null
             let uomSalePrelock: SaleStockPrelock | undefined
+            let lockedGiftCardItemIds: Set<string> | null = null
             const legacyBaseMappings = new Map<string, {
               itemUnitId: string; unitCode: string; quantityIncrement: string; unitVersion: number
             }>()
@@ -4641,7 +4692,9 @@ export async function POST(request: NextRequest) {
               }
               const itemRows = lockedItemIds.length ? await tx.select({
                 id: items.id, name: items.name, trackStock: items.trackStock, trackSerialNumbers: items.trackSerialNumbers,
+                isGiftCard: items.isGiftCard,
               }).from(items).where(and(eq(items.tenantId, saleTenantId), inArray(items.id, lockedItemIds))) : []
+              lockedGiftCardItemIds = new Set(itemRows.filter((row) => row.isGiftCard).map((row) => row.id))
               const stockRows = lockedItemIds.length ? await tx.select({
                 id: warehouseStock.id, itemId: warehouseStock.itemId, warehouseId: warehouseStock.warehouseId,
                 currentStock: warehouseStock.currentStock, reservedStock: warehouseStock.reservedStock,
@@ -4658,6 +4711,7 @@ export async function POST(request: NextRequest) {
                 id: items.id, costPrice: items.costPrice, trackStock: items.trackStock, isGiftCard: items.isGiftCard,
               }).from(items).where(and(eq(items.tenantId, saleTenantId),
                 inArray(items.id, lockedItemIds))).orderBy(items.id).for('update')
+              lockedGiftCardItemIds = new Set(lockedItems.filter((item) => item.isGiftCard).map((item) => item.id))
               if (!isReturn && !part && !restaurant) {
                 for (const item of lockedItems) legacyLockedCosts.set(item.id, item)
                 const readBaseMappings = () => tx.select({
@@ -4685,6 +4739,37 @@ export async function POST(request: NextRequest) {
               await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(
                 eq(warehouseStock.tenantId, saleTenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
                 inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
+            }
+
+            // The catalogue row is locked with the inventory of the sale. If an
+            // item became (or stopped being) a gift card after the pre-check,
+            // the discount priced before the lock is stale: refuse before any
+            // sale row or ledger entry is written, with the gift code when the
+            // stale discount now hits a gift line or the regular net.
+            if (!isReturn && lockedGiftCardItemIds) {
+              const lockedGiftSet = lockedGiftCardItemIds
+              const lockedGiftFlags = expandedCartItems.map((line) => lockedGiftSet.has(line.itemId))
+              if (lockedGiftFlags.some((flag, index) => flag !== giftFlags[index])) {
+                for (const [index, line] of expandedCartItems.entries()) {
+                  if (lockedGiftFlags[index] && compareMoney(moneyText(line.discount, currency), '0', currency) !== 0) {
+                    throw new AbortWrite(NextResponse.json(
+                      { error: `Gift card "${line.name}" cannot carry a discount`, code: 'GIFT_LINE_DISCOUNT' },
+                      { status: 400 },
+                    ))
+                  }
+                }
+                const lockedRegularNet = discountableSubtotal(netLineTotalsText, lockedGiftFlags, currency)
+                if (compareMoney(moneyText(finalDiscount, currency), lockedRegularNet, currency) > 0) {
+                  throw new AbortWrite(NextResponse.json(
+                    { error: 'Discount exceeds the eligible regular merchandise subtotal', code: 'DISCOUNT_EXCEEDS_REGULAR_NET' },
+                    { status: 400 },
+                  ))
+                }
+                throw new AbortWrite(NextResponse.json(
+                  { error: 'An item changed while the sale was being processed. Please refresh and try again.', code: 'CATALOG_CHANGED' },
+                  { status: 409 },
+                ))
+              }
             }
 
             if (linkedRestaurantOrderId && restaurant && !part) {
@@ -4961,6 +5046,7 @@ export async function POST(request: NextRequest) {
               itemId: string | null
               gross: string
               quantity: string
+              giftCard: boolean
               clientTax: ClientTaxEvidence | null
             }[] = []
 
@@ -5109,6 +5195,7 @@ export async function POST(request: NextRequest) {
                 itemId: cartItem.itemId || null,
                 gross: toAmountText(cartItem.total),
                 quantity: String(cartItem.quantity),
+                giftCard: giftCardItemIds.has(cartItem.itemId),
                 clientTax: clientTaxEvidence(clientCartItem),
               })
             }
@@ -6374,6 +6461,7 @@ export async function POST(request: NextRequest) {
                   ordinal: line.ordinal,
                   gross: line.gross,
                   quantity: line.quantity,
+                  giftCard: line.giftCard,
                   taxFacts: lineTaxFacts(taxFacts, line.itemId),
                   clientTax: line.clientTax,
                 })),

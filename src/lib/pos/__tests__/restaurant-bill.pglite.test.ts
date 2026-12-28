@@ -152,3 +152,37 @@ it('refuses incomplete service shares and a one-fils mismatch', async () => {
   expect([invalid.status, mismatch.status]).toEqual([400, 400])
 })
 
+it('prices a percentage discount on the eligible ordinary lines of a bill that carries a gift card', async () => {
+  const tenant = f.a.tenantId
+  await pg.query("update tenants set currency='KWD' where id=$1", [tenant])
+  await pg.query(`update items set kind='product',duration_minutes=null,track_stock=true,
+    selling_price=2.000,tax_template_id=null where tenant_id=$1 and id=$2`, [tenant, f.a1.line.itemId])
+  const gift = crypto.randomUUID()
+  await pg.query(
+    `insert into items (id,tenant_id,name,sku,selling_price,cost_price,is_gift_card,track_stock)
+     values ($1,$2,'Gift card',$3,10.999,0,true,false)`,
+    [gift, tenant, `GC-${gift.slice(0, 8)}`],
+  )
+  const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      orderType: 'takeaway',
+      posOpeningEntryId: f.openings[0].id,
+      discountType: 'percentage',
+      discountValue: '10',
+      discountReason: 'Promotion',
+      items: [
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '2.000', modifiers: [] },
+        { itemId: gift, quantity: 1, unitPrice: '10.999', modifiers: [] },
+      ],
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  // 10% of the eligible 2.000 of the ordinary line: the face of the gift card
+  // is never a base for the discount, so the bill keeps 0.200 and never the
+  // 1.300 the whole-subtotal percentage took.
+  expect(body).toMatchObject({ discountAmount: '0.200', total: '12.799' })
+})
+
