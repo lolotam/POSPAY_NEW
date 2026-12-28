@@ -1801,8 +1801,10 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         default_gift_card_liability_account_id=$4 WHERE tenant_id=$1`,
       [company.tenantId, incomeAccountId, receivableAccountId, giftLiabilityAccountId])
       const fiscalYearId = randomUUID()
+      // The same wide 2020-2035 range the main fixture uses: a checkout that
+      // settles on any simulated day of that range posts inside it.
       await depositQuery(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
-        VALUES ($1,$2,'2026','2026-01-01'::date,'2026-12-31'::date,false)`, [fiscalYearId, company.tenantId])
+        VALUES ($1,$2,'2020-2035','2020-01-01'::date,'2035-12-31'::date,false)`, [fiscalYearId, company.tenantId])
       await depositQuery('UPDATE accounting_settings SET current_fiscal_year_id=$2 WHERE tenant_id=$1',
         [company.tenantId, fiscalYearId])
       await depositQuery(`INSERT INTO items (id, tenant_id, name, sku, kind, duration_minutes, selling_price, cost_price, is_gift_card, track_stock)
@@ -1991,6 +1993,268 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
       expect(linesOf(rows, receivable, 'credit')).toEqual([])
       expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
       expect(debitOf(rows, advance)).toBe('0.000')
+    })
+
+    /**
+     * A free regular line rides along the taxed gift face: it adds no money,
+     * so regularTotal stays 0 and the settlement is excess-only. The embedded
+     * VAT of the face belongs inside the gift-card liability and no revenue
+     * exists for a line that was given away — the settlement voucher carries
+     * neither a tax nor a revenue movement, whatever the shape of the cart.
+     */
+    it('keeps the settlement clean when a free regular line rides the taxed gift face', async () => {
+      const taxAccountId = randomUUID()
+      const templateId = randomUUID()
+      const taxedGiftItemId = randomUUID()
+      const freeItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values({ id: templateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' })
+        await tx.insert(schema.taxTemplateItems).values({
+          tenantId: KWD_TENANT_ID,
+          taxTemplateId: templateId,
+          taxName: 'VAT',
+          rate: '5.00',
+          accountId: taxAccountId,
+          includedInPrice: true,
+        })
+        await tx.insert(schema.items).values([
+          {
+            id: taxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed gift card',
+            sku: 'GIFT-VAT-FREE',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+            taxTemplateId: templateId,
+          },
+          {
+            id: freeItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Free regular line',
+            sku: 'FREE-0',
+            sellingPrice: '0.000',
+            costPrice: '0.000',
+            trackStock: false,
+          },
+        ])
+      })
+
+      const response = await requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        tax: 0.524,
+        cartItems: [
+          { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+          { itemId: freeItemId, name: 'Free regular line', quantity: 1, unitPrice: 0 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const voucherType of new Set(rows.map((row) => row.voucherType))) {
+        const voucherRows = rows.filter((row) => row.voucherType === voucherType)
+        expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+      }
+
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(debitOf(rows, cash)).toBe('11.235')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The embedded VAT of the face is not a tax of the company and the free
+      // line books no revenue: no tax and no revenue movement at all.
+      expect(netOf(rows, taxAccountId)).toBe('0.000')
+      expect(linesOf(rows, taxAccountId, 'credit')).toEqual([])
+      expect(netOf(rows, income)).toBe('0.000')
+      expect(linesOf(rows, income, 'credit')).toEqual([])
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual([])
+      expect(linesOf(rows, receivable, 'credit')).toEqual([])
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+    })
+
+    /**
+     * A priced regular line taxed on the same VAT account carries REAL tax of
+     * the company: its exclusive VAT posts once on the shared account while
+     * the embedded VAT of the gift face stays inside its liability.
+     */
+    it('posts the real VAT of a priced regular line while the taxed gift face stays a liability', async () => {
+      const taxAccountId = randomUUID()
+      const inclusiveTemplateId = randomUUID()
+      const exclusiveTemplateId = randomUUID()
+      const taxedGiftItemId = randomUUID()
+      const taxedRegularItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values([
+          { id: inclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' },
+          { id: exclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 exclusive' },
+        ])
+        await tx.insert(schema.taxTemplateItems).values([
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: inclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: true,
+          },
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: exclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: false,
+          },
+        ])
+        await tx.insert(schema.items).values([
+          {
+            id: taxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed gift card',
+            sku: 'GIFT-VAT-MIXED',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+            taxTemplateId: inclusiveTemplateId,
+          },
+          {
+            id: taxedRegularItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed regular line',
+            sku: 'REG-VAT',
+            sellingPrice: '2.000',
+            costPrice: '0.100',
+            trackStock: false,
+            taxTemplateId: exclusiveTemplateId,
+          },
+        ])
+      })
+
+      // 10.999 of face (its 0.524 VAT embedded) plus 2.000 of regular goods
+      // plus 0.100 of exclusive VAT: the subtotal is the line totals, the total
+      // adds the exclusive VAT, and 13.099 is paid in full, nothing retained.
+      const response = await requestCustomerSale(13.099, {
+        subtotal: 12.999,
+        amountPaid: 13.099,
+        creditAmount: 0,
+        tax: 0.624,
+        total: 13.099,
+        cartItems: [
+          { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+          { itemId: taxedRegularItemId, name: 'Taxed regular line', quantity: 1, unitPrice: 2 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([])
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      // The real VAT of the regular line survives on the shared VAT account,
+      // and only that VAT: the embedded VAT of the face never leaves it.
+      expect(creditOf(rows, taxAccountId)).toBe('0.100')
+      expect(debitOf(rows, taxAccountId)).toBe('0.000')
+      // The regular revenue is the regular line net of its own VAT.
+      expect(creditOf(rows, income)).toBe('2.000')
+      // The face keeps its full gross value inside the liability.
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The drawer took the whole 13.099 and no receivable is left open.
+      expect(debitOf(rows, cash)).toBe('13.099')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(netOf(rows, advance)).toBe('0.000')
+    })
+
+    /**
+     * The two vouchers of one settlement are one money event of one day: the
+     * settlement date is resolved once, so a clock that passes UTC midnight
+     * after the first voucher cannot date the second one differently.
+     */
+    it('posts both vouchers of a retained gift-only settlement on one date across midnight', async () => {
+      const preMidnight = new Date('2026-12-31T23:59:59.500Z')
+      const postMidnight = new Date('2027-01-01T00:00:00.500Z')
+      jest.useFakeTimers({
+        now: preMidnight.getTime(),
+        doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'],
+      })
+      const realConnect = testPool.connect
+      let glInserts = 0
+      let clockAdvanced = false
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            if (text.trim().toLowerCase().startsWith('insert into "gl_entries"')) {
+              glInserts += 1
+              if (glInserts === 1) {
+                // The clock passes UTC midnight right after the first voucher
+                // wrote: the second voucher must still date the settlement
+                // with the one date the request settled on.
+                jest.setSystemTime(postMidnight.getTime())
+                clockAdvanced = true
+              }
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await requestGiftCardOnlySale()
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        // The control fired mid-request: the clock really moved past midnight
+        // between the two vouchers, so a one-date answer is never vacuous.
+        expect(clockAdvanced).toBe(true)
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const saleRows = rows.filter((row) => row.voucherType === 'sale')
+        const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+        expect(saleRows.length).toBeGreaterThan(0)
+        expect(giftRows.length).toBeGreaterThan(0)
+        const settlementDates = new Set(rows.map((row) => String(row.postingDate)))
+        expect(settlementDates).toEqual(new Set(['2026-12-31']))
+        expect(String(saleRows[0].postingDate)).toBe('2026-12-31')
+        expect(String(giftRows[0].postingDate)).toBe('2026-12-31')
+      } finally {
+        testPool.connect = realConnect
+        jest.useRealTimers()
+      }
     })
 
     it('resolves one payment account for the gift voucher and the sale voucher', async () => {

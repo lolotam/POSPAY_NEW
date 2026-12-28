@@ -70,7 +70,7 @@ import { auditSaleIntegrity } from '@/lib/audit/realtime-hooks'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-recalculate'
-import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, type TaxBreakdownJson, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema, type UomSaleEvidence } from '@/lib/validation/schemas/sales'
 import { isRefundMethod } from '@/lib/sales/refund-methods'
@@ -229,6 +229,45 @@ function repriceLegacySaleTax(
     ),
   )
   return matches ? { perItemTax, taxBreakdown } : null
+}
+
+/**
+ * The GL tax and breakdown of a legacy single-tender sale whose gift-card
+ * face is posted gross on its own gift_card_sale voucher.
+ *
+ * The gift-card face is posted gross on that separate voucher, so an
+ * inclusive tax already contained in that face is not tax of the sale voucher.
+ * Exclusive tax of the gift-card line remains tax of the sale voucher, and the
+ * ordinary line components stay as the server priced them, even when one
+ * account carries both kinds of tax. The persisted order-level tax and line
+ * breakdowns are not changed by this projection.
+ */
+function giftFaceSeparatedSaleGlTax(
+  lines: readonly ExpandedCartItem[],
+  perItemTax: readonly PerItemTaxResult[] | undefined,
+  giftCardItemIds: ReadonlySet<string>,
+  currency: string,
+): { tax: number; taxBreakdown: TaxBreakdownJson[] | null } | null {
+  if (!perItemTax || perItemTax.length !== lines.length) return null
+  const kept: TaxBreakdownJson[][] = lines.map((line, index) => {
+    const components = perItemTax[index]?.taxBreakdown ?? []
+    const keptComponents = giftCardItemIds.has(line.itemId)
+      ? components.filter((component) => !component.includedInPrice)
+      : components
+    return keptComponents.map((component) => ({
+      taxName: component.taxName,
+      rate: component.rate,
+      amount: moneyText(component.amount, currency),
+      accountId: component.accountId ?? null,
+      includedInPrice: component.includedInPrice,
+    }))
+  })
+  const taxBreakdown = aggregateTaxBreakdownForCurrency(kept, currency, 'exact')
+  const taxText = sumMoney(taxBreakdown.map((component) => component.amount), currency)
+  return {
+    tax: moneyNumber(taxText, currency),
+    taxBreakdown: taxBreakdown.length > 0 ? taxBreakdown : null,
+  }
 }
 
 async function readSaleBranchBusinessType(db: TenantDb, tenantId: string, branchId: string) {
@@ -6002,6 +6041,10 @@ export async function POST(request: NextRequest) {
             if(part?.last && restaurant) await finishSplit(tx as unknown as TenantDb,scopeOf(session),restaurant.order,restaurant.lines,userId)
             // Auto-post to General Ledger
             {
+              // One UTC posting date for both vouchers of this transaction: a
+              // clock that crosses midnight after the first insert must not
+              // split the gift face and the retained settlement across days.
+              const postingDate = new Date().toISOString().split('T')[0]
               // Separate gift card items from regular items for GL posting
               const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
               const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
@@ -6016,6 +6059,15 @@ export async function POST(request: NextRequest) {
               // vouchers' accounts are locked together in identifier order
               // with one fiscal year.
               const retainedGiftCardSale = !isReturn && !part && giftCardItemTotal > 0 && overpaymentCredited > 0
+              // Any legacy single-tender gift sale books the gift face gross
+              // on its separate voucher, retained excess or paid in full.
+              const separatelyPostedGiftFace = !isReturn && !part && !tenderPlan && giftCardItemTotal > 0
+              const giftFaceSeparatedSaleTax = separatelyPostedGiftFace
+                ? giftFaceSeparatedSaleGlTax(txCartItems, perItemTax, giftCardItemIds, currency)
+                : null
+              const saleGlTax = giftFaceSeparatedSaleTax ? giftFaceSeparatedSaleTax.tax : txTax
+              const saleGlTaxBreakdown: (TaxBreakdownItem | TaxBreakdownJson)[] | null =
+                giftFaceSeparatedSaleTax ? giftFaceSeparatedSaleTax.taxBreakdown : txTaxBreakdown
               const postingConfig = retainedGiftCardSale
                 ? await getAccountingConfig(tx, session.user.tenantId)
                 : undefined
@@ -6204,9 +6256,9 @@ export async function POST(request: NextRequest) {
                   splitInvoice:Boolean(part||returnPart),
                   saleId: newSale.id,
                   invoiceNumber: newSale.invoiceNo,
-                  saleDate: new Date().toISOString().split('T')[0],
+                  saleDate: postingDate,
                   subtotal: moneyNumber(subMoney(txSubtotal, giftCardItemTotal, currency), currency),
-                  tax: txTax,
+                  tax: saleGlTax,
                   discount: txDiscount,
                   total: regularTotal,
                   deliveryFee,
@@ -6259,7 +6311,7 @@ export async function POST(request: NextRequest) {
                   customerId: customerId || null,
                   isReturn,
                   costCenterId: costCenterId || null,
-                  taxBreakdown: txTaxBreakdown ?? undefined,
+                  taxBreakdown: saleGlTaxBreakdown ?? undefined,
                   serviceAmount: saleServicePosting,
                   originalServicePosting,
                 })
@@ -6272,7 +6324,7 @@ export async function POST(request: NextRequest) {
                 await postGiftCardSaleToGL(tx, session.user.tenantId, {
                   saleId: newSale.id,
                   invoiceNumber: newSale.invoiceNo,
-                  saleDate: new Date().toISOString().split('T')[0],
+                  saleDate: postingDate,
                   amount: giftCardItemTotal,
                   paymentMethod: effectivePaymentMethod,
                   customerId: customerId || null,
