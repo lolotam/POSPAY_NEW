@@ -1,5 +1,9 @@
 # SAL-P16-GATE · REVIEW
 
+## 2026-12-28 - GET review disposition
+
+Scoped approvals by GPT-6.2 Sol and Gemini 4 Neon on fd93ba17. Merged tree identical. T117 remains independent.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

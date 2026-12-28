@@ -1,5 +1,9 @@
 # SAL-P16-GATE · TASKS
 
+## 2026-12-28 - Integrated build correction
+
+Only [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) reached main at 340ab11a. Scope was one route signature. [Main regression](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) and health passed. Its one-use G8 does not cover another merge. Earlier status entries are historical. No package, phase or operator acceptance changed.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

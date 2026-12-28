@@ -1,5 +1,13 @@
 # Decision register
 
+## 2026-12-28 - Integration boundary
+
+Only [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) reached main at 340ab11a. Scope was one route signature. [Main regression](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) and health passed. Its one-use G8 does not cover another merge. Earlier status entries are historical. No package, phase or operator acceptance changed. T069 still needs Phase A staging. T100 requires physical devices. T116, T117, T118, the nine acceptance units, PM-TEST-002, Item 22 and B6/B7 still require their own evidence.
+
+## 2026-12-28 - Receipt integrity gate
+
+Require [phase 12 refusal and retry](phases/12-accounting-reports/ACCEPTANCE.md) and [phase 06 interleavings](phases/06-pos-sales-payments/TESTING.md) together before accepting the affected paths. Independent review of the split lock diff does not close the SQL or payment allocation holds. Existing package and G8 decisions are unchanged.
+
 ## 2026-12-28 · Isolated candidate
 
 The owner separately approved local T032 and deposit simulation on `d75db948f4179d52042fd8e8b40b47730206e883` and `666ec2423073cf659b2d7f60d7c437a90522ea71` only. PM confirmed loopback-only isolation for T032 and deposit checks. T110 on the final build and all real-provider activity remain outside this approval. Keep T033, T069, T100, T116–118, all nine package decisions, PM-TEST-002, Item 22, B7 and G8 open. The two Android emulators discovered are not operator devices. No physical iOS target was available. Review, staging and release decisions are independent.

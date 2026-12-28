@@ -1,5 +1,31 @@
 # Finding register
 
+## 2026-12-28 - Open review findings and observed host behavior
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+Authorized interactive login validated required fields and the disabled submit state, then reached the Arabic RTL dashboard. No tenant data was modified. One navigation showed seven HTTP 502 responses, including customers and subscription followed by successful retries, with 13 console errors. A separate owner-role read returned 200 for staff documents and subscription. The tenant privacy link returned 404 in both sessions. The host revision and database isolation were not established. Neither successful retries nor these observations certify the integrated build. Reproduce with isolated data before assigning a cause.
+
+## 2026-12-28 - Owner disposition on delivery void
+
+No automatic release of accounting allocations on cancellation. Require the accountant to remove all active allocations first. Direct payments alone do not trigger this refusal. The original failure was observed on main and in combined QA. The [phase 12 gate](phases/12-accounting-reports/ACCEPTANCE.md) remains open. No historical data touched.
+
+## 2026-12-28 - Proposal and submission scope
+
+The pre-existing GET proposal ignored returns and pending terminal markers. See the [reproduction](phases/12-accounting-reports/TESTING.md). The separate payment-entry submit path checks outstanding but the R1 reviewer flagged missing pending protection. Verify that independent path before treating receipt writers as equivalent. A direct submit was not tested by the batch probes.
+
+## 2026-12-28 - 06.07 split delivery conflict
+
+Isolated main 4a701e2c, sequential reconciliation then eligible delivery split void: both returned 200. Invoice became void with 2.500 KWD still on its paid header. Two references for 1.000 and 1.250 and both negative payment-ledger lines survived. Both submitted receipts had 0.000 unallocated. Same result with the combined 0bd64eea lock and 4abbca20 accounting routes when the void was parked behind reconciliation. The journal imbalance was 0.000. Balance alone does not prove allocations are usable. Hold this path pending disposition. No changes to historical data.
+
+## 2026-12-28 - 06.07 owner decision and void reproduction
+
+Owner decision, 2026-12-28. Reject the entire reconciliation request when a sale allocation exceeds the locked amount due or consumes a pending protected payment. Roll back earlier valid rows. Leave unapplied receipts available for retry. Do not auto-credit a wallet or repair historical amounts. Apply to payment-entry and journal-backed allocations. Preserve a no-effect replay of a previously consumed source.
+
+The void hypothesis is confirmed on 4a701e2c. In an isolated two-receipt run the attempted void of a dine-in split waited for sales. PostgreSQL aborted reconciliation with 40P01 at the restaurant_orders FK. The void itself returned 409. The original 0.250 remained paid and no references survived. A scratch adapter changing order and part lock strength returned 200/409 with both allocations. No product pass from that control.
+
 ## 2026-12-28 - Direct cash P1 confirmed
 
 06.07 now includes a confirmed second-opening cash cycle against receipt reconciliation. [Phase 06 tests](phases/06-pos-sales-payments/TESTING.md) distinguish this schedule from the same-opening control. Void remains unconfirmed. No operator, device or gift-card attribution.

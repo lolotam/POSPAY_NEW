@@ -1,5 +1,13 @@
 # Salon execution and acceptance plan
 
+## 2026-12-28 - Build gate resolved, delivery holds retained
+
+Only [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) reached main at 340ab11a. Scope was one route signature. [Main regression](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) and health passed. Its one-use G8 does not cover another merge. Earlier status entries are historical. No package, phase or operator acceptance changed. Read [current status](SALON-STATUS.md) and [financial retest](phases/12-accounting-reports/TESTING.md) before integration.
+
+## 2026-12-28 - 06.07 payment dependency
+
+Use the [current task order](SALON-TASKS.md) for sale receipts and split checkout. The [current evidence](SALON-TESTING.md) separates application rollback from the mandatory PostgreSQL concurrency gate. Preserve the 17 phases and original identifiers.
+
 [Single-file testing and repair checklist](SALON-TESTING-AND-FIXING.md) · operator steps, original tasks, edge cases, model and tool guidance, receipts and release gates.
 
 ## 2026-12-28 · Isolated candidate

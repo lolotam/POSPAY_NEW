@@ -1,5 +1,11 @@
 # SAL-P16-GATE · TESTING
 
+## 2026-12-28 - SAL-P16-GATE integrated and deployed
+
+[PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) merged into main at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). Only the GET handler signature changed. The tree `7c6783f295bcae336b26e692e0c0d0e3722d8365` equals reviewed `fd93ba175a1d633478fc03a0caef1010cd160340` (two approvals, 481/481 build routes). Scoped G8 consumed for this PR only. Read-only migration comparison before and after found 193/193 matching timestamps and hashes through 0192 with no pending entries. Normal Dokploy finished at 20:38:59 UTC, app health returned HTTP 200. No operator migration or settings change.
+
+[Main CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) passed lint, typecheck, 16/16 full Jest shards and ci-gate. Related-only selection was skipped. Local merged archive passed 90/90 across six delivery suites, with a separate overlapping 28/28 settings run by the T077 team. Do not sum these. This closes the build-signature correction, not the full Salon day, package acceptance or T116.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 - Peer handoff

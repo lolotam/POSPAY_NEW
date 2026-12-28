@@ -1,5 +1,21 @@
 # SAL-P06-GIFT · REVIEW
 
+## 2026-12-28 - Gift R5 and lock-order evidence
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - 06.07 R4 scoped approvals and dependency
+
+The owner authorized one extra shared review. Sol and Neon approved the scoped diff of [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb3724bca2931e0e3933e162d0bc94166231 with integration held. Require the verified accounting change from [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) first, repeat contention tests on the resulting joint head, and clear the independent raw SQL hold. TypeScript noEmit passed. The approved revision is unchanged.
+
+Review notes for the lock guide: plain cash does not exclusively lock the part. A terminal collection with an approved attempt updates its marker after locking the invoice. Follow the actual statement for clearing the attempt rather than extrapolating a general no-parent-write rule. The PID probe matches both order lock strengths. Protected later collection, direct cash and refused dine-in void here use NO KEY UPDATE. Line references for the void in the guide have shifted. Track these wording notes on the next authorized revision.
+
+## 2026-12-28 - 06.07 R3 changes requested
+
+[PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) on 0bd64eeaf6dd55a0d56d3380af32f3834cdf5fbc. Sol flagged the original-sale FK from a split return during a concurrent successful protection and failure-path promise cleanup. Neon flagged tracking an identity lookup PID instead of the void order lock, plus potential adjacent return and delivery paths. Reproduce the former on native PostgreSQL, retain the raw SQL hold and keep both protections intact. Correct the probe and drain transactions on observation errors. No approval carried from R2.
+
 ## 2026-12-28 - 06.07 dual R2
 
 Sol and Neon independently approved the scoped change at c6406ce4626f8ccb1c377dc86ca8442a2d0b6eba. Both P3s closed. TypeScript passed again. These approvals do not cover further changes. The direct cash risk from R1 is now reproduced on another opening. Void remains a hypothesis.

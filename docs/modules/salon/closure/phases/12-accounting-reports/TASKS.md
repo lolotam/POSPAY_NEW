@@ -1,5 +1,23 @@
 # SAL-P12-BOOKS · TASKS
 
+## 2026-12-28 - Reconciliation and cancellation checks
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - Recheck delivery split cancellation
+
+Reproduce a blocked cancellation after a two-receipt commit. Check active payment entries and posted journal allocations separately, cancelled sources, ordinary void and a successful retry after accounting releases the last reference. Confirm branch visibility checks happen first and that no additional source-row lock reverses the accounting order. Apply the same refusal to cancellation of an invoiced work order, the only other writer that voids the sale. Preserve unrelated work-order behavior.
+
+## 2026-12-28 - R1 proposal repair plan
+
+The reconciliation GET uses total minus paid even when a return reduced the receivable. In the company-only route use the same batch allocation reader as payment-entry outstanding invoices, scoped to the tenant and customer and including live header evidence. Apply saleOutstanding and currency math, omit nonpositive or protected split targets and require the exact matching part. Preserve negative credit notes, purchase and JE reporting, permissions and FIFO ordering. No table scans per invoice. Never use the suggestion as authority to write. Repeat permission and transaction checks on POST. Require GET, proposal, execution and reload, including a receipt above the collectible balance. Withdraw this read change if reporting regresses, hold affected allocation and preserve the transactional refusal.
+
+## 2026-12-28 - Receipt allocation contract
+
+[Owner rule and evidence](../../SALON-DEFECTS.md). Check the entire reconciliation transaction on a conflict, including previously valid lines. Recheck amount due under the invoice lock, preserve source replay, enforce terminal protection and reject non-payable invoices. Verify source balances, references, vouchers, journal balance, deferred events and exact retry. No backfill, manual balance edit or migration. Hold the topic for independent review and CI. If rejected, retain the prior branch and keep affected settlement held.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

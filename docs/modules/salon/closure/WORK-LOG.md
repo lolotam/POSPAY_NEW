@@ -1,5 +1,25 @@
 # Salon checkpoint • 2026-12-28
 
+## 2026-12-28 - Financial corrections after main 340ab11a
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - SAL-P16-GATE integrated and deployed
+
+[PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) merged into main at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). Only the GET handler signature changed. The tree `7c6783f295bcae336b26e692e0c0d0e3722d8365` equals reviewed `fd93ba175a1d633478fc03a0caef1010cd160340` (two approvals, 481/481 build routes). Scoped G8 consumed for this PR only. Read-only migration comparison before and after found 193/193 matching timestamps and hashes through 0192 with no pending entries. Normal Dokploy finished at 20:38:59 UTC, app health returned HTTP 200. No operator migration or settings change.
+
+[Main CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) passed lint, typecheck, 16/16 full Jest shards and ci-gate. Related-only selection was skipped. Local merged archive passed 90/90 across six delivery suites, with a separate overlapping 28/28 settings run by the T077 team. Do not sum these. This closes the build-signature correction, not the full Salon day, package acceptance or T116.
+
+## 2026-12-28 - Sale void decision
+
+The owner requires the accountant to release any live accounting allocation before a sale may be voided. Ordinary cancellation stays available under existing rules. This is independent of the batch rollback rule. Reproduced on the original delivery invoice and the combined candidates. See [phase 12](phases/12-accounting-reports/ACCEPTANCE.md).
+
+## 2026-12-28 - Owner rollback rule and R4
+
+PM reproduced stale receipt acceptance and implemented the owner rule through DeepSeek with independent GLM cases in [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564). Verified PostgreSQL 18.7 rollback/replay, including committed and abandoned protection. Owner authorized exactly one R4 review of [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563). Published the probe correction only to the topic branch. [Evidence](phases/06-pos-sales-payments/TESTING.md). No merge, deployment or production database access.
+
 ## 2026-12-28 - Second opening and staff findings
 
 The direct-cash risk is now reproduced on both heads. A scratch SQL adapter control returned 200/409 after narrowing order locks. It also intercepted setup queries and is not application verification. Sol and Neon R2 on c6406ce4 apply only to the earlier later-protection change. T077 needs repairs despite the successful five-input run. No further review authority inferred for the closure PR.

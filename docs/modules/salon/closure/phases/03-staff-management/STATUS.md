@@ -1,5 +1,9 @@
 # SAL-P03-FILE · STATUS
 
+## 2026-12-28 - T077 remains with implementation owner
+
+R2 requested changes at efb32952. Staff document and subscription reads succeeded in one authorized session. This does not certify the candidate on that host.
+
 ## 2026-12-28 - Navigation review hold
 
 T077 remains on hold after [R1 findings](REVIEW.md), despite the corrected combined [test run](TESTING.md). Recheck the same behaviors on the revised UI and its integration tree.

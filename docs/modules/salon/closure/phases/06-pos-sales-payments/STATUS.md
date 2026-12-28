@@ -1,5 +1,15 @@
 # SAL-P06-GIFT · STATUS
 
+## 2026-12-28 - Financial corrections after main 340ab11a
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - 06.07 dependency before integration
+
+Keep [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) (6f1acb3724bca2931e0e3933e162d0bc94166231) held behind [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) or its verified successor and a joint retest. R4 authorized once for the lock candidate. Prior R2 approvals do not transfer. Even the combined application must clear the independent raw SQL 40P01 gate. See [latest tests](TESTING.md).
+
 ## 2026-12-28 - 06.07 financial hold
 
 [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) c6406ce4 retains the narrower protection change and fixes two review notes in its regression. Raw SQL concurrency and pre-existing accounting conflicts remain unresolved. See [results](TESTING.md) and [holds](ACCEPTANCE.md).

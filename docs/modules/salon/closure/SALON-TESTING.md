@@ -1,5 +1,17 @@
 # QA ledger
 
+## 2026-12-28 - Settlement and void concurrency evidence
+
+Real PostgreSQL 18.7, isolated overlay of 6f1acb37, 1aefc42f and 38ffde28. Original suite 19/20. The existing direct SQL test still fails with 40P01. A separate diagnostic on new 2.500 KWD delivery invoices with 0.250 paid reproduced the cycle for two updates in one transaction when the parent was updated or locked FOR UPDATE. All three single-update probes and the two-update FOR NO KEY UPDATE probe succeeded (4/6). The trace shows the deferred restaurant_orders FOR KEY SHARE wait. The tenant gateway writes sales once. This is evidence of a distinction between the synthetic sequence and that handler, not permission to discard the failed test.
+
+Separate real route race: settlement committed, the waiting cancellation returned 409 SALE_HAS_ACCOUNTING_ALLOCATIONS. The sale remained completed at 2.500 paid. Two submitted allocations retained 2.250, with 0.000 journal imbalance. Reversing the order and the terminal protection path require their own evidence.
+
+The PE and JE overage controls failed before correction. On the corrected candidate, 166/166 tests passed in 10 suites. ESLint and TypeScript passed after the final React dependency change. Do not sum overlapping runs.
+
+## 2026-12-28 - Receipt, return and split checkpoints
+
+[Phase 06](phases/06-pos-sales-payments/TESTING.md) includes actual PG18.7 interleavings, the raw SQL failure, and delivery-void evidence. [Phase 12](phases/12-accounting-reports/TESTING.md) separates PGlite and real rollback checks. The staff owner reports isolated 1158/1158 in 67 suites on 1b508d07 and 208/208 in 15 suites on d734bcbe. The latter includes 0bd64eea. Neither result certifies the new accounting change or build.
+
 ## 2026-12-28 - Split receipt and staff retest
 
 [06.07 handler comparison](phases/06-pos-sales-payments/TESTING.md) on ce1cbb70 and [T077 fixture retest](phases/03-staff-management/TESTING.md) on 3a011037 supersede earlier observations only for those cases. The earlier assembled snapshot does not contain both changes.

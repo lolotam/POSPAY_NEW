@@ -1,5 +1,15 @@
 # Execution queue
 
+## 2026-12-28 - Financial corrections after main 340ab11a
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - 06.07 and 12 execution order
+
+[Receipt handling](phases/12-accounting-reports/TASKS.md) precedes integration of [split writer locks](phases/06-pos-sales-payments/REVIEW.md). Verify the frozen joint sources and retest after any integration. Resolve the raw SQL concurrency failure separately. Preserve pending attempts, unallocated sources, ledger history and personal task ownership. [Delivery void disposition](SALON-DEFECTS.md) is independent of the whole-batch rule.
+
 ## 2026-12-28 · Isolated candidate
 
 Use the [phase-specific next actions](SALON-STATUS.md) with the [defect register](SALON-DEFECTS.md). First disposition the 40P01 lock cycle and failed tests. Preserve the rule against gift issuance discounts and allocate invoice discounts to ordinary items only. Continue independent checks without assigning new owners or modifying the 389 planning states.

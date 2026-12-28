@@ -1,5 +1,27 @@
 # Status at evidence capture
 
+## 2026-12-28 - Open changes after R3 was requested
+
+The first R3 reviewer requested changes on 1aefc42f. The accounting review record describes the separate source-balance case. Delivery blocked. See [accounting review](phases/12-accounting-reports/REVIEW.md).
+
+## 2026-12-28 - Independent work after build delivery
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+T077 remains with the staff owner after R2 requested changes on efb32952. Payroll F5 d23c3d33 remains on hold for Phase A staging. The closure branch retains its R4 history and has no fifth review approval.
+
+## 2026-12-28 - SAL-P16-GATE integrated and deployed
+
+[PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) merged into main at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). Only the GET handler signature changed. The tree `7c6783f295bcae336b26e692e0c0d0e3722d8365` equals reviewed `fd93ba175a1d633478fc03a0caef1010cd160340` (two approvals, 481/481 build routes). Scoped G8 consumed for this PR only. Read-only migration comparison before and after found 193/193 matching timestamps and hashes through 0192 with no pending entries. Normal Dokploy finished at 20:38:59 UTC, app health returned HTTP 200. No operator migration or settings change.
+
+[Main CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) passed lint, typecheck, 16/16 full Jest shards and ci-gate. Related-only selection was skipped. Local merged archive passed 90/90 across six delivery suites, with a separate overlapping 28/28 settings run by the T077 team. Do not sum these. This closes the build-signature correction, not the full Salon day, package acceptance or T116.
+
+## 2026-12-28 - Outstanding and lock ordering
+
+The new [accounting correction](phases/12-accounting-reports/TESTING.md) must precede the [lock correction](phases/06-pos-sales-payments/STATUS.md) for integration. Both are draft and held. The [staff correction](phases/03-staff-management/TESTING.md) is separate. No changes to phase, package, provider, device, staging or production acceptance.
+
 ## 2026-12-28 - Current delivery holds
 
 [06.07](phases/06-pos-sales-payments/TESTING.md) has two approvals for c6406ce4 but remains blocked by the original SQL regression and adjacent accounting and second-opening findings. [010:T077](phases/03-staff-management/REVIEW.md) has outstanding UI findings on 3a011037. No new closure or release credit.

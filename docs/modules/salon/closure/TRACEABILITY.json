@@ -6712,13 +6712,13 @@
   "digestMethod": "SHA-256 of source bytes after CRLF to LF conversion. Other bytes unchanged.",
   "candidateReceipts": {
     "06.07": {
-      "head": "ce1cbb709a3d345e7221dee0e6b77c455f956a6e",
+      "head": "6f1acb3724bca2931e0e3933e162d0bc94166231",
       "base": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",
       "pr": 563,
       "state": "draft / hold",
       "source": "phases/06-pos-sales-payments/TESTING.md",
       "postgres": "18.7",
-      "remaining": "Raw SQL 40P01, paid-sale over-allocation, pending terminal conflict, second-opening cash deadlock",
+      "remaining": "40P01 persists in double-update SQL. Single-update controls passed. Resolve harness applicability and retest under final integration.",
       "runs": {
         "red4": {
           "passed": 16,
@@ -6799,10 +6799,81 @@
           "failed": 0,
           "adapter": true,
           "privateJsonSha256": "825a098233dc6aef51e8d912ef1c28b61d4e7b80ab4bf041a7da4b6da51972e7"
+        },
+        "cashRegRed1": {
+          "passed": 17,
+          "failed": 2,
+          "filtered": 0,
+          "privateJsonSha256": "316d9e860fc1383ef9978ab30814eeb5aabd27840a6a099685e327c132dae498"
+        },
+        "voidRegRed1": {
+          "passed": 18,
+          "failed": 2,
+          "filtered": 0,
+          "privateJsonSha256": "adb68f2227f4ef4a31e9fdbf25ccaa6743a3d6b61d27e002b49c99734cf4de52"
+        },
+        "voidRegGreen1": {
+          "passed": 19,
+          "failed": 1,
+          "filtered": 0,
+          "privateJsonSha256": "f9da52dfc03fb26c86dd0c6482fff93e409be7581b47e5c05772d339876233d8"
+        },
+        "voidAdjacent": {
+          "passed": 74,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "7a4151fbdb98fe94643e41fadaf3b723ff8233ad4fe1a071c9457580f665d9c0"
+        },
+        "r4Direct1": {
+          "passed": 19,
+          "failed": 1,
+          "filtered": 0,
+          "privateJsonSha256": "6c84df68290b65e62a61ae32a7ca8245bbf27063e1820e0911b33a1dcb779cac"
+        },
+        "joinedR4a": {
+          "revision": "6f1acb3724bca2931e0e3933e162d0bc94166231 + c104075cce9a8e57dbab1537150071dc253734e5",
+          "passed": 19,
+          "failed": 1,
+          "filtered": 0,
+          "privateJsonSha256": "66802540f4cec8a33d13bdaa65188862a8d2f65c5303a79b37df75c7ae992693"
+        },
+        "voidJointR3": {
+          "revision": "6f1acb37 + 1aefc42f + 38ffde28 isolated overlay",
+          "passed": 1,
+          "failed": 0,
+          "filtered": 16,
+          "privateJsonSha256": "57f25ce76b58e10ba0e245227283b242cdf9eadbf072182b3c6e1d19355ac1f7"
+        },
+        "joinedR4c": {
+          "revision": "6f1acb37 + 1aefc42f + 38ffde28 isolated overlay",
+          "passed": 19,
+          "failed": 1,
+          "filtered": 0,
+          "privateJsonSha256": "d4a970fc316b3f209fe03e2436e6f6ce3129b8676c26f2117ab7b4d9a9613a95"
+        },
+        "lockVariants": {
+          "revision": "6f1acb37 + 1aefc42f + 38ffde28 isolated overlay",
+          "passed": 4,
+          "failed": 2,
+          "filtered": 16,
+          "privateJsonSha256": "464d753d52999a1ad4e9a340a9ed7e45cc9f3f227a7d97535dfb05f5ff4ace38"
+        },
+        "protectVoidJoint3": {
+          "revision": "6f1acb37 + 1aefc42f + 38ffde28, isolated overlay",
+          "passed": 1,
+          "failed": 0,
+          "filtered": 16,
+          "privateJsonSha256": "ddf00b9182a789890fb573e6e29ef7a7378487b1bc384d2a203b2504f04a96a6"
         }
       },
-      "testRevision": "c6406ce4626f8ccb1c377dc86ca8442a2d0b6eba",
-      "r2": "Scoped pass at c6406ce4 only. Integration held."
+      "testRevision": "6f1acb3724bca2931e0e3933e162d0bc94166231",
+      "r2": "Scoped pass at c6406ce4 only. Integration held.",
+      "initialHead": "ce1cbb709a3d345e7221dee0e6b77c455f956a6e",
+      "r3": {
+        "head": "0bd64eeaf6dd55a0d56d3380af32f3834cdf5fbc",
+        "result": "Changes requested: PID and cleanup, return accounting race and adjacent interleavings"
+      },
+      "r4": "Scoped approvals from Sol and Neon at 6f1acb37 only. Integration held behind #564, direct SQL and delivery evidence."
     },
     "010:T077": {
       "head": "3a011037166f3cc7df8ec4692de2d6db814262ae",
@@ -6819,7 +6890,221 @@
         "failed": 0,
         "skipped": 0
       },
-      "r1": "Changes requested at 3a011037, one P1, seven P2 and two P3."
+      "r1": "Changes requested at 3a011037, one P1, seven P2 and two P3.",
+      "peerRepair": {
+        "head": "efb32952948fbaa7b568e8ac990b5f9763b86a6d",
+        "pre": [
+          38,
+          46
+        ],
+        "after": [
+          46,
+          46
+        ],
+        "expanded": [
+          131,
+          131
+        ],
+        "chromium": [
+          [
+            148,
+            148
+          ],
+          [
+            110,
+            110
+          ]
+        ]
+      },
+      "r2": "Changes requested at efb32952. Peer owns delivery."
+    },
+    "SAL-P12-BOOKS/06.07": {
+      "head": "1aefc42f31b076ffd8a3770d18dbe1a42205c996",
+      "base": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",
+      "pr": 564,
+      "state": "REVIEW_PENDING",
+      "source": "phases/12-accounting-reports/TESTING.md",
+      "postgres": "18.7",
+      "runs": {
+        "ownerRed1": {
+          "passed": 1,
+          "failed": 4,
+          "filtered": 18,
+          "privateJsonSha256": "5a7340f7672abda6dc0b262836fcde00ae604e3dbfd24b0b88bad43eb0aeef2e"
+        },
+        "ownerGreen2": {
+          "passed": 5,
+          "failed": 0,
+          "filtered": 18,
+          "privateJsonSha256": "7403541ae3c7877ceaf5636fc96afc02bff9efb9fc23a1ae801cc482059cebc7"
+        },
+        "ownerNear1": {
+          "passed": 157,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "e1119ec5469398edd63319d560eee1e77d3eb18439fb21a2d91c7a429d7accf8"
+        },
+        "joinedHead2": {
+          "passed": 19,
+          "failed": 1,
+          "filtered": 0,
+          "privateJsonSha256": "b5b3bcbc56a70a060797a3a3c22ffab215bff77f48b9f1f11e2e8117e99679d4"
+        },
+        "baseEarly1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 18,
+          "privateJsonSha256": "45273b89a8cb92421e1534e080569129e2f7e0da47180b97734e7f04a44b28f0"
+        },
+        "preEarly1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 18,
+          "privateJsonSha256": "e48147731f1990242c581961bb55af6d9c8d0c6b0bdb4c621d3194ac13f2fa72"
+        },
+        "pairEarly1": {
+          "passed": 1,
+          "failed": 0,
+          "filtered": 18,
+          "privateJsonSha256": "27b2d73e5021e4195330d5c39ef65f5daf0d2b2b799dca6e39acf53dfb23b1d3"
+        },
+        "preSmall1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 18,
+          "privateJsonSha256": "617ec54ac036595e64a1eda449ccaca4477606d82184f5d08a8fe529ee50edf6"
+        },
+        "pairSmall1": {
+          "passed": 1,
+          "failed": 0,
+          "filtered": 18,
+          "privateJsonSha256": "a3ec9c2918f35cc53e39f49dc0233436b45549b82d11b6f35928f75ae3d4adf9"
+        },
+        "retGL1": {
+          "passed": 1,
+          "failed": 0,
+          "filtered": 16,
+          "privateJsonSha256": "609be9ec0507cf9bf790f11a8ccc62ccd2a5663a17fceebff0e35f7db64ccfea"
+        },
+        "pairDelProof1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "bf479d162cc3b6f37d465589637cd0123094eb32259506f710c6c5274fc258f3"
+        },
+        "baseDelSeq1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "ea48a0c0356022fa786316e3660ce39d0ca194d48230e5e37e50e293e3dcf9f2"
+        },
+        "baseDirect1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "89742a46b8d108742915e9b4f124e6e3aa64df097b3d4ed64e145d37267115fd"
+        },
+        "preDirect1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "3c919e4323d65bd7d8da5ce0da0901f8c91fdd80a293257b50315b1b983179ef"
+        },
+        "pairDirect1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "b565cd653e5c122789dfb4dd53a4768b49b8c4df0cce2fdc147b362b71c669eb"
+        },
+        "pairCredit1": {
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "3e861964e86f9e5e74f8911c43ef4b5b9b4e47d135aa8cfc1f4d3dbe02f1b7c6"
+        },
+        "nearR2": {
+          "revision": "c104075cce9a8e57dbab1537150071dc253734e5",
+          "passed": 162,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "d0b1ef0dff063e37f308b920fc35369b86b5bfb8d3a2a1ad465be1b1f7f32989"
+        },
+        "voidRaceRed": {
+          "revision": "6f1acb3724bca2931e0e3933e162d0bc94166231 + c104075cce9a8e57dbab1537150071dc253734e5",
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "1f5269ec77d640c889b0cb5ac7a79d3e04b8524547593348128d4f6cd208f29a"
+        },
+        "overageRed": {
+          "revision": "c104075cce9a8e57dbab1537150071dc253734e5 with extra regression cases",
+          "passed": 2,
+          "failed": 2,
+          "filtered": 10,
+          "privateJsonSha256": "52557c88e56ac3b5767be4f463fba8990345fae9dca330987f78b72a55be1b13"
+        },
+        "accountsR3a": {
+          "revision": "1aefc42f before the currency effect dependency edit",
+          "passed": 166,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "15cbc126fd8e9fae1c3c666997cacbc9fd9efc05ecd24a0818dd9d7cc614b20b"
+        }
+      },
+      "r1": "Change request: cross-source legacy snapshots and GET pending / return eligibility. No approval carried forward.",
+      "remaining": "R3, CI, manual verification, joint integration, deployment gate and post-merge verification.",
+      "initialHead": "4abbca20d7356777df06ff81ab76a5887ac5165b",
+      "r2": "Sol requested atomicity, UI and snapshot corrections. Neon approved c104075c. Both assigned R3 at 1aefc42f.",
+      "voidRule": "Accountant must release all active allocations before void. Preserve ordinary eligibility.",
+      "previousHead": "c104075cce9a8e57dbab1537150071dc253734e5",
+      "r3": "Sol requested changes: source oversubscription after partial consumption and manual precision. No integration approval."
+    },
+    "SAL-P12-BOOKS/cancellation": {
+      "head": "38ffde28934f31cde446ab6d45eb24d3992e1086",
+      "pr": 565,
+      "state": "FIX_IN_PROGRESS",
+      "runs": {
+        "voidCandidate1": {
+          "revision": "38ffde28934f31cde446ab6d45eb24d3992e1086",
+          "passed": 113,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "1f1657b7826d9649d1fe4c0c4657e8e3b5914b08d17cc75efb322a626e3f2fd0"
+        },
+        "voidRaceRed": {
+          "revision": "pre-guard combined prior candidate",
+          "passed": 0,
+          "failed": 1,
+          "filtered": 16,
+          "privateJsonSha256": "1f5269ec77d640c889b0cb5ac7a79d3e04b8524547593348128d4f6cd208f29a"
+        }
+      },
+      "r1": "Changes requested: work order feedback and independent boundary cases."
+    },
+    "SAL-P16-GATE": {
+      "pr": 560,
+      "head": "fd93ba175a1d633478fc03a0caef1010cd160340",
+      "main": "340ab11a8a5635df28823e0a9534cee92e0c7e15",
+      "state": "POST_MERGE_VERIFIED",
+      "scope": "GET signature only",
+      "ciRun": 52379384241,
+      "migrationHashesMatched": 193,
+      "health": 200,
+      "runs": {
+        "post560a": {
+          "revision": "340ab11a8a5635df28823e0a9534cee92e0c7e15",
+          "passed": 90,
+          "failed": 0,
+          "filtered": 0,
+          "privateJsonSha256": "db45b2c864eb7b6e31e9c808e3a543458e3c200680c45f0aa8756a69933c861d"
+        }
+      }
+    },
+    "SAL-P06-GIFT": {
+      "pr": 553,
+      "head": "59ea6a43df2257d93e94efbeab3cf96b27e475af",
+      "r5": "Two change requests. Mixed gift VAT, preview, mutable item identity and associated accounting.",
+      "state": "FIX_IN_PROGRESS"
     }
   }
 }

@@ -1,5 +1,23 @@
 # SAL-P06-GIFT · TASKS
 
+## 2026-12-28 - Remaining payment checks
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - 06.07 lock challenge and accounting decision
+
+Heavy plan challenge (Astra and Neon). Keep the shared collection and refusal correction separate from reconciliation. For a second opening direct collection use a compatible order writer lock with full sale recheck. For the refused dine-in split void narrow only order and parts, confirm preview identity against the locked rows, keep line and invoice locks and the existing full locking mode for successful delivery voids. Replay, ledger and stale conflict proof are mandatory.
+
+For the separate owner rule, keep the ordered invoice exposure locks. Check each sale only after source eligibility. An exhausted source remains a no-op replay. Read the matching split protection without locking the parent after the invoice. Reject a missing or pending matching part. Validate payability as in payment-entry submit. Calculate live remaining via the company-scope outstanding reader before the first reference, including legacy and return evidence. Decrement the remainder using the currency helpers and canonical sale ID for every eligible allocation. Sum once and apply one invoice change per sale. Throw on conflicts so earlier allocations, vouchers, source balances and deferred events all roll back. Keep non-sale behavior intact. Never repair old receipts as a side effect. Verify both PE and JE inputs.
+
+## 2026-12-28 - 06.07 batch and split contract
+
+Follow the [owner decision](../../SALON-DEFECTS.md). Check the actual outstanding using the existing company-scope payment allocation reader and currency math under the sale lock. Keep tenant and branch checks before disclosure. Account for earlier allocations in the same transaction. On excess or a pending attempt on the affected part, abort the transaction, including references, vouchers, header, source residuals and broadcasts. Preserve unrelated invoices and attempts. Verify valid exact, stale, mixed, one minor unit excess, replay, withdrawal and retry. Keep the guard independent of the direct SQL release gate.
+
+Add the same two-receipt contention proof with a void of a non-delivery split. Require unchanged 409 SPLIT_VOID without aborting reconciliation. Avoid a sale-to-parent lock inversion. Keep the shift, customer, branch, tenant and delivery-void controls. Separate review and PostgreSQL recheck required after edits.
+
 ## 2026-12-28 - 06.07 direct collection clarification
 
 A second open shift in the same branch bypasses the incidental wait on the original shift. Exercise collection of the 2.250 outstanding on the second opening while reconciliation holds the sale. Require observed blocking, successful allocation of both receipts exactly once, stale cash refusal and no duplicate tender or journal. Compare NO KEY UPDATE on the split parent with the current stronger lock. Preserve exclusive sale lock, shift and branch locks, non-split paths and balance checks. No new business rule or schema change in this scope. Rollout and recovery remain under [acceptance](ACCEPTANCE.md).

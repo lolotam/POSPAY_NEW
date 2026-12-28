@@ -1,5 +1,17 @@
 # SAL-P03-FILE · TESTING
 
+## 2026-12-28 - Peer results separated by candidate
+
+The T077 implementation owner reported 9 failures in 56 before the local correction, then 141/141 and viewport checks after it. These do not approve efb32952 or its successor. An independent pre-R3 composition at tree 3b20d9bbb64d71305547377c0c719ced729fddc9 passed 221/221 across 17 unit and PGlite suites. It used c104075c and did not verify the later 1aefc42f or real PostgreSQL locking. The independent development discovery assigns 010:T077 to that owner. Do not start a second implementation.
+
+## 2026-12-28 - Combined source receipts for 010:T077
+
+Peer reports for efb32952. The isolated composite 7c80d8ec6e56ac958c39a6a18b23107a95c40466 passed 216/216 and produced 481/481 pages and server.js. The cached repeat did not provide jsqr proof. Replacing 4abbca20 with c104075c produced 84b85de94d51bfea02d61e457072758909913542 with 219/219 in 16 suites, including 11 receipt cases. Do not add overlapping results. Neither composite includes the new void policy. Neither constitutes release acceptance.
+
+## 2026-12-28 - T077 R1 repair receipt
+
+[PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562), efb32952948fbaa7b568e8ac990b5f9763b86a6d. Peer-reported independent cases on 3a011037 passed 38 and failed 8. After correction 46/46 passed and the wider set passed 131/131. Isolated Chromium passed 148/148 after 53/148, also 110/110 and four mobile checks. These runs overlap. The six-input tree 1b508d07f221f4418c4a953f51294b9340c8cde3 includes c6406ce4 only for split locks. It excludes the newer lock changes and accounting corrections.
+
 ## 2026-12-28 - T077 corrected combined run
 
 Five-input tree 68628874bc49c2700f12daebb22190f56a0cdc16 passed 1145/1145 in 67 suites, 0 skipped, 530.618 s per the peer. Local verified67.json independently checked for counts, SHA-256 896cf32301fc396f7b9f523f30db3d503fe412d25b8a07cda4730451a7dd05c3. [CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52358169329) on 3a011037 was reported green by its owner with 16/16 shards and the conditional related job skipped. R1 requested. No split change included. The combined result supersedes the earlier 1144/1145 for this tree only.
