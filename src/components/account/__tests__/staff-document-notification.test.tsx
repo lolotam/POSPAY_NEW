@@ -334,6 +334,7 @@ function installRaceInbox(listAnswer: Record<string, unknown>) {
  */
 function installBulkInbox(firstList: ListAnswer) {
   let answer = firstList
+  let listReadCount = 0
   const listResolvers: Array<(response: unknown) => void> = []
   const putResolvers: Array<(response: unknown) => void> = []
   const putBodies: string[] = []
@@ -352,6 +353,7 @@ function installBulkInbox(firstList: ListAnswer) {
           putResolvers.push(resolve)
         })
       }
+      listReadCount += 1
       return new Promise((resolve) => {
         listResolvers.push(resolve)
       })
@@ -364,6 +366,8 @@ function installBulkInbox(firstList: ListAnswer) {
     setListAnswer(next: ListAnswer) {
       answer = next
     },
+    /** How many list reads the stand-in has received. */
+    listCalls: () => listReadCount,
     /** Releases the oldest pending list read with the current answer. */
     releaseList() {
       listResolvers.shift()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
@@ -1104,6 +1108,109 @@ describe('a fresh list against a late bulk write (station 010 R3, case 2)', () =
       server.releasePut()
     })
     await waitFor(() => expect(screen.queryByText('1')).not.toBeInTheDocument())
+  })
+})
+
+describe('a bulk write crossing a stale list read (station 010 R4, Sol P2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  /** Renders the bell and lets the real-time count of 1 land before any open. */
+  async function renderWithRealtimeCount(server: ReturnType<typeof installBulkInbox>) {
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+    return bell
+  }
+
+  /** Invokes the bulk while a stale list read is pending, and lets the write
+   * succeed before that stale list answers. */
+  async function bulkOverPendingStaleList(server: ReturnType<typeof installBulkInbox>) {
+    fireEvent.click(screen.getByRole('button', { name: MARK_ALL_EN }))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    expect(server.putBody(0)).toEqual({ markAllRead: true })
+    await act(async () => {
+      server.releasePut()
+    })
+    server.releaseList()
+  }
+
+  it('loads a fresh list including read B after the bulk succeeds over the pending stale read', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined })],
+      unreadCount: 1,
+    })
+    const bell = await renderWithRealtimeCount(server)
+
+    // The panel opens, and its first list read is the stale snapshot.
+    fireEvent.click(bell)
+    await bulkOverPendingStaleList(server)
+
+    // A fresh list including the committed read must be loaded.
+    await waitFor(() => expect(server.listCalls()).toBe(2))
+    server.setListAnswer({
+      notifications: [
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined, isRead: true }),
+      ],
+      unreadCount: 0,
+    })
+    if (server.pendingLists() > 0) {
+      await act(async () => {
+        server.releaseList()
+      })
+    }
+
+    // Settled: the committed row is not written again.
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    expect(server.putCount()).toBe(1)
+    expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
+  })
+
+  it('covers a stale GET of a reopened panel crossing the bulk write', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined })],
+      unreadCount: 1,
+    })
+    const bell = await renderWithRealtimeCount(server)
+
+    // The first open answers at once.
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE_B)
+
+    // Close, then reopen: the reopened GET is the stale one that crosses the
+    // bulk write (the read of the first open was discarded by the close).
+    const user = userEvent.setup({ delay: null })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(bell)
+    await bulkOverPendingStaleList(server)
+
+    await waitFor(() => expect(server.listCalls()).toBe(3))
+    server.setListAnswer({
+      notifications: [
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined, isRead: true }),
+      ],
+      unreadCount: 0,
+    })
+    if (server.pendingLists() > 0) {
+      await act(async () => {
+        server.releaseList()
+      })
+    }
+
+    // Settled: the committed row is not written again.
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    expect(server.putCount()).toBe(1)
+    expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
   })
 })
 

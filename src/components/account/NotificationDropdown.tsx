@@ -78,6 +78,8 @@ export function NotificationDropdown() {
   const countRequestsInFlightRef = useRef(0)
   const refreshCountAfterWritesRef = useRef(false)
   const authoritativeCountInFlightRef = useRef(false)
+  const listOverlappedBulkRef = useRef(false)
+  const isOpenRef = useRef(false)
   const markingAllRef = useRef(false)
   const navigatingRef = useRef(false)
   const sessionRef = useRef(0)
@@ -92,6 +94,10 @@ export function NotificationDropdown() {
   useEffect(() => {
     unreadCountRef.current = unreadCount
   }, [unreadCount])
+
+  useEffect(() => {
+    isOpenRef.current = isOpen
+  }, [isOpen])
 
   function rememberConfirmedRead(id: string) {
     const ids = confirmedReadIdsRef.current
@@ -167,6 +173,7 @@ export function NotificationDropdown() {
   const fetchNotifications = useCallback(async () => {
     if (requestInFlightRef.current) return
     requestInFlightRef.current = true
+    if (markingAllRef.current) listOverlappedBulkRef.current = true
     const requestId = ++requestIdRef.current
     const epochAtStart = writeEpochRef.current
     const writesAtStart = activeWritesRef.current
@@ -261,9 +268,11 @@ export function NotificationDropdown() {
       contentRef.current?.focus()
     }
     const scopeIds = new Set(notificationsRef.current.map(notification => notification.id))
+    listOverlappedBulkRef.current = requestInFlightRef.current
     markingAllRef.current = true
     setMarkAllPending(true)
     beginWrite()
+    let refreshListAfterBulk = false
     try {
       const res = await fetch('/api/account/notifications', {
         method: 'PUT',
@@ -271,6 +280,8 @@ export function NotificationDropdown() {
         body: JSON.stringify({ markAllRead: true }),
       })
       if (!res.ok) return
+      refreshListAfterBulk = listOverlappedBulkRef.current && isOpenRef.current
+      listOverlappedBulkRef.current = false
       scopeIds.forEach(rememberConfirmedRead)
       setNotifications(prev => prev.map(notification => (
         scopeIds.has(notification.id) ? { ...notification, isRead: true } : notification
@@ -279,9 +290,15 @@ export function NotificationDropdown() {
     } catch {
       // Silently fail
     } finally {
+      listOverlappedBulkRef.current = false
       markingAllRef.current = false
       setMarkAllPending(false)
       endWrite()
+      if (refreshListAfterBulk) {
+        requestIdRef.current += 1
+        requestInFlightRef.current = false
+        void fetchNotifications()
+      }
     }
   }
 
