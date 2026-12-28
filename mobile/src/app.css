@@ -569,6 +569,8 @@
   }
   .pos-line { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
 
+  .draft-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: flex-start; }
+
   @media (min-width: 48rem) {
     .pos-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   }

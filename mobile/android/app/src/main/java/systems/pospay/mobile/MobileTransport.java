@@ -31,13 +31,15 @@ final class MobileTransport {
         CONTEXT(null, true), SELECT_CONTEXT(null, true),
         REGISTER("register", false), FORGOT_PASSWORD("forgot-password", false), RESET_PASSWORD("reset-password", false),
         ELIGIBILITY("eligibility", true), CREATE_COMPANY("create-company", true), ROLES("roles", true),
-        INVITE("invite", true), CONTACT("contact", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true);
+        INVITE("invite", true), CONTACT("contact", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true),
+        DRAFT_BIND, DRAFT_QUOTE, DRAFT_REVIEW;
 
         final String accountPath;
         final boolean protectedAccount;
         final boolean accountProtocol;
         final String salePath;
         final boolean saleProtocol;
+        final boolean draftProtocol;
 
         Action() {
             accountPath = null;
@@ -45,6 +47,7 @@ final class MobileTransport {
             accountProtocol = false;
             salePath = null;
             saleProtocol = false;
+            draftProtocol = true;
         }
 
         Action(String accountPath, boolean protectedAccount) {
@@ -53,6 +56,7 @@ final class MobileTransport {
             accountProtocol = true;
             salePath = null;
             saleProtocol = false;
+            draftProtocol = false;
         }
 
         Action(String salePath) {
@@ -61,6 +65,7 @@ final class MobileTransport {
             accountProtocol = false;
             this.salePath = salePath;
             saleProtocol = true;
+            draftProtocol = false;
         }
 
         static Action accountAction(String name) {
@@ -73,10 +78,13 @@ final class MobileTransport {
     private static final String CONTEXT = "/api/mobile/context";
     private static final String ACCOUNT = "/api/mobile/account/";
     private static final String BRANCH = "/api/mobile/branch";
+    private static final String DRAFTS = "/api/mobile/drafts";
     private static final MediaType JSON = MediaType.get("application/json");
     private static final int LIMIT = 4096;
     // A confirmed cart may carry up to 200 lines, so sale bodies get a wider bound.
     private static final int SALE_BODY_LIMIT = 16 * 1024;
+    // Draft quote bodies carry the same line bound; review bodies are small.
+    private static final int DRAFT_BODY_LIMIT = 16 * 1024;
     private static final int ACCOUNT_RESPONSE_LIMIT = 256 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -180,6 +188,30 @@ final class MobileTransport {
         return CLIENT.newCall(request.build());
     }
 
+    /**
+     * Draft transport (037-C): enumerated /api/mobile/drafts paths only. The
+     * caller builds `path` from a validated UUID; the binding and installation
+     * travel inside the body and the cashier or supervisor credential rides
+     * only on the Authorization header, as with the sale protocol.
+     */
+    static Call draftRequest(Action action, String token, String path, JSONObject input) throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (!action.draftProtocol || token == null || !MobilePolicy.validToken(token)) {
+            throw new Failure(401, "UNAUTHENTICATED");
+        }
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + DRAFTS + path)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer " + token);
+        String body = input.toString();
+        if (body.getBytes(StandardCharsets.UTF_8).length > DRAFT_BODY_LIMIT) throw new Failure(400, "INVALID_REQUEST");
+        request.post(RequestBody.create(body, JSON));
+        return CLIENT.newCall(request.build());
+    }
+
     static JSONObject exchange(Action action, Call request) throws IOException, JSONException {
         try (Response response = request.execute()) {
             int status = response.code();
@@ -195,6 +227,18 @@ final class MobileTransport {
     }
 
     private static boolean allowedError(int status, String code, Action action) {
+        if (action.draftProtocol) {
+            switch (status) {
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
+                    || "GRANT_INVALID".equals(code);
+                case 401: return "UNAUTHENTICATED".equals(code);
+                case 403: return "FORBIDDEN".equals(code) || "MOBILE_NOT_ALLOWED".equals(code);
+                case 404: return "NOT_FOUND".equals(code);
+                case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+                case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+                default: return false;
+            }
+        }
         if (action.saleProtocol) {
             switch (status) {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
@@ -240,7 +284,7 @@ final class MobileTransport {
     }
 
     private static JSONObject readJson(ResponseBody body, Action action, boolean success) throws IOException, JSONException {
-        boolean nested = success && (action.accountProtocol || action.saleProtocol);
+        boolean nested = success && (action.accountProtocol || action.saleProtocol || action.draftProtocol);
         int limit = nested ? ACCOUNT_RESPONSE_LIMIT : LIMIT;
         MediaType type = body == null ? null : body.contentType();
         if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype()) || body.contentLength() > limit) {
@@ -260,6 +304,8 @@ final class MobileTransport {
         ))) {
             if (nested && action.saleProtocol) {
                 object = readSaleObject(reader, 0);
+            } else if (nested && action.draftProtocol) {
+                object = readDraftObject(reader, 0);
             } else if (nested) {
                 object = readAccountObject(reader, 0);
             } else {
@@ -317,6 +363,47 @@ final class MobileTransport {
             case STRING: return reader.nextString();
             case BOOLEAN: return reader.nextBoolean();
             case NUMBER: return reader.nextInt();
+            default: throw new Failure(0, "INVALID_RESPONSE");
+        }
+    }
+
+    /**
+     * Draft responses carry the same shapes as sale responses plus epoch
+     * millisecond expiry stamps, which exceed int range; numbers are read as
+     * long and re-validated by DraftProtocol before any result reaches the page.
+     */
+    private static JSONObject readDraftObject(JsonReader reader, int depth) throws IOException, JSONException {
+        if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
+        JSONObject object = new JSONObject();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String key = reader.nextName();
+            if (key.length() > 64 || object.has(key) || object.length() >= 64) throw new Failure(0, "INVALID_RESPONSE");
+            object.put(key, readDraftValue(reader, depth + 1));
+        }
+        reader.endObject();
+        return object;
+    }
+
+    private static Object readDraftValue(JsonReader reader, int depth) throws IOException, JSONException {
+        if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
+        switch (reader.peek()) {
+            case BEGIN_OBJECT: return readDraftObject(reader, depth);
+            case BEGIN_ARRAY:
+                JSONArray array = new JSONArray();
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    if (array.length() >= 500) throw new Failure(0, "INVALID_RESPONSE");
+                    array.put(readDraftValue(reader, depth + 1));
+                }
+                reader.endArray();
+                return array;
+            case NULL:
+                reader.nextNull();
+                return JSONObject.NULL;
+            case STRING: return reader.nextString();
+            case BOOLEAN: return reader.nextBoolean();
+            case NUMBER: return reader.nextLong();
             default: throw new Failure(0, "INVALID_RESPONSE");
         }
     }
