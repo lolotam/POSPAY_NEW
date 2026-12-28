@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - 06.07 lock cycle
+
+**06.07 split - Heavy specification, preimplementation.** For a submitted customer receipt applied to the same eligible split invoice as a later collection, both transaction orders must serialize without a cycle. The server must revalidate the locked invoice before protecting any tender. In the reconciliation-first schedule both references post exactly once and the stale collection is refused. Preserve company and branch scope, exact currency, transaction atomicity and original eligibility rules. No migration, new provider, retry loop or repair of past balances.
+
+Plan under challenge: keep parent-before-sale order. Compare a narrower parent row lock on protection with sorted parent locks on the reconciliation path before taking sale locks. Reject paths that permit concurrent commercial writers, late lock upgrades or inconsistent parent discovery. Verify the existing raw SQL race separately. Do not change its expectations to make a route correction green.
+
 ## 2026-12-28 · Isolated candidate
 
 Resolve the independent two-write race, including multi-reference reconciliation, without relaxing the original split case.

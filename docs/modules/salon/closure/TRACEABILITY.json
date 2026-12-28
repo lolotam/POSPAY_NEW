@@ -3644,6 +3644,26 @@
       }
     },
     "splitProbes": {
+      "receiptPeer": {
+        "sha256": "d1ad7a80b81e0b4d896991ad9a5708e12daa2ebdde2c292bac884c8d7dbf706d",
+        "passed": 1,
+        "failed": 1,
+        "pending": 0,
+        "revision": "eb767504edd7a38ef3aa2d347605723f7811428b",
+        "case": "06.07",
+        "victim": "protect_payment",
+        "sqlstate": "40P01"
+      },
+      "receiptPM": {
+        "sha256": "b36291240bd588d025b5b8346497a75efb444744ec91f548aeb52220d2c09a09",
+        "passed": 1,
+        "failed": 1,
+        "pending": 0,
+        "revision": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",
+        "case": "06.07",
+        "victim": "reconciliation",
+        "sqlstate": "40P01"
+      },
       "p13": {
         "sha256": "11eed30ecc05ddcadaa42af150d7a439841e23c942c1ecd78b2761b3825bd039",
         "passed": 3,

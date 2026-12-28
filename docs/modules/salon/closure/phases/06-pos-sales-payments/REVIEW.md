@@ -2,6 +2,10 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - 06.07 lock cycle
+
+06.07 is a separate shared receivables defect. The Heavy challenge must resolve reader compatibility, order-row updates, parent discovery and multi-invoice ordering before a single financial writer edits application code. Independent test author GLM. Require a failing control before implementation, independent rerun, two outside-family approvals on the candidate and full applicable CI. No transfer of prior approvals or reopening of the gift review.
+
 ## 2026-12-28 · Isolated candidate
 
 The two historical dispositions on the gift work do not approve 59ea6a43. Reconcile the financial blockers before another authorized round.

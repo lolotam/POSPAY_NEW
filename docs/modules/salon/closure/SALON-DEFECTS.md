@@ -1,5 +1,10 @@
 # Finding register
 
+## 2026-12-28 - 06.07 application reproduction
+
+**P1 ? 06.07 ? open, reachable through product handlers.** A second investigation on isolated combined tree `eb767504edd7a38ef3aa2d347605723f7811428b` exercised reconciliation POST against `protect_payment / later_collection`. This supersedes the previous uncertainty about the second sale write. One receipt returned 200/409. Two receipts returned 200/40P01. This is a shared restaurant split and receivables path. No attribution to gift issuance, no evidence of a Salon till failure, and no correction of historical balances. Hold the affected integration. See [the phase evidence](phases/06-pos-sales-payments/TESTING.md).
+
+
 ## 2026-12-28 · Isolated candidate
 
 | Scope | Observation | Disposition |

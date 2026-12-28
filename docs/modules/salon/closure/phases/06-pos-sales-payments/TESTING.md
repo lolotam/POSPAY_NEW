@@ -1,5 +1,18 @@
 # SAL-P06-GIFT · TESTING
 
+## 2026-12-28 - 06.07 application reproduction
+
+Peer reproduction on isolated PostgreSQL 18.7, tree `eb767504edd7a38ef3aa2d347605723f7811428b`. The 2.500 KWD invoice has 0.250 cash paid. One 2.250 receipt returned reconciliation 200 and protection 409. With 1.000 + 1.250 the second sale update reached the pre-COMMIT barrier. Protection 242 waited for sale lock held by 243. COMMIT 243 waited on 242. Protection raised SQLSTATE 40P01. Both references totaled 2.250, paid 2.500, 12 journal rows before and after, imbalance 0.000. This proves the cycle, not the precise parent lock at COMMIT. Parent and lock mode confirmed in the separate run below. Wallet, replay and no duplicate voucher checks remain required.
+
+Independent diagnostic on unmodified application 4a701e2c, native PostgreSQL 18.7. Setting only the reconciliation session deadlock timeout to 150 ms at the commit barrier exposed the opposite victim. PostgreSQL reported 47864 waiting on 60620 in SELECT ... FROM ONLY restaurant_orders WHERE tenant_id = $1 AND id = $2 FOR KEY SHARE, with 60620 waiting on the sale held by 47864. The single receipt still returned 200/409. With two receipts reconciliation raised 40P01, protection succeeded, paid stayed at 0.250, zero references persisted and GL remained balanced and unchanged. The scratch cluster was destroyed after capture. Neither victim is an acceptable outcome.
+
+Private source SHA-256 in order for `reconcile-repro.test.ts`, `receipts4.log`, `pg-receipts4.log`
+
+- `589b68e48ef71f0c4eb63793774e26f9c5606e7650aa8b0c6fa29db5977badb3`
+- `d1ad7a80b81e0b4d896991ad9a5708e12daa2ebdde2c292bac884c8d7dbf706d`
+- `3ae5f9cab85d0eac449a4fb3bf83ddbc1597174e321cc6943cf352f2fd64b3c9`
+
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

@@ -1,5 +1,10 @@
 # SAL-P06-GIFT · STATUS
 
+## 2026-12-28 - 06.07 application reproduction
+
+06.07 remains P1. The two-receipt application writer reached a deadlock. Require a separately reviewed correction, stale collection refusal without deadlock, exact replay and ledger checks and the original split regression. See [TESTING](TESTING.md).
+
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

@@ -2,6 +2,12 @@
 
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
+## 2026-12-28 - 06.07 lock cycle
+
+06.07 remains blocked. Require real PostgreSQL single- and double-receipt controls, both transaction orders, commit and rollback evidence, replay with no extra references, wallet credits, payments or vouchers, exact 2.500 KWD paid and balanced GL. Re-run the original split regression unchanged, neighboring collection, tenant and branch tests. A handler pass does not resolve a separate failing database invariant.
+
+Rollout only through a distinct reviewed topic after the financial hold clears. Verify the combined candidate offline first. No live operation without G8. On a regression stop affected integration, preserve evidence and revert only the scoped application change through a reviewed change. Do not edit ledger balances or replay external payments.
+
 ## 2026-12-28 · Isolated candidate
 
 Keep the affected financial gate open pending a scoped remedy or disposition. No new sign-off.

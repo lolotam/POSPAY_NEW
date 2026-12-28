@@ -1,5 +1,10 @@
 # Salon checkpoint • 2026-12-28
 
+## 2026-12-28 - 06.07 application reproduction
+
+PM retained sole QA coordination for the financial correction on `fix/salon-split-reconcile-lock-order` from `4a701e2c`. Separate from PR #553 (SAL-P06-GIFT). One application writer only after the Heavy plan challenge and independent failing control. GLM owns the test only. The T077 team owns its notification/navigation scope and isolated browser resources. No change to review counts, staging, G8 or release acceptance.
+
+
 ## 2026-12-28 · Isolated candidate
 
 PM used GPT-6.3 Astra High. A/C/D ran with GLM-5.3-Flash, B and fixture repair with DeepSeek V4.1 Flash. GPT-6.2 Sol challenged the lock plan. No extra round on the three input PRs. The independent Next build repair entered R1 separately. The local PG 18.7 installation applied 193 migrations in an empty disposable database. Only loopback was present, with ENETUNREACH in Node and ERR_NAME_NOT_RESOLVED twice in Chromium. No host port. The first diagnostics preload failed at startup. The first export lacked Git metadata. Both attempts were invalid and excluded. A temporary Git commit identified the assembled test tree only. See [current results](SALON-TESTING.md) before older entries. No activation, branch merge, public issue or deployment.
