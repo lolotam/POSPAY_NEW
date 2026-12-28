@@ -11,6 +11,7 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/account/create-company',
   '/api/mobile/account/roles',
   '/api/mobile/account/invite',
+  '/api/mobile/account/contact',
   '/api/mobile/account/accept-invite',
   '/api/mobile/account/preferences',
   '/api/mobile/pos',

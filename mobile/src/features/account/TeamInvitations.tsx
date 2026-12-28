@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n'
 import { useSession } from '../../session'
 import { Notice } from '../shell/Notice'
 import { ChoiceField, EmailField, SubmitAction, TextField, readText } from './AccountFields'
+import { StaffContacts } from './StaffContacts'
 import { accountError, useAccountTask, useNativeBack } from './useAccountTask'
 
 function roleKey(role: RolePreview) { return role.customRoleId ?? role.role }
@@ -25,6 +26,13 @@ export function TeamInvitations({ company, branch, onBack }: {
   const { run, pending, error } = useAccountTask()
   const role = team?.ok ? team.value.roles.find((entry) => roleKey(entry) === roleId) : undefined
   useNativeBack(true, () => { if (!pending) onBack() })
+
+  function updateStaff(userId: string, phone: string | null) {
+    setTeam((current) => current?.ok
+      ? { ok: true, value: { ...current.value, staff: current.value.staff.map((member) =>
+        member.id === userId ? { ...member, phone } : member) } }
+      : current)
+  }
 
   useEffect(() => {
     let current = true
@@ -102,6 +110,7 @@ export function TeamInvitations({ company, branch, onBack }: {
                 <SubmitAction pending={pending} disabled={!role} confirm={t('workspace.invite')}>{t('workspace.invite')}</SubmitAction>
               </form>
             )}
+      {team?.ok && !inviteUrl && <StaffContacts tenantId={company.id} staff={team.value.staff} onUpdated={updateStaff} />}
       <Button className="action action-secondary justify-self-start" disabled={pending} onClick={onBack}>{t('account.back')}</Button>
     </section>
   )

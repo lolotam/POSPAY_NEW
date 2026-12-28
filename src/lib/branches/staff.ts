@@ -25,6 +25,11 @@ export interface BranchStaffMember {
   id: string
   fullName: string
   role: string
+  /**
+   * The optional tenant-local contact number (037). Profile data of the tenant
+   * user only: never the global account phone and never a credential.
+   */
+  phone: string | null
 }
 
 /** The answer of the check of a list of people. */
@@ -72,6 +77,7 @@ async function queryBranchStaff(
       id: users.id,
       fullName: users.fullName,
       role: users.role,
+      phone: users.contactPhone,
     })
     .from(users)
     .leftJoin(
@@ -108,7 +114,7 @@ async function queryBranchStaff(
   const seen = new Map<string, BranchStaffMember>()
   for (const row of rows) {
     if (!seen.has(row.id)) {
-      seen.set(row.id, { id: row.id, fullName: row.fullName, role: row.role })
+      seen.set(row.id, { id: row.id, fullName: row.fullName, role: row.role, phone: row.phone ?? null })
     }
   }
 

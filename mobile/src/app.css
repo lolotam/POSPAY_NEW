@@ -477,6 +477,22 @@
     font-size: .8125rem;
   }
 
+  .account-staff { display: grid; gap: .75rem; margin-block-start: .25rem; }
+  .staff-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+  .staff-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .75rem;
+    border: 1px solid var(--pm-border);
+    border-radius: .75rem;
+    padding: .625rem .75rem;
+    background: var(--pm-surface-2);
+  }
+  .staff-name { font-weight: 650; min-inline-size: 0; }
+  .staff-phone { color: var(--color-pm-ink-muted); font-size: .875rem; }
+  .staff-row .action { margin-inline-start: auto; }
+
   .pos-grid { display: grid; gap: 1rem; min-inline-size: 0; align-items: start; }
   .pos-side { display: grid; gap: 1rem; min-inline-size: 0; align-content: start; }
   .pos-card { display: grid; gap: 1rem; padding: clamp(1rem, 2.5vw, 1.5rem); }

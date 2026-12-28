@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { withoutTenant, type TenantDb } from '@/lib/db'
-import { customRoles } from '@/lib/db/schema'
+import { customRoles, users } from '@/lib/db/schema'
 import { loadBranchStaff } from '@/lib/branches/staff'
 import { branchScopeSetting, loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import { previewFreshRoleGrant } from '@/lib/auth/fresh-role-grant'
@@ -77,6 +77,30 @@ export function readMobileRoles(session: MobileSession, tenantId: string) {
       if (roles.length >= 300) break
     }
     const staff = await loadBranchStaff(tx, tenantId, branchId)
-    return { roles, staff: staff.slice(0, 500).map(({ id, fullName }) => ({ id, fullName, phone: null })) }
+    return { roles, staff: staff.slice(0, 500).map(({ id, fullName, phone }) => ({ id, fullName, phone })) }
+  })
+}
+
+// The tenant-local contact number of one in-scope person. The same live team
+// authority as the roles and invite actions guards the write: a current
+// manageUsers permission, the selected branch and the containment of the target
+// in the branch the authority can already see. The number is profile data of
+// the tenant user, never the account phone and never a credential.
+export async function writeMobileContact(
+  session: MobileSession,
+  input: { tenantId: string; userId: string; phone: string | null },
+) {
+  return withMobileTeam(session, input.tenantId, async (tx, authority) => {
+    const target = (await loadBranchStaff(tx, input.tenantId, authority.branchId))
+      .find((member) => member.id === input.userId)
+    if (!target || !canModifyUser(authority.member.effectiveRole, target.role)) {
+      return { kind: 'denied' } as const
+    }
+    const updated = await tx.update(users).set({
+      contactPhone: input.phone, updatedAt: new Date(),
+    }).where(and(
+      eq(users.tenantId, input.tenantId), eq(users.id, input.userId), eq(users.isActive, true),
+    )).returning({ id: users.id })
+    return updated.length === 1 ? { kind: 'ok' } as const : { kind: 'denied' } as const
   })
 }
