@@ -86,6 +86,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(PosPayAccount.class);
             registerPlugin(PosPaySale.class);
             registerPlugin(PosPayDraft.class);
+            registerPlugin(PosPayOperations.class);
             accountEnabled = true;
         }
         super.load();
@@ -131,6 +132,7 @@ public class MainActivity extends BridgeActivity {
             @Override
             public void onPageStarted(WebView webView, String url, Bitmap favicon) {
                 invalidateDraftRequests();
+                invalidateOperationRequests();
                 if (!localPage(Uri.parse(url))) {
                     document = 0;
                     PosPayApi session = accountSession();
@@ -176,6 +178,11 @@ public class MainActivity extends BridgeActivity {
         if (handle != null) ((PosPayDraft) handle.getInstance()).invalidateRequests();
     }
 
+    private void invalidateOperationRequests() {
+        PluginHandle handle = bridge == null ? null : bridge.getPlugin("PosPayOperations");
+        if (handle != null) ((PosPayOperations) handle.getInstance()).invalidateRequests();
+    }
+
     private PosPayApi accountSession() {
         if (bridge == null || !accountEnabled) return null;
         PluginHandle handle = bridge.getPlugin("PosPayApi");
@@ -206,6 +213,7 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         foreground = false;
         invalidateDraftRequests();
+        invalidateOperationRequests();
         PosPayApi session = accountSession();
         if (session != null) {
             session.invalidateAccountRequests();
@@ -226,6 +234,13 @@ public class MainActivity extends BridgeActivity {
                 case "bind": case "list": case "save": case "reveal": case "quote":
                 case "discard": case "lock": case "seal": case "supervisorLogin": case "supervisorList":
                 case "reviewOpen": case "reviewCheck": case "reviewDiscard": case "reviewEnd": return true;
+                default: return false;
+            }
+        }
+        if ("PosPayOperations".equals(plugin) && method instanceof String) {
+            switch ((String) method) {
+                case "reserve": case "status": case "discover": case "close":
+                case "externalStart": case "externalRecord": case "forget": return true;
                 default: return false;
             }
         }

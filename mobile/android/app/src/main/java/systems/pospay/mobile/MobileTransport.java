@@ -32,7 +32,13 @@ final class MobileTransport {
         REGISTER("register", false), FORGOT_PASSWORD("forgot-password", false), RESET_PASSWORD("reset-password", false),
         ELIGIBILITY("eligibility", true), CREATE_COMPANY("create-company", true), ROLES("roles", true),
         INVITE("invite", true), CONTACT("contact", true), ACCEPT_INVITE("accept-invite", false), PREFERENCES("preferences", true),
-        DRAFT_BIND(true), DRAFT_QUOTE(true), DRAFT_REVIEW(true);
+        DRAFT_BIND(true), DRAFT_QUOTE(true), DRAFT_REVIEW(true),
+        OPERATION_RESERVE(OperationTag.OPERATIONS), OPERATION_DISCOVER(OperationTag.OPERATIONS),
+        OPERATION_STATUS(OperationTag.OPERATIONS), OPERATION_CLOSE(OperationTag.OPERATIONS),
+        OPERATION_EXTERNAL(OperationTag.OPERATIONS);
+
+        /** Distinguishes the operation-protocol constructor from the draft one. */
+        enum OperationTag { OPERATIONS }
 
         final String accountPath;
         final boolean protectedAccount;
@@ -40,6 +46,7 @@ final class MobileTransport {
         final String salePath;
         final boolean saleProtocol;
         final boolean draftProtocol;
+        final boolean operationProtocol;
 
         Action() {
             this(false);
@@ -52,6 +59,17 @@ final class MobileTransport {
             salePath = null;
             saleProtocol = false;
             this.draftProtocol = draftProtocol;
+            operationProtocol = false;
+        }
+
+        Action(OperationTag operation) {
+            accountPath = null;
+            protectedAccount = false;
+            accountProtocol = false;
+            salePath = null;
+            saleProtocol = false;
+            draftProtocol = false;
+            operationProtocol = true;
         }
 
         Action(String accountPath, boolean protectedAccount) {
@@ -61,6 +79,7 @@ final class MobileTransport {
             salePath = null;
             saleProtocol = false;
             draftProtocol = false;
+            operationProtocol = false;
         }
 
         Action(String salePath) {
@@ -70,6 +89,7 @@ final class MobileTransport {
             this.salePath = salePath;
             saleProtocol = true;
             draftProtocol = false;
+            operationProtocol = false;
         }
 
         static Action accountAction(String name) {
@@ -83,12 +103,15 @@ final class MobileTransport {
     private static final String ACCOUNT = "/api/mobile/account/";
     private static final String BRANCH = "/api/mobile/branch";
     private static final String DRAFTS = "/api/mobile/drafts";
+    private static final String OPERATIONS = "/api/mobile/operations";
     private static final MediaType JSON = MediaType.get("application/json");
     private static final int LIMIT = 4096;
     // A confirmed cart may carry up to 200 lines, so sale bodies get a wider bound.
     private static final int SALE_BODY_LIMIT = 16 * 1024;
     // Draft quote bodies carry the same line bound; review bodies are small.
     private static final int DRAFT_BODY_LIMIT = 16 * 1024;
+    // Reserve bodies carry the same cart bound (MOBILE_OPERATION_MAX_BODY_BYTES server-side).
+    private static final int OPERATION_BODY_LIMIT = 16 * 1024;
     private static final int ACCOUNT_RESPONSE_LIMIT = 256 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -216,6 +239,41 @@ final class MobileTransport {
         return CLIENT.newCall(request.build());
     }
 
+    /**
+     * Operation transport (037-D T023/T024): the enumerated /api/mobile/operations
+     * paths only. The path suffix is built from a validated UUID; the reserve
+     * body carries the draft binding and installation, the external bodies
+     * carry the native attempt identity, and the credential rides the
+     * Authorization header alone. Discovery and status are GET with no body.
+     */
+    static Call operationRequest(Action action, String token, String operationId, JSONObject body) throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (!action.operationProtocol || token == null || !MobilePolicy.validToken(token)) {
+            throw new Failure(401, "UNAUTHENTICATED");
+        }
+        StringBuilder path = new StringBuilder(OPERATIONS);
+        if (operationId != null) path.append('/').append(operationId);
+        if (action == Action.OPERATION_CLOSE) path.append("/close");
+        if (action == Action.OPERATION_EXTERNAL) path.append("/external");
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + path)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer " + token);
+        if (body == null) {
+            request.get();
+        } else {
+            String payload = body.toString();
+            if (payload.getBytes(StandardCharsets.UTF_8).length > OPERATION_BODY_LIMIT) {
+                throw new Failure(400, "INVALID_REQUEST");
+            }
+            request.post(RequestBody.create(payload, JSON));
+        }
+        return CLIENT.newCall(request.build());
+    }
+
     static JSONObject exchange(Action action, Call request) throws IOException, JSONException {
         try (Response response = request.execute()) {
             int status = response.code();
@@ -231,6 +289,21 @@ final class MobileTransport {
     }
 
     private static boolean allowedError(int status, String code, Action action) {
+        if (action.operationProtocol) {
+            switch (status) {
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
+                    || "SHIFT_NOT_OPEN".equals(code) || "INSUFFICIENT_STOCK".equals(code)
+                    || "OPERATION_STALE".equals(code) || "OPERATION_CONFLICT".equals(code)
+                    || "OPERATION_NOT_CLOSABLE".equals(code) || "EXTERNAL_COLLECTION_BLOCKED".equals(code)
+                    || "OPERATION_RESOLUTION_REFUSED".equals(code);
+                case 401: return "UNAUTHENTICATED".equals(code);
+                case 403: return "BRANCH_DENIED".equals(code) || "MOBILE_NOT_ALLOWED".equals(code);
+                case 404: return "NOT_FOUND".equals(code);
+                case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+                case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+                default: return false;
+            }
+        }
         if (action.draftProtocol) {
             switch (status) {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
@@ -288,7 +361,8 @@ final class MobileTransport {
     }
 
     private static JSONObject readJson(ResponseBody body, Action action, boolean success) throws IOException, JSONException {
-        boolean nested = success && (action.accountProtocol || action.saleProtocol || action.draftProtocol);
+        boolean nested = success
+            && (action.accountProtocol || action.saleProtocol || action.draftProtocol || action.operationProtocol);
         int limit = nested ? ACCOUNT_RESPONSE_LIMIT : LIMIT;
         MediaType type = body == null ? null : body.contentType();
         if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype()) || body.contentLength() > limit) {
@@ -308,8 +382,8 @@ final class MobileTransport {
         ))) {
             if (nested && action.saleProtocol) {
                 object = readSaleObject(reader, 0);
-            } else if (nested && action.draftProtocol) {
-                object = readDraftObject(reader, 0);
+            } else if (nested && (action.draftProtocol || action.operationProtocol)) {
+                object = readNestedObject(reader, 0);
             } else if (nested) {
                 object = readAccountObject(reader, 0);
             } else {
@@ -372,33 +446,35 @@ final class MobileTransport {
     }
 
     /**
-     * Draft responses carry the same shapes as sale responses plus epoch
-     * millisecond expiry stamps, which exceed int range; numbers are read as
-     * long and re-validated by DraftProtocol before any result reaches the page.
+     * Draft and operation responses nest arrays and objects and carry epoch
+     * millisecond stamps (drafts) or ISO timestamps and nullable references
+     * (operations), which exceed int range; numbers are read as long and
+     * re-validated by DraftProtocol or OperationProtocol before any result
+     * reaches the page.
      */
-    private static JSONObject readDraftObject(JsonReader reader, int depth) throws IOException, JSONException {
+    private static JSONObject readNestedObject(JsonReader reader, int depth) throws IOException, JSONException {
         if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
         JSONObject object = new JSONObject();
         reader.beginObject();
         while (reader.hasNext()) {
             String key = reader.nextName();
             if (key.length() > 64 || object.has(key) || object.length() >= 64) throw new Failure(0, "INVALID_RESPONSE");
-            object.put(key, readDraftValue(reader, depth + 1));
+            object.put(key, readNestedValue(reader, depth + 1));
         }
         reader.endObject();
         return object;
     }
 
-    private static Object readDraftValue(JsonReader reader, int depth) throws IOException, JSONException {
+    private static Object readNestedValue(JsonReader reader, int depth) throws IOException, JSONException {
         if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
         switch (reader.peek()) {
-            case BEGIN_OBJECT: return readDraftObject(reader, depth);
+            case BEGIN_OBJECT: return readNestedObject(reader, depth);
             case BEGIN_ARRAY:
                 JSONArray array = new JSONArray();
                 reader.beginArray();
                 while (reader.hasNext()) {
                     if (array.length() >= 500) throw new Failure(0, "INVALID_RESPONSE");
-                    array.put(readDraftValue(reader, depth + 1));
+                    array.put(readNestedValue(reader, depth + 1));
                 }
                 reader.endArray();
                 return array;

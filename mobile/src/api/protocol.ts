@@ -128,6 +128,52 @@ export interface PosPayDraftPlugin {
   reviewEnd(input: Versioned & Partial<DraftIdInput>): Promise<unknown>
 }
 
+// Operation bridge (037-D T026; server routes of T023/T024). Reserve persists
+// the proposed identity natively before sending and canonicalizes the answer;
+// status and discover are strictly read-only recovery reads; close is the one
+// explicit no-effect write; external start/record carry the collection
+// boundary. No confirm method exists — the fenced confirm (037-D T025) is a
+// separate contract. The page never sees the binding secret, the installation,
+// the terms fingerprint or the native attempt identity.
+export interface OperationReserveInput {
+  draftId: string
+  proposedOperationId?: string
+}
+
+export interface OperationIdInput {
+  operationId: string
+}
+
+export interface OperationExternalStartInput {
+  attemptKey?: string
+  method: 'knet' | 'card'
+  amount: Money
+  terminalId: string
+  businessDate: string
+}
+
+export interface OperationExternalEvidenceInput {
+  legIndex: number
+  terminalId: string
+  businessDate: string
+  currency: string
+  reference: string
+  actualAmount: string
+  outcome: 'approved' | 'declined' | 'unknown' | 'partial'
+  capturedAt: string
+  approvalCode?: string
+}
+
+export interface PosPayOperationsPlugin {
+  reserve(input: Versioned & OperationReserveInput): Promise<unknown>
+  status(input: Versioned & OperationIdInput): Promise<unknown>
+  discover(input: Versioned): Promise<unknown>
+  close(input: Versioned & OperationIdInput): Promise<unknown>
+  externalStart(input: Versioned & OperationIdInput & OperationExternalStartInput): Promise<unknown>
+  externalRecord(input: Versioned & OperationIdInput & OperationExternalEvidenceInput): Promise<unknown>
+  forget(input: Versioned & OperationIdInput): Promise<unknown>
+}
+
 export const INPUT_LIMITS = {
   email: 254,
   password: 128,
@@ -140,6 +186,11 @@ export const INPUT_LIMITS = {
   lines: 200,
   rows: 500,
   quantity: 99999,
+  terminalId: 64,
+  reference: 255,
+  currency: 3,
+  businessDate: 10, // YYYY-MM-DD
+  capturedAt: 35, // ISO 8601 with offset
 } as const
 
 // KWD amounts travel as decimal strings with exactly three fractional digits

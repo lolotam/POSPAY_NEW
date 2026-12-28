@@ -56,6 +56,11 @@ const FAILURE_BY_CODE: ReadonlyMap<string, BridgeFailure> = new Map([
   ['SHIFT_NOT_OPEN', 'conflict'],
   ['IDEMPOTENCY_CONFLICT', 'conflict'],
   ['REQUEST_SUPERSEDED', 'superseded'],
+  ['OPERATION_STALE', 'superseded'],
+  ['OPERATION_CONFLICT', 'conflict'],
+  ['OPERATION_NOT_CLOSABLE', 'conflict'],
+  ['EXTERNAL_COLLECTION_BLOCKED', 'conflict'],
+  ['OPERATION_RESOLUTION_REFUSED', 'conflict'],
   ['GRANT_INVALID', 'denied'],
   ['TIMEOUT', 'offline'],
 ])
