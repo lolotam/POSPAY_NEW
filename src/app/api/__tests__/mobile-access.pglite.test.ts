@@ -664,7 +664,7 @@ describe('037-B tenant-local contact phone', () => {
     expect(allowed.status).toBe(200)
     expect(await allowed.json()).toEqual({ success: true })
 
-    // Seed real contact numbers on the hidden people so the masking assertion
+    // Seed real contact numbers on the hidden people so the absence assertion
     // proves the roles read withholds stored data, not merely absent data.
     await database.query(
       'UPDATE users SET contact_phone = $1 WHERE id = $2', ['+96550007777', companyWide.userId])
@@ -675,13 +675,91 @@ describe('037-B tenant-local contact phone', () => {
       [[companyWide.userId, overlapping.userId]])
     expect(stored.rows.map((row) => row.contact_phone).sort()).toEqual(['+96550007777', '+96550008888'])
 
-    // The roles read does not disclose the hidden contact numbers either.
+    // The roles read carries ONLY eligible contacts: an out-of-scope person is
+    // absent from the staff list, never present with a nulled number.
     const team = await account('roles', token, { tenantId: ALPHA.id })
     expect(team.status).toBe(200)
     const listed = (await team.json()).staff as Array<{ id: string; phone: string | null }>
     expect(listed.find((member) => member.id === contained.userId)?.phone).toBe('+96550001234')
-    expect(listed.find((member) => member.id === companyWide.userId)?.phone).toBeNull()
-    expect(listed.find((member) => member.id === overlapping.userId)?.phone).toBeNull()
+    const listedIds = listed.map((member) => member.id)
+    expect(listedIds).not.toContain(companyWide.userId)
+    expect(listedIds).not.toContain(overlapping.userId)
+  })
+
+  it('hides the owner and higher effective custom roles from a company manager', async () => {
+    const manager = await seedLinkedUser({
+      email: uniqueEmail('company-manager'), tenantId: ALPHA.id, role: 'manager', accessMode: 'company',
+    })
+    const token = await login(manager.email)
+    await boundContext(token, { tenantId: ALPHA.id, branchId: ALPHA.branchId })
+
+    const owner = await seedLinkedUser({
+      email: uniqueEmail('company-owner'), tenantId: ALPHA.id, role: 'owner', accessMode: 'company', isOwner: true,
+    })
+    // A custom role whose effective base role outranks the acting manager.
+    const customRoleId = randomUUID()
+    await database.query(
+      `INSERT INTO custom_roles (id, tenant_id, name, slug, base_role, is_active)
+       VALUES ($1, $2, 'Higher Role', $3, 'owner', true)`,
+      [customRoleId, ALPHA.id, `higher-${customRoleId.slice(0, 8)}`])
+    const higherCustom = await seedLinkedUser({
+      email: uniqueEmail('higher-custom-role'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped',
+      branchIds: [ALPHA.branchId],
+    })
+    await database.query(
+      'UPDATE users SET custom_role_id = $1 WHERE id = $2', [customRoleId, higherCustom.userId])
+    const plainCashier = await seedLinkedUser({
+      email: uniqueEmail('plain-cashier'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped',
+      branchIds: [ALPHA.branchId],
+    })
+
+    await database.query('UPDATE users SET contact_phone = $1 WHERE id = $2', ['+96550001111', owner.userId])
+    await database.query('UPDATE users SET contact_phone = $1 WHERE id = $2', ['+96550002222', higherCustom.userId])
+
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: owner.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: higherCustom.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    const untouched = await database.query<{ id: string; contact_phone: string | null }>(
+      'SELECT id, contact_phone FROM users WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [[owner.userId, higherCustom.userId]])
+    expect(untouched.rows.map((row) => row.contact_phone).sort()).toEqual(['+96550001111', '+96550002222'])
+
+    const team = await account('roles', token, { tenantId: ALPHA.id })
+    expect(team.status).toBe(200)
+    const listed = (await team.json()).staff as Array<{ id: string; phone: string | null }>
+    const listedIds = listed.map((member) => member.id)
+    expect(listedIds).toContain(plainCashier.userId)
+    expect(listedIds).not.toContain(owner.userId)
+    expect(listedIds).not.toContain(higherCustom.userId)
+
+    // The plain cashier stays editable as the control.
+    const allowed = await account('contact', token, {
+      tenantId: ALPHA.id, userId: plainCashier.userId, phone: '+96550001234',
+    })
+    expect(allowed.status).toBe(200)
+    expect(await allowed.json()).toEqual({ success: true })
+  })
+
+  it('refuses a phone with disallowed characters before normalization', async () => {
+    const manager = await seedLinkedUser({
+      email: uniqueEmail('normalize-manager'), tenantId: ALPHA.id, role: 'manager', accessMode: 'company',
+    })
+    const token = await login(manager.email)
+    await boundContext(token, { tenantId: ALPHA.id, branchId: ALPHA.branchId })
+    const staff = await seedLinkedUser({
+      email: uniqueEmail('normalize-staff'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped',
+      branchIds: [ALPHA.branchId],
+    })
+
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: staff.userId, phone: '50001234x99',
+    }), 400, 'INVALID_REQUEST')
+    const stored = await database.query<{ contact_phone: string | null }>(
+      'SELECT contact_phone FROM users WHERE id = $1', [staff.userId])
+    expect(stored.rows).toEqual([{ contact_phone: null }])
   })
 })
 

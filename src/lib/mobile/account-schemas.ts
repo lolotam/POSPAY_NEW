@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { userRoleEnum } from '@/lib/db/schema'
 import { createCompanySchema } from '@/lib/validation/schemas/account'
 import { registerSchema } from '@/lib/validation/schemas/auth'
-import { emailSchema, passwordSchema, phoneSchema, shortTextSchema } from '@/lib/validation/schemas/common'
+import { emailSchema, passwordSchema, shortTextSchema } from '@/lib/validation/schemas/common'
 
 export const mobileUuid = z.uuid().transform((id) => id.toLowerCase())
 export const mobileRole = z.enum(userRoleEnum.enumValues)
@@ -39,13 +39,25 @@ export const mobileCreateCompanySchema = createCompanySchema.strict()
 export const mobilePreferencesSchema = z.strictObject({ language: locale })
 export const mobileRolesSchema = z.strictObject({ tenantId: mobileUuid })
 // The tenant-local contact number of one in-scope person: a string sets it and
-// a null clears it. The number never carries an authority and is never a
-// credential; the same normalization as the account phone applies (digits with
-// an optional leading plus, 7-15 digits, at most 20 characters).
+// a null clears it. The number is profile data of the tenant user, never the
+// account phone and never a credential. The characters are validated on the
+// RAW value exactly like the native validator of the app (digits plus the
+// + ( ) - . separators and spaces), 7 to 15 digits and at most 20 characters,
+// BEFORE any normalization, so a value the app itself refuses ("50001234x99")
+// never reaches the store in a normalized shape. Normalization keeps the
+// optional leading plus and the digits.
+const CONTACT_PHONE_PATTERN = /^[+0-9(). -]+$/
+export const mobileContactPhoneSchema = z.string().max(20)
+  .refine((value) => CONTACT_PHONE_PATTERN.test(value))
+  .refine((value) => {
+    const digits = value.replace(/\D/g, '')
+    return digits.length >= 7 && digits.length <= 15
+  })
+  .transform((value) => (value.startsWith('+') ? `+${value.replace(/\D/g, '')}` : value.replace(/\D/g, '')))
 export const mobileContactSchema = z.strictObject({
   tenantId: mobileUuid,
   userId: mobileUuid,
-  phone: z.union([phoneSchema, z.null()]),
+  phone: z.union([mobileContactPhoneSchema, z.null()]),
 })
 export const mobileInviteSchema = z.strictObject({
   tenantId: mobileUuid,
