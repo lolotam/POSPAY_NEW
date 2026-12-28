@@ -202,7 +202,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     expect(map.get('ST2026')).toBe(11)
   })
 
-  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 44 total with 0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0187 + 0188 + 0190 + 0191 + 0192)', async () => {
+  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 45 total with 0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0187 + 0188 + 0190 + 0191 + 0192 + 0194)', async () => {
     const res = await pglite.query<{
       tablename: string
       policyname: string
@@ -220,7 +220,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
 
     const allPolicyTables = res.rows.map((r) => r.tablename).sort()
     const expectedAll = [...MONEY_RLS_TABLES, ...OPERATIONAL_RLS_TABLES, 'salon_commission_entries', 'restaurant_order_item_voids',
-      ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, ...CUSTOMER_DISPLAY_RLS_TABLES, ...KITCHEN_STATIONS_RLS_TABLES, ...DELIVERY_PLATFORM_RLS_TABLES, 'pos_payment_attempts',
+      ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, ...CUSTOMER_DISPLAY_RLS_TABLES, ...KITCHEN_STATIONS_RLS_TABLES, ...DELIVERY_PLATFORM_RLS_TABLES, 'pos_payment_attempts', 'mobile_operations',
       'customer_order_operations', 'customer_source_reviews', 'pos_offline_policy_receipts'].sort()
     expect(allPolicyTables).toEqual(expectedAll)
     expect(allPolicyTables).toEqual(RLS_BRANCH_TABLES.map(toSnakeCase).sort())
