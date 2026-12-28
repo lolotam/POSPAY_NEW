@@ -12,8 +12,11 @@ import { recordEvidence } from '@/lib/pos/terminal-attempt-core'
 // digest is what matching and freezing use. Amounts are KWD decimal strings
 // with exactly three fractional digits.
 
-const kwdAmount = z.string().regex(/^\d{1,9}\.\d{3}$/)
-const operationToken = z.string().regex(/^drt:v1:[A-Za-z0-9_-]{110,180}$/)
+// Shared by the operation and return request schemas (037-D): amounts are
+// KWD decimal strings with exactly three fractional digits, the binding is
+// the sealed draft token and revisions are positive 32-bit integers.
+export const kwdAmount = z.string().regex(/^\d{1,9}\.\d{3}$/)
+export const operationToken = z.string().regex(/^drt:v1:[A-Za-z0-9_-]{110,180}$/)
 const operationRevision = z.number().int().min(1).max(2147483647)
 const operationFingerprint = z.string().regex(/^[0-9a-f]{64}$/)
 

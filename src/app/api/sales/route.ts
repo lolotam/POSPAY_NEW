@@ -979,14 +979,16 @@ function assertUomSaleTotal(submitted: string, calculated: string, currency: str
 
 // POST create new sale
 export async function POST(request: NextRequest) {
-  // 037-D T025: mobile money mutations are deny-by-default on shared HTTP
-  // routes (the mobile contract's enforcement points). A request that
+  // 037-D T025/T029: mobile money mutations are deny-by-default on shared
+  // HTTP routes (the mobile contract's enforcement points). A request that
   // carries the mobile plugin's version header is a mobile client, and a
-  // mobile client never writes a sale through this direct shared writer: an
-  // eligible mobile sale runs only through the operation fence of
-  // /api/mobile/operations/[id]/confirm, which reserves, revalidates and
-  // serializes the write. The refusal precedes every session read, so no
-  // mobile credential can authenticate here at all.
+  // mobile client never writes a sale or a return through this direct shared
+  // writer: an eligible mobile sale runs only through the operation fence of
+  // /api/mobile/operations/[id]/confirm, and a linked return only through
+  // the operation fence of /api/mobile/returns/confirm, which reserves,
+  // revalidates and serializes the write and takes the original invoice in
+  // the lock order this writer defines. The refusal precedes every session
+  // read, so no mobile credential can authenticate here at all.
   if (request.headers.get(MOBILE_VERSION_HEADER) !== null) {
     return NextResponse.json(
       { error: 'Mobile requests are denied on shared sale routes', code: 'MOBILE_DIRECT_WRITE_DENIED' },

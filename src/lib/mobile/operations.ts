@@ -13,6 +13,7 @@ import { quoteDraftCart } from './drafts'
 import type { MobileActor } from './company-access'
 import { hasCurrentCompanyAccess, readActiveBranch, readLinkedMobileMember } from './company-access'
 import { holdsMobilePermission } from './context'
+import type { Permission } from '@/lib/auth/require-fresh-permission'
 import { mobileJson, mobileRefusal } from './contract'
 import { demoShifts } from './pos-schema'
 import type { MobilePosBinding } from './pos'
@@ -47,6 +48,8 @@ export type MobileOperationErrorCode =
   | 'OPERATION_NOT_CLOSABLE'
   | 'EXTERNAL_COLLECTION_BLOCKED'
   | 'OPERATION_RESOLUTION_REFUSED'
+  | 'RETURN_EXCEEDS_REMAINING'
+  | 'REFUND_CASH_EXCEEDS_DRAWER'
 
 export type MobileOperationResult<T> =
   | { kind: 'ok'; value: T }
@@ -186,17 +189,18 @@ export function computeOperationTermsFingerprint(
  * The live authorization of one operation action: current company access,
  * current membership, active branch and the fresh permission read by
  * requireFreshPermission with no cache — `createSales` for the cashier
- * lifecycle actions and `manageSales` for the authorized same-branch review
- * resolution. It runs before slot 0 for every action and again after the
- * slot-0 wait before a mutation, so a member or permission revoked while the
- * request waited cannot act.
+ * lifecycle actions, `manageSales` for the authorized same-branch review
+ * resolution and `processReturns` for the linked-return actions. It runs
+ * before slot 0 for every action and again after the slot-0 wait before a
+ * mutation, so a member or permission revoked while the request waited
+ * cannot act.
  */
 export async function reauthorizeMobileOperation(
   tx: TenantDb,
   session: MobileSession,
   actor: MobileActor,
   binding: MobilePosBinding,
-  permission: 'createSales' | 'manageSales' = 'createSales',
+  permission: Permission = 'createSales',
 ): Promise<MobileOperationResult<null>> {
   if (!(await hasCurrentCompanyAccess(tx, actor))) return { kind: 'denied' }
   const member = await readLinkedMobileMember(tx, binding.tenantId, session.accountId)
@@ -216,7 +220,7 @@ export async function withMobileOperationContext<T>(
   actor: MobileActor,
   binding: MobilePosBinding,
   run: (tx: TenantDb, person: TenantSessionContext, ctx: MobileOperationScope) => Promise<MobileOperationResult<T>>,
-  permission: 'createSales' | 'manageSales' = 'createSales',
+  permission: Permission = 'createSales',
 ): Promise<MobileOperationResult<T>> {
   const person: TenantSessionContext = { user: { id: actor.userId, tenantId: binding.tenantId, accountId: session.accountId } }
   const ctx: MobileOperationScope = { tenantId: binding.tenantId, branchId: binding.branchId, userId: actor.userId }
@@ -227,10 +231,41 @@ export async function withMobileOperationContext<T>(
       return run(tx, person, ctx)
     })
   } catch (error) {
+    // A refused writer throws after it has written its operation row, so the
+    // throw rolls the reservation back together with the refusal: a refused
+    // return intent never leaves a pending operation behind.
+    if (error instanceof MobileOperationRefused) return error.result
     if (error instanceof BranchScopeError) return { kind: 'denied' }
     console.error('[mobile] operation lifecycle is unavailable')
     return { kind: 'unavailable' }
   }
+}
+
+/**
+ * The refusal of one mobile writer decision that must roll the transaction
+ * back (037-D T029): the writer has already reserved its operation row, so
+ * the refusal travels as this error, the tenant transaction rolls the
+ * reservation back and the route answers the carried result. The same
+ * pattern as the shared terminal core's command refusal. Every variant of
+ * `MobileOperationResult` except `ok` is a refusal.
+ */
+export type MobileOperationRefusal =
+  | { kind: 'missing' }
+  | { kind: 'denied' }
+  | { kind: 'permission' }
+  | { kind: 'invalid'; code: MobileOperationErrorCode }
+  | { kind: 'unavailable' }
+
+export class MobileOperationRefused extends Error {
+  constructor(readonly result: MobileOperationRefusal) {
+    super(`MOBILE_OPERATION_REFUSED:${result.kind === 'invalid' ? result.code : result.kind}`)
+    this.name = 'MobileOperationRefused'
+  }
+}
+
+/** Refuses with a rollback (see MobileOperationRefused); never returns. */
+export function refuseMobileOperation(result: MobileOperationRefusal): never {
+  throw new MobileOperationRefused(result)
 }
 
 /**
@@ -270,12 +305,50 @@ async function readOperationById(tx: TenantDb, scope: MobileOperationScope, oper
   return row ?? null
 }
 
+/**
+ * The tenant-wide row of one proposed operation id, in any state and branch
+ * (037-D T029). The return confirm reads it before the slot-0 lock so a
+ * foreign-branch or foreign-user reuse of a proposed id answers `missing`
+ * without disclosing the record.
+ */
+export async function readMobileOperationById(tx: TenantDb, tenantId: string, operationId: string): Promise<MobileOperationRow | null> {
+  const [row] = await tx.select(OPERATION_COLUMNS).from(mobileOperations).where(and(
+    eq(mobileOperations.tenantId, tenantId),
+    eq(mobileOperations.id, operationId),
+  )).limit(1)
+  return row ?? null
+}
+
 /** The one unresolved operation a scoped work reference holds for its initiating user. */
 async function findPendingOperation(tx: TenantDb, scope: MobileOperationScope, kind: string, workRef: string): Promise<MobileOperationRow | null> {
   const [row] = await tx.select(OPERATION_COLUMNS).from(mobileOperations).where(and(
     eq(mobileOperations.tenantId, scope.tenantId),
     eq(mobileOperations.branchId, scope.branchId),
     eq(mobileOperations.userId, scope.userId),
+    eq(mobileOperations.kind, kind),
+    eq(mobileOperations.workRef, workRef),
+    inArray(mobileOperations.state, [...PENDING_STATES]),
+  )).limit(1)
+  return row ?? null
+}
+
+/**
+ * The one unresolved return operation the bound branch holds for an original
+ * invoice, whoever proposed it (037-D T029). The scoped pending uniqueness
+ * of the registry makes it the serialization point of the remaining
+ * refundable amounts: a confirm whose reservation lost the race answers
+ * OPERATION_CONFLICT while the winner is unresolved, and a fresh partial
+ * intent after the winner committed reserves freely.
+ */
+export async function findPendingMobileOperation(
+  tx: TenantDb,
+  scope: Pick<MobileOperationScope, 'tenantId' | 'branchId'>,
+  kind: string,
+  workRef: string,
+): Promise<MobileOperationRow | null> {
+  const [row] = await tx.select(OPERATION_COLUMNS).from(mobileOperations).where(and(
+    eq(mobileOperations.tenantId, scope.tenantId),
+    eq(mobileOperations.branchId, scope.branchId),
     eq(mobileOperations.kind, kind),
     eq(mobileOperations.workRef, workRef),
     inArray(mobileOperations.state, [...PENDING_STATES]),

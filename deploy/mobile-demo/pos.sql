@@ -203,3 +203,88 @@ CREATE POLICY tenant_isolation_policy ON mobile_demo.demo_output_intents FOR ALL
   USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
   WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
 GRANT SELECT, INSERT ON TABLE mobile_demo.demo_output_intents TO app_user;
+
+-- 037-D T029: the linked returns of one demo sale. One row per committed
+-- return, the returned lines and the refund legs that took the money back
+-- over the original tenders. The rows are written in the same transaction as
+-- the operation result marker (mobile_operations kind 'return'), the stock
+-- restock, the drawer movement and the receivable reduction, and are never
+-- rewritten: a replayed confirmation reads them, a second partial return is a
+-- fresh row under a fresh operation id. The remaining quantities and the
+-- remaining refundable balances of the preview and the confirm are computed
+-- from the original sale minus these rows.
+CREATE TABLE IF NOT EXISTS mobile_demo.demo_returns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  branch_id uuid NOT NULL,
+  shift_id uuid NOT NULL REFERENCES mobile_demo.demo_shifts (id),
+  sale_id uuid NOT NULL REFERENCES mobile_demo.demo_sales (id) ON DELETE CASCADE,
+  invoice_no varchar(24) NOT NULL,
+  -- The idempotency key IS the mobile operation id: one operation commits one
+  -- return, a replayed confirmation reads its stored row, and a second
+  -- partial return runs under a fresh operation id.
+  idempotency_key uuid NOT NULL,
+  fingerprint varchar(64) NOT NULL,
+  total numeric(14,3) NOT NULL CHECK (total > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT demo_returns_tenant_idempotency UNIQUE (tenant_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS demo_returns_tenant_branch_created
+  ON mobile_demo.demo_returns (tenant_id, branch_id, created_at);
+CREATE INDEX IF NOT EXISTS demo_returns_sale
+  ON mobile_demo.demo_returns (tenant_id, sale_id);
+
+CREATE TABLE IF NOT EXISTS mobile_demo.demo_return_lines (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  return_id uuid NOT NULL REFERENCES mobile_demo.demo_returns (id) ON DELETE CASCADE,
+  line_id uuid NOT NULL REFERENCES mobile_demo.demo_sale_lines (id) ON DELETE CASCADE,
+  item_id uuid NOT NULL REFERENCES mobile_demo.demo_items (id),
+  quantity integer NOT NULL CHECK (quantity > 0),
+  unit_price numeric(14,3) NOT NULL,
+  subtotal numeric(14,3) NOT NULL CHECK (subtotal > 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS demo_return_lines_return
+  ON mobile_demo.demo_return_lines (tenant_id, return_id);
+CREATE INDEX IF NOT EXISTS demo_return_lines_line
+  ON mobile_demo.demo_return_lines (tenant_id, line_id);
+
+CREATE TABLE IF NOT EXISTS mobile_demo.demo_return_refunds (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  return_id uuid NOT NULL REFERENCES mobile_demo.demo_returns (id) ON DELETE CASCADE,
+  tender_id uuid NOT NULL REFERENCES mobile_demo.demo_sale_tenders (id) ON DELETE CASCADE,
+  method varchar(12) NOT NULL CHECK (method IN ('cash', 'knet', 'card', 'credit')),
+  amount numeric(14,3) NOT NULL CHECK (amount > 0),
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS demo_return_refunds_return
+  ON mobile_demo.demo_return_refunds (tenant_id, return_id);
+CREATE INDEX IF NOT EXISTS demo_return_refunds_tender
+  ON mobile_demo.demo_return_refunds (tenant_id, tender_id);
+
+ALTER TABLE mobile_demo.demo_returns ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE mobile_demo.demo_returns FROM PUBLIC, app_user;
+DROP POLICY IF EXISTS tenant_isolation_policy ON mobile_demo.demo_returns;
+CREATE POLICY tenant_isolation_policy ON mobile_demo.demo_returns FOR ALL TO app_user
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+GRANT SELECT, INSERT ON TABLE mobile_demo.demo_returns TO app_user;
+
+ALTER TABLE mobile_demo.demo_return_lines ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE mobile_demo.demo_return_lines FROM PUBLIC, app_user;
+DROP POLICY IF EXISTS tenant_isolation_policy ON mobile_demo.demo_return_lines;
+CREATE POLICY tenant_isolation_policy ON mobile_demo.demo_return_lines FOR ALL TO app_user
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+GRANT SELECT, INSERT ON TABLE mobile_demo.demo_return_lines TO app_user;
+
+ALTER TABLE mobile_demo.demo_return_refunds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE mobile_demo.demo_return_refunds FROM PUBLIC, app_user;
+DROP POLICY IF EXISTS tenant_isolation_policy ON mobile_demo.demo_return_refunds;
+CREATE POLICY tenant_isolation_policy ON mobile_demo.demo_return_refunds FOR ALL TO app_user
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+GRANT SELECT, INSERT ON TABLE mobile_demo.demo_return_refunds TO app_user;

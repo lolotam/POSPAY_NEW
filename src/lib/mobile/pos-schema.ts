@@ -107,6 +107,60 @@ export const demoSaleTenders = mobileDemo.table('demo_sale_tenders', {
   index('demo_sale_tenders_sale').on(table.tenantId, table.saleId),
 ])
 
+// 037-D T029: the linked returns of one demo sale and their detail rows. The
+// deployed source of truth is deploy/mobile-demo/pos.sql (append section of
+// 037-D T029); no drizzle migration owns them. The remaining quantities and
+// the remaining refundable balances of a return read the original sale minus
+// these rows.
+export const demoReturns = mobileDemo.table('demo_returns', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  shiftId: uuid('shift_id').notNull(),
+  saleId: uuid('sale_id').notNull(),
+  invoiceNo: varchar('invoice_no', { length: 24 }).notNull(),
+  // The idempotency key IS the mobile operation id: one operation commits one
+  // return, a replayed confirmation reads its stored row, and a second
+  // partial return runs under a fresh operation id.
+  idempotencyKey: uuid('idempotency_key').notNull(),
+  fingerprint: varchar('fingerprint', { length: 64 }).notNull(),
+  total: numeric('total', { precision: 14, scale: 3 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('demo_returns_tenant_idempotency').on(table.tenantId, table.idempotencyKey),
+  index('demo_returns_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
+  index('demo_returns_sale').on(table.tenantId, table.saleId),
+])
+
+export const demoReturnLines = mobileDemo.table('demo_return_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  returnId: uuid('return_id').notNull(),
+  lineId: uuid('line_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  quantity: integer('quantity').notNull(),
+  unitPrice: numeric('unit_price', { precision: 14, scale: 3 }).notNull(),
+  subtotal: numeric('subtotal', { precision: 14, scale: 3 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('demo_return_lines_return').on(table.tenantId, table.returnId),
+  index('demo_return_lines_line').on(table.tenantId, table.lineId),
+])
+
+export const demoReturnRefunds = mobileDemo.table('demo_return_refunds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  returnId: uuid('return_id').notNull(),
+  tenderId: uuid('tender_id').notNull(),
+  method: varchar('method', { length: 12 }).notNull(),
+  amount: numeric('amount', { precision: 14, scale: 3 }).notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('demo_return_refunds_return').on(table.tenantId, table.returnId),
+  index('demo_return_refunds_tender').on(table.tenantId, table.tenderId),
+])
+
 export const demoOutputIntents = mobileDemo.table('demo_output_intents', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
