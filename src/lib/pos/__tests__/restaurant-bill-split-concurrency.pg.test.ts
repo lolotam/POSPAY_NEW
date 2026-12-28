@@ -10,6 +10,7 @@ import { GET as readOrder, PUT as updateOrder } from '@/app/api/restaurant-order
 import {POST as collect} from '@/app/api/sales/[id]/payments/route'
 import {applyTenantSalePayment} from '@/lib/payments/gateways/tenant-sale-payment'
 import { POST as createSale } from '@/app/api/sales/route'
+import {POST as reconcile} from '@/app/api/accounting/payment-reconciliation/reconcile/route'
 import {seedRestaurantFixture} from '@/lib/db/test-support/restaurant-fixture'
 import {
   createSupervisedPgPool,
@@ -25,6 +26,16 @@ let mockRemoveLock=false
 
 let mockPool: Pool
 let mockAfterOrderLock: ((pid: number) => Promise<void>) | undefined
+// Independent probe of the reconciliation race: it accepts the order lock of
+// the later collection in both shapes (FOR UPDATE and FOR NO KEY UPDATE), so
+// the pid capture survives a lock-strength change, and it never shares state
+// with mockAfterOrderLock or mockRemoveLock.
+let mockOrderLockProbe:((pid:number)=>Promise<void>)|undefined
+// The reconciliation regression holds the accounting transaction after its
+// sales writes and before its COMMIT reaches the server, so the later
+// collection races a written-but-uncommitted receipt batch.
+let mockSalesUpdates=0
+let mockCommitGate:((pid:number)=>Promise<void>)|undefined
 
 jest.mock('@/lib/db/pool', () => ({
   getSharedPool: () => mockPool,
@@ -36,7 +47,18 @@ jest.mock('@/lib/db/pool', () => ({
         async query(query: string | QueryConfig, values?: unknown[]) {
           
           const text = typeof query === 'string' ? query : query.text
+          if(mockCommitGate){
+            if(/^update "sales"/i.test(text))mockSalesUpdates++
+            else if(/^commit/i.test(text)&&mockSalesUpdates>0){
+              const gate=mockCommitGate
+              mockCommitGate=undefined
+              mockSalesUpdates=0
+              const {rows}=await client.query<{pid:number}>('select pg_backend_pid() as pid')
+              await gate(rows[0].pid)
+            }
+          }
           const parent=/from "restaurant_orders"[\s\S]*for update/i.test(text)
+          const orderLock=/from "restaurant_orders"[\s\S]*for (no key )?update/i.test(text)
           const unlocked=text.replace(/for update/i,'')
           const statement=parent&&mockRemoveLock?(typeof query==='string'?unlocked:{...query,text:unlocked}):query
           const result=await client.query(statement,values)
@@ -46,6 +68,12 @@ jest.mock('@/lib/db/pool', () => ({
             const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
             await afterLock(rows[0].pid)
           }
+          if(mockOrderLockProbe&&orderLock){
+            const probe = mockOrderLockProbe
+            mockOrderLockProbe = undefined
+            const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+            await probe(rows[0].pid)
+          }
           return result
         },
       }
@@ -54,7 +82,12 @@ jest.mock('@/lib/db/pool', () => ({
 }))
 
 jest.mock('@/lib/auth', () => ({
-  ...jest.requireActual('@/lib/auth/resolve-user'),
+  // The real resolvers resolve lazily, exactly like the scratch repro proved
+  // on native PG: an eager requireActual of resolve-user inside this factory
+  // re-enters the auth chain at module init and both production handlers
+  // answer 401. No privilege is invented.
+  resolveUserId: (...args:unknown[]) => jest.requireActual('@/lib/auth/resolve-user').resolveUserId(...args),
+  resolveUserIdRequired: (...args:unknown[]) => jest.requireActual('@/lib/auth/resolve-user').resolveUserIdRequired(...args),
   authWithCompany: jest.fn(),
 }))
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
@@ -570,5 +603,230 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     expect((await mockPool.query("select id from activity_logs where metadata->>'attemptKey'=$1 and metadata ? 'closed'",[attemptKey])).rowCount).toBe(1)
     expect((await mockPool.query('select id from sales where restaurant_order_id=$1',[bill.id])).rowCount).toBe(0)
     expect((await createSale(request(body))).status).toBe(409)
+  },60000)
+
+  const sleep=(ms:number)=>new Promise<void>(resolve=>{setTimeout(resolve,ms)})
+
+  // The reconciliation race runs on its own bill so it never leans on the T7
+  // sequence above: a 5.000 bill split into two 2.500 parts whose first part
+  // stands as an unpaid credit invoice with 0.250 cash collected on it, so
+  // the open balance the receipts must cover is exactly 2.250.
+  async function billWithOpenCredit(){
+    const {a,a1,openings}=fixture
+    const id=randomUUID(),table=randomUUID(),line=randomUUID(),customer=randomUUID()
+    await mockPool.query('update warehouse_stock set current_stock=10 where warehouse_id=$1 and item_id=$2',
+      [a1.warehouseId,a1.line.itemId])
+    await mockPool.query('insert into customers(id,tenant_id,name) values($1,$2,$3)',[customer,a.tenantId,'Reconcile'])
+    await mockPool.query('insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)',[table,a.tenantId,id])
+    await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,customer_id,order_no,status,order_type,subtotal,total,updated_at)
+      values($1,$2,$3,$4,$5,$6,'open','dine_in',5.000,5.000,date_trunc('milliseconds',now()))`,
+      [id,a.tenantId,a1.branchId,table,customer,id])
+    await mockPool.query('update restaurant_tables set current_order_id=$1,status=$2 where id=$3',[id,'occupied',table])
+    await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+      values($1,$2,$3,$4,$5,4,1.250)`,[line,a.tenantId,id,a1.line.itemId,a1.line.itemName])
+    const params=Promise.resolve({id})
+    const draft={mode:'equal',partCount:2,expectedUpdatedAt:await orderVersion(id)}
+    const preview=await allocate(request({...draft,action:'preview'}),{params})
+    expect(preview.status).toBe(200)
+    const bill=await (await allocate(request({...draft,action:'confirm',
+      previewDigest:(await preview.json()).previewDigest}),{params})).json()
+    const invoice=await createSale(request({customerId:customer,restaurantOrderId:id,orderType:'dine_in',
+      expectedUpdatedAt:bill.updatedAt,posOpeningEntryId:openings[0].id,warehouseId:a1.warehouseId,
+      restaurantBillPartId:bill.split.parts[0].id,allocationDigest:bill.split.allocationDigest,
+      paymentMethod:'credit',subtotal:'2.500',total:'2.500',amountPaid:'0.000',
+      cartItems:[{restaurantOrderItemId:line,itemId:a1.line.itemId,name:a1.line.itemName,
+        quantityShare:{numerator:'2',denominator:'1'},unitPrice:'1.250',total:'2.500'}]}))
+    expect(invoice.status).toBe(200)
+    const saleId=(await invoice.json()).id
+    expect((await collect(request({method:'cash',amount:'0.250',expectedOutstanding:'2.500'}),
+      {params:Promise.resolve({id:saleId})})).status).toBe(200)
+    return {orderId:id,saleId,customer,allocationDigest:bill.split.allocationDigest as string}
+  }
+
+  // Real ledgers, seeded once for the tenant, so the credit invoice posts GL
+  // entries and every receipt allocation writes a payment voucher row.
+  let ledgerFixture:{receivable:string;bank:string;cashier:string}|undefined
+  async function ensureLedgerFixture(){
+    if(ledgerFixture)return ledgerFixture
+    const {a,cashier}=fixture
+    const receivable=randomUUID(),cash=randomUUID(),payable=randomUUID(),bank=randomUUID(),
+      income=randomUUID(),cogs=randomUUID(),stock=randomUUID(),fiscal=randomUUID()
+    await mockPool.query(`insert into fiscal_years(id,tenant_id,name,start_date,end_date,is_closed)
+      values($1,$2,'2020-2035','2020-01-01','2035-12-31',false)`,[fiscal,a.tenantId])
+    await mockPool.query(`insert into chart_of_accounts(id,tenant_id,name,account_number,root_type,account_type,currency,is_active)
+      values
+      ($1,$2,'Accounts Receivable','1100','asset','receivable','KWD',true),
+      ($3,$2,'Cash','1200','asset','cash','KWD',true),
+      ($4,$2,'Accounts Payable','2100','liability','payable','KWD',true),
+      ($5,$2,'Bank','1220','asset','cash','KWD',true),
+      ($6,$2,'Sales Revenue','4000','income','income_account','KWD',true),
+      ($7,$2,'Cost of Goods Sold','5100','expense','cost_of_goods_sold','KWD',true),
+      ($8,$2,'Inventory','1300','asset','stock','KWD',true)`,
+      [receivable,a.tenantId,cash,payable,bank,income,cogs,stock])
+    await mockPool.query(`insert into accounting_settings(tenant_id,default_receivable_account_id,default_cash_account_id,
+      default_payable_account_id,default_bank_account_id,default_income_account_id,default_cogs_account_id,
+      default_stock_account_id,current_fiscal_year_id,auto_post_sales)
+      values($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+      [a.tenantId,receivable,cash,payable,bank,income,cogs,stock,fiscal])
+    ledgerFixture={receivable,bank,cashier}
+    return ledgerFixture
+  }
+
+  // Two customer receipts of 1.000 and 1.250, submitted and unallocated.
+  async function submitTwoReceipts(saleId:string,customer:string,receivable:string,bank:string,cashier:string){
+    const receipts=['1.000','1.250'].map(amount=>{
+      const id=randomUUID()
+      return {id,amount,allocation:{paymentEntryId:id,referenceType:'sale',referenceId:saleId,allocatedAmount:amount}}
+    })
+    for(const {id,amount} of receipts){
+      await mockPool.query(`insert into payment_entries(id,tenant_id,entry_number,payment_type,party_type,party_id,posting_date,
+        paid_amount,received_amount,unallocated_amount,status,created_by,paid_from_account_id,paid_to_account_id)
+        values($1,$2,$3,'receive','customer',$4,current_date,$5,$5,$5,'submitted',$6,$7,$8)`,
+        [id,fixture.a.tenantId,id,customer,amount,cashier,receivable,bank])
+    }
+    return {receipts,allocations:receipts.map(r=>r.allocation)}
+  }
+
+  const glSnapshot=async()=> (await mockPool.query(
+    'select count(*) as entries,sum(debit)-sum(credit) as imbalance from gl_entries where tenant_id=$1',
+    [fixture.a.tenantId])).rows[0] as {entries:string;imbalance:string}
+
+  const runReconcile=(allocations:unknown)=>reconcile(new NextRequest(
+    'http://localhost/api/accounting/payment-reconciliation/reconcile',
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({allocations})}))
+    .then(async response=>({status:response.status,body:await response.json()}))
+    .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
+
+  it('parks the later collection behind an uncommitted receipt batch and settles both without a deadlock',async()=>{
+    const {openings}=fixture
+    const {receivable,bank,cashier}=await ensureLedgerFixture()
+    const {orderId,saleId,customer,allocationDigest}=await billWithOpenCredit()
+    const {receipts,allocations}=await submitTwoReceipts(saleId,customer,receivable,bank,cashier)
+    const before=await glSnapshot()
+    // Hold the accounting transaction after its sales writes, before its
+    // COMMIT is sent, so the receipts are written but not visible.
+    let release!:()=>void
+    const held=new Promise<void>(resolve=>{release=resolve})
+    let reconcilePid=0
+    mockSalesUpdates=0
+    mockCommitGate=async pid=>{reconcilePid=pid;await held}
+    const accounting=runReconcile(allocations)
+    const gateDeadline=Date.now()+15000
+    while(!reconcilePid&&Date.now()<gateDeadline)await sleep(10)
+    if(!reconcilePid){
+      release()
+      mockCommitGate=undefined
+      mockSalesUpdates=0
+      const outcome=await Promise.race([accounting,sleep(2000).then(()=>'still open')])
+      throw new Error(`accounting did not reach the commit gate: outcome=${JSON.stringify(outcome)}, `+
+        `authCalls=${(authWithCompany as jest.Mock).mock.calls.length}`)
+    }
+    // The protection starts only once the receipts sit uncommitted at the
+    // commit gate, and its backend is identified by the independent order
+    // lock probe, in either lock shape the protection may take.
+    let protectPid=0
+    mockOrderLockProbe=async pid=>{protectPid=pid}
+    mockAfterOrderLock=undefined
+    const attemptKey=randomUUID()
+    const protecting=allocate(request({action:'protect_payment',operation:'later_collection',attemptKey,saleId,
+      currency:'KWD',allocationDigest,expectedOutstanding:'2.250',total:'2.250',posOpeningEntryId:openings[0].id,
+      payments:[{method:'card',terminalId:'T7-LAST',businessDate:'2026-12-16',amount:'2.250'}]}),
+      {params:Promise.resolve({id:orderId})})
+      .then(async response=>({status:response.status,body:await response.json()}))
+      .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,code:error.code??error.cause?.code??error.message}))
+    // The protection must really park behind the uncommitted batch: its
+    // backend waits on a lock the accounting transaction holds. Any of the
+    // protection's statements may be the one that waits, so the wait itself
+    // is asserted and never the text of the blocked query.
+    let parked=false
+    try{
+      const parkDeadline=Date.now()+10000
+      while(!parked&&Date.now()<parkDeadline){
+        parked=(await mockPool.query('select exists(select 1 from pg_stat_activity where pid=$1 and wait_event_type=$2 and $3=any(pg_blocking_pids(pid))) parked',
+          [protectPid,'Lock',reconcilePid])).rows[0].parked
+      }
+    }finally{
+      release()
+      mockCommitGate=undefined
+      mockSalesUpdates=0
+    }
+    const [protection,bookkeeping]=await Promise.all([protecting,accounting])
+    mockOrderLockProbe=undefined
+    mockAfterOrderLock=undefined
+    expect(reconcilePid).toBeGreaterThan(0)
+    expect(protectPid).toBeGreaterThan(0)
+    expect(parked).toBe(true)
+    // No backend of either writer may ever see a deadlock again.
+    expect([protection,bookkeeping].map(outcome=>'code' in outcome?outcome.code:'')).not.toContain('40P01')
+    expect(bookkeeping).toMatchObject({status:200,body:{success:true,reconciled:2}})
+    // The serialized protection reads the committed batch: the balance it
+    // protected is gone, so it loses with 409 instead of paying twice.
+    expect(protection).toMatchObject({status:409,body:{error:'SPLIT_CHANGED'}})
+    // The losing protection rolled back whole: no part of the bill may keep a
+    // stale pending attempt key of it.
+    expect((await mockPool.query(`select pending_attempt_key from restaurant_bill_parts
+      where tenant_id=$1 and order_id=$2 and pending_attempt_key is not null`,[fixture.a.tenantId,orderId])).rowCount).toBe(0)
+    expect((await mockPool.query('select allocated_amount from payment_entry_references where reference_id=$1 order by allocated_amount',
+      [saleId])).rows).toEqual([{allocated_amount:'1.000'},{allocated_amount:'1.250'}])
+    expect((await mockPool.query('select paid_amount,status,total from sales where id=$1',[saleId])).rows)
+      .toEqual([{paid_amount:'2.500',status:'completed',total:'2.500'}])
+    expect((await mockPool.query(`select total_allocated_amount,unallocated_amount from payment_entries
+      where id=any($1::uuid[]) order by total_allocated_amount`,[receipts.map(r=>r.id)])).rows)
+      .toEqual([{total_allocated_amount:'1.000',unallocated_amount:'0.000'},
+        {total_allocated_amount:'1.250',unallocated_amount:'0.000'}])
+    // The protection lost before writing any money: only the initial cash
+    // tender exists, one voucher per receipt, and the wallet of the customer
+    // is untouched.
+    expect((await mockPool.query('select amount,method from payments where sale_id=$1',[saleId])).rows)
+      .toEqual([{amount:'0.250',method:'cash'}])
+    expect((await mockPool.query(`select amount from payment_ledger where voucher_type='payment_entry'
+      and voucher_id=any($1::uuid[]) order by amount`,[receipts.map(r=>r.id)])).rows)
+      .toEqual([{amount:'-1.250'},{amount:'-1.000'}])
+    expect((await mockPool.query('select balance from customers where tenant_id=$1 and id=$2',
+      [fixture.a.tenantId,customer])).rows).toEqual([{balance:'0.000'}])
+    // The reconciliation posts no journal of its own and leaves every posted
+    // entry in place and balanced.
+    const after=await glSnapshot()
+    expect(after).toEqual(before)
+    expect(before.imbalance).toBe('0.000')
+    expect(before.entries).not.toBe('0')
+  },60000)
+
+  it('replays the same receipt batch without applying or posting anything twice',async()=>{
+    const {receivable,bank,cashier}=await ensureLedgerFixture()
+    const {saleId,customer}=await billWithOpenCredit()
+    const {receipts,allocations}=await submitTwoReceipts(saleId,customer,receivable,bank,cashier)
+    const evidence=()=>Promise.all([
+      mockPool.query('select allocated_amount from payment_entry_references where reference_id=$1 order by allocated_amount',[saleId]),
+      mockPool.query('select paid_amount,status from sales where id=$1',[saleId]),
+      mockPool.query('select total_allocated_amount,unallocated_amount from payment_entries where id=any($1::uuid[]) order by total_allocated_amount',[receipts.map(r=>r.id)]),
+      mockPool.query(`select amount from payment_ledger where voucher_type='payment_entry'
+        and voucher_id=any($1::uuid[]) order by amount`,[receipts.map(r=>r.id)]),
+      mockPool.query('select amount,method from payments where sale_id=$1',[saleId]),
+      mockPool.query('select balance from customers where tenant_id=$1 and id=$2',[fixture.a.tenantId,customer]),
+    ])
+    expect(await runReconcile(allocations)).toMatchObject({status:200,body:{success:true,reconciled:2}})
+    const [refs,sale,entries,vouchers,tenders,wallet]=await evidence()
+    expect(refs.rows).toEqual([{allocated_amount:'1.000'},{allocated_amount:'1.250'}])
+    expect(sale.rows).toEqual([{paid_amount:'2.500',status:'completed'}])
+    expect(entries.rows).toEqual([{total_allocated_amount:'1.000',unallocated_amount:'0.000'},
+      {total_allocated_amount:'1.250',unallocated_amount:'0.000'}])
+    expect(vouchers.rows).toEqual([{amount:'-1.250'},{amount:'-1.000'}])
+    expect(tenders.rows).toEqual([{amount:'0.250',method:'cash'}])
+    expect(wallet.rows).toEqual([{balance:'0.000'}])
+    const before=await glSnapshot()
+    expect(before.imbalance).toBe('0.000')
+    expect(before.entries).not.toBe('0')
+    // The replay of the same request finds nothing unallocated left and
+    // writes nothing at all.
+    expect(await runReconcile(allocations)).toMatchObject({status:200,body:{success:true,reconciled:0}})
+    const [replayRefs,replaySale,replayEntries,replayVouchers,replayTenders,replayWallet]=await evidence()
+    expect(replayRefs.rows).toEqual(refs.rows)
+    expect(replaySale.rows).toEqual(sale.rows)
+    expect(replayEntries.rows).toEqual(entries.rows)
+    expect(replayVouchers.rows).toEqual(vouchers.rows)
+    expect(replayTenders.rows).toEqual(tenders.rows)
+    expect(replayWallet.rows).toEqual(wallet.rows)
+    expect(await glSnapshot()).toEqual(before)
   },60000)
 })

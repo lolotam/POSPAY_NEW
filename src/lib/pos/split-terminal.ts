@@ -56,8 +56,9 @@ export type Attempt={openingId?:string;redemption?:Awaited<ReturnType<typeof pri
 export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScope,order:Bill,input:z.infer<typeof terminalCommand>,actor:string,manager:boolean){
   const {tenantId,branchId,id}=order
   requireBranchAccess(scope, branchId)
+  const noKeyUpdate=input.action==='protect_payment'&&input.operation==='later_collection'
   const where=and(eq(restaurantBillParts.tenantId,tenantId),eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id))
-  const rows=await db.select().from(restaurantBillParts).where(where).orderBy(restaurantBillParts.partNo).for('update')
+  const rows=await db.select().from(restaurantBillParts).where(where).orderBy(restaurantBillParts.partNo).for(noKeyUpdate?'no key update':'update')
   const current=rows.find(p=>p.pendingAttemptKey)
   let attempt:Attempt
   let partId:string

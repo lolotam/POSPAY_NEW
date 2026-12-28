@@ -105,6 +105,12 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    (slot 4). Recheck the physical table and branch against the locked order. If either differs,
    roll back and rediscover both. Never take an earlier lock while holding slot 4.
 4. `restaurant_orders`, `sales_orders` — the order a table bill or a sales order belongs to.
+   For split `protect_payment` with `later_collection`, lock the order and its
+   `restaurant_bill_parts` (in part-number order) with `FOR NO KEY UPDATE`.
+   This still excludes competing writers while allowing the deferred foreign-key
+   checks of a reconciliation holding the sale to take `KEY SHARE` on both parents.
+   Keep `FOR UPDATE` on the sale at slot 6 and recheck the outstanding balance
+   after waiting. Changing just the order lock leaves the same cycle on the part.
 5. `work_orders`.
 6. `sales` — the invoice a request voids, pays, returns or cancels.
 7. `users`.

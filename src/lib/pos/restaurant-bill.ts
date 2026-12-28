@@ -223,15 +223,15 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
 export const nextBillVersion = sql`greatest(date_trunc('milliseconds', clock_timestamp()::timestamp),
   date_trunc('milliseconds', ${restaurantOrders.updatedAt}) + interval '1 millisecond')`
 
-export function lockBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, checkout=false) {
-  return readBill(db, tenantId, scope, id, version, true, checkout)
+export function lockBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, checkout=false, noKeyUpdate=false) {
+  return readBill(db, tenantId, scope, id, version, true, checkout, noKeyUpdate)
 }
 
-export async function readBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, lock=false, checkout=false) {
+export async function readBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, lock=false, checkout=false, noKeyUpdate=false) {
   const query = db.select().from(restaurantOrders).where(and(
     eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, id), branchFilter(scope, restaurantOrders.branchId),
   ))
-  const [order] = await (lock ? query.for('update') : query)
+  const [order] = await (lock ? query.for(noKeyUpdate ? 'no key update' : 'update') : query)
   if (!order) refuse('Restaurant order not found', 404)
   requireBranchAccess(scope, order.branchId)
   if(order.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
