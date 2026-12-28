@@ -132,12 +132,13 @@ export async function POST(request: NextRequest) {
         paidDelta: string
       }
       const saleBatch = new Map<string, SaleBatchState>()
+      const openingPaymentEntryRemaining = new Map<string, string>()
+      const openingJournalItemRemaining = new Map<string, string>()
 
-      // Shared by the payment-entry and journal-entry paths. It runs only
-      // after the source is eligible, under the invoice lock taken by
-      // lockInvoiceExposure, and checks the whole sale before a reference is
-      // written. The live outstanding is read once per canonical sale and
-      // decremented in memory for the following lines of the same batch.
+      // Shared by the payment-entry and journal-entry paths. It validates the
+      // whole sale under the invoice lock taken by lockInvoiceExposure before a
+      // reference is written. The live outstanding is read once per canonical
+      // sale; the returned consume() applies the line only when it is written.
       async function prepareSaleAllocation(sale: LockedSaleForBatch | undefined, allocatedText: string) {
         assertRowFoundInScope(branchScope, sale)
         if (sale.isReturn || !['pending', 'partial', 'completed'].includes(sale.status)) {
@@ -190,21 +191,27 @@ export async function POST(request: NextRequest) {
           state = { saleId: sale.id, branchId: sale.branchId, total: sale.total, remaining: outstanding, paidDelta: '0' }
           saleBatch.set(key, state)
         }
-        if (compareMoney(allocatedText, state.remaining, currency) > 0) {
+        const batchState = state
+        if (compareMoney(allocatedText, batchState.remaining, currency) > 0) {
           throw NextResponse.json(
             {
-              error: `Allocated amount (${allocatedText}) exceeds what is still due on the invoice (${state.remaining})`,
+              error: `Allocated amount (${allocatedText}) exceeds what is still due on the invoice (${batchState.remaining})`,
               code: 'AMOUNT_OVER_OUTSTANDING',
-              saleId: state.saleId,
-              outstanding: state.remaining,
+              saleId: batchState.saleId,
+              outstanding: batchState.remaining,
             },
             { status: 400 },
           )
         }
-        const outstandingAmount = state.remaining
-        state.remaining = subMoney(state.remaining, allocatedText, currency)
-        state.paidDelta = addMoney(state.paidDelta, allocatedText, currency)
-        return { totalAmount: sale.total, outstandingAmount }
+        const outstandingAmount = batchState.remaining
+        return {
+          totalAmount: sale.total,
+          outstandingAmount,
+          consume() {
+            batchState.remaining = subMoney(batchState.remaining, allocatedText, currency)
+            batchState.paidDelta = addMoney(batchState.paidDelta, allocatedText, currency)
+          },
+        }
       }
 
       let reconciled = 0
@@ -276,13 +283,32 @@ export async function POST(request: NextRequest) {
           // === Payment Entry-based allocation (existing flow) ===
           const [pe] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, paymentEntryId)))
           if (!pe || pe.status !== 'submitted') continue
-          if (compareMoney(pe.unallocatedAmount, allocatedText, currency) < 0) continue
+
+          const sourceKey = paymentEntryId.toLowerCase()
+          let openingRemaining = openingPaymentEntryRemaining.get(sourceKey)
+          if (openingRemaining === undefined) {
+            openingRemaining = pe.unallocatedAmount
+            openingPaymentEntryRemaining.set(sourceKey, openingRemaining)
+          }
+          const sourceInsufficient = compareMoney(pe.unallocatedAmount, allocatedText, currency) < 0
+          // The exact replay of a receipt already drained by an earlier batch
+          // keeps its silent success (200, reconciled 0, no effects).
+          if (sourceInsufficient && compareMoney(openingRemaining, '0', currency) <= 0) continue
 
           partyType = pe.partyType as 'customer' | 'supplier'
           partyId = pe.partyId
           postingDate = pe.postingDate
           voucherType = 'payment_entry'
           voucherId = pe.id
+
+          let preparedSale: Awaited<ReturnType<typeof prepareSaleAllocation>> | null = null
+          if (referenceType === 'sale') {
+            // Eligibility, pending protection and overage are checked before
+            // an insufficient source skips the line: a target violation aborts
+            // the whole batch. The target is consumed only when written.
+            preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
+          }
+          if (sourceInsufficient) continue
 
           // Get invoice total for reference
           let totalAmount = '0'
@@ -291,9 +317,11 @@ export async function POST(request: NextRequest) {
             // The refusal is thrown, never returned: the reference of the
             // allocation is written right after this block, and the whole
             // batch must roll back with every earlier allocation.
-            const prepared = await prepareSaleAllocation(targetSale, allocatedText)
-            totalAmount = prepared.totalAmount
-            outstandingAmount = prepared.outstandingAmount
+            if (preparedSale) {
+              preparedSale.consume()
+              totalAmount = preparedSale.totalAmount
+              outstandingAmount = preparedSale.outstandingAmount
+            }
           } else if (referenceType === 'purchase') {
             assertRowFoundInScope(branchScope, targetPurchase)
             totalAmount = targetPurchase.total
@@ -377,15 +405,31 @@ export async function POST(request: NextRequest) {
 
           const alreadyAllocated = allocatedRow?.total || '0'
           const remaining = subMoney(jePaymentAmount, alreadyAllocated, currency)
-          if (compareMoney(remaining, allocatedText, currency) < 0) continue
+
+          const sourceKey = sourceJeItemId.toLowerCase()
+          let openingRemaining = openingJournalItemRemaining.get(sourceKey)
+          if (openingRemaining === undefined) {
+            openingRemaining = remaining
+            openingJournalItemRemaining.set(sourceKey, openingRemaining)
+          }
+          const sourceInsufficient = compareMoney(remaining, allocatedText, currency) < 0
+          if (sourceInsufficient && compareMoney(openingRemaining, '0', currency) <= 0) continue
+
+          let preparedSale: Awaited<ReturnType<typeof prepareSaleAllocation>> | null = null
+          if (referenceType === 'sale') {
+            preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
+          }
+          if (sourceInsufficient) continue
 
           // Get invoice total for reference
           let totalAmount = '0'
           let outstandingAmount = '0'
           if (referenceType === 'sale') {
-            const prepared = await prepareSaleAllocation(targetSale, allocatedText)
-            totalAmount = prepared.totalAmount
-            outstandingAmount = prepared.outstandingAmount
+            if (preparedSale) {
+              preparedSale.consume()
+              totalAmount = preparedSale.totalAmount
+              outstandingAmount = preparedSale.outstandingAmount
+            }
           } else if (referenceType === 'purchase') {
             assertRowFoundInScope(branchScope, targetPurchase)
             totalAmount = targetPurchase.total
@@ -483,8 +527,10 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const affectedSales = [...saleBatch.values()].sort((left, right) =>
-        left.saleId.toLowerCase().localeCompare(right.saleId.toLowerCase()))
+      const affectedSales = [...saleBatch.values()]
+        .filter((saleState) => compareMoney(saleState.paidDelta, '0', currency) > 0)
+        .sort((left, right) =>
+          left.saleId.toLowerCase().localeCompare(right.saleId.toLowerCase()))
       for (const saleState of affectedSales) {
         const paidDelta = toDbAmount(saleState.paidDelta, currency, { integerDigits: 13 })
         const status = compareMoney(saleState.remaining, '0', currency) <= 0 ? 'completed' : 'partial'

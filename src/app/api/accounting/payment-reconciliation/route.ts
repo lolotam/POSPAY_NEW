@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenant } from '@/lib/db'
+import { withTenantTransaction } from '@/lib/db'
+import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences, restaurantBillParts } from '@/lib/db/schema'
 import { eq, and, sql, ne, inArray, isNull, isNotNull, or } from 'drizzle-orm'
@@ -16,7 +17,10 @@ import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/ou
 // GET: Fetch unreconciled data for a party
 export async function GET(request: NextRequest) {
   try {
-    const result = await withAuthTenant(async (session, db) => {
+    const session = await authWithCompany()
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+    return await withTenantTransaction(session, async (db) => {
       // Station 1.9b, disposition C (B7): the reconciliation screen has no
       // branch dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
@@ -42,6 +46,7 @@ export async function GET(request: NextRequest) {
       })
         .from(paymentEntries)
         .where(and(
+          eq(paymentEntries.tenantId, session.user.tenantId),
           eq(paymentEntries.partyType, partyType as 'customer' | 'supplier'),
           eq(paymentEntries.partyId, partyId),
           eq(paymentEntries.status, 'submitted'),
@@ -72,6 +77,8 @@ export async function GET(request: NextRequest) {
         .from(journalEntryItems)
         .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
         .where(and(
+          eq(journalEntryItems.tenantId, session.user.tenantId),
+          eq(journalEntries.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, partyType as 'customer' | 'supplier'),
           eq(journalEntryItems.partyId, partyId),
           eq(journalEntries.status, 'submitted'),
@@ -89,7 +96,10 @@ export async function GET(request: NextRequest) {
           total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
         })
           .from(paymentEntryReferences)
-          .where(eq(paymentEntryReferences.sourceJeItemId, jeItem.id))
+          .where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            eq(paymentEntryReferences.sourceJeItemId, jeItem.id),
+          ))
 
         const allocatedAmount = allocated?.total || '0'
         const unallocated = subMoney(amount, allocatedAmount, currency)
@@ -188,6 +198,7 @@ export async function GET(request: NextRequest) {
           total: sales.total,
           paidAmount: sales.paidAmount,
         }).from(sales).where(and(
+          eq(sales.tenantId, session.user.tenantId),
           eq(sales.customerId, partyId),
           ne(sales.status, 'void'),
           eq(sales.isReturn, true),
@@ -256,6 +267,8 @@ export async function GET(request: NextRequest) {
         .from(journalEntryItems)
         .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
         .where(and(
+          eq(journalEntryItems.tenantId, session.user.tenantId),
+          eq(journalEntries.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, partyType as 'customer' | 'supplier'),
           eq(journalEntryItems.partyId, partyId),
           eq(journalEntries.status, 'submitted'),
@@ -275,6 +288,7 @@ export async function GET(request: NextRequest) {
         })
           .from(paymentEntryReferences)
           .where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
             eq(paymentEntryReferences.referenceType, 'journal_entry'),
             eq(paymentEntryReferences.referenceId, jeItem.id),
           ))
@@ -295,10 +309,7 @@ export async function GET(request: NextRequest) {
       }
 
       return NextResponse.json({ payments: unallocatedPayments, invoices })
-    })
-
-    if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    return result
+    }, { readSnapshot: true })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)

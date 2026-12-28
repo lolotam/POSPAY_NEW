@@ -4,8 +4,8 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { compareMoney, moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import {
   Loader2,
   ArrowRightLeft,
@@ -52,6 +52,56 @@ interface Allocation {
 
 const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
+
+function isReturnInvoice(inv: OutstandingInvoice) {
+  return inv.outstandingAmount < 0
+}
+
+function isPayableInvoice(inv: OutstandingInvoice) {
+  return inv.outstandingAmount > 0
+}
+
+function isCurrentAllocation(
+  alloc: Allocation,
+  payments: UnallocatedPayment[],
+  invoices: OutstandingInvoice[],
+) {
+  const sourceId = alloc.paymentEntryId || alloc.sourceJeItemId
+  if (!sourceId || (alloc.paymentEntryId && alloc.sourceJeItemId)) return false
+  if (!Number.isFinite(alloc.allocatedAmount) || alloc.allocatedAmount <= 0) return false
+  const payment = payments.find((p) => p.id === sourceId)
+  if (!payment) return false
+  if (alloc.paymentEntryId && payment.sourceType !== 'payment_entry') return false
+  if (alloc.sourceJeItemId && payment.sourceType !== 'journal_entry_item') return false
+  const invoice = invoices.find((inv) => inv.referenceId === alloc.referenceId)
+  if (!invoice || !isPayableInvoice(invoice) || invoice.referenceType !== alloc.referenceType) return false
+  return true
+}
+
+function allocationsCoverCurrentData(
+  allocations: Allocation[],
+  payments: UnallocatedPayment[],
+  invoices: OutstandingInvoice[],
+  currency: string,
+) {
+  const paymentTotals = new Map<string, number>()
+  const invoiceTotals = new Map<string, number>()
+  for (const alloc of allocations) {
+    if (!isCurrentAllocation(alloc, payments, invoices)) return false
+    const sourceId = alloc.paymentEntryId || alloc.sourceJeItemId
+    if (!sourceId) return false
+    const payment = payments.find((p) => p.id === sourceId)
+    const invoice = invoices.find((inv) => inv.referenceId === alloc.referenceId)
+    if (!payment || !invoice) return false
+    const paymentTotal = (paymentTotals.get(sourceId) || 0) + alloc.allocatedAmount
+    const invoiceTotal = (invoiceTotals.get(alloc.referenceId) || 0) + alloc.allocatedAmount
+    paymentTotals.set(sourceId, paymentTotal)
+    invoiceTotals.set(alloc.referenceId, invoiceTotal)
+    if (compareMoney(moneyText(paymentTotal, currency), moneyText(payment.unallocatedAmount, currency), currency) > 0) return false
+    if (compareMoney(moneyText(invoiceTotal, currency), moneyText(invoice.outstandingAmount, currency), currency) > 0) return false
+  }
+  return true
+}
 
 function PaymentReconciliationPageInner() {
   const moneyLocale = useMoneyLocale()
@@ -106,12 +156,22 @@ function PaymentReconciliationPageInner() {
   }, [pendingPaymentAllocated])
 
   const getInvoiceRemaining = useCallback((inv: OutstandingInvoice) => {
-    return Math.abs(inv.outstandingAmount) - (pendingInvoiceAllocated[inv.referenceId] || 0)
+    if (!isPayableInvoice(inv)) return inv.outstandingAmount
+    return inv.outstandingAmount - (pendingInvoiceAllocated[inv.referenceId] || 0)
   }, [pendingInvoiceAllocated])
 
   // Auto-fill manual amount when both sides are selected
   const selectedPayment = payments.find(p => p.id === selectedPaymentId) || null
-  const selectedInvoice = invoices.find(inv => inv.referenceId === selectedInvoiceId) || null
+  const selectedInvoice = invoices.find(inv => inv.referenceId === selectedInvoiceId && isPayableInvoice(inv)) || null
+
+  useEffect(() => {
+    if (selectedPaymentId && !payments.some(p => p.id === selectedPaymentId)) {
+      setSelectedPaymentId(null)
+    }
+    if (selectedInvoiceId && !invoices.some(inv => inv.referenceId === selectedInvoiceId && isPayableInvoice(inv))) {
+      setSelectedInvoiceId(null)
+    }
+  }, [payments, invoices, selectedPaymentId, selectedInvoiceId])
 
   useEffect(() => {
     if (selectedPayment && selectedInvoice) {
@@ -122,33 +182,41 @@ function PaymentReconciliationPageInner() {
     } else {
       setManualAmount('')
     }
-  }, [selectedPaymentId, selectedInvoiceId, selectedPayment, selectedInvoice, getPaymentRemaining, getInvoiceRemaining])
+  }, [selectedPaymentId, selectedInvoiceId, selectedPayment, selectedInvoice, getPaymentRemaining, getInvoiceRemaining, currency])
 
   function handleAddManualAllocation() {
-    if (!selectedPayment || !selectedInvoice) return
-    const amount = parseFloat(manualAmount)
-    if (isNaN(amount) || amount <= 0) {
+    const payment = payments.find(p => p.id === selectedPaymentId) || null
+    const invoice = invoices.find(inv => inv.referenceId === selectedInvoiceId) || null
+    if (!payment || !invoice || !isPayableInvoice(invoice)) {
+      if (invoice && isReturnInvoice(invoice)) setSelectedInvoiceId(null)
+      return
+    }
+    const parsedAmount = parseFloat(manualAmount)
+    const amount = Number.isFinite(parsedAmount) && parsedAmount > 0
+      ? moneyNumber(parsedAmount, currency)
+      : 0
+    if (!Number.isFinite(amount) || amount <= 0) {
       toast.error(t('paymentReconciliation.invalidAmount'))
       return
     }
-    const payRemaining = getPaymentRemaining(selectedPayment)
-    const invRemaining = getInvoiceRemaining(selectedInvoice)
-    if (amount > payRemaining + 0.005) {
+    const payRemaining = getPaymentRemaining(payment)
+    const invRemaining = getInvoiceRemaining(invoice)
+    if (compareMoney(moneyText(amount, currency), moneyText(payRemaining, currency), currency) > 0) {
       toast.error(t('paymentReconciliation.exceedsPayment', { amount: displayMoney(payRemaining, currency, { symbol: true, locale: moneyLocale }) }))
       return
     }
-    if (amount > invRemaining + 0.005) {
+    if (compareMoney(moneyText(amount, currency), moneyText(invRemaining, currency), currency) > 0) {
       toast.error(t('paymentReconciliation.exceedsInvoice', { amount: displayMoney(invRemaining, currency, { symbol: true, locale: moneyLocale }) }))
       return
     }
 
     const newAllocation: Allocation = {
-      paymentEntryId: selectedPayment.sourceType === 'payment_entry' ? selectedPayment.id : null,
-      sourceJeItemId: selectedPayment.sourceType === 'journal_entry_item' ? selectedPayment.id : null,
-      referenceType: selectedInvoice.referenceType,
-      referenceId: selectedInvoice.referenceId,
-      referenceNumber: selectedInvoice.referenceNumber,
-      allocatedAmount: Math.round(amount * 100) / 100,
+      paymentEntryId: payment.sourceType === 'payment_entry' ? payment.id : null,
+      sourceJeItemId: payment.sourceType === 'journal_entry_item' ? payment.id : null,
+      referenceType: invoice.referenceType,
+      referenceId: invoice.referenceId,
+      referenceNumber: invoice.referenceNumber,
+      allocatedAmount: amount,
     }
     setAllocations(prev => [...prev, newAllocation])
     setSelectedPaymentId(null)
@@ -208,17 +276,26 @@ function PaymentReconciliationPageInner() {
       toast.error(t('paymentReconciliation.needBoth'))
       return
     }
+    const payableInvoices = invoices.filter(isPayableInvoice)
+    if (payableInvoices.length === 0) {
+      setAllocations([])
+      toast.info(t('paymentReconciliation.noAllocationsPossible'))
+      return
+    }
     setAutoAllocating(true)
     try {
       const res = await fetch('/api/accounting/payment-reconciliation/allocate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payments, invoices }),
+        body: JSON.stringify({ payments, invoices: payableInvoices }),
       })
       if (res.ok) {
         const data = await res.json()
-        setAllocations(data.allocations || [])
-        const proposed = data.allocations?.length ?? 0
+        const proposedAllocations: Allocation[] = Array.isArray(data.allocations)
+          ? data.allocations.filter((alloc: Allocation) => isCurrentAllocation(alloc, payments, invoices))
+          : []
+        setAllocations(proposedAllocations)
+        const proposed = proposedAllocations.length
         if (proposed > 0) {
           toast.success(t('paymentReconciliation.allocationsProposed', { count: proposed, countText: String(proposed) }))
         } else {
@@ -235,6 +312,10 @@ function PaymentReconciliationPageInner() {
   async function handleReconcile() {
     if (allocations.length === 0) {
       toast.error(t('paymentReconciliation.nothingToReconcile'))
+      return
+    }
+    if (!allocationsCoverCurrentData(allocations, payments, invoices, currency)) {
+      toast.error(t('paymentReconciliation.reconcileFailed'))
       return
     }
     setReconciling(true)
@@ -339,7 +420,7 @@ function PaymentReconciliationPageInner() {
                 <tbody className="divide-y divide-pp-border">
                   {payments.map((p) => {
                     const remaining = getPaymentRemaining(p)
-                    const isFullyAllocated = remaining <= 0.005
+                    const isFullyAllocated = compareMoney(moneyText(remaining, currency), '0', currency) <= 0
                     const isSelected = selectedPaymentId === p.id
                     return (
                       <tr
@@ -369,7 +450,7 @@ function PaymentReconciliationPageInner() {
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium whitespace-nowrap">
                           {isFullyAllocated ? (
                             <span className="text-pp-success">{t('paymentReconciliation.allocated')}</span>
-                          ) : remaining < Number(p.unallocatedAmount) ? (
+                          ) : compareMoney(moneyText(remaining, currency), moneyText(p.unallocatedAmount, currency), currency) < 0 ? (
                             <span className="text-pp-warning">{displayMoney(remaining, currency, { symbol: true, locale: moneyLocale })}</span>
                           ) : (
                             <span className="text-pp-warning">{displayMoney(Number(p.unallocatedAmount), currency, { symbol: true, locale: moneyLocale })}</span>
@@ -409,23 +490,26 @@ function PaymentReconciliationPageInner() {
                 </thead>
                 <tbody className="divide-y divide-pp-border">
                   {invoices.map((inv) => {
-                    const isReturn = inv.outstandingAmount < 0
+                    const isReturn = isReturnInvoice(inv)
+                    const isPayable = isPayableInvoice(inv)
                     const remaining = getInvoiceRemaining(inv)
-                    const isFullyAllocated = remaining <= 0.005
-                    const isSelected = selectedInvoiceId === inv.referenceId
+                    const isFullyAllocated = !isReturn && compareMoney(moneyText(remaining, currency), '0', currency) <= 0
+                    const isSelected = isPayable && selectedInvoiceId === inv.referenceId
                     return (
                       <tr
                         key={inv.referenceId}
                         onClick={() => {
-                          if (isFullyAllocated) return
+                          if (isReturn || !isPayable || isFullyAllocated) return
                           setSelectedInvoiceId(isSelected ? null : inv.referenceId)
                         }}
                         className={`transition-colors ${
-                          isFullyAllocated
-                            ? 'opacity-40 cursor-not-allowed'
-                            : isSelected
-                              ? 'bg-pp-info-soft border-s-2 border-s-pp-info cursor-pointer'
-                              : 'hover:bg-pp-surface-2 cursor-pointer'
+                          isReturn
+                            ? 'cursor-default'
+                            : isFullyAllocated || !isPayable
+                              ? 'opacity-40 cursor-not-allowed'
+                              : isSelected
+                                ? 'bg-pp-info-soft border-s-2 border-s-pp-info cursor-pointer'
+                                : 'hover:bg-pp-surface-2 cursor-pointer'
                         }`}
                       >
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg whitespace-nowrap">
@@ -439,12 +523,14 @@ function PaymentReconciliationPageInner() {
                         </td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(inv.totalAmount, currency, { symbol: true, locale: moneyLocale })}</td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium whitespace-nowrap">
-                          {isFullyAllocated ? (
+                          {isReturn ? (
+                            <span className="text-pp-success">{displayMoney(inv.outstandingAmount, currency, { symbol: true, locale: moneyLocale })}</span>
+                          ) : isFullyAllocated ? (
                             <span className="text-pp-success">{t('paymentReconciliation.allocated')}</span>
-                          ) : remaining < Math.abs(inv.outstandingAmount) ? (
-                            <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(remaining, currency, { symbol: true, locale: moneyLocale })}</span>
+                          ) : compareMoney(moneyText(remaining, currency), moneyText(inv.outstandingAmount, currency), currency) < 0 ? (
+                            <span className="text-pp-danger">{displayMoney(remaining, currency, { symbol: true, locale: moneyLocale })}</span>
                           ) : (
-                            <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(Math.abs(inv.outstandingAmount), currency, { symbol: true, locale: moneyLocale })}</span>
+                            <span className="text-pp-danger">{displayMoney(inv.outstandingAmount, currency, { symbol: true, locale: moneyLocale })}</span>
                           )}
                         </td>
                       </tr>

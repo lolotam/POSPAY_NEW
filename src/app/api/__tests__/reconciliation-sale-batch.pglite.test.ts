@@ -657,13 +657,24 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
             unallocatedAmount: paymentRow!.unallocatedAmount,
             postingDate: paymentRow!.postingDate,
           }],
-          invoices: [{
-            referenceId: mainRow!.referenceId,
-            referenceType: mainRow!.referenceType,
-            referenceNumber: mainRow!.referenceNumber,
-            outstandingAmount: mainRow!.outstandingAmount,
-            postingDate: mainRow!.postingDate,
-          }],
+          // The real screen submits the loaded rows verbatim: the credit note
+          // travels with the invoice into the FIFO plan.
+          invoices: [
+            {
+              referenceId: mainRow!.referenceId,
+              referenceType: mainRow!.referenceType,
+              referenceNumber: mainRow!.referenceNumber,
+              outstandingAmount: mainRow!.outstandingAmount,
+              postingDate: mainRow!.postingDate,
+            },
+            {
+              referenceId: creditRow!.referenceId,
+              referenceType: creditRow!.referenceType,
+              referenceNumber: creditRow!.referenceNumber,
+              outstandingAmount: creditRow!.outstandingAmount,
+              postingDate: creditRow!.postingDate,
+            },
+          ],
         }),
       }))
     expect(planResponse.status).toBe(200)
@@ -721,5 +732,177 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
     }
     expect(snapshot.invoices.some(row =>
       row.referenceId === invoice.id && Number(row.outstandingAmount) > 0)).toBe(false)
+  }, 120000)
+
+  // Owner rule P1 (R2 evidence probe): a line the TARGET cannot cover aborts
+  // the whole request with 400 AMOUNT_OVER_OUTSTANDING even when the SOURCE
+  // also cannot cover it, as long as the source still holds money (it is not
+  // an exact replay of a drained source — that contract above stays 200
+  // reconciled 0). A silent skip of the over-target line commits the earlier
+  // lines of the batch and is exactly the leak these cases pin.
+
+  it('aborts a batch whose second line exceeds the due on the same receipt with 4.000 still on the source', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '8.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+
+    // 6.000 + 5.000 = 11.000 against a due of 8.000: after the first line the
+    // target owes 2.000 and the source still holds 4.000 — the second line is
+    // neither satisfiable by the source nor by the target, and the target
+    // violation must abort the whole batch.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '5.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'second line over the due with source money left',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'second line over the due with source money left')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '10.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([])
+
+    // The valid first line settles on retry: nothing of the refused batch leaked.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '6.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '4.000', allocated: '6.000' }])
+    expect(await rows(
+      'select outstanding_amount::text as outstanding from payment_entry_references where payment_entry_id=$1',
+      [receipt.id]))
+      .toEqual([{ outstanding: '8.000' }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([{ amount: '-6.000' }])
+  }, 120000)
+
+  it('aborts a journal-entry-backed batch whose second line exceeds the due with source money left', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '8.000')
+    const { entryId, sourceJeItemId } = await customerJournalReceipt(
+      db, f.a.tenantId, f.cashier, f.accounts.fiscalYearId, receivable, cash,
+      f.unlimited.id, '10.000', 'JE-R3-DUE')
+
+    // The same probe on the journal-entry path: after 6.000 the target owes
+    // 2.000, the source still carries 4.000, and 5.000 must abort the batch.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '5.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'JE second line over the due with source money left',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'JE second line over the due with source money left')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '0.000', status: 'pending' }])
+    expect(await rows('select id from payment_entry_references where source_je_item_id=$1', [sourceJeItemId]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [entryId]))
+      .toEqual([])
+
+    const retry = await reconcilePayments(reconcileRequest([
+      { sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '6.000', status: 'partial' }])
+    expect(await rows(
+      'select outstanding_amount::text as outstanding from payment_entry_references where source_je_item_id=$1',
+      [sourceJeItemId]))
+      .toEqual([{ outstanding: '8.000' }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [entryId]))
+      .toEqual([{ amount: '-6.000' }])
+  }, 120000)
+
+  it('aborts a batch that drains the due to zero and then allocates more to the same target', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '8.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+
+    // The first line drains the due to exactly zero, the second line still
+    // has source money (2.000 left) and asks for more: nothing is due any
+    // more, so the batch must abort.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '8.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'allocation after the due was drained to zero',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'allocation after the due was drained to zero')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '10.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([])
+
+    // The exact full settlement succeeds on retry.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '8.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '8.000', status: 'completed' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '2.000', allocated: '8.000' }])
+    expect(await rows(
+      'select outstanding_amount::text as outstanding from payment_entry_references where payment_entry_id=$1',
+      [receipt.id]))
+      .toEqual([{ outstanding: '8.000' }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([{ amount: '-8.000' }])
+  }, 120000)
+
+  it('aborts a batch whose second line asks more than a source the SAME request drained, instead of skipping it', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '8.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '6.000')
+
+    // The first line drains the receipt to exactly zero inside this request
+    // and the second line asks 5.000 of the 2.000 still due. A drained source
+    // is only a silent replay across PRIOR batches: within one request the
+    // over-target line must abort the batch, not be skipped as exhausted.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '5.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'second line over the due after the same request drained the source',
+      { status: 400, code: 'AMOUNT_OVER_OUTSTANDING' })
+    expectNoBroadcastSince(quiet, 'second line over the due after the same request drained the source')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '6.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id]))
+      .toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([])
+
+    // The valid first line settles on retry: the drained receipt is reusable
+    // up to exactly what it carried.
+    const retry = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+    ]))
+    expect(retry.status).toBe(200)
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '8.000', paid: '6.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '6.000' }])
+    expect(await rows(
+      'select outstanding_amount::text as outstanding from payment_entry_references where payment_entry_id=$1',
+      [receipt.id]))
+      .toEqual([{ outstanding: '8.000' }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1', [receipt.id]))
+      .toEqual([{ amount: '-6.000' }])
   }, 120000)
 })
