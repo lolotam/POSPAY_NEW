@@ -559,10 +559,175 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     expect(await rows('select status from sales where id=$1', [saleId])).toEqual([{ status: 'void' }])
   }, 120000)
 
+  it('does not count a stale reference of a draft payment entry as an active allocation', async () => {
+    const scenario = await deliveryBill()
+    const { f, rows } = scenario
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const { saleId } = await partInvoiceOnCredit(scenario)
+    // A receipt that never left the accountant's desk: the source is a
+    // DRAFT, so the reference it carries is not money the company collected.
+    const draft = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
+      '0.750', 'DRAFTPE')
+    await rows("update payment_entries set status='draft' where id=$1", [draft.id])
+    await rows(
+      `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
+        total_amount,outstanding_amount,allocated_amount)
+       values($1,$2,$3,'sale',$4,'1.250','0.750','0.750')`,
+      [crypto.randomUUID(), f.a.tenantId, draft.id, saleId])
+
+    const voided = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'The customer cancelled' }), {
+      params: Promise.resolve({ id: saleId }),
+    })
+    expect(voided.status).toBe(200)
+    expect(await rows('select status from sales where id=$1', [saleId])).toEqual([{ status: 'void' }])
+  }, 120000)
+
+  // The stored-amount boundary on a TWO-decimal tenant: the currency decides
+  // what the screen may accept, never what the guard compares. The
+  // reconciliation screen refuses a 0.001 allocation on SAR, so a stored
+  // sub-cent reference is the shape a legacy writer left behind — and the
+  // guard compares the raw stored numeric, so 0.001 blocks the void exactly
+  // as it does on KWD.
+  it('blocks the void behind the stored 0.001 of a submitted receipt on a 2-decimal SAR tenant', async () => {
+    const scenario = await deliveryBill()
+    const { f, rows } = scenario
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    await rows("update tenants set currency='SAR' where id=$1", [f.a.tenantId])
+    try {
+      const { saleId } = await partInvoiceOnCredit(scenario)
+      const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
+        '0.500', 'SARFIL')
+      await rows(
+        `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
+          total_amount,outstanding_amount,allocated_amount)
+         values($1,$2,$3,'sale',$4,'1.250','1.250','0.001')`,
+        [crypto.randomUUID(), f.a.tenantId, receipt.id, saleId])
+
+      const voided = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'The customer cancelled' }), {
+        params: Promise.resolve({ id: saleId }),
+      })
+      await expectVoidBlocked(voided, 'the stored 0.001 of a submitted receipt on SAR')
+
+      expect(await saleOf(rows, saleId)).toEqual([{ total: '1.250', paid: '0.000', status: 'pending' }])
+      expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.500', allocated: '0.000' }])
+      expect(await allocationCounts(rows, [receipt.id], [])).toEqual({ refs: 1, ledger: 0 })
+    } finally {
+      await rows("update tenants set currency='KWD' where id=$1", [f.a.tenantId])
+    }
+  }, 120000)
+
+  // ... and the zero on the other side of the boundary on the same
+  // 2-decimal tenant: a stored reference of 0.000 is not an active
+  // allocation, even behind a submitted receipt.
+  it('does not count a stored 0.000 reference on a 2-decimal SAR tenant as an active allocation', async () => {
+    const scenario = await deliveryBill()
+    const { f, rows } = scenario
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    await rows("update tenants set currency='SAR' where id=$1", [f.a.tenantId])
+    try {
+      const { saleId } = await partInvoiceOnCredit(scenario)
+      const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
+        '0.500', 'SARZERO')
+      await rows(
+        `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
+          total_amount,outstanding_amount,allocated_amount)
+         values($1,$2,$3,'sale',$4,'1.250','1.250','0.000')`,
+        [crypto.randomUUID(), f.a.tenantId, receipt.id, saleId])
+
+      const voided = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'The customer cancelled' }), {
+        params: Promise.resolve({ id: saleId }),
+      })
+      expect(voided.status).toBe(200)
+      expect(await rows('select status from sales where id=$1', [saleId])).toEqual([{ status: 'void' }])
+    } finally {
+      await rows("update tenants set currency='KWD' where id=$1", [f.a.tenantId])
+    }
+  }, 120000)
+
+  // Precedence: the return protection answers before the books. The invoice
+  // carries a live submitted allocation, and its money is already back with
+  // the customer through an active return — the void is refused with
+  // SALE_HAS_ACTIVE_RETURN, never with the allocation code, and the
+  // allocation stays untouched for the accountant.
+  it('answers the active-return protection before the allocation refusal', async () => {
+    const scenario = await deliveryBill()
+    const { db, f, rows } = scenario
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'RETURNPRI')
+
+    // An active return against the invoice: not voided, so the protection
+    // applies. The return carries the part and the order of its parent (the
+    // sales_check and the split_invoice_guard of migrations 0175/0179 require
+    // the same part and order), and MATCH SIMPLE keeps the NULL optional
+    // parents of the return key valid.
+    const [parent] = await rows('select restaurant_bill_part_id, restaurant_order_id from sales where id=$1', [saleId])
+    await db.insert(schema.sales).values({
+      id: crypto.randomUUID(),
+      tenantId: f.a.tenantId,
+      invoiceNo: 'INV-RET-' + crypto.randomUUID().slice(0, 8),
+      branchId: f.a1.branchId,
+      customerId: f.unlimited.id,
+      restaurantBillPartId: parent.restaurant_bill_part_id as string,
+      restaurantOrderId: parent.restaurant_order_id as string,
+      originalBranchId: f.a1.branchId,
+      subtotal: '0.750',
+      total: '0.750',
+      paidAmount: '0.750',
+      status: 'completed',
+      isReturn: true,
+      returnAgainst: saleId,
+    })
+
+    const quiet = broadcastCount()
+    const voided = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'The customer cancelled' }), {
+      params: Promise.resolve({ id: saleId }),
+    })
+    expect(voided.status).toBe(409)
+    const body = await voided.json() as { code?: unknown; issue?: { code?: unknown } }
+    expect(body.code ?? body.issue?.code).toBe('SALE_HAS_ACTIVE_RETURN')
+    expect(body.code ?? body.issue?.code).not.toBe('SALE_HAS_ACCOUNTING_ALLOCATIONS')
+
+    expect(await saleOf(rows, saleId)).toEqual([{ total: '1.250', paid: '0.750', status: 'partial' }])
+    expect(await receiptOf(rows, receiptId)).toEqual([{ unallocated: '0.000', allocated: '0.750' }])
+    expect(await allocationCounts(rows, [receiptId], [])).toEqual({ refs: 1, ledger: 1 })
+    expect(broadcastCount()).toBe(quiet)
+  }, 120000)
+
+  // Precedence: an already-voided invoice answers before the books. The
+  // stored allocation stays behind on the voided row, and the void request
+  // is answered with the ALREADY_VOIDED refusal — never re-answered by the
+  // allocation guard — with the allocation untouched behind it.
+  it('answers the already-voided protection before the allocation refusal', async () => {
+    const scenario = await deliveryBill()
+    const { rows } = scenario
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'VOIDPRI')
+
+    await rows("update sales set status='void' where id=$1", [saleId])
+
+    const quiet = broadcastCount()
+    const voided = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'The customer cancelled' }), {
+      params: Promise.resolve({ id: saleId }),
+    })
+    expect(voided.status).toBe(400)
+    const body = await voided.json() as { code?: unknown; issue?: { code?: unknown } }
+    expect(body.code ?? body.issue?.code).toBe('SALE_ALREADY_VOIDED')
+    expect(body.code ?? body.issue?.code).not.toBe('SALE_HAS_ACCOUNTING_ALLOCATIONS')
+
+    expect(await saleOf(rows, saleId)).toEqual([{ total: '1.250', paid: '0.750', status: 'void' }])
+    expect(await receiptOf(rows, receiptId)).toEqual([{ unallocated: '0.000', allocated: '0.750' }])
+    expect(await allocationCounts(rows, [receiptId], [])).toEqual({ refs: 1, ledger: 1 })
+    expect(broadcastCount()).toBe(quiet)
+  }, 120000)
+
   // Protection priority: the pending split attempt of the bill is a live
   // payment attempt on the same invoice, and its protection is answered
   // before the books are read, so the refusal carries the pending code and
-  // not the allocation code, and the allocation stays active behind it.
+  // not the allocation code, and the allocation stays active behind it. This
+  // case runs LAST: its blocked void aborts the shared PGlite session of the
+  // file in a way every later real-pool query trips over (22P02 on the same
+  // users lookup), so no void case may follow it.
   it('answers the pending split attempt of the bill before the allocation refusal', async () => {
     const scenario = await deliveryBill()
     const { rows } = scenario

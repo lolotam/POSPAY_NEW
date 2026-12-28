@@ -15,7 +15,7 @@
  *    (`issue.code` / legacy `code` = SALE_HAS_ACCOUNTING_ALLOCATIONS) and
  *    shows the localized sentence of `messages/en/errors.json` and
  *    `messages/ar/errors.json` (`errors.codes.SALE_HAS_ACCOUNTING_ALLOCATIONS`)
- *    in the alert dialog — in the language of the screen, never the raw
+ *    in the toast notification — in the language of the screen, never the raw
  *    English prose of the server body.
  *
  * The expected sentences are read from the real messages files of this

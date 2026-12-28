@@ -45,6 +45,8 @@ type TestQueryClient = {
 }
 
 let pglite: PGliteType
+/** The DATABASE_APP_ROLE the environment carried before this suite overrode it. */
+let oldAppRole: string | undefined
 let testDb: ReturnType<typeof drizzle<typeof schema>>
 let testClient: TestQueryClient
 let beforeWorkOrderLock: (() => Promise<void>) | undefined
@@ -126,6 +128,21 @@ jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
 }))
 
+// Sol R2 (P2): the pool of the REAL withTenant path, over the very PGlite
+// instance the harness replays the migrations into. Only the two scoped
+// cases reach it, through `jest.requireActual('@/lib/db')`, so the mock of
+// `@/lib/db` above keeps answering every other case of this file unchanged.
+jest.mock('@/lib/db/pool', () => {
+  function pool() {
+    const clients = pgliteAsPool(pglite)
+    return {
+      ...clients,
+      query: async (q: string, v?: unknown[]) => (await clients.connect()).query(q, v),
+    }
+  }
+  return { getSharedPool: pool, getTenantPool: pool, closeSharedPool: jest.fn() }
+})
+
 jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
@@ -163,6 +180,9 @@ import { PUT as updateWorkOrderPart } from '@/app/api/work-orders/[id]/parts/rou
 import { PUT as updateWorkOrderService } from '@/app/api/work-orders/[id]/services/route'
 import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
 import { POST as unreconcilePayments } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
+import { assertNoActiveAccountingAllocations } from '@/lib/accounting/void-sale-credit'
+import { pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { scopeOf } from '@/lib/branches/scope'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_KWD = 'b0000000-0000-4000-8000-000000000001'
@@ -534,9 +554,16 @@ describe('work order money at the currency decimals (PGlite)', () => {
 
     await seedTenant(KWD)
     await seedTenant(SAR)
+    // Sol R2 (P2): the scoped cases run the allocation guard through the REAL
+    // withTenant path, so the pool client switches to the role the migrations
+    // created (NOLOGIN, no BYPASSRLS) and the RLS policies really filter.
+    oldAppRole = process.env.DATABASE_APP_ROLE
+    process.env.DATABASE_APP_ROLE = 'app_user'
   }, 240_000)
 
   afterAll(async () => {
+    if (oldAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = oldAppRole
     if (pglite) await pglite.close()
   })
 
@@ -1648,6 +1675,33 @@ describe('work order money at the currency decimals (PGlite)', () => {
     await expect(cancelled.json()).resolves.toMatchObject({ code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' })
 
     await expectAllocationStillness(order, before, allocationBefore)
+
+    // Sol R2 (P2): the same answer under the REAL app_user RLS path — the
+    // scope is loaded from user_scopes by the real loader, the transaction
+    // runs SET LOCAL ROLE app_user with the branch GUCs of the manager, and
+    // the guard reads the company-level allocation WITHOUT withScopeElevated:
+    // payment_entries and payment_entry_references carry tenant-isolation RLS
+    // only (migration 0049), so the books of the whole company stay readable
+    // to the guard and the EXISTS query finds the live allocation.
+    const realDb = jest.requireActual('@/lib/db') as typeof import('@/lib/db')
+    const realSession = managerSession(managerId)
+    await realDb.withTenant(realSession, async (tx) => {
+      expect(scopeOf(realSession)).toEqual({ mode: 'scoped', branchIds: [KWD.branchId] })
+
+      // The books of the allocation are visible to the branch-scoped role.
+      const entries = await tx.select({ id: schema.paymentEntries.id }).from(schema.paymentEntries)
+      expect(entries.map((row) => row.id)).toContain(order.receiptId)
+
+      // The guard therefore finds the live allocation under RLS: the guard's
+      // refusal is the proof the read succeeded without an elevation.
+      let guardRefusal: Error | undefined
+      try {
+        await assertNoActiveAccountingAllocations(tx, { id: order.saleId, tenantId: KWD.tenantId })
+      } catch (error) {
+        guardRefusal = error as Error
+      }
+      expect(guardRefusal?.message).toContain('active accounting allocations')
+    })
   }, 120_000)
 
   // Scoped books, OUT: a manager of the annex cannot act on the work order at
@@ -1670,6 +1724,24 @@ describe('work order money at the currency decimals (PGlite)', () => {
     await expect(cancelled.json()).resolves.toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
 
     await expectAllocationStillness(order, before, allocationBefore)
+
+    // Sol R2 (P2): the premise of that 403 under the REAL app_user RLS path —
+    // the RESTRICTIVE branch policy of work_orders (migration 0150) hides the
+    // work order of another branch from the annex manager's transaction,
+    // while the tenant-isolation-only books of the allocation (migration
+    // 0049) stay readable. The 403 comes from the branch scope, never from
+    // the books.
+    const realDb = jest.requireActual('@/lib/db') as typeof import('@/lib/db')
+    const realSession = managerSession(annexManagerId)
+    await realDb.withTenant(realSession, async (tx) => {
+      expect(scopeOf(realSession)).toEqual({ mode: 'scoped', branchIds: [annexBranchId] })
+
+      const visibleWorkOrders = await tx.select({ id: schema.workOrders.id }).from(schema.workOrders)
+      expect(visibleWorkOrders).toEqual([])
+
+      const visibleEntries = await tx.select({ id: schema.paymentEntries.id }).from(schema.paymentEntries)
+      expect(visibleEntries.map((row) => row.id)).toContain(order.receiptId)
+    })
   }, 120_000)
 
   /**
