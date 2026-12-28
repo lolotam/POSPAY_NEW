@@ -463,7 +463,10 @@ describe('resume clears the previous context (T016)', () => {
     await waitFor(() => expect(account.context).toHaveBeenCalledTimes(2))
 
     act(() => { setVisibilityState('hidden') })
-    stale.resolve(contextFor({}))
+    await act(async () => {
+      stale.resolve(contextFor({}))
+      await stale.promise
+    })
 
     // While suspended the stale response must not render the previous workspace.
     expect(screen.queryByRole('heading', { name: 'Point of sale' })).toBeNull()
@@ -485,6 +488,57 @@ describe('resume clears the previous context (T016)', () => {
 
     expect(await screen.findByText('This action is not available in your current demo workspace.')).toBeInstanceOf(HTMLElement)
     expect(screen.queryByRole('heading', { name: 'Point of sale' })).toBeNull()
+  })
+})
+
+describe('staff contact editing (T014/T016)', () => {
+  it('edits a staff row through the account bridge: invalid phone refused, save and clear update the row', async () => {
+    const staffId = '37000000-0000-4000-8000-000000000051'
+    account.context.mockResolvedValue(contextFor({ landing: 'summary', canManageUsers: true, companies: [
+      { id: TENANT, name: 'Alpha Fixture', role: 'owner', branches: [{ id: BRANCH, name: 'Alpha Main' }] },
+    ] }))
+    account.account.mockImplementation(async (request) => {
+      if (request.action === 'roles') {
+        return { roles: [{ role: 'cashier', permissions: ['createSales'] }], staff: [{ id: staffId, fullName: 'Sara Fixture', phone: null }] }
+      }
+      return { success: true }
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await signIn(user)
+    await user.click(await screen.findByRole('button', { name: 'Manage team invitations' }))
+    expect(await screen.findByText('Sara Fixture')).toBeInstanceOf(HTMLElement)
+    expect(screen.getByText('No contact')).toBeInstanceOf(HTMLElement)
+
+    await user.click(screen.getByRole('button', { name: 'Edit contact' }))
+    const input = await screen.findByLabelText('Contact phone')
+    await user.type(input, '123')
+    await user.click(screen.getByRole('button', { name: 'Save contact' }))
+    expect(await screen.findByText('Enter a phone with 7 to 15 digits, using only digits and + ( ) - .')).toBeInstanceOf(HTMLElement)
+    expect(account.account.mock.calls.filter(([request]) => request.action === 'contact')).toHaveLength(0)
+
+    await user.clear(input)
+    await user.type(input, '+965 5000 1234')
+    await user.click(screen.getByRole('button', { name: 'Save contact' }))
+    await waitFor(() => expect(account.account).toHaveBeenCalledWith({
+      ...version, action: 'contact', input: { tenantId: TENANT, userId: staffId, phone: '+965 5000 1234' },
+    }))
+    expect(await screen.findByText('The contact phone was updated.')).toBeInstanceOf(HTMLElement)
+    expect(screen.getByText('+965 5000 1234')).toBeInstanceOf(HTMLElement)
+    expect(screen.queryByText('No contact')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Edit contact' }))
+    const clearing = await screen.findByLabelText('Contact phone')
+    expect(clearing).toHaveProperty('value', '+965 5000 1234')
+    await user.clear(clearing)
+    await user.click(screen.getByRole('button', { name: 'Save contact' }))
+    await waitFor(() => expect(account.account).toHaveBeenCalledWith({
+      ...version, action: 'contact', input: { tenantId: TENANT, userId: staffId, phone: null },
+    }))
+    expect(await screen.findByText('The contact phone was removed.')).toBeInstanceOf(HTMLElement)
+    expect(screen.getByText('No contact')).toBeInstanceOf(HTMLElement)
+    expect(screen.queryByText('+965 5000 1234')).toBeNull()
   })
 })
 

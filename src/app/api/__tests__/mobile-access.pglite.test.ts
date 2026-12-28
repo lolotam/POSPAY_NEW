@@ -622,6 +622,67 @@ describe('037-B tenant-local contact phone', () => {
     expect(((await team.json()).staff as Array<{ id: string; phone: string | null }>)
       .find((member) => member.id === legacy.id)?.phone).toBe('+96550009876')
   })
+
+  it('refuses a scoped manager the contact of company-wide and overlapping multi-branch staff', async () => {
+    const manager = await seedLinkedUser({
+      email: uniqueEmail('containment-manager'), tenantId: ALPHA.id, role: 'manager', accessMode: 'scoped', branchIds: [ALPHA.branchId],
+    })
+    const token = await login(manager.email)
+    await boundContext(token)
+
+    // A company-wide cashier is visible in the manager branch but outside a scoped manager's containment.
+    const companyWide = await seedLinkedUser({
+      email: uniqueEmail('company-wide-cashier'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'company',
+    })
+    // A cashier with grants in the manager branch AND another branch reaches past the manager's scope.
+    const overlapping = await seedLinkedUser({
+      email: uniqueEmail('overlapping-cashier'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped',
+      branchIds: [ALPHA.branchId, ALPHA.otherBranchId],
+    })
+    // A cashier confined to the manager's branch stays editable as the control.
+    const contained = await seedLinkedUser({
+      email: uniqueEmail('contained-cashier'), tenantId: ALPHA.id, role: 'cashier', accessMode: 'scoped',
+      branchIds: [ALPHA.branchId],
+    })
+
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: companyWide.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+    await expectError(await account('contact', token, {
+      tenantId: ALPHA.id, userId: overlapping.userId, phone: '+96550001234',
+    }), 403, 'BRANCH_DENIED')
+
+    const rows = await database.query<{ id: string; contact_phone: string | null }>(
+      'SELECT id, contact_phone FROM users WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [[companyWide.userId, overlapping.userId]])
+    expect(rows.rows.every((row) => row.contact_phone === null)).toBe(true)
+
+    // The contained staff member is still editable.
+    const allowed = await account('contact', token, {
+      tenantId: ALPHA.id, userId: contained.userId, phone: '+96550001234',
+    })
+    expect(allowed.status).toBe(200)
+    expect(await allowed.json()).toEqual({ success: true })
+
+    // Seed real contact numbers on the hidden people so the masking assertion
+    // proves the roles read withholds stored data, not merely absent data.
+    await database.query(
+      'UPDATE users SET contact_phone = $1 WHERE id = $2', ['+96550007777', companyWide.userId])
+    await database.query(
+      'UPDATE users SET contact_phone = $1 WHERE id = $2', ['+96550008888', overlapping.userId])
+    const stored = await database.query<{ id: string; contact_phone: string | null }>(
+      'SELECT id, contact_phone FROM users WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [[companyWide.userId, overlapping.userId]])
+    expect(stored.rows.map((row) => row.contact_phone).sort()).toEqual(['+96550007777', '+96550008888'])
+
+    // The roles read does not disclose the hidden contact numbers either.
+    const team = await account('roles', token, { tenantId: ALPHA.id })
+    expect(team.status).toBe(200)
+    const listed = (await team.json()).staff as Array<{ id: string; phone: string | null }>
+    expect(listed.find((member) => member.id === contained.userId)?.phone).toBe('+96550001234')
+    expect(listed.find((member) => member.id === companyWide.userId)?.phone).toBeNull()
+    expect(listed.find((member) => member.id === overlapping.userId)?.phone).toBeNull()
+  })
 })
 
 describe('037-B registration, company eligibility and recovery', () => {

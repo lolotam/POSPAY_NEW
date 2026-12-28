@@ -263,10 +263,13 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
         isDefault: true,
         isActive: true,
       })
-      await tx.insert(schema.users).values([
-        { id: USER_OWNER, tenantId: TENANT_ID, email: 'owner@cut45.test', passwordHash: 'h', fullName: 'Owner', role: 'owner', accessMode: 'company', isActive: true },
-        { id: USER_STYLIST, tenantId: TENANT_ID, email: 'stylist@cut45.test', passwordHash: 'h', fullName: 'Stylist', role: 'cashier', accessMode: 'company', isActive: true },
-      ])
+      // Insert only columns present at the 0157 boundary; a future users column
+      // (0193 contact_phone) must never appear before its migration replays.
+      await tx.execute(historicalSql`
+        INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+        VALUES (${USER_OWNER}, ${TENANT_ID}, 'owner@cut45.test', 'h', 'Owner', 'owner', 'company', true),
+               (${USER_STYLIST}, ${TENANT_ID}, 'stylist@cut45.test', 'h', 'Stylist', 'cashier', 'company', true)
+      `)
       // The pre-cutover table predates the archive columns introduced in 0172.
       await tx.execute(historicalSql`
         INSERT INTO customers (id, tenant_id, name) VALUES (${CUSTOMER_ID}, ${TENANT_ID}, 'Noura')

@@ -48,10 +48,14 @@ async function company(pg: PGlite, slug: string, timezone: string) {
   async function person(role: 'manager' | 'cashier' | 'owner' | 'hr_manager', scope: string,
     profile?: 'active' | 'suspended', active = true, accountId?: string) {
     const id = randomUUID()
-    await db.insert(schema.users).values({
-      id, tenantId, role, accountId, isActive: active, email: id + '@example.test',
-      passwordHash: randomUUID(), fullName: role, accessMode: scope === 'company' ? 'company' : 'scoped',
-    })
+    // Name only columns that exist at the fixture's historical migration boundary,
+    // so a future users column (0193 contact_phone) never leaks into the seed.
+    await pg.query(
+      `insert into users(id, tenant_id, role, account_id, is_active, email, password_hash, full_name, access_mode)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id, tenantId, role, accountId ?? null, active, id + '@example.test',
+        randomUUID(), role, scope === 'company' ? 'company' : 'scoped'],
+    )
     if (scope !== 'company' && scope !== 'empty') {
       await db.insert(schema.userScopes).values({
         tenantId, userId: id, ...(scope === 'activity' ? { activityId: salon.id } : { branchId: scope }),
