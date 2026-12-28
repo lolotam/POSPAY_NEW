@@ -428,7 +428,7 @@ export function PosRegister() {
             <span>{t('pos.cart.total')}</span>
             <Kwd value={kwdFromMills(totalMills)} />
           </div>
-          <Button className="action action-primary" type="button" disabled={busy || cart.length === 0 || totalMills <= 0}
+          <Button className="action action-primary" type="button" disabled={busy || !shift || cart.length === 0 || totalMills <= 0}
             data-pending={pending === 'sale' ? '' : undefined} onClick={confirmSale}>
             {pending === 'sale' && <LoaderSpinner />}
             {t('pos.cart.confirm')}

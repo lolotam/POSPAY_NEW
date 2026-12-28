@@ -197,12 +197,13 @@ final class MobileTransport {
     private static boolean allowedError(int status, String code, Action action) {
         if (action.saleProtocol) {
             switch (status) {
-                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
+                    || "INSUFFICIENT_STOCK".equals(code) || "IDEMPOTENCY_CONFLICT".equals(code)
+                    || "SHIFT_ALREADY_OPEN".equals(code) || "SHIFT_NOT_OPEN".equals(code);
                 case 401: return "UNAUTHENTICATED".equals(code);
-                case 403: return "BRANCH_DENIED".equals(code) || "FORBIDDEN".equals(code);
+                case 403: return "BRANCH_DENIED".equals(code) || "MOBILE_NOT_ALLOWED".equals(code) || "FORBIDDEN".equals(code);
                 case 404: return "NOT_FOUND".equals(code);
-                case 409: return "CONFLICT".equals(code) || "ALREADY_EXISTS".equals(code) || "STOCK_INSUFFICIENT".equals(code)
-                    || "SHIFT_ALREADY_OPEN".equals(code) || "SHIFT_NOT_OPEN".equals(code) || "IDEMPOTENCY_CONFLICT".equals(code);
+                case 409: return "CONFLICT".equals(code) || "ALREADY_EXISTS".equals(code);
                 case 429: return "TOO_MANY_ATTEMPTS".equals(code);
                 case 503: return "VALIDATION_UNAVAILABLE".equals(code);
                 default: return false;
