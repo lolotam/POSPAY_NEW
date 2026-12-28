@@ -40,10 +40,6 @@ describe('TrialBanner console and abort hygiene', () => {
     warnSpy.mockRestore()
   })
 
-  /** The bare-rejection defect logs exactly one `undefined` argument. */
-  const undefinedErrorLogs = () =>
-    errorSpy.mock.calls.filter((call) => call.length === 1 && call[0] === undefined).length
-
   it('stays silent and hidden when the tenant has no subscription (404)', async () => {
     global.fetch = jest.fn(async () => ({
       ok: false,
@@ -58,8 +54,9 @@ describe('TrialBanner console and abort hygiene', () => {
     expect(screen.queryByRole('link', { name: 'Upgrade Now' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
     // The designed 404 of an unprovisioned tenant is not an error the banner
-    // may push into the console.
+    // may push into the console — not as console.error and not as a warning.
     expect(errorSpy).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
     unmount()
   })
 
@@ -99,6 +96,7 @@ describe('TrialBanner console and abort hygiene', () => {
     expect(captured?.aborted).toBe(true)
     // The cancellation itself is not an error: no console entry at all.
     expect(errorSpy).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
   it('renders nothing on a 500 without logging a bare undefined error', async () => {
@@ -114,7 +112,13 @@ describe('TrialBanner console and abort hygiene', () => {
 
     expect(screen.queryByRole('link', { name: 'Upgrade Now' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
-    expect(undefinedErrorLogs()).toBe(0)
+    // An unexpected server answer is reported once, as a warning that carries
+    // the status — never as a bare `console.error(undefined)`.
+    expect(errorSpy).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy.mock.calls[0]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ status: 500 })]),
+    )
     unmount()
   })
 })

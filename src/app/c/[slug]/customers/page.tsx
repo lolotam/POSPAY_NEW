@@ -233,8 +233,11 @@ export default function CustomersPage() {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
       console.error('Error fetching related data:', error)
     } finally {
-      if (!controller.signal.aborted && relatedFetchControllerRef.current === controller) {
-        setLoadingRelated(false)
+      if (relatedFetchControllerRef.current === controller) {
+        relatedFetchControllerRef.current = null
+        if (!controller.signal.aborted) {
+          setLoadingRelated(false)
+        }
       }
     }
   }, [])
@@ -244,6 +247,8 @@ export default function CustomersPage() {
       fetchRelatedData(selectedCustomer.id)
     } else {
       relatedFetchControllerRef.current?.abort()
+      relatedFetchControllerRef.current = null
+      setLoadingRelated(false)
     }
   }, [selectedCustomer, fetchRelatedData])
 

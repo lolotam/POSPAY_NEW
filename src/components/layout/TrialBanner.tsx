@@ -54,6 +54,7 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
     async function loadSubscription() {
       try {
         const res = await fetch('/api/company/subscription', { signal: controller.signal })
+        if (controller.signal.aborted) return
         // An unprovisioned tenant has no subscription: this is expected, not an error.
         if (res.status === 404) return
         if (!res.ok) {

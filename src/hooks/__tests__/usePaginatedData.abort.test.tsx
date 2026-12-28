@@ -79,6 +79,49 @@ describe('usePaginatedData abort hygiene', () => {
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
+  it('keeps loading while the aborted older read rejects and the newer one is pending', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+    let releaseFresh!: () => void
+    const freshGate = new Promise<void>((resolve) => { releaseFresh = resolve })
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      if (fetchMock.mock.calls.length === 1) {
+        return new Promise<Response>((_resolve, reject) => {
+          signals[0]?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'))
+          })
+        })
+      }
+      return freshGate.then(() => pageOf([{ id: 'FRESH' }]) as Response)
+    })
+
+    const { result } = renderHook(() =>
+      usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+    )
+    await act(async () => {})
+    expect(signals[0]).toBeDefined()
+    expect(result.current.loading).toBe(true)
+
+    await act(async () => { result.current.setPage(2) })
+    // The older read is cancelled and its AbortError is swallowed while the
+    // newer read is still gated.
+    await act(async () => {})
+    expect(signals[0]?.aborted).toBe(true)
+    // The screen must not drop into its empty state while the newer read is
+    // in flight.
+    expect(result.current.loading).toBe(true)
+    expect(result.current.data).toEqual([])
+
+    await act(async () => { releaseFresh() })
+    await act(async () => {})
+
+    expect(result.current.loading).toBe(false)
+    expect(result.current.data.map((row) => row.id)).toEqual(['FRESH'])
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
   it('aborts the in-flight read on unmount and stays silent without an error state', async () => {
     let captured: AbortSignal | undefined
     fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
@@ -103,6 +146,49 @@ describe('usePaginatedData abort hygiene', () => {
     expect(captured?.aborted).toBe(true)
     expect(errorSpy).not.toHaveBeenCalled()
     expect(result.current.error).toBeNull()
+  })
+
+  it('never writes the late answer of a read whose query was switched off', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+    let releaseJson!: () => void
+    const jsonGate = new Promise<void>((resolve) => { releaseJson = resolve })
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => jsonGate.then(() => ({
+          data: [{ id: 'LATE' }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })),
+      } as Response)
+    })
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer', enabled }),
+      { initialProps: { enabled: true } },
+    )
+    await act(async () => {})
+    expect(signals[0]).toBeDefined()
+
+    rerender({ enabled: false })
+    await act(async () => {})
+    // Switching off cancels the in-flight read and drops the loading state.
+    expect(signals[0]?.aborted).toBe(true)
+    expect(result.current.loading).toBe(false)
+
+    // The body answer arrives late: it must never reach the screen, neither
+    // its rows nor its pagination, and the cancellation stays silent.
+    await act(async () => { releaseJson() })
+    await act(async () => {})
+    await act(async () => {})
+
+    expect(result.current.data).toEqual([])
+    expect(result.current.pagination.total).toBe(0)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
   })
 
   it('keeps a genuine network failure loud and sets the error state', async () => {

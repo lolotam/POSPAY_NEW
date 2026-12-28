@@ -210,7 +210,7 @@ export function usePaginatedData<T>({
       const res = await fetch(url, { signal: controller.signal })
 
       // Check if this response is stale (a newer request was made)
-      if (currentRequestRef.current !== thisRequest) {
+      if (currentRequestRef.current !== thisRequest || controller.signal.aborted) {
         return // Ignore stale response
       }
 
@@ -229,7 +229,7 @@ export function usePaginatedData<T>({
       const result = await res.json()
 
       // Double-check staleness after JSON parsing
-      if (currentRequestRef.current !== thisRequest) {
+      if (currentRequestRef.current !== thisRequest || controller.signal.aborted) {
         return // Ignore stale response
       }
 
@@ -263,6 +263,9 @@ export function usePaginatedData<T>({
       if (currentRequestRef.current === thisRequest && !controller.signal.aborted) {
         setLoading(false)
       }
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null
+      }
     }
   }, [endpoint, buildQueryString])
 
@@ -270,6 +273,7 @@ export function usePaginatedData<T>({
   useEffect(() => {
     if (!enabled) {
       activeControllerRef.current?.abort()
+      activeControllerRef.current = null
       setLoading(false)
       return
     }
