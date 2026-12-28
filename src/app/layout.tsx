@@ -115,10 +115,10 @@ export default async function RootLayout({
   const isGuestDisplay = requestHeaders.get(GUEST_DISPLAY_REQUEST_HEADER) === '1'
   const analyticsAllowed = !isGuestDisplay && requestHeaders.get(NO_ANALYTICS_REQUEST_HEADER) !== '1'
   const landingLocale = requestHeaders.get(LANDING_LOCALE_HEADER)
-  const locale =
-    landingLocale === 'en' || landingLocale === 'ar'
-      ? landingLocale
-      : await readRequestLocale(isGuestDisplay ? { accountId: null } : undefined)
+  const hasLandingLocale = landingLocale === 'en' || landingLocale === 'ar'
+  const locale = hasLandingLocale
+    ? landingLocale
+    : await readRequestLocale(isGuestDisplay ? { accountId: null } : undefined)
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
   const preloadArabicFont = dataTheme === 'pospay' && locale === 'ar'
 
@@ -152,7 +152,10 @@ export default async function RootLayout({
             </ErrorCaptureProvider>
           )}
           {analyticsAllowed && process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
-            <AnalyticsConsent measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
+            <AnalyticsConsent
+              measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}
+              appLocale={hasLandingLocale ? undefined : locale}
+            />
           )}
         </ThemeProvider>
       </body>

@@ -72,9 +72,11 @@ function loadGoogleAnalytics(measurementId: string): void {
 
 export interface AnalyticsConsentProps {
   measurementId: string
+  /** Resolved request locale on non-landing pages; omitted on landing pages so the banner follows the pathname. */
+  appLocale?: LandingLocale
 }
 
-export function AnalyticsConsent({ measurementId }: AnalyticsConsentProps) {
+export function AnalyticsConsent({ measurementId, appLocale }: AnalyticsConsentProps) {
   const mounted = useIsMounted()
   // Deferred behind `mounted` so SSR and initial hydration both render nothing.
   const [consent, setConsent] = useState<AnalyticsConsentValue | null>(() => readConsent())
@@ -92,9 +94,10 @@ export function AnalyticsConsent({ measurementId }: AnalyticsConsentProps) {
     return null
   }
 
-  const locale = localeFromPathname(pathname)
+  const locale = appLocale ?? localeFromPathname(pathname)
   const dir = dirOf(locale)
   const copy = COPY[locale]
+  const privacyHref = localizedHref('/privacy', locale)
 
   function handleAccept() {
     writeConsent('granted')
@@ -118,9 +121,17 @@ export function AnalyticsConsent({ measurementId }: AnalyticsConsentProps) {
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 rounded-lg border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-lg sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm leading-relaxed text-pp-fg">
           {copy.message}{' '}
-          <Link href={localizedHref('/privacy', locale)} className="font-medium underline">
-            {copy.privacy}
-          </Link>
+          {appLocale ? (
+            // App/tenant pages redirect to the public landing host for privacy; a native
+            // anchor avoids Next RSC prefetch and cross-host navigation errors there.
+            <a href={privacyHref} className="font-medium underline">
+              {copy.privacy}
+            </a>
+          ) : (
+            <Link href={privacyHref} className="font-medium underline">
+              {copy.privacy}
+            </Link>
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button type="button" variant="outline" onClick={handleAccept}>

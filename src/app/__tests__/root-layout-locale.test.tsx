@@ -1,10 +1,12 @@
 /** @jest-environment node */
+import type { ReactNode } from 'react'
 import RootLayout, { metadata } from '../layout'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { middleware } from '@/middleware'
 import { headers, cookies } from 'next/headers'
 import { getSignedInAccountLanguage } from '@/i18n/account-language'
+import { edgeDb } from '@/lib/edge-db'
 import {
   POSPAY_PHASE2_ENABLED,
   RESERVED_SUBDOMAINS,
@@ -15,10 +17,25 @@ import {
 jest.mock('next/font/google', () => ({ Inter: () => ({ variable: 'font' }) }))
 jest.mock('next/headers', () => ({ cookies: jest.fn(), headers: jest.fn() }))
 jest.mock('@/i18n/account-language', () => ({ getSignedInAccountLanguage: jest.fn() }))
-jest.mock('@/components/providers/ThemeProvider', () => ({ ThemeProvider: () => null }))
-jest.mock('@/components/providers/ErrorCaptureProvider', () => ({ ErrorCaptureProvider: () => null }))
+// The consent banner is a child of these providers, so the mocks must forward
+// children for the layout to reach it at all.
+jest.mock('@/components/providers/ThemeProvider', () => ({
+  ThemeProvider: ({ children }: { children?: ReactNode }) => children,
+}))
+jest.mock('@/components/providers/ErrorCaptureProvider', () => ({
+  ErrorCaptureProvider: ({ children }: { children?: ReactNode }) => children,
+}))
 jest.mock('@/components/providers/ProductThemeScope', () => ({ ProductThemeScope: () => null }))
-jest.mock('@/components/consent/AnalyticsConsent', () => ({ AnalyticsConsent: () => null }))
+// The props the layout hands the consent banner are the contract under test:
+// the trusted request locale must reach the banner on app pages, while landing
+// pages keep the banner pathname driven (SAL-P13-VIEW).
+const mockConsentProps: Array<Record<string, unknown>> = []
+jest.mock('@/components/consent/AnalyticsConsent', () => ({
+  AnalyticsConsent: (props: Record<string, unknown>) => {
+    mockConsentProps.push(props)
+    return null
+  },
+}))
 
 jest.mock('@/lib/edge-db', () => ({ edgeDb: {} }))
 
@@ -116,5 +133,73 @@ it('retains the theme boot script in <head> before <body> and preserves static m
   ).toBe('https://pospay.systems')
   expect(metadata.title).toMatchObject({
     default: 'PosPay System - AI-Powered POS & Business Management',
+  })
+})
+
+describe('consent banner locale wiring', () => {
+  const GA_MEASUREMENT_ID = 'G-TEST1234'
+  const originalGaMeasurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
+
+  beforeEach(() => {
+    // The layout mounts the banner only when a measurement id is configured.
+    process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = GA_MEASUREMENT_ID
+    mockConsentProps.length = 0
+    ;(edgeDb as unknown as { getTenantBySlug: jest.Mock }).getTenantBySlug = jest
+      .fn()
+      .mockResolvedValue({ slug: 'acme' })
+  })
+
+  afterAll(() => {
+    if (originalGaMeasurementId === undefined) {
+      delete process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
+    } else {
+      process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = originalGaMeasurementId
+    }
+  })
+
+  // App pages carry no landing locale header, so the layout resolves the
+  // language from the request itself and must hand it to the banner: the
+  // banner cannot derive it from the pathname there (SAL-P13-VIEW).
+  async function requestLayoutWithCookie(url: string, cookieLocale: 'ar' | 'en' | undefined) {
+    const response = await middleware(new NextRequest(url, { headers: { host: new URL(url).host } }))
+    const forwarded = new Headers()
+    const prefix = 'x-middleware-request-'
+    response.headers.forEach((value, key) => {
+      if (key.startsWith(prefix)) forwarded.set(key.slice(prefix.length), value)
+    })
+    jest.mocked(headers).mockResolvedValue(forwarded)
+    ;(cookies as jest.Mock).mockResolvedValue({
+      get: (key: string) => (key === 'pp_locale' && cookieLocale ? { value: cookieLocale } : undefined),
+    })
+    ;(getSignedInAccountLanguage as jest.Mock).mockResolvedValue(null)
+    renderToStaticMarkup(await RootLayout({ children: null }))
+  }
+
+  it.each([
+    ['https://app.pospay.systems/login', 'en'],
+    ['https://app.pospay.systems/login', 'ar'],
+    ['https://acme.pospay.systems/dashboard', 'en'],
+    ['https://acme.pospay.systems/dashboard', 'ar'],
+  ] as const)(
+    'on %s the consent banner receives app locale %s',
+    async (url, locale) => {
+      await requestLayoutWithCookie(url, locale)
+
+      expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
+      expect(mockConsentProps.at(-1)?.appLocale).toBe(locale)
+    },
+  )
+
+  it('leaves the consent banner pathname driven on a landing request', async () => {
+    await requestLayoutWithCookie('https://www.pospay.systems/en/features', 'ar')
+
+    expect(mockConsentProps.at(-1)?.measurementId).toBe(GA_MEASUREMENT_ID)
+    expect(mockConsentProps.at(-1)?.appLocale).toBeUndefined()
+  })
+
+  it('does not render the consent banner on the reset password page', async () => {
+    await requestLayoutWithCookie('https://app.pospay.systems/reset-password', 'ar')
+
+    expect(mockConsentProps).toHaveLength(0)
   })
 })

@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { usePathname } from 'next/navigation'
@@ -9,6 +10,11 @@ jest.mock('next/navigation', () => ({
 }))
 
 const mockedUsePathname = jest.mocked(usePathname)
+
+// On app pages the layout hands the banner the trusted request locale instead
+// of the landing pathname (SAL-P13-VIEW). The component gains the `appLocale`
+// prop with the fix; the JSX spread keeps these tests type-safe until then.
+type BannerProps = ComponentProps<typeof AnalyticsConsent> & { appLocale?: 'en' | 'ar' }
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -200,5 +206,56 @@ describe('AnalyticsConsent', () => {
     expect(screen.getByRole('region', { name: /cookie|ملفات/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Decline' }))
     expect(screen.queryByRole('region')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['/login', 'en', 'Cookie consent', 'ltr', '/en/privacy', 'Privacy policy'],
+    ['/dashboard', 'en', 'Cookie consent', 'ltr', '/en/privacy', 'Privacy policy'],
+    ['/login', 'ar', 'الموافقة على ملفات تعريف الارتباط', 'rtl', '/privacy', 'سياسة الخصوصية'],
+    ['/dashboard', 'ar', 'الموافقة على ملفات تعريف الارتباط', 'rtl', '/privacy', 'سياسة الخصوصية'],
+  ] as const)(
+    'on app path %s the banner follows appLocale %s with %s copy in %s direction and a %s link',
+    (pathname, appLocale, label, dir, privacyHref, privacyLabel) => {
+      mockedUsePathname.mockReturnValue(pathname)
+      const bannerProps: BannerProps = { measurementId: 'G-TEST1234', appLocale }
+      render(<AnalyticsConsent {...bannerProps} />)
+
+      const dialog = screen.getByRole('region', { name: label })
+      expect(dialog).toHaveAttribute('dir', dir)
+      expect(dialog).toHaveAttribute('lang', appLocale)
+      expect(screen.getByRole('link', { name: privacyLabel })).toHaveAttribute('href', privacyHref)
+    },
+  )
+
+  it('switches the banner language live when the app locale changes on /login', () => {
+    mockedUsePathname.mockReturnValue('/login')
+    const arabic: BannerProps = { measurementId: 'G-TEST1234', appLocale: 'ar' }
+    const english: BannerProps = { measurementId: 'G-TEST1234', appLocale: 'en' }
+    const { rerender } = render(<AnalyticsConsent {...arabic} />)
+
+    expect(
+      screen.getByRole('region', { name: 'الموافقة على ملفات تعريف الارتباط' }),
+    ).toHaveAttribute('lang', 'ar')
+
+    rerender(<AnalyticsConsent {...english} />)
+
+    expect(screen.getByRole('region', { name: 'Cookie consent' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
+  })
+
+  it('keeps following the landing pathname across client transitions when no appLocale is passed', () => {
+    mockedUsePathname.mockReturnValue('/')
+    const { rerender } = render(<AnalyticsConsent measurementId="G-TEST1234" />)
+
+    expect(
+      screen.getByRole('region', { name: 'الموافقة على ملفات تعريف الارتباط' }),
+    ).toHaveAttribute('lang', 'ar')
+    expect(screen.getByRole('link', { name: 'سياسة الخصوصية' })).toHaveAttribute('href', '/privacy')
+
+    mockedUsePathname.mockReturnValue('/en/features')
+    rerender(<AnalyticsConsent measurementId="G-TEST1234" />)
+
+    expect(screen.getByRole('region', { name: 'Cookie consent' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
   })
 })
