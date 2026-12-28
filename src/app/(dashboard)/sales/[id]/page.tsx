@@ -651,9 +651,11 @@ export default function SalesInvoiceDetailPage() {
         toast.error(
           data.code === 'SALE_HAS_ACTIVE_RETURN'
             ? t('salesInvoice.voidBlockedByReturn')
-            : data.code === 'SPLIT_DELIVERY_VOID_PENDING'
-              ? errorText('codes.SPLIT_DELIVERY_VOID_PENDING')
-              : t('salesInvoice.failedToVoidInvoice'),
+            : data.code === 'SALE_HAS_ACCOUNTING_ALLOCATIONS'
+              ? errorText('codes.SALE_HAS_ACCOUNTING_ALLOCATIONS')
+              : data.code === 'SPLIT_DELIVERY_VOID_PENDING'
+                ? errorText('codes.SPLIT_DELIVERY_VOID_PENDING')
+                : t('salesInvoice.failedToVoidInvoice'),
         )
       }
     } catch {

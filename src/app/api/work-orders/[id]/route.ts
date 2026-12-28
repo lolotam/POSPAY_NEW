@@ -15,12 +15,13 @@ import { updateWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import { assertNoActiveAccountingAllocations, prepareSaleVoid, SaleHasAccountingAllocationsError, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { errorResponse } from '@/lib/errors/response'
 import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
@@ -801,6 +802,11 @@ export async function PUT(
       const { customer, creditReversal } = sale && !saleAlreadyVoided
         ? await prepareSaleVoid(scopeOf(session), tx, sale, currency)
         : { customer: undefined, creditReversal: null }
+      if (sale && !saleAlreadyVoided) {
+        // Owner decision 06.07: the same guard as the direct void of an
+        // invoice blocks the work-order cancellation while an allocation is active.
+        await assertNoActiveAccountingAllocations(tx, sale)
+      }
 
       // Spec 007 (T043): the rows a cancellation consumes are validated against
       // the resolved invoice before the first write: the invoice itself, its
@@ -1426,6 +1432,13 @@ export async function PUT(
     const message = error instanceof Error ? error.message : ''
     if (error instanceof SpentOverpaymentError) {
       return NextResponse.json({ error: error.message }, { status: 409 })
+    }
+    if (error instanceof SaleHasAccountingAllocationsError) {
+      return errorResponse(
+        request,
+        { error: error.message, code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' },
+        { status: 409, issue: { code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' } }
+      )
     }
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

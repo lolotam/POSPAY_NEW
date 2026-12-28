@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -151,6 +151,7 @@ import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
 import { PUT as updateWorkOrderPart } from '@/app/api/work-orders/[id]/parts/route'
 import { PUT as updateWorkOrderService } from '@/app/api/work-orders/[id]/services/route'
+import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_KWD = 'b0000000-0000-4000-8000-000000000001'
@@ -538,6 +539,12 @@ describe('work order money at the currency decimals (PGlite)', () => {
     // workshop with no work order, no invoice and untouched stock.
     await testDb.delete(schema.documentCounters)
     await testDb.delete(schema.glEntries)
+    // The accounting books of the allocation guard (WO-CANCEL-BOOKS below):
+    // the payment entries reference the chart of accounts, so they are
+    // cleared before the ledger tables of the next test.
+    await testDb.delete(schema.paymentEntryReferences)
+    await testDb.delete(schema.paymentLedger)
+    await testDb.delete(schema.paymentEntries)
     await testDb.delete(schema.accountingSettings)
     await testDb.delete(schema.taxTemplates)
     await testDb.delete(schema.chartOfAccounts)
@@ -1331,4 +1338,118 @@ describe('work order money at the currency decimals (PGlite)', () => {
     expect(after.sales.find((row) => row.id === order.saleId)?.customerId).toBe(KWD.customerId)
     expect(after).toEqual(before)
   })
+
+  // WO-CANCEL-BOOKS: the cancellation of an invoiced work order voids its
+  // invoice, and the void of a sale behind a LIVE accounting allocation is
+  // forbidden until the accountant unapplies it (the alternative path of the
+  // owner decision that PUT /api/sales/[id] already honours). A submitted
+  // customer receipt stays allocated against the invoice of the work order,
+  // so the cancellation is refused with 409 SALE_HAS_ACCOUNTING_ALLOCATIONS
+  // and every original row keeps its place: the invoice, the work order, the
+  // active reference, the receipt and the balances.
+  it('refuses to cancel an invoiced work order while a submitted payment-entry allocation stays on its invoice', async () => {
+    activeTenant = KWD
+    await configureLedger(KWD)
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id } = await readWorkOrder(KWD)
+    const params = { params: Promise.resolve({ id }) }
+
+    // The invoice of the work order is only PART paid: 6.000 of its 10.000
+    // stay outstanding, so the accountant has something real to reconcile.
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 4,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json()
+    const [partial] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(partial.status).toBe('partial')
+    expect(partial.paidAmount).toBe('4.000')
+
+    // The accountant receives the outstanding rest as a submitted receipt,
+    // from the receivable account into the cash account of the ledger.
+    const [receivable, cash] = await testDb.select().from(schema.chartOfAccounts)
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, KWD.tenantId),
+        inArray(schema.chartOfAccounts.accountNumber, ['1100', '1200']),
+      ))
+      .orderBy(schema.chartOfAccounts.accountNumber)
+    const [receipt] = await testDb.insert(schema.paymentEntries).values({
+      tenantId: KWD.tenantId,
+      entryNumber: 'PE-WO-CANCEL-LIVE',
+      paymentType: 'receive',
+      postingDate: '2026-12-28',
+      partyType: 'customer',
+      partyId: KWD.customerId,
+      partyName: 'Khalid Auto Owner',
+      paidFromAccountId: receivable.id,
+      paidToAccountId: cash.id,
+      paidAmount: '6.000',
+      receivedAmount: '6.000',
+      unallocatedAmount: '6.000',
+      totalAllocatedAmount: '0.000',
+      status: 'submitted',
+      createdBy: KWD.userId,
+    }).returning()
+
+    // The receipt is reconciled against the invoice with the REAL
+    // reconciliation route, so the allocation that blocks the cancellation is
+    // a live row of payment_entry_references, not a hand-written stand-in.
+    const settled = await reconcilePayments(new NextRequest(
+      'http://localhost/api/accounting/payment-reconciliation/reconcile', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          allocations: [{
+            paymentEntryId: receipt.id, referenceType: 'sale', referenceId: saleId,
+            allocatedAmount: '6.000',
+          }],
+        }),
+      }))
+    expect(settled.status).toBe(200)
+    await expect(settled.json()).resolves.toMatchObject({ success: true, reconciled: 1 })
+
+    // The live allocation is in place: the invoice is complete, the receipt is
+    // drained and one reference carries the sale.
+    const [allocated] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(allocated.status).toBe('completed')
+    expect(allocated.paidAmount).toBe('10.000')
+    const [reference] = await testDb.select().from(schema.paymentEntryReferences)
+      .where(eq(schema.paymentEntryReferences.referenceId, saleId))
+    expect(reference).toMatchObject({
+      paymentEntryId: receipt.id, referenceType: 'sale', allocatedAmount: '6.000',
+    })
+
+    const before = await invoiceState()
+    const allocationBefore = {
+      entries: await testDb.select().from(schema.paymentEntries),
+      references: await testDb.select().from(schema.paymentEntryReferences),
+      ledger: await testDb.select().from(schema.paymentLedger),
+    }
+
+    const cancelled = await updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Owner cancelled the order' }),
+    }), params)
+    expect(cancelled.status).toBe(409)
+    await expect(cancelled.json()).resolves.toMatchObject({
+      code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS',
+    })
+
+    // Nothing moved: the invoice stays completed at 10.000 paid, the work
+    // order stays invoiced, the reference, the receipt and the ledger of the
+    // allocation are untouched, and every balance is what it was.
+    const [invoiceAfter] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(invoiceAfter.status).toBe('completed')
+    expect(invoiceAfter.paidAmount).toBe('10.000')
+    const [orderAfter] = await testDb.select().from(schema.workOrders).where(eq(schema.workOrders.id, id))
+    expect(orderAfter.status).toBe('invoiced')
+    expect(await testDb.select().from(schema.paymentEntries)).toEqual(allocationBefore.entries)
+    expect(await testDb.select().from(schema.paymentEntryReferences)).toEqual(allocationBefore.references)
+    expect(await testDb.select().from(schema.paymentLedger)).toEqual(allocationBefore.ledger)
+    expect(await invoiceState()).toEqual(before)
+  }, 120_000)
 })

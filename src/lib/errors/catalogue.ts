@@ -220,6 +220,7 @@ export const ERROR_CATALOGUE = {
   SALE_ALREADY_VOIDED: { params: {} },
   RETURN_CANNOT_BE_VOIDED: { params: {} },
   SALE_HAS_ACTIVE_RETURN: { params: {} },
+  SALE_HAS_ACCOUNTING_ALLOCATIONS: { params: {} },
   SALE_OVERPAYMENT_SPENT: { params: {} },
   SALE_ALREADY_PAID: { params: {} },
   SALE_VOIDED_CANNOT_TAKE_PAYMENT: { params: {} },
