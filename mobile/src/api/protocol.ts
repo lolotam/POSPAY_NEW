@@ -184,6 +184,16 @@ export interface PosPayOperationsPlugin {
   forget(input: Versioned & OperationIdInput): Promise<unknown>
   confirm(input: Versioned & OperationIdInput & { tenders: OperationTenderInput[] }): Promise<unknown>
   pending(input: Versioned): Promise<unknown>
+  returnPrepare(input: Versioned & { invoiceId: string; proposedOperationId?: string }): Promise<unknown>
+  returnPreview(input: Versioned & { invoiceId: string }): Promise<unknown>
+  returnConfirm(input: Versioned & {
+    operationId: string
+    invoiceId: string
+    shiftId: string
+    lines: { lineId: string; quantity: number }[]
+    refunds: { tenderId: string; amount: Money }[]
+  }): Promise<unknown>
+  returnStatus(input: Versioned & OperationIdInput): Promise<unknown>
 }
 
 export const INPUT_LIMITS = {

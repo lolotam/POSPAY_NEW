@@ -117,7 +117,8 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
       return
     }
     onError(failure === 'superseded' || failure === 'not-found' ? 'op.stale'
-      : failure === 'conflict' ? 'op.blocked' : 'draft.quote.failed')
+      : failure === 'conflict' ? 'op.blocked'
+      : failure === 'shift-closed' ? 'payment.shiftClosed' : 'draft.quote.failed')
   }
 
   async function run(kind: 'confirm' | 'start' | 'record' | 'settle', action: (capture: () => boolean) => Promise<void>) {

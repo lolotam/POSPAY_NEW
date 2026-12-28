@@ -4,6 +4,7 @@ import { Input } from '@ui-sdk/react/input'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BridgeFailure, BridgeResult } from '../../api/bridge'
 import { operationsBridge, supportsOperations, type OperationPendingEntry } from '../../api/operations'
+import { returnsBridge } from '../../api/returns'
 import { posBridge, type PosItem, type PosState, type SaleReceipt, type ShiftOutcome } from '../../api/pos'
 import { INPUT_LIMITS, KWD_PATTERN_SOURCE, kwdFromMills, kwdMills, normalizeKwd, type Money } from '../../api/protocol'
 import { useI18n } from '../../i18n'
@@ -17,6 +18,7 @@ import { Notice } from '../shell/Notice'
 import { InsufficientCard, Kwd, RevisedQuoteCard, useDraftSync, type QuoteOutcome } from './Draft'
 import type { DraftQuote } from '../../api/drafts'
 import { PaymentPanel, type PaymentOperation } from './Payment'
+import { ReturnPanel } from './Return'
 
 // Bridge failures the demo register phrases in its own words; the rest reuse
 // the shared account wording.
@@ -110,7 +112,7 @@ function ItemRow({ item, quantity, onQuantity, disabled }: {
   )
 }
 
-function ReceiptView({ receipt, onDone }: { receipt: SaleReceipt; onDone: () => void }) {
+function ReceiptView({ receipt, onDone, onReturn }: { receipt: SaleReceipt; onDone: () => void; onReturn?: () => void }) {
   const { t } = useI18n()
   return (
     <section className="card pos-card pos-receipt" aria-labelledby="pos-receipt-heading">
@@ -133,7 +135,12 @@ function ReceiptView({ receipt, onDone }: { receipt: SaleReceipt; onDone: () => 
         <Kwd value={receipt.total} />
       </div>
       <p className="pos-item-meta">{t('pos.payment.simulated')}</p>
-      <Button className="action action-primary justify-self-start" onClick={onDone}>{t('pos.receipt.done')}</Button>
+      <div className="draft-actions">
+        {onReturn !== undefined && (
+          <Button className="action action-secondary" onClick={onReturn}>{t('return.open')}</Button>
+        )}
+        <Button className="action action-primary" onClick={onDone}>{t('pos.receipt.done')}</Button>
+      </div>
     </section>
   )
 }
@@ -166,11 +173,14 @@ export function PosRegister() {
   const [closedRecovery, setClosedRecovery] = useState<string[]>([])
   const [unsentPending, setUnsentPending] = useState(0)
   const [opNotice, setOpNotice] = useState<MessageKey | null>(null)
+  const [showReturns, setShowReturns] = useState(false)
+  const [returnInvoice, setReturnInvoice] = useState<string | null>(null)
+  const [returnCommitted, setReturnCommitted] = useState<{ operationId: string; resultRef: string }[]>([])
   const idempotency = useRef<{ signature: string; key: string } | null>(null)
   const restoredRef = useRef(false)
   const savedSignature = useRef<string | null>(null)
   const revalidateRef = useRef<() => Promise<void>>(async () => {})
-  const recoverRef = useRef<() => Promise<void>>(async () => {})
+  const recoverRef = useRef<(canReturn?: boolean) => Promise<void>>(async () => {})
   const sessionRef = useRef<PaymentOperation | null>(null)
   const forgetting = useRef<string | null>(null)
 
@@ -184,7 +194,13 @@ export function PosRegister() {
       if (!result.ok && result.failure === 'session-ended') void controller.revalidate()
       else {
         setLoaded(result)
-        void recoverRef.current()
+        const canReturn = result.ok && result.value.canProcessReturns === true
+        if (!canReturn) {
+          setShowReturns(false)
+          setReturnInvoice(null)
+          setReturnCommitted([])
+        }
+        void recoverRef.current(canReturn)
       }
     })
     return () => { current = false }
@@ -308,7 +324,8 @@ export function PosRegister() {
     function wake() {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return
       void revalidateRef.current()
-      void recoverRef.current()
+      // Refresh live POS permissions before recovering protected operations.
+      setAttempt((current) => current + 1)
     }
     const onVisible = () => { if (document.visibilityState === 'visible') wake() }
     const onOnline = () => { if (navigator.onLine) wake() }
@@ -333,7 +350,7 @@ export function PosRegister() {
    * plain reserved operation of the current cart returns to the payment
    * surface. 404 and outages never unlock a collection.
    */
-  async function recoverPayments() {
+  async function recoverPayments(canReturn = catalog?.canProcessReturns === true) {
     if (!supportsOperations()) return
     const capture = controller.capture()
     // GET-only recovery: the locally pending identities plus the scoped
@@ -344,18 +361,20 @@ export function PosRegister() {
       operationsBridge.discover(),
     ])
     if (!pending.ok && !discovered.ok) return
-    const entries: { operationId: string; state: string; workRef: string }[] = []
+    const entries: { operationId: string; kind: string; state: string; workRef: string }[] = []
     const seen = new Set<string>()
     if (pending.ok) {
       for (const entry of pending.value.operations as OperationPendingEntry[]) {
         seen.add(entry.operationId)
-        entries.push({ operationId: entry.operationId, state: entry.state, workRef: entry.workRef })
+        entries.push({ operationId: entry.operationId, kind: entry.kind, state: entry.state, workRef: entry.workRef })
       }
     }
     if (discovered.ok) {
       for (const operation of discovered.value.operations) {
         if (seen.has(operation.operationId)) continue
-        entries.push({ operationId: operation.operationId, state: operation.state, workRef: operation.workRef })
+        entries.push({
+          operationId: operation.operationId, kind: operation.kind, state: operation.state, workRef: operation.workRef,
+        })
       }
     }
     const committed: { operationId: string; resultRef: string }[] = []
@@ -364,7 +383,30 @@ export function PosRegister() {
     let adopted: PaymentOperation | null = null
     let unsent = 0
     let clearMatching = false
+    let returnUnresolved = false
+    const returnCommittedFound: { operationId: string; resultRef: string }[] = []
     for (const entry of entries) {
+      if (entry.kind === 'return') {
+        // A submitted return of a permitted user is answered here GET-only
+        // (037-D T030): a committed result surfaces its reference even after
+        // a restart, an unresolved one opens the returns screen, and a closed
+        // one joins the dismissible notices. A merely previewed intent
+        // (absent on the service) never surfaces.
+        if (!canReturn || showReturns) continue
+        const answer = await returnsBridge.status(entry.operationId)
+        if (!capture()) return
+        if (!answer.ok) continue
+        if (answer.value.state === 'committed') {
+          returnCommittedFound.push({
+            operationId: answer.value.operationId, resultRef: answer.value.resultRef ?? '',
+          })
+        } else if (answer.value.state === 'closed_no_effect') {
+          closed.push(answer.value.operationId)
+        } else {
+          returnUnresolved = true
+        }
+        continue
+      }
       // Proposed identities are checked too: a lost reserve may have taken.
       const status = await operationsBridge.status(entry.operationId)
       if (!capture()) return
@@ -408,6 +450,10 @@ export function PosRegister() {
       setCustomerId(null)
       sync.discard()
     }
+    // A permitted cashier with an unresolved submitted return lands on the
+    // returns screen, where the protected id is checked GET-only.
+    if (returnUnresolved && sessionRef.current === null && !showReturns) setShowReturns(true)
+    setReturnCommitted(returnCommittedFound)
     setCommittedRecovery(committed[0] ?? null)
     setBlockedRecovery(blocked)
     setClosedRecovery(closed)
@@ -416,6 +462,11 @@ export function PosRegister() {
   }
 
   useEffect(() => { recoverRef.current = recoverPayments })
+
+  function dismissReturnCommitted(operationId: string) {
+    void operationsBridge.forget(operationId)
+    setReturnCommitted((current) => current.filter((entry) => entry.operationId !== operationId))
+  }
 
   function dismissCommitted() {
     const entry = committedRecovery
@@ -685,13 +736,19 @@ export function PosRegister() {
     </div>
   )
 
-  if (receipt) return <ReceiptView receipt={receipt} onDone={() => {
+  function closeReceipt() {
     if (forgetting.current !== null) {
       void operationsBridge.forget(forgetting.current)
       forgetting.current = null
     }
     setReceipt(null)
-  }} />
+  }
+
+  if (receipt) return <ReceiptView receipt={receipt} onDone={closeReceipt} onReturn={catalog?.canProcessReturns === true ? () => {
+    closeReceipt()
+    setReturnInvoice(receipt.saleId)
+    setShowReturns(true)
+  } : undefined} />
 
   function committedPanel(operationId: string, resultRef: string) {
     return (
@@ -706,6 +763,23 @@ export function PosRegister() {
     )
   }
 
+  if (showReturns && catalog?.canProcessReturns === true) {
+    return (
+      <div className="grid gap-4">
+        <ReturnPanel
+          shift={shift}
+          draftBound={sync.bound === true}
+          canProcessReturns={catalog?.canProcessReturns === true}
+          initialInvoice={returnInvoice}
+          onBack={() => {
+            setShowReturns(false)
+            setReturnInvoice(null)
+          }}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="grid gap-4">
       {actionError && <Notice tone="error" message={t(actionError)} />}
@@ -717,6 +791,25 @@ export function PosRegister() {
       {revised && <RevisedQuoteCard quote={revised} onAccept={acceptRevised} onDismiss={() => setRevised(null)} />}
       {refused && <InsufficientCard quote={refused} onDismiss={() => setRefused(null)} />}
       {committedRecovery !== null && committedPanel(committedRecovery.operationId, committedRecovery.resultRef)}
+      {returnCommitted.length > 0 && (
+        <section className="card pos-card draft-review" aria-labelledby="return-committed-heading">
+          <h2 id="return-committed-heading" className="text-lg font-semibold">{t('return.committed.title')}</h2>
+          <Notice tone="info" message={t('pos.receipt.saved')} />
+          <ul className="pos-rows">
+            {returnCommitted.map((entry) => (
+              <li key={entry.operationId} className="pos-row">
+                <div className="pos-item-main">
+                  <p className="pos-item-meta">
+                    {t('return.committed.ref')} <bdi dir="ltr">{entry.resultRef}</bdi>
+                  </p>
+                </div>
+                <Button className="action action-secondary" disabled={busy}
+                  onClick={() => dismissReturnCommitted(entry.operationId)}>{t('op.recovery.dismiss')}</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {closedRecovery.length > 0 && (
         <section className="card pos-card draft-review" aria-labelledby="op-closed-heading">
           <h2 id="op-closed-heading" className="text-lg font-semibold">{t('op.pending.title')}</h2>
@@ -759,6 +852,10 @@ export function PosRegister() {
         <div className="pos-card-head">
           <span className="icon-tile icon-tile-teal"><ScanBarcodeIcon className="size-5" /></span>
           <h2 id="pos-items-heading" className="text-lg font-semibold leading-snug">{t('pos.items.title')}</h2>
+          {catalog.canProcessReturns === true && (
+            <Button className="action action-secondary justify-self-start" disabled={busy}
+              onClick={() => setShowReturns(true)}>{t('return.open')}</Button>
+          )}
         </div>
         {catalog.items.length === 0 ? <p className="text-pm-fg-soft">{t('pos.items.empty')}</p> : (
           <ul className="pos-rows">

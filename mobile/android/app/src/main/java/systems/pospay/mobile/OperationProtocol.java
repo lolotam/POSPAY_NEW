@@ -220,10 +220,126 @@ final class OperationProtocol {
             case OPERATION_CLOSE: valid = closeResponse(data); break;
             case OPERATION_EXTERNAL: valid = externalStartResponse(data) || externalRecordResponse(data); break;
             case OPERATION_CONFIRM: valid = confirmResponse(data); break;
+            case RETURN_PREVIEW: valid = returnPreviewResponse(data); break;
+            case RETURN_CONFIRM: valid = returnConfirmResponse(data); break;
             default: valid = false;
         }
         if (!valid) throw new MobileTransport.Failure(0, "INVALID_RESPONSE");
         return JSObject.fromJSONObject(data);
+    }
+
+    /** The body of POST /api/mobile/returns/preview: the current binding names the in-scope invoice. */
+    static JSONObject returnPreviewBody(String installationId, String binding, String invoiceId) throws JSONException {
+        String installation = MobilePolicy.uuid(installationId);
+        if (installation == null || !bindingToken(binding) || !DraftProtocol.id(invoiceId)) return null;
+        return new JSONObject()
+            .put("installationId", installation)
+            .put("binding", binding)
+            .put("invoiceId", invoiceId);
+    }
+
+    /**
+     * The body of POST /api/mobile/returns/confirm: the proposed operation id
+     * the device persisted, the original invoice, the open shift that pays
+     * the refund out, the returned line quantities and the refund legs that
+     * name the original tenders.
+     */
+    static JSONObject returnConfirmBody(String installationId, String binding, String invoiceId, String operationId,
+                                        String shiftId, JSONArray lines, JSONArray refunds) throws JSONException {
+        String installation = MobilePolicy.uuid(installationId);
+        if (installation == null || !bindingToken(binding) || !DraftProtocol.id(invoiceId)
+            || !DraftProtocol.id(operationId) || !DraftProtocol.id(shiftId)
+            || !returnLines(lines) || !returnRefunds(refunds)) {
+            return null;
+        }
+        JSONArray cleanLines = new JSONArray();
+        for (int i = 0; i < lines.length(); i++) {
+            JSONObject line = lines.optJSONObject(i);
+            cleanLines.put(new JSONObject().put("lineId", line.optString("lineId"))
+                .put("quantity", line.optInt("quantity")));
+        }
+        JSONArray cleanRefunds = new JSONArray();
+        for (int i = 0; i < refunds.length(); i++) {
+            JSONObject refund = refunds.optJSONObject(i);
+            cleanRefunds.put(new JSONObject().put("tenderId", refund.optString("tenderId"))
+                .put("amount", refund.optString("amount")));
+        }
+        return new JSONObject()
+            .put("installationId", installation)
+            .put("binding", binding)
+            .put("invoiceId", invoiceId)
+            .put("operationId", operationId)
+            .put("shiftId", shiftId)
+            .put("lines", cleanLines)
+            .put("refunds", cleanRefunds);
+    }
+
+    /** Returned lines: positive integer quantities, unique lines, bounded count. */
+    private static boolean returnLines(JSONArray lines) {
+        if (lines == null || lines.length() == 0 || lines.length() > 100) return false;
+        Set<Object> lineIds = new HashSet<>();
+        for (int i = 0; i < lines.length(); i++) {
+            JSONObject line = lines.optJSONObject(i);
+            if (line == null || !fields(line, "lineId", "quantity") || !id(line.opt("lineId"))
+                || !count(line.opt("quantity"), MAX_QUANTITY, 1) || !lineIds.add(line.opt("lineId"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Refund legs: KWD amounts, unique tenders, bounded count. */
+    private static boolean returnRefunds(JSONArray refunds) {
+        if (refunds == null || refunds.length() == 0 || refunds.length() > 20) return false;
+        Set<Object> tenderIds = new HashSet<>();
+        for (int i = 0; i < refunds.length(); i++) {
+            JSONObject refund = refunds.optJSONObject(i);
+            if (refund == null || !fields(refund, "tenderId", "amount") || !id(refund.opt("tenderId"))
+                || !money(refund.opt("amount")) || !tenderIds.add(refund.opt("tenderId"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Preview answer: remaining quantities (fractional for shared records) and remaining tender balances. */
+    private static boolean returnPreviewResponse(JSONObject data) {
+        if (!fields(data, "invoiceId", "lines", "tenders") || !id(data.opt("invoiceId"))) return false;
+        JSONArray lines = data.optJSONArray("lines");
+        if (lines == null || lines.length() == 0 || lines.length() > MAX_LINES) return false;
+        for (int i = 0; i < lines.length(); i++) {
+            JSONObject line = lines.optJSONObject(i);
+            if (line == null || !fields(line, "lineId", "itemId", "remainingQuantity", "price")
+                || !id(line.opt("lineId")) || !(line.isNull("itemId") || id(line.opt("itemId")))
+                || !remainingQuantity(line.opt("remainingQuantity")) || !money(line.opt("price"))) {
+                return false;
+            }
+        }
+        JSONArray tenders = data.optJSONArray("tenders");
+        if (tenders == null || tenders.length() > 20) return false;
+        for (int i = 0; i < tenders.length(); i++) {
+            JSONObject tender = tenders.optJSONObject(i);
+            if (tender == null || !fields(tender, "tenderId", "method", "remaining")
+                || !id(tender.opt("tenderId")) || !attemptState(tender.opt("method"))
+                || !money(tender.opt("remaining"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Confirm answer: the committed return with its record reference and value. */
+    private static boolean returnConfirmResponse(JSONObject data) {
+        return fields(data, "operationId", "state", "resultRef", "invoiceId", "total")
+            && id(data.opt("operationId")) && "committed".equals(data.opt("state"))
+            && id(data.opt("resultRef")) && id(data.opt("invoiceId")) && money(data.opt("total"));
+    }
+
+    /** A remaining quantity: a non-negative number, integral or fractional to three decimals. */
+    private static boolean remainingQuantity(Object value) {
+        if (!(value instanceof Number)) return false;
+        double number = ((Number) value).doubleValue();
+        return number >= 0 && number <= MAX_QUANTITY && Double.isFinite(number);
     }
 
     /**

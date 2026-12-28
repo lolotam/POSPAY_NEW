@@ -241,7 +241,8 @@ public class MainActivity extends BridgeActivity {
             switch ((String) method) {
                 case "reserve": case "status": case "discover": case "close":
                 case "externalStart": case "externalRecord": case "forget":
-                case "confirm": case "pending": return true;
+                case "confirm": case "pending":
+                case "returnPrepare": case "returnPreview": case "returnConfirm": case "returnStatus": return true;
                 default: return false;
             }
         }

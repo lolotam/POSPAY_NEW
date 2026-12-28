@@ -155,14 +155,28 @@ final class OperationStore {
             && scope.optString("userId").equals(entryScope.optString("userId"));
     }
 
-    /** The first unresolved entry bound to this work reference inside the scope, for proposed-id reuse. */
+    /** The first unresolved SALE entry bound to this work reference inside the scope, for proposed-id reuse. */
     synchronized JSONObject unresolvedForWork(String workRef, JSONObject scope) throws JSONException {
         JSONObject operations = store().optJSONObject("operations");
         Iterator<String> ids = operations.keys();
         while (ids.hasNext()) {
             JSONObject entry = operations.optJSONObject(ids.next());
             if (entry == null || !scopeMatches(scope, entry) || !unresolved(entry.optString("state"))) continue;
+            if (!"sale".equals(entry.optString("kind"))) continue;
             if (workRef.equals(entry.optString("workRef"))) return entry;
+        }
+        return null;
+    }
+
+    /** The first unresolved RETURN entry bound to this invoice inside the scope, for proposed-id reuse. */
+    synchronized JSONObject unresolvedReturnForInvoice(String invoiceId, JSONObject scope) throws JSONException {
+        JSONObject operations = store().optJSONObject("operations");
+        Iterator<String> ids = operations.keys();
+        while (ids.hasNext()) {
+            JSONObject entry = operations.optJSONObject(ids.next());
+            if (entry == null || !scopeMatches(scope, entry) || !unresolved(entry.optString("state"))) continue;
+            if (!"return".equals(entry.optString("kind"))) continue;
+            if (invoiceId.equals(entry.optString("workRef"))) return entry;
         }
         return null;
     }
@@ -180,6 +194,34 @@ final class OperationStore {
         return null;
     }
 
+    /** Persists the proposed return identity before the first confirm request (037-D T030, FR-013). */
+    synchronized boolean proposeReturn(String proposedOperationId, String invoiceId, JSONObject scope)
+            throws IOException, GeneralSecurityException, JSONException {
+        JSONObject operations = store().optJSONObject("operations");
+        JSONObject existing = operations.optJSONObject(proposedOperationId);
+        if (existing != null && (terminal(existing.optString("state"))
+            || !"return".equals(existing.optString("kind")))) {
+            return false;
+        }
+        if (existing == null && !hasRoom(operations)) return false;
+        long now = System.currentTimeMillis();
+        JSONObject entry = existing != null ? existing : new JSONObject();
+        entry.put("proposedOperationId", proposedOperationId)
+            .put("kind", "return")
+            .put("workRef", invoiceId)
+            .put("revision", 1)
+            .put("termsFingerprint", "")
+            .put("state", STATE_PROPOSED);
+        if (!entry.has("createdAt")) entry.put("createdAt", now);
+        entry.put("updatedAt", now);
+        if (!entry.has("operationId")) entry.put("operationId", JSONObject.NULL);
+        if (!entry.has("generation")) entry.put("generation", JSONObject.NULL);
+        if (!entry.has("scope")) entry.put("scope", scope);
+        operations.put(proposedOperationId, entry);
+        persist();
+        return true;
+    }
+
     /**
      * Persists the proposed identity BEFORE the reserve request is sent. A
      * re-proposal of the same unresolved id refreshes the reviewed binding;
@@ -190,7 +232,10 @@ final class OperationStore {
                                  String termsFingerprint, JSONObject scope) throws IOException, GeneralSecurityException, JSONException {
         JSONObject operations = store().optJSONObject("operations");
         JSONObject existing = operations.optJSONObject(proposedOperationId);
-        if (existing != null && terminal(existing.optString("state"))) return false;
+        if (existing != null && (terminal(existing.optString("state"))
+            || !"sale".equals(existing.optString("kind")))) {
+            return false;
+        }
         if (existing == null && !hasRoom(operations)) return false;
         long now = System.currentTimeMillis();
         JSONObject entry = existing != null ? existing : new JSONObject();
@@ -308,6 +353,7 @@ final class OperationStore {
                 ? entry.optString("proposedOperationId") : entry.optString("operationId");
             out.put(new JSONObject()
                 .put("operationId", canonical)
+                .put("kind", entry.optString("kind"))
                 .put("state", entry.optString("state"))
                 .put("workRef", entry.optString("workRef"))
                 .put("updatedAt", entry.optLong("updatedAt", 0)));

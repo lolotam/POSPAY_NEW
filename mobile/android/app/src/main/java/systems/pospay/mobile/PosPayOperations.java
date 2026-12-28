@@ -208,6 +208,70 @@ public final class PosPayOperations extends Plugin {
         if (document != 0 && MobilePolicy.validInput(call)) submit(call, document, this::pending);
     }
 
+    /**
+     * Persists the proposed return identity before any request travels
+     * (037-D T030): one unresolved return intent per original invoice reuses
+     * its id, so a lost confirm response can be resolved by id.
+     */
+    @PluginMethod
+    public void returnPrepare(PluginCall call) {
+        long document = takeDocument(call);
+        if (document == 0 || !MobilePolicy.validInput(call, "invoiceId")) return;
+        String invoiceId = uuid(call.getData().opt("invoiceId"));
+        if (invoiceId == null) {
+            MobilePolicy.badInput(call);
+            return;
+        }
+        submit(call, document, () -> returnPrepare(invoiceId));
+    }
+
+    /** Read-only preview: the remaining quantities and refundable balances of one in-scope invoice. */
+    @PluginMethod
+    public void returnPreview(PluginCall call) {
+        long document = takeDocument(call);
+        if (document == 0 || !MobilePolicy.validInput(call, "invoiceId")) return;
+        String invoiceId = uuid(call.getData().opt("invoiceId"));
+        if (invoiceId == null) {
+            MobilePolicy.badInput(call);
+            return;
+        }
+        submit(call, document, () -> returnPreview(invoiceId));
+    }
+
+    /** The explicit fenced confirmation of one prepared return intent. */
+    @PluginMethod
+    public void returnConfirm(PluginCall call) {
+        long document = takeDocument(call);
+        if (document == 0) return;
+        JSObject data = call.getData();
+        if (!MobilePolicy.validVersion(data.opt("version"))) {
+            call.reject("Unsupported mobile version", "MOBILE_VERSION_UNSUPPORTED");
+            return;
+        }
+        data.remove("version");
+        String operationId = uuid(data.opt("operationId"));
+        String invoiceId = uuid(data.opt("invoiceId"));
+        String shiftId = uuid(data.opt("shiftId"));
+        JSONArray lines = data.optJSONArray("lines");
+        JSONArray refunds = data.optJSONArray("refunds");
+        if (!text(data, "operationId") || !text(data, "invoiceId") || !text(data, "shiftId")
+            || operationId == null || invoiceId == null || shiftId == null
+            || lines == null || lines.length() == 0 || refunds == null || refunds.length() == 0
+            || data.length() != 5) {
+            MobilePolicy.badInput(call);
+            return;
+        }
+        submit(call, document, () -> returnConfirm(operationId, invoiceId, shiftId, lines, refunds));
+    }
+
+    /** Read-only authoritative outcome of one return operation (GET /api/mobile/returns/[id]). */
+    @PluginMethod
+    public void returnStatus(PluginCall call) {
+        long document = takeDocument(call);
+        String operationId = operationIdArgument(call);
+        if (document != 0 && operationId != null) submit(call, document, () -> returnStatus(operationId));
+    }
+
     // ---- tasks ----
 
     private Outcome reserve(String draftId, String proposedOperationId)
@@ -467,6 +531,96 @@ public final class PosPayOperations extends Plugin {
     private Outcome pending() throws IOException, JSONException, GeneralSecurityException {
         JSONArray entries = index.pendingEntries(currentScopeIfReadable());
         return Outcome.result(new JSObject().put("operations", entries));
+    }
+
+    // ---- return tasks (037-D T030) ----
+
+    /** One unresolved return intent per invoice reuses its proposed id; a fresh partial gets a fresh id later. */
+    private Outcome returnPrepare(String invoiceId) throws IOException, JSONException, GeneralSecurityException {
+        JSONObject scope = currentScopeIfReadable();
+        if (scope == null) throw BAD_INPUT;
+        JSONObject reused = index.unresolvedReturnForInvoice(invoiceId, scope);
+        String proposed = reused != null ? reused.optString("proposedOperationId") : UUID.randomUUID().toString();
+        JSONObject bound = index.byAnyId(proposed, scope);
+        if (bound != null && OperationStore.terminal(bound.optString("state"))) throw BAD_INPUT;
+        requireCurrent();
+        if (!index.proposeReturn(proposed, invoiceId, scope)) throw UNAVAILABLE;
+        return Outcome.result(new JSObject().put("operationId", proposed));
+    }
+
+    private Outcome returnPreview(String invoiceId) throws IOException, JSONException, GeneralSecurityException {
+        PosPayDraft drafts = draftPlugin();
+        JSONObject binding = drafts.draftStore().binding();
+        if (binding == null) throw BAD_INPUT;
+        JSONObject body = OperationProtocol.returnPreviewBody(
+            drafts.draftStore().installation() == null ? "" : drafts.draftStore().installation(),
+            binding.optString("binding", ""), invoiceId);
+        if (body == null) throw BAD_INPUT;
+        String token = cashierToken();
+        JSONObject data = exchange(Action.RETURN_PREVIEW,
+            MobileTransport.operationRequest(Action.RETURN_PREVIEW, token, null, body));
+        return Outcome.result(OperationProtocol.validatedResponse(Action.RETURN_PREVIEW, data));
+    }
+
+    /**
+     * Confirms one prepared return intent: the entry must exist for this
+     * scope, carry the return kind and stay unresolved, and the proposed id
+     * travels as the operation id the server freezes. The authoritative
+     * answer is mirrored into the index before the page sees it.
+     */
+    private Outcome returnConfirm(String operationId, String invoiceId, String shiftId,
+                                   JSONArray lines, JSONArray refunds)
+            throws IOException, JSONException, GeneralSecurityException {
+        JSONObject scope = currentScopeIfReadable();
+        JSONObject entry = index.byAnyId(operationId, scope);
+        if (entry == null || !"return".equals(entry.optString("kind"))
+            || !operationId.equals(entry.optString("proposedOperationId"))
+            || OperationStore.terminal(entry.optString("state"))) {
+            throw BAD_INPUT;
+        }
+        if (!invoiceId.equals(entry.optString("workRef"))) throw BAD_INPUT;
+        JSONObject body = OperationProtocol.returnConfirmBody(
+            draftsBindingInstallation(), draftsBindingToken(), invoiceId, operationId, shiftId, lines, refunds);
+        if (body == null) throw BAD_INPUT;
+        String token = cashierToken();
+        JSONObject data = exchange(Action.RETURN_CONFIRM,
+            MobileTransport.operationRequest(Action.RETURN_CONFIRM, token, null, body));
+        JSObject validated = OperationProtocol.validatedResponse(Action.RETURN_CONFIRM, data);
+        requireCurrent();
+        index.canonicalize(operationId, validated.getString("operationId"), validated.getString("state"),
+            null, null);
+        return Outcome.result(validated);
+    }
+
+    /** Read-only outcome of one return operation; the index mirrors the answer. */
+    private Outcome returnStatus(String operationId) throws IOException, JSONException, GeneralSecurityException {
+        String token = cashierToken();
+        JSONObject data = exchange(Action.RETURN_STATUS,
+            MobileTransport.operationRequest(Action.RETURN_STATUS, token, operationId, null));
+        JSObject validated = OperationProtocol.validatedResponse(Action.RETURN_STATUS, data);
+        canonicalizeMirrored(operationId, validated);
+        JSObject result = new JSObject()
+            .put("operationId", validated.getString("operationId"))
+            .put("kind", validated.getString("kind"))
+            .put("workRef", validated.getString("workRef"))
+            .put("revision", validated.getInt("revision"))
+            .put("generation", validated.getInt("generation"))
+            .put("state", validated.getString("state"))
+            .put("updatedAt", validated.getString("updatedAt"));
+        if (hasText(validated, "resultRef")) result.put("resultRef", validated.getString("resultRef"));
+        if (hasText(validated, "paymentAttemptId")) result.put("paymentAttemptId", validated.getString("paymentAttemptId"));
+        return Outcome.result(result);
+    }
+
+    private String draftsBindingInstallation() throws IOException, GeneralSecurityException {
+        PosPayDraft drafts = draftPlugin();
+        return drafts.draftStore().installation() == null ? "" : drafts.draftStore().installation();
+    }
+
+    private String draftsBindingToken() throws IOException, GeneralSecurityException {
+        PosPayDraft drafts = draftPlugin();
+        JSONObject binding = drafts.draftStore().binding();
+        return binding == null ? "" : binding.optString("binding", "");
     }
 
     // ---- helpers ----

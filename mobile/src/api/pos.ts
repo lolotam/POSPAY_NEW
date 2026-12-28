@@ -5,12 +5,19 @@ import { INPUT_LIMITS, normalizeKwd, normalizeUuid, type Money, type SaleDraft }
 // Demo sale contract (specs/037-pospay-mobile/contracts/mobile.md). Quantities
 // and stock are integers; every amount arrives as a KWD decimal string with
 // exactly three fractional digits. Native attaches the credential alone; the
-// web side only sees validated business results.
+// web side only sees validated business results. The snapshot carries the
+// live processReturns permission only when granted (037-D T030): an absent
+// field denies, so an older build and a revoked member both stay closed.
 export type { Money }
 export interface PosItem { id: string; name: string; price: Money; stock: number }
 export interface PosCustomer { id: string; name: string }
 export interface PosShift { id: string; openingCash: Money; expectedCash: Money }
-export interface PosState { shift: PosShift | null; items: PosItem[]; customers: PosCustomer[] }
+export interface PosState {
+  shift: PosShift | null
+  items: PosItem[]
+  customers: PosCustomer[]
+  canProcessReturns?: true
+}
 export interface ReceiptLine { itemId: string; name: string; quantity: number; price: Money; subtotal: Money }
 export interface SaleReceipt { saleId: string; receiptNo: string; lines: ReceiptLine[]; total: Money; payment: 'simulated' }
 export interface ShiftOutcome { expectedCash: Money; countedCash: Money; variance: Money }
@@ -61,12 +68,21 @@ function parseCustomer(value: unknown): PosCustomer | undefined {
 }
 
 function parseState(value: unknown): PosState | undefined {
-  if (!hasFields(value, 'shift', 'items', 'customers') || !(value.shift === null || isRecord(value.shift))) return undefined
+  const granted = isRecord(value) && hasFields(value, 'shift', 'items', 'customers', 'canProcessReturns')
+    && value.canProcessReturns === true
+  if (!granted && !hasFields(value, 'shift', 'items', 'customers')) return undefined
+  if (!isRecord(value)) return undefined
+  if (!(value.shift === null || isRecord(value.shift))) return undefined
   if (!Array.isArray(value.items) || value.items.length > INPUT_LIMITS.rows || !value.items.every(parseItem)) return undefined
   if (!Array.isArray(value.customers) || value.customers.length > INPUT_LIMITS.rows || !value.customers.every(parseCustomer)) return undefined
-  if (value.shift === null) return { shift: null, items: value.items, customers: value.customers }
+  const common = {
+    items: value.items as PosItem[],
+    customers: value.customers as PosCustomer[],
+    ...(granted ? { canProcessReturns: true as const } : {}),
+  }
+  if (value.shift === null) return { ...common, shift: null }
   const shift = parseShift(value.shift)
-  return shift === undefined ? undefined : { shift, items: value.items, customers: value.customers }
+  return shift === undefined ? undefined : { ...common, shift }
 }
 
 function parseReceiptLine(value: unknown): ReceiptLine | undefined {

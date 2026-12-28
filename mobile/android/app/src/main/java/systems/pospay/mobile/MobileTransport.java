@@ -35,10 +35,12 @@ final class MobileTransport {
         DRAFT_BIND(true), DRAFT_QUOTE(true), DRAFT_REVIEW(true),
         OPERATION_RESERVE(OperationTag.OPERATIONS), OPERATION_DISCOVER(OperationTag.OPERATIONS),
         OPERATION_STATUS(OperationTag.OPERATIONS), OPERATION_CLOSE(OperationTag.OPERATIONS),
-        OPERATION_EXTERNAL(OperationTag.OPERATIONS), OPERATION_CONFIRM(OperationTag.OPERATIONS);
+        OPERATION_EXTERNAL(OperationTag.OPERATIONS), OPERATION_CONFIRM(OperationTag.OPERATIONS),
+        RETURN_PREVIEW(OperationTag.RETURNS), RETURN_CONFIRM(OperationTag.RETURNS),
+        RETURN_STATUS(OperationTag.RETURNS);
 
-        /** Distinguishes the operation-protocol constructor from the draft one. */
-        enum OperationTag { OPERATIONS }
+        /** Distinguishes the operation-protocol constructors from the draft one. */
+        enum OperationTag { OPERATIONS, RETURNS }
 
         final String accountPath;
         final boolean protectedAccount;
@@ -104,6 +106,9 @@ final class MobileTransport {
     private static final String BRANCH = "/api/mobile/branch";
     private static final String DRAFTS = "/api/mobile/drafts";
     private static final String OPERATIONS = "/api/mobile/operations";
+    private static final String RETURNS = "/api/mobile/returns";
+    private static final String RETURN_PREVIEW_PATH = "/api/mobile/returns/preview";
+    private static final String RETURN_CONFIRM_PATH = "/api/mobile/returns/confirm";
     private static final MediaType JSON = MediaType.get("application/json");
     private static final int LIMIT = 4096;
     // A confirmed cart may carry up to 200 lines, so sale bodies get a wider bound.
@@ -251,11 +256,17 @@ final class MobileTransport {
         if (!action.operationProtocol || token == null || !MobilePolicy.validToken(token)) {
             throw new Failure(401, "UNAUTHENTICATED");
         }
-        StringBuilder path = new StringBuilder(OPERATIONS);
-        if (operationId != null) path.append('/').append(operationId);
-        if (action == Action.OPERATION_CLOSE) path.append("/close");
-        if (action == Action.OPERATION_EXTERNAL) path.append("/external");
-        if (action == Action.OPERATION_CONFIRM) path.append("/confirm");
+        StringBuilder path = new StringBuilder();
+        if (action == Action.RETURN_PREVIEW) path.append(RETURN_PREVIEW_PATH);
+        else if (action == Action.RETURN_CONFIRM) path.append(RETURN_CONFIRM_PATH);
+        else if (action == Action.RETURN_STATUS) path.append(RETURNS).append('/').append(operationId);
+        else {
+            path.append(OPERATIONS);
+            if (operationId != null) path.append('/').append(operationId);
+            if (action == Action.OPERATION_CLOSE) path.append("/close");
+            if (action == Action.OPERATION_EXTERNAL) path.append("/external");
+            if (action == Action.OPERATION_CONFIRM) path.append("/confirm");
+        }
         Request.Builder request = new Request.Builder()
             .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + path)
             .tag(AtomicBoolean.class, new AtomicBoolean())
@@ -296,7 +307,9 @@ final class MobileTransport {
                     || "SHIFT_NOT_OPEN".equals(code) || "INSUFFICIENT_STOCK".equals(code)
                     || "OPERATION_STALE".equals(code) || "OPERATION_CONFLICT".equals(code)
                     || "OPERATION_NOT_CLOSABLE".equals(code) || "EXTERNAL_COLLECTION_BLOCKED".equals(code)
-                    || "OPERATION_RESOLUTION_REFUSED".equals(code);
+                    || "OPERATION_RESOLUTION_REFUSED".equals(code)
+                    || "RETURN_EXCEEDS_REMAINING".equals(code) || "REFUND_CASH_EXCEEDS_DRAWER".equals(code)
+                    || "IDEMPOTENCY_CONFLICT".equals(code);
                 case 401: return "UNAUTHENTICATED".equals(code);
                 case 403: return "BRANCH_DENIED".equals(code) || "MOBILE_NOT_ALLOWED".equals(code);
                 case 404: return "NOT_FOUND".equals(code);
@@ -383,7 +396,11 @@ final class MobileTransport {
         ))) {
             if (nested && action.saleProtocol) {
                 object = readSaleObject(reader, 0);
-            } else if (nested && (action.draftProtocol || action.operationProtocol)) {
+            } else if (nested && action.operationProtocol) {
+                // Return previews carry fractional remaining quantities; numbers are read
+                // as doubles and integral ones stored as longs, re-validated afterwards.
+                object = readReturnObject(reader, 0);
+            } else if (nested && action.draftProtocol) {
                 object = readNestedObject(reader, 0);
             } else if (nested) {
                 object = readAccountObject(reader, 0);
@@ -485,6 +502,51 @@ final class MobileTransport {
             case STRING: return reader.nextString();
             case BOOLEAN: return reader.nextBoolean();
             case NUMBER: return reader.nextLong();
+            default: throw new Failure(0, "INVALID_RESPONSE");
+        }
+    }
+
+    /**
+     * Operation-protocol responses: the same bounded nesting as drafts, with
+     * numbers read as doubles — fractional remaining quantities of a return
+     * preview must survive; integral values stay longs for the int checks.
+     */
+    private static JSONObject readReturnObject(JsonReader reader, int depth) throws IOException, JSONException {
+        if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
+        JSONObject object = new JSONObject();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String key = reader.nextName();
+            if (key.length() > 64 || object.has(key) || object.length() >= 64) throw new Failure(0, "INVALID_RESPONSE");
+            object.put(key, readReturnValue(reader, depth + 1));
+        }
+        reader.endObject();
+        return object;
+    }
+
+    private static Object readReturnValue(JsonReader reader, int depth) throws IOException, JSONException {
+        if (depth > 8) throw new Failure(0, "INVALID_RESPONSE");
+        switch (reader.peek()) {
+            case BEGIN_OBJECT: return readReturnObject(reader, depth);
+            case BEGIN_ARRAY:
+                JSONArray array = new JSONArray();
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    if (array.length() >= 500) throw new Failure(0, "INVALID_RESPONSE");
+                    array.put(readReturnValue(reader, depth + 1));
+                }
+                reader.endArray();
+                return array;
+            case NULL:
+                reader.nextNull();
+                return JSONObject.NULL;
+            case STRING: return reader.nextString();
+            case BOOLEAN: return reader.nextBoolean();
+            case NUMBER: {
+                double value = reader.nextDouble();
+                return value == Math.rint(value) && Math.abs(value) < 9.0E18
+                    ? (Object) Long.valueOf((long) value) : (Object) Double.valueOf(value);
+            }
             default: throw new Failure(0, "INVALID_RESPONSE");
         }
     }

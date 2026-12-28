@@ -123,6 +123,7 @@ export interface OperationExternalRecord {
 // last authoritative answer and may still be the pre-network `proposed`.
 export interface OperationPendingEntry {
   operationId: string
+  kind: 'sale' | 'return'
   state: OperationState | 'proposed' | 'review_required'
   workRef: string
   updatedAt: number
@@ -186,7 +187,7 @@ function state(value: unknown): OperationState | undefined {
 }
 
 /** A server-controlled identifier or reference: bounded printable text. */
-function serverReference(value: unknown): string | undefined {
+export function serverReference(value: unknown): string | undefined {
   return boundedText(value, INPUT_LIMITS.reference)
 }
 
@@ -197,6 +198,11 @@ function boundedText(value: unknown, limit: number): string | undefined {
 
 function timestamp(value: unknown): string | undefined {
   return boundedText(value, INPUT_LIMITS.capturedAt)
+}
+
+/** The shared authoritative status view parser (sale and return operations). */
+export function parseOperationStatus(value: unknown): OperationStatus | undefined {
+  return parseStatus(value)
 }
 
 function parseReservation(value: unknown): OperationReservation | undefined {
@@ -384,19 +390,21 @@ function parsePending(value: unknown): { operations: OperationPendingEntry[] } |
   }
   const operations: OperationPendingEntry[] = []
   for (const entry of value.operations) {
-    const fields = exactFields(entry, ['operationId', 'state', 'workRef', 'updatedAt'])
+    const fields = exactFields(entry, ['operationId', 'kind', 'state', 'workRef', 'updatedAt'])
     if (fields === undefined) return undefined
     const operationId = id(fields.operationId)
     const workRef = id(fields.workRef)
+    const kind = fields.kind === 'sale' || fields.kind === 'return' ? fields.kind : undefined
     const updatedAt = typeof fields.updatedAt === 'number' && Number.isInteger(fields.updatedAt)
       && fields.updatedAt > 0 && fields.updatedAt <= MAX_EPOCH ? fields.updatedAt : undefined
     const entryState = typeof fields.state === 'string' && (fields.state === 'proposed'
       || fields.state === 'review_required' || OPERATION_STATES.includes(fields.state as OperationState))
       ? fields.state as OperationPendingEntry['state'] : undefined
-    if (operationId === undefined || workRef === undefined || updatedAt === undefined || entryState === undefined) {
+    if (operationId === undefined || workRef === undefined || updatedAt === undefined || entryState === undefined
+      || kind === undefined) {
       return undefined
     }
-    operations.push({ operationId, state: entryState, workRef, updatedAt })
+    operations.push({ operationId, kind, state: entryState, workRef, updatedAt })
   }
   return { operations }
 }
