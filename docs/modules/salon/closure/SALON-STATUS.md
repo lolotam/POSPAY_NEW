@@ -7,12 +7,12 @@ This checkpoint supersedes earlier delivery snapshots only. No phase or package 
 | Scope | Revision | Disposition |
 |---|---|---|
 | [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) | cbb2e87d to 6b789bd3 | R9 dual approval, merged, deployed, affected post-merge checks passed. |
-| [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) | 91979775 to 93dd8a3c | R7 Neon approved and Sol requested changes on the earlier revision. Correction published with independent focused verification. Check the [new run](https://github.com/lolotam/POSPAY_NEW/actions/runs/52497728825), integrated browser behavior and next review authority. |
-| [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) | 4b7290bc | R8 both requested changes. Blocking return, recipe and lock findings. |
-| [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) | 7dff8a54 | R7 dual approval on this head. Historical purchase replay correction local only, excluded from that approval. |
+| [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) | 91979775 to 93dd8a3c | R7 Neon approved and Sol requested changes on the earlier revision. Correction published with independent focused verification. [CI passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52497728825). Build and component checks passed. Integrated browser rerun and fresh review pending. |
+| [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) | 4b7290bc to 49e5c059 | R8 requested changes. Recipe correction published after independent retest. Gift sale-line evidence and discount allocation remain blocked. |
+| [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) | 7dff8a54 to 6bbe384f | R7 approved only the previous head. Independent replay checks, combined tests and [CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52499661933) passed on the correction. Fresh review pending. |
 | [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) | ed0a663a | R8 dual approval. Depends on final reconciliation. |
 | [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) | 38d5bd13 | R3 approvals retained. Integrate after both predecessors and renewed combined testing. |
-| [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) | 08a0eb89 | Sibling-owned. Both requested changes on 4b13d2db in R8. Independent 54/54 on corrected files, 59/59 on the sibling's main projection. |
+| [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) | 08a0eb89 | Sibling-owned. Both requested changes on 4b13d2db in R8. Independent 54/54 on corrected files, 59/59 on the sibling's main projection. [CI passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52498486430). R9 belongs to the sibling. |
 | [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) | d23c3d33 | Phase A staging evidence still required. |
 
 See [tests](SALON-TESTING.md) and [findings](SALON-DEFECTS.md). G8 was consumed only for the merged change.

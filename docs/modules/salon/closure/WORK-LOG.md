@@ -2,6 +2,8 @@
 
 ## 2026-12-29 - Main 6b789bd3
 
+Reconciled payment and journal replay, refreshed the financial chain on 6b789bd3 and verified customer timeout recovery on the local component harness. See [results by revision](SALON-TESTING.md). No follow-up integration or acceptance credited.
+
 [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) was squash-merged from cbb2e87d after Sol and Neon approved R9 and the owner authorized this revision only. The [main commit](https://github.com/lolotam/POSPAY_NEW/commit/6b789bd377d80794aaa8927023858b2922ab8f4c) has parent cf8ed59b and tree 7c8037282992569ccef135bf87883305a73d676a, identical to the pre-merge projection. The [main run](https://github.com/lolotam/POSPAY_NEW/actions/runs/52495700852) passed typecheck, lint, 16/16 Jest shards and ci-gate. Related selection was skipped on the full path.
 
 Dokploy completed its normal deployment at 10:06:01 UTC. The public app health endpoint returned HTTP 200 and status ok. All 193 migration timestamps and hashes matched the Git inventory before and after deployment. No manual migration, configuration change or production mutation test. Isolated PostgreSQL 18.7 passed booking 29/29 and leave/overtime 83/83. GL and font checks passed 14/14. These are checks on the merged fixture and documentation change. Full Salon acceptance remains open.

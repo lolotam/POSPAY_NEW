@@ -2,7 +2,7 @@
 
 ## 2026-12-29 - Main 6b789bd3
 
-Purchase replay follow-up is local. Financial integration is on hold. See the [current delivery status](../../SALON-STATUS.md).
+Purchase replay follow-up published at 6bbe384f. Independent checks and CI passed. R7 does not cover the new head. Financial integration is on hold. See the [current delivery status](../../SALON-STATUS.md).
 
 ## 2026-12-29 - Delivery checkpoint
 

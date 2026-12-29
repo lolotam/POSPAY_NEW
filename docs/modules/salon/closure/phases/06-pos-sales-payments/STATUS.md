@@ -2,7 +2,7 @@
 
 ## 2026-12-29 - Main 6b789bd3
 
-Gift returns and recipe stock remain blocked after R8. See the [current delivery status](../../SALON-STATUS.md).
+Recipe stock checks passed on 49e5c059. Gift returns remain blocked after R8. See the [current delivery status](../../SALON-STATUS.md).
 
 ## 2026-12-29 - Delivery checkpoint
 
