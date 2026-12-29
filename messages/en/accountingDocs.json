@@ -323,7 +323,9 @@
     "nothingToReconcile": "No allocations to reconcile",
     "reconciled": "{count, plural, one {{countText} allocation reconciled} other {{countText} allocations reconciled}}",
     "reconcileFailed": "Failed to reconcile",
-    "reconcileError": "Error during reconciliation"
+    "reconcileError": "Error during reconciliation",
+    "recoveryPending": "The previous reconciliation result is unconfirmed. Retry sends the same request to confirm it.",
+    "reconcileConflict": "This reconciliation conflicts with an earlier request. Reload the entries and try again."
   },
   "paymentRequests": {
     "loading": "Loading payment requests...",
