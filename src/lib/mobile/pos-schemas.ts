@@ -11,6 +11,12 @@ export const mobilePosOpenSchema = z.strictObject({ openingCash: kwdAmount })
 
 export const mobilePosCloseSchema = z.strictObject({ shiftId: mobileUuid, countedCash: kwdAmount })
 
+// Scanner lookup (037-G FR-019): the body is only the bounded barcode, which
+// the route strips of control characters before it is bounded again.
+export const mobilePosLookupSchema = z.strictObject({
+  barcode: z.string().min(1).max(128),
+})
+
 export const mobilePosSaleSchema = z.strictObject({
   shiftId: mobileUuid,
   customerId: mobileUuid.optional(),
@@ -25,3 +31,4 @@ export const mobilePosSaleSchema = z.strictObject({
 export type MobilePosOpenInput = z.output<typeof mobilePosOpenSchema>
 export type MobilePosCloseInput = z.output<typeof mobilePosCloseSchema>
 export type MobilePosSaleInput = z.output<typeof mobilePosSaleSchema>
+export type MobilePosLookupInput = z.output<typeof mobilePosLookupSchema>

@@ -5,4 +5,5 @@
     <string name="package_name">systems.pospay.mobile</string>
     <string name="custom_url_scheme">systems.pospay.mobile</string>
     <string name="camera_permission_confirmation">Request camera permission? Manual entry is always available.</string>
+    <string name="bluetooth_permission_confirmation">Allow Bluetooth printing? The paired printer is only used for your print jobs.</string>
 </resources>

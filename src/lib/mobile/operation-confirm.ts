@@ -14,6 +14,7 @@ import {
 } from './operations'
 import { lockDemoShift, type MobileDemoReceipt } from './pos'
 import type { MobilePosBinding } from './pos'
+import { persistOriginalPrintJobs } from './print'
 import { formatKwdMills, parseKwdMills } from './pos-money'
 import { demoItems, demoCustomers, demoOutputIntents, demoSaleLines, demoSaleTenders, demoSales, demoShifts } from './pos-schema'
 import { demoCustomerExists, demoReceiptNo, mergeCartLines } from './pos-sale'
@@ -327,6 +328,11 @@ async function commitConfirmedSale(
       demoOutputIntents.documentId, demoOutputIntents.revision,
     ],
   }).returning({ id: demoOutputIntents.id })
+  // The durable mobile print jobs of the same commit (037-G T044, FR-020):
+  // one original per active receipt destination of the branch, coordinated
+  // with the same deduplication vocabulary — a replayed confirmation finds
+  // every row already present and creates nothing.
+  await persistOriginalPrintJobs(tx, scope, 'receipt', saleId)
   return { saleId, intentCreated: Boolean(intent) }
 }
 

@@ -19,6 +19,12 @@ export type BridgeFailure =
   | 'drawer-limit'
   | 'shift-closed'
   | 'unknown'
+  // Durable mobile print jobs (037-G FR-020, T041 contract): a stale
+  // destination registration, an already taken original claim and an invalid
+  // one-shot outcome are each phrased on their own.
+  | 'print-stale'
+  | 'print-claimed'
+  | 'print-outcome'
 
 export type BridgeResult<T> = { ok: true; value: T } | { ok: false; failure: BridgeFailure }
 
@@ -73,6 +79,9 @@ const FAILURE_BY_CODE: ReadonlyMap<string, BridgeFailure> = new Map([
   ['SHIFT_NOT_OPEN', 'shift-closed'],
   ['GRANT_INVALID', 'denied'],
   ['TIMEOUT', 'offline'],
+  ['PRINT_CAPABILITY_STALE', 'print-stale'],
+  ['PRINT_ALREADY_CLAIMED', 'print-claimed'],
+  ['PRINT_OUTCOME_INVALID', 'print-outcome'],
 ])
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

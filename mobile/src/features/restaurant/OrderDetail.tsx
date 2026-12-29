@@ -3,6 +3,7 @@ import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import type { DeliveryStatus, RestaurantOrder, RestaurantState } from '../../api/restaurant'
 import { useI18n } from '../../i18n'
+import { PrintControls } from '../print/PrintControls'
 import { Kwd } from '../pos/Draft'
 import { cx } from '../shell/styles'
 import { deliveryStatusLabel, orderTypeLabel, ticketStatusLabel } from './labels'
@@ -17,6 +18,10 @@ type OrderDetailProps = {
   pending: 'send' | 'check' | 'delivery' | 'split' | null
   splitParts: string
   splitPreview: string[] | null
+  /** Bumped once per successful authoritative send: the print controls of the sent tickets dispatch automatically on it. */
+  printToken: number
+  /** Ticket ids the last successful send created: the only portions that token may auto print. */
+  printTargets: readonly string[]
   onSplitParts(value: string): void
   onSend(): void
   onCheck(): void
@@ -68,14 +73,22 @@ export function OrderDetail(props: OrderDetailProps) {
       {order.kitchen.length > 0 && (
         <ul className="pos-rows">
           {order.kitchen.map((ticket) => (
-            <li key={ticket.ticketId} className="pos-line">
-              <span className="pos-item-main">
-                <bdi>{ticket.stationName}</bdi>
-                <span className="pos-item-meta">
-                  {ticket.items.map((item) => <span key={item.itemId}><bdi>{item.name}</bdi> × {item.quantity}</span>)}
+            <li key={ticket.ticketId} className="grid gap-2">
+              <div className="pos-line">
+                <span className="pos-item-main">
+                  <bdi>{ticket.stationName}</bdi>
+                  <span className="pos-item-meta">
+                    {ticket.items.map((item) => <span key={item.itemId}><bdi>{item.name}</bdi> × {item.quantity}</span>)}
+                  </span>
                 </span>
-              </span>
-              <span className="pos-item-meta">{ticketStatusLabel(ticket.status, t)}</span>
+                <span className="pos-item-meta">{ticketStatusLabel(ticket.status, t)}</span>
+              </div>
+              {/* Kitchen print controls of one station portion
+              (documentId = ticketId, FR-020). The token plus the send's own
+              ticket ids fire the single automatic pass on the authoritative
+              send only; every other path is a manual action. */}
+              <PrintControls documentKind="kitchen" documentId={ticket.ticketId}
+                autoToken={props.printToken} autoTargets={props.printTargets} />
             </li>
           ))}
         </ul>

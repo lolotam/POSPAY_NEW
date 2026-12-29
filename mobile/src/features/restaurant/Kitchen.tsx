@@ -4,6 +4,7 @@ import type { BridgeFailure, BridgeResult } from '../../api/bridge'
 import type { KitchenTicket } from '../../api/restaurant'
 import { restaurantBridge } from '../../api/restaurant'
 import { useI18n } from '../../i18n'
+import { PrintControls } from '../print/PrintControls'
 import { Notice } from '../shell/Notice'
 import { restaurantError } from './errors'
 import { ticketStatusLabel } from './labels'
@@ -74,14 +75,20 @@ export function Kitchen({ onClose, onFailure }: KitchenProps) {
                   ))}
                 </p>
               </div>
-              {ticket.status === 'pending' && (
-                <Button className="action action-secondary" disabled={pendingId !== null} data-pending={pendingId === ticket.ticketId ? '' : undefined}
-                  onClick={() => void act(ticket, 'all_ready')}>{t('restaurant.kitchen.markReady')}</Button>
-              )}
-              {ticket.status === 'ready' && (
-                <Button className="action action-secondary" disabled={pendingId !== null} data-pending={pendingId === ticket.ticketId ? '' : undefined}
-                  onClick={() => void act(ticket, 'mark_served')}>{t('restaurant.kitchen.markServed')}</Button>
-              )}
+              <div className="flex w-full flex-col gap-2">
+                {ticket.status === 'pending' && (
+                  <Button className="action action-secondary justify-self-start" disabled={pendingId !== null} data-pending={pendingId === ticket.ticketId ? '' : undefined}
+                    onClick={() => void act(ticket, 'all_ready')}>{t('restaurant.kitchen.markReady')}</Button>
+                )}
+                {ticket.status === 'ready' && (
+                  <Button className="action action-secondary justify-self-start" disabled={pendingId !== null} data-pending={pendingId === ticket.ticketId ? '' : undefined}
+                    onClick={() => void act(ticket, 'mark_served')}>{t('restaurant.kitchen.markServed')}</Button>
+                )}
+                {/* Kitchen print controls of one station portion (FR-020).
+                The board is a status surface, not an authoritative send, so
+                no automatic token is passed: only manual actions appear. */}
+                <PrintControls documentKind="kitchen" documentId={ticket.ticketId} />
+              </div>
             </li>
           ))}
         </ul>

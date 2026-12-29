@@ -55,6 +55,8 @@ const NON_STORAGE_COLUMNS: Record<string, string> = {
   'vehicle_documents.document_no': 'the number of the document, not the document',
   'document_comments.document_type': 'the kind of the document the comment is on',
   'print_templates.document_type': 'the kind of the document the template prints',
+  'mobile_print_destinations.document_kind': 'the destination routing category, constrained to receipt or kitchen',
+  'mobile_print_jobs.document_kind': 'the job category, constrained to receipt or kitchen',
   'cancellation_reasons.document_type': 'the kind of a document a cancellation is about',
   // The keys of the product, and of the providers: never a key of the bucket.
   'pos_offline_devices.public_key': 'the inline P-256 public verification key of the installation',

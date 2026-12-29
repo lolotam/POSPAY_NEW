@@ -41,6 +41,13 @@ export function RestaurantWorkspace({ snapshot, refresh, apply }: WorkspaceProps
   const [sendFailedFor, setSendFailedFor] = useState<string | null>(workspaceMemory.sendFailedFor)
   const [splitParts, setSplitParts] = useState(workspaceMemory.splitParts)
   const [splitPreview, setSplitPreview] = useState<Money[] | null>(workspaceMemory.splitPreview)
+  // The print pass of the last successful authoritative send: a token bump
+  // paired with exactly the ticket ids that send created. The print controls
+  // dispatch automatically only for those ids, so tickets of other orders
+  // shown on redisplay never auto print. Both stay out of the workspace
+  // memory on purpose, so a reconnect remount never re-dispatches (FR-020).
+  const [printToken, setPrintToken] = useState(0)
+  const [printTargets, setPrintTargets] = useState<readonly string[]>([])
 
   useEffect(() => {
     controller.saveRestaurant({ selectedId, sendFailedFor, splitParts, splitPreview })
@@ -74,6 +81,9 @@ export function RestaurantWorkspace({ snapshot, refresh, apply }: WorkspaceProps
       return
     }
     apply((current) => withSentTickets(current, order.orderId, result.value.tickets))
+    const existing = new Set(order.kitchen.map((ticket) => ticket.ticketId))
+    setPrintTargets(result.value.tickets.map((ticket) => ticket.ticketId).filter((id) => !existing.has(id)))
+    setPrintToken((current) => current + 1)
     refresh()
   }
 
@@ -177,6 +187,8 @@ export function RestaurantWorkspace({ snapshot, refresh, apply }: WorkspaceProps
           pending={pending}
           splitParts={splitParts}
           splitPreview={splitPreview}
+          printToken={printToken}
+          printTargets={printTargets}
           onSplitParts={setSplitParts}
           onSend={() => void runSend(selected)}
           onCheck={() => void runCheck(selected)}

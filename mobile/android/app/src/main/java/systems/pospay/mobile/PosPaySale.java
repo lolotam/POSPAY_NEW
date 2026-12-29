@@ -11,8 +11,9 @@ import systems.pospay.mobile.MobileTransport.Action;
 
 /**
  * Fixed demo-sale bridge (T5): state({version}), open({version,openingCash}),
- * sale({version,idempotencyKey,shiftId,customerId?,lines,payment,total}) and
- * close({version,shiftId,countedCash}). Inputs are validated here, then the
+ * sale({version,idempotencyKey,shiftId,customerId?,lines,payment,total}),
+ * close({version,shiftId,countedCash}) and, from 037-G FR-019,
+ * lookup({version,barcode}). Inputs are validated here, then the
  * shared PosPayApi executor performs the authorized transport. The idempotency
  * key maps to the Idempotency-Key header only; no token or URL ever reaches
  * the page.
@@ -63,6 +64,22 @@ public final class PosPaySale extends Plugin {
         JSONObject input = SaleProtocol.input(Action.POS_CLOSE, call.getData(), null);
         if (input == null) MobilePolicy.badInput(call);
         else session().posCall(call, document, Action.POS_CLOSE, input, null);
+    }
+
+    /**
+     * Scoped barcode lookup (037-G FR-019): authenticated POST
+     * /api/mobile/pos/lookup with the control-stripped, bounded barcode; the
+     * scope is the current session's tenant and branch, rechecked live by the
+     * server. An unknown or out-of-scope barcode refuses without details.
+     */
+    @PluginMethod
+    public void lookup(PluginCall call) {
+        long document = MainActivity.takeDocument(call);
+        if (!MobilePolicy.validInput(call, "barcode")) return;
+        call.getData().remove("version");
+        JSONObject input = SaleProtocol.input(Action.POS_LOOKUP, call.getData(), null);
+        if (input == null) MobilePolicy.badInput(call);
+        else session().posCall(call, document, Action.POS_LOOKUP, input, null);
     }
 
     private PosPayApi session() {

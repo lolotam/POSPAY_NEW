@@ -288,3 +288,52 @@ CREATE POLICY tenant_isolation_policy ON mobile_demo.demo_return_refunds FOR ALL
   USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
   WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
 GRANT SELECT, INSERT ON TABLE mobile_demo.demo_return_refunds TO app_user;
+
+-- 037-G T044 (FR-020): the manual PDF and system print choices of the demo
+-- branches. Only manual system/pdf destinations are provisioned, never a
+-- hardware target: a LAN or Bluetooth printer is registered by the operator,
+-- not by the demo bootstrap. The trigger covers every demo branch the
+-- sandbox provisions after this file is applied; the guarded SELECT backfills
+-- the branches that already exist at apply time. Every run is idempotent:
+-- an existing destination of the same branch and transport keeps its rows.
+CREATE OR REPLACE FUNCTION mobile_demo.seed_branch_print_destinations() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO mobile_print_destinations
+    (tenant_id, branch_id, name, document_kind, mode, transport, paper_mm, printable_dots,
+     target_ref, active, capability_revision)
+  SELECT NEW.tenant_id, NEW.id, v.name, 'receipt', 'manual', v.transport, NULL, NULL,
+         v.target_ref, true, 1
+  FROM (VALUES
+    ('Save as PDF', 'pdf', 'pdf:share'),
+    ('System print', 'system', 'system:os')
+  ) AS v(name, transport, target_ref)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM mobile_print_destinations d
+    WHERE d.tenant_id = NEW.tenant_id AND d.branch_id = NEW.id
+      AND d.document_kind = 'receipt' AND d.transport = v.transport
+  );
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+DROP TRIGGER IF EXISTS branch_print_destinations ON branches;
+--> statement-breakpoint
+CREATE TRIGGER branch_print_destinations AFTER INSERT ON branches
+  FOR EACH ROW EXECUTE FUNCTION mobile_demo.seed_branch_print_destinations();
+--> statement-breakpoint
+INSERT INTO mobile_print_destinations
+  (tenant_id, branch_id, name, document_kind, mode, transport, paper_mm, printable_dots,
+   target_ref, active, capability_revision)
+SELECT b.tenant_id, b.id, v.name, 'receipt', 'manual', v.transport, NULL, NULL,
+       v.target_ref, true, 1
+FROM branches b
+CROSS JOIN (VALUES
+  ('Save as PDF', 'pdf', 'pdf:share'),
+  ('System print', 'system', 'system:os')
+) AS v(name, transport, target_ref)
+WHERE b.is_active AND NOT EXISTS (
+  SELECT 1 FROM mobile_print_destinations d
+  WHERE d.tenant_id = b.tenant_id AND d.branch_id = b.id
+    AND d.document_kind = 'receipt' AND d.transport = v.transport
+);

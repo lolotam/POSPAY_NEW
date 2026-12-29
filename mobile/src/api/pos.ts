@@ -1,4 +1,4 @@
-import { boundedText, hasFields, invoke, isRecord, type BridgeResult } from './bridge'
+import { boundedText, hasFields, invoke, isRecord, stripControlCharacters, type BridgeResult } from './bridge'
 import { hasNativePlugin, PosPaySale } from './plugins'
 import { INPUT_LIMITS, normalizeKwd, normalizeUuid, type Money, type SaleDraft } from './protocol'
 
@@ -120,6 +120,7 @@ export interface PosBridge {
   open(openingCash: Money): Promise<BridgeResult<PosShift>>
   sale(request: SaleDraft & { idempotencyKey: string }): Promise<BridgeResult<SaleReceipt>>
   close(shiftId: string, countedCash: Money): Promise<BridgeResult<ShiftOutcome>>
+  lookup(barcode: string): Promise<BridgeResult<PosItem>>
 }
 
 function unavailable<T>(): Promise<BridgeResult<T>> {
@@ -145,6 +146,21 @@ export const posBridge: PosBridge = {
   sale(request) {
     if (!hasNativePlugin('PosPaySale')) return unavailable()
     return invoke((version) => PosPaySale.sale({ ...version, ...request }), parseReceipt)
+  },
+
+  /**
+   * Scanner lookup (037-G FR-019): one live read of the item the barcode
+   * resolves to under the current branch scope. The barcode is bounded
+   * after control stripping, so nothing beyond 128 readable characters is
+   * sent, and an out-of-bounds input is refused locally.
+   */
+  lookup(barcode) {
+    const clean = stripControlCharacters(barcode).trim()
+    if (clean.length === 0 || clean.length > INPUT_LIMITS.barcode) {
+      return Promise.resolve({ ok: false, failure: 'bad-request' as const })
+    }
+    if (!hasNativePlugin('PosPaySale')) return unavailable()
+    return invoke((version) => PosPaySale.lookup({ ...version, barcode: clean }), parseItem)
   },
 
   close(shiftId, countedCash) {

@@ -7,6 +7,7 @@ export const MOBILE_POS_PATH = '/api/mobile/pos'
 export const MOBILE_POS_OPEN_PATH = '/api/mobile/pos/open'
 export const MOBILE_POS_SALE_PATH = '/api/mobile/pos/sale'
 export const MOBILE_POS_CLOSE_PATH = '/api/mobile/pos/close'
+export const MOBILE_POS_LOOKUP_PATH = '/api/mobile/pos/lookup'
 export const MOBILE_RESTAURANT_PATH = '/api/mobile/restaurant'
 export const MOBILE_SERVICES_PATH = '/api/mobile/services'
 export const MOBILE_MANAGEMENT_PATH = '/api/mobile/management'
@@ -16,6 +17,7 @@ export const MOBILE_OPERATIONS_PATH = '/api/mobile/operations'
 export const MOBILE_RETURNS_PREVIEW_PATH = '/api/mobile/returns/preview'
 export const MOBILE_RETURNS_CONFIRM_PATH = '/api/mobile/returns/confirm'
 export const MOBILE_RETURNS_STATUS_PATH = '/api/mobile/returns'
+export const MOBILE_PRINT_JOBS_PATH = '/api/mobile/print-jobs'
 
 export const MOBILE_VERSION_HEADER = 'X-PosPay-Mobile-Version'
 export const MOBILE_CONTRACT_VERSION = '1'
@@ -49,6 +51,13 @@ export type MobileErrorCode =
   | 'OPERATION_RESOLUTION_REFUSED'
   | 'RETURN_EXCEEDS_REMAINING'
   | 'REFUND_CASH_EXCEEDS_DRAWER'
+  // The refusal codes of the mobile print jobs (037-G T044, FR-020): the
+  // capability the device presented no longer matches the registration, the
+  // original is already claimed and an uncertain delivery never produces an
+  // automatic duplicate, and an outcome is recorded once.
+  | 'PRINT_CAPABILITY_STALE'
+  | 'PRINT_ALREADY_CLAIMED'
+  | 'PRINT_OUTCOME_INVALID'
   // The refusal codes of the PosPayRestaurant v1 bridge (037-E1 T033): the
   // codes the shared restaurant fixture contract answers with.
   | 'FORBIDDEN'
@@ -109,7 +118,7 @@ export function mobileIngressRefusal(request: NextRequest, path: string): NextRe
   return null
 }
 
-type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'demo restaurant' | 'demo services' | 'demo management' | 'demo statement' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm' | 'return preview' | 'return confirm' | 'return status'
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'demo lookup' | 'demo restaurant' | 'demo services' | 'demo management' | 'demo statement' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm' | 'return preview' | 'return confirm' | 'return status' | 'print job list' | 'print job claim' | 'print job outcome'
 
 export function mobileValidationUnavailable(operation: MobileOperation) {
   // Database exceptions may include bound values, so log only the fixed operation name.

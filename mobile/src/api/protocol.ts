@@ -41,6 +41,16 @@ export interface CameraPermission {
   granted: boolean
 }
 
+// One explicit scan result (037-G FR-019): the bounded barcode string, or the
+// current capability state. A previous grant is never kept — the result alone
+// says whether the camera worked now.
+export type CameraScan =
+  | { status: 'scanned'; barcode: string }
+  | { status: 'cancelled' }
+  | { status: 'denied' }
+  | { status: 'unsupported' }
+  | { status: 'unreadable' }
+
 // Native replies cross the bridge untrusted, so each method resolves `unknown`
 // and the caller in api/ validates it before the UI reads a field.
 export interface PosPayApiPlugin {
@@ -60,6 +70,45 @@ export interface PosPayAccountPlugin {
 
 export interface PosPayDevicePlugin {
   cameraPermission(input: Versioned): Promise<unknown>
+  scan(input: Versioned): Promise<unknown>
+}
+
+// Print bridge (037-G T045, FR-020). Two methods over the durable mobile
+// print jobs of data-model.md "Print routing and delivery": list reads the
+// original jobs of exactly one document (a confirmed demo sale or one kitchen
+// station portion), deliver claims and runs one job through its registered
+// destination. The page never touches document bytes, transport targets or
+// the claim/outcome routes directly; native owns both the HTTP exchange and
+// the certified adapters.
+export type PrintDocumentKind = 'receipt' | 'kitchen'
+export type PrintMode = 'automatic' | 'manual'
+export type PrintTransport = 'lan' | 'bluetooth' | 'system' | 'pdf'
+export type PrintJobState = 'unclaimed' | 'claimed' | 'not_sent' | 'accepted' | 'uncertain'
+export type PrintOutcomeState = 'not_sent' | 'accepted' | 'uncertain'
+
+export interface PrintJobView {
+  jobId: string
+  destinationId: string
+  name: string
+  mode: PrintMode
+  transport: PrintTransport
+  paperMm: 58 | 80 | null
+  capabilityRevision: number
+  state: PrintJobState
+}
+
+export interface PrintDeliverInput {
+  jobId: string
+  destinationId: string
+  transport: PrintTransport
+  paperMm: 58 | 80 | null
+  capabilityRevision: number
+  copy: boolean
+}
+
+export interface PosPayPrintPlugin {
+  list(input: Versioned & { documentKind: PrintDocumentKind; documentId: string }): Promise<unknown>
+  deliver(input: Versioned & PrintDeliverInput): Promise<unknown>
 }
 
 export interface SaleLineInput {
@@ -84,6 +133,9 @@ export interface PosPaySalePlugin {
   open(input: Versioned & { openingCash: string }): Promise<unknown>
   sale(input: Versioned & SaleDraft & { idempotencyKey: string }): Promise<unknown>
   close(input: Versioned & { shiftId: string; countedCash: string }): Promise<unknown>
+  // Scanner lookup (037-G FR-019): native posts only the bounded barcode and
+  // returns the same item projection as the state read.
+  lookup(input: Versioned & { barcode: string }): Promise<unknown>
 }
 
 // Draft contract (specs/037-pospay-mobile/contracts/mobile.md, "Sealed cart
@@ -409,6 +461,7 @@ export const INPUT_LIMITS = {
   currency: 3,
   businessDate: 10, // YYYY-MM-DD
   capturedAt: 35, // ISO 8601 with offset
+  destinationName: 100, // mobile_print_destinations.name varchar(100)
 } as const
 
 // KWD amounts travel as decimal strings with exactly three fractional digits

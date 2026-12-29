@@ -36,6 +36,7 @@ export type DemoPosErrorCode =
   | 'INSUFFICIENT_STOCK'
   | 'IDEMPOTENCY_CONFLICT'
   | 'INVALID_REQUEST'
+  | 'NOT_FOUND'
 
 export type DemoPosStep<T> =
   | { ok: true; value: T }
@@ -163,13 +164,13 @@ export async function withMobilePosContext<T>(
   }
 }
 
-/** Maps a demo outcome to the mobile contract answer: 200 success, 400/403 refusals, 503 outage. */
+/** Maps a demo outcome to the mobile contract answer: 200 success, 400/403/404 refusals, 503 outage. */
 export function mobilePosResponse<T>(result: MobilePosResult<T>): NextResponse {
   switch (result.kind) {
     case 'ok': return mobileJson(result.value)
     case 'denied': return mobileRefusal(403, 'BRANCH_DENIED')
     case 'permission': return mobileRefusal(403, 'MOBILE_NOT_ALLOWED')
-    case 'invalid': return mobileRefusal(400, result.code)
+    case 'invalid': return mobileRefusal(result.code === 'NOT_FOUND' ? 404 : 400, result.code)
     case 'unavailable': return mobileRefusal(503, 'VALIDATION_UNAVAILABLE')
   }
 }
@@ -182,13 +183,17 @@ export function demoIdempotencyKey(request: NextRequest): string | null {
   return header && IDEMPOTENCY_KEY_PATTERN.test(header) ? header.toLowerCase() : null
 }
 
-const DEMO_CATALOG: ReadonlyArray<{ name: string; priceMills: bigint; stock: number }> = [
-  { name: 'Water 500ml', priceMills: BigInt(250), stock: 120 },
-  { name: 'Bread Loaf', priceMills: BigInt(150), stock: 80 },
-  { name: 'Milk 1L', priceMills: BigInt(450), stock: 60 },
-  { name: 'Coffee Beans 250g', priceMills: BigInt(1750), stock: 40 },
-  { name: 'Chocolate Bar', priceMills: BigInt(500), stock: 100 },
-  { name: 'Notebook A5', priceMills: BigInt(750), stock: 50 },
+// The seed names stand in for the barcode column the demo_items table does
+// not have: each stable synthetic EAN resolves the one active item of that
+// name in the bound branch, and the answer is always the actual row — never
+// a hardcoded amount or fixture record.
+const DEMO_CATALOG: ReadonlyArray<{ name: string; barcode: string; priceMills: bigint; stock: number }> = [
+  { name: 'Water 500ml', barcode: '6290000000016', priceMills: BigInt(250), stock: 120 },
+  { name: 'Bread Loaf', barcode: '6290000000023', priceMills: BigInt(150), stock: 80 },
+  { name: 'Milk 1L', barcode: '6290000000030', priceMills: BigInt(450), stock: 60 },
+  { name: 'Coffee Beans 250g', barcode: '6290000000047', priceMills: BigInt(1750), stock: 40 },
+  { name: 'Chocolate Bar', barcode: '6290000000054', priceMills: BigInt(500), stock: 100 },
+  { name: 'Notebook A5', barcode: '6290000000061', priceMills: BigInt(750), stock: 50 },
 ]
 
 const DEMO_CUSTOMER_NAMES = ['Walk-in Customer', 'Fatma', 'Khalid', 'Mariam'] as const
@@ -229,6 +234,36 @@ export async function readDemoPosState(tx: TenantDb, ctx: DemoPosContext): Promi
     items: items.map(({ id, name, price, stock }) => ({ id, name, price, stock })),
     customers,
   }
+}
+
+// The control characters of Unicode (Cc): a scanned barcode never carries one.
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/g
+
+const MAX_DEMO_BARCODE = 128
+
+/** The bounded barcode of a lookup after control stripping, or null when nothing readable remains. */
+export function demoLookupBarcode(raw: string): string | null {
+  const barcode = raw.replace(CONTROL_CHARACTER, '').trim()
+  return barcode.length === 0 || barcode.length > MAX_DEMO_BARCODE ? null : barcode
+}
+
+/**
+ * Scanner lookup (037-G FR-019): resolves one barcode to the actual active
+ * demo item of the bound branch. Unknown barcodes, other-branch items and
+ * unprovisioned or inactive stores are a plain miss; no foreign details are
+ * ever returned.
+ */
+export async function lookupDemoItem(tx: TenantDb, ctx: DemoPosContext, barcode: string): Promise<DemoPosStep<MobileDemoCatalogItem>> {
+  const seed = DEMO_CATALOG.find((entry) => entry.barcode === barcode)
+  if (!seed) return { ok: false, kind: 'invalid', code: 'NOT_FOUND' }
+  const [item] = await tx.select({
+    id: demoItems.id, name: demoItems.name, price: demoItems.price, stock: demoItems.stock,
+  }).from(demoItems).where(and(
+    eq(demoItems.tenantId, ctx.tenantId), eq(demoItems.branchId, ctx.branchId),
+    eq(demoItems.name, seed.name), eq(demoItems.isActive, true),
+  )).orderBy(asc(demoItems.id)).limit(1)
+  if (!item) return { ok: false, kind: 'invalid', code: 'NOT_FOUND' }
+  return { ok: true, value: { id: item.id, name: item.name, price: item.price, stock: item.stock } }
 }
 
 /** Opens the cashier's demo shift; one open shift per branch and user is enforced by the table. */

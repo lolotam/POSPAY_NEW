@@ -90,6 +90,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(PosPayRestaurant.class);
             registerPlugin(PosPayServices.class);
             registerPlugin(PosPayManagement.class);
+            registerPlugin(PosPayPrint.class);
             accountEnabled = true;
         }
         super.load();
@@ -136,6 +137,7 @@ public class MainActivity extends BridgeActivity {
             public void onPageStarted(WebView webView, String url, Bitmap favicon) {
                 invalidateDraftRequests();
                 invalidateOperationRequests();
+                invalidatePrintRequests();
                 if (!localPage(Uri.parse(url))) {
                     document = 0;
                     PosPayApi session = accountSession();
@@ -186,6 +188,11 @@ public class MainActivity extends BridgeActivity {
         if (handle != null) ((PosPayOperations) handle.getInstance()).invalidateRequests();
     }
 
+    private void invalidatePrintRequests() {
+        PluginHandle handle = bridge == null ? null : bridge.getPlugin("PosPayPrint");
+        if (handle != null) ((PosPayPrint) handle.getInstance()).invalidateRequests();
+    }
+
     private PosPayApi accountSession() {
         if (bridge == null || !accountEnabled) return null;
         PluginHandle handle = bridge.getPlugin("PosPayApi");
@@ -217,6 +224,9 @@ public class MainActivity extends BridgeActivity {
         foreground = false;
         invalidateDraftRequests();
         invalidateOperationRequests();
+        // Print is not invalidated here: the system print UI, the share sheet
+        // and the OS permission prompt are handoffs, and a deliver that spans
+        // them resolves on return (037-G).
         PosPayApi session = accountSession();
         if (session != null) {
             session.invalidateAccountRequests();
@@ -228,9 +238,10 @@ public class MainActivity extends BridgeActivity {
     private static boolean allowedMethod(JSObject message) {
         Object plugin = message.opt("pluginId");
         Object method = message.opt("methodName");
-        if ("PosPayDevice".equals(plugin)) return "cameraPermission".equals(method);
+        if ("PosPayDevice".equals(plugin)) return "cameraPermission".equals(method) || "scan".equals(method);
         if ("PosPaySale".equals(plugin)) {
-            return "state".equals(method) || "open".equals(method) || "sale".equals(method) || "close".equals(method);
+            return "state".equals(method) || "open".equals(method) || "sale".equals(method) || "close".equals(method)
+                || "lookup".equals(method);
         }
         if ("PosPayDraft".equals(plugin) && method instanceof String) {
             switch ((String) method) {
@@ -270,6 +281,12 @@ public class MainActivity extends BridgeActivity {
                 case "itemUpdate": case "stockCount": case "stockAdjust": case "stockTransfer":
                 case "customerCreate": case "customerUpdate": case "statement": case "collect":
                 case "outcome": return true;
+                default: return false;
+            }
+        }
+        if ("PosPayPrint".equals(plugin) && method instanceof String) {
+            switch ((String) method) {
+                case "list": case "deliver": return true;
                 default: return false;
             }
         }
