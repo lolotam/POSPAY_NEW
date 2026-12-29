@@ -28,6 +28,7 @@ final class MobileTransport {
         LOGIN, STATUS, READ_BRANCH, LOGOUT,
         POS_STATE("/api/mobile/pos"), POS_OPEN("/api/mobile/pos/open"),
         POS_SALE("/api/mobile/pos/sale"), POS_CLOSE("/api/mobile/pos/close"),
+        POS_LOOKUP("/api/mobile/pos/lookup"),
         CONTEXT(null, true), SELECT_CONTEXT(null, true),
         REGISTER("register", false), FORGOT_PASSWORD("forgot-password", false), RESET_PASSWORD("reset-password", false),
         ELIGIBILITY("eligibility", true), CREATE_COMPANY("create-company", true), ROLES("roles", true),

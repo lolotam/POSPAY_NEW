@@ -228,9 +228,10 @@ public class MainActivity extends BridgeActivity {
     private static boolean allowedMethod(JSObject message) {
         Object plugin = message.opt("pluginId");
         Object method = message.opt("methodName");
-        if ("PosPayDevice".equals(plugin)) return "cameraPermission".equals(method);
+        if ("PosPayDevice".equals(plugin)) return "cameraPermission".equals(method) || "scan".equals(method);
         if ("PosPaySale".equals(plugin)) {
-            return "state".equals(method) || "open".equals(method) || "sale".equals(method) || "close".equals(method);
+            return "state".equals(method) || "open".equals(method) || "sale".equals(method) || "close".equals(method)
+                || "lookup".equals(method);
         }
         if ("PosPayDraft".equals(plugin) && method instanceof String) {
             switch ((String) method) {

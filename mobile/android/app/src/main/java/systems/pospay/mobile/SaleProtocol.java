@@ -14,6 +14,8 @@ import systems.pospay.mobile.MobileTransport.Action;
  * inputs in, validated projections out. Amounts are KWD decimal strings with
  * exactly three fractional digits; quantities and stock are integers; every
  * record reference is a UUID. The idempotency key is never part of a body.
+ * The scanner lookup (037-G FR-019) carries only the bounded barcode and
+ * returns the same item projection as the state read.
  */
 final class SaleProtocol {
     static final String SIMULATED = "simulated";
@@ -23,6 +25,7 @@ final class SaleProtocol {
     private static final int MAX_ROWS = 500;
     private static final int MAX_QUANTITY = 99999;
     private static final int MAX_STOCK = 999999999;
+    private static final int MAX_BARCODE = 128;
 
     private SaleProtocol() {}
 
@@ -39,12 +42,36 @@ final class SaleProtocol {
                     return in;
                 case POS_SALE:
                     return saleInput(in, idempotencyKey);
+                case POS_LOOKUP:
+                    return lookupInput(in);
                 default:
                     return in.length() == 0 ? in : null;
             }
         } catch (JSONException malformed) {
             return null;
         }
+    }
+
+    /**
+     * Scanner lookup (037-G FR-019): the body is only the bounded barcode,
+     * stripped of control characters and trimmed, so no scanned frame or
+     * device data reaches the server.
+     */
+    private static JSONObject lookupInput(JSONObject in) throws JSONException {
+        if (in.length() != 1 || !(in.opt("barcode") instanceof String)) return null;
+        String barcode = normalize((String) in.opt("barcode"));
+        if (barcode.isEmpty() || barcode.length() > MAX_BARCODE) return null;
+        return new JSONObject().put("barcode", barcode);
+    }
+
+    /** Removes control characters, then trims surrounding whitespace. */
+    private static String normalize(String value) {
+        StringBuilder clean = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char character = value.charAt(i);
+            if (!Character.isISOControl(character)) clean.append(character);
+        }
+        return clean.toString().trim();
     }
 
     private static JSONObject saleInput(JSONObject in, String idempotencyKey) throws JSONException {
@@ -79,6 +106,7 @@ final class SaleProtocol {
             case POS_OPEN: valid = opened(data); break;
             case POS_SALE: valid = receipt(data); break;
             case POS_CLOSE: valid = closed(data); break;
+            case POS_LOOKUP: valid = item(data); break;
             default: valid = false;
         }
         if (!valid) throw new MobileTransport.Failure(0, "INVALID_RESPONSE");
@@ -99,9 +127,7 @@ final class SaleProtocol {
         Set<Object> ids = new HashSet<>();
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
-            if (item == null || !fields(item, "id", "name", "price", "stock") || !id(item.opt("id"))
-                || !ids.add(item.opt("id")) || !label(item.opt("name")) || !money(item.opt("price"))
-                || !count(item.opt("stock"))) return false;
+            if (item == null || !ids.add(item.opt("id")) || !item(item)) return false;
         }
         ids.clear();
         for (int i = 0; i < customers.length(); i++) {
@@ -117,6 +143,12 @@ final class SaleProtocol {
         JSONObject shift = (JSONObject) value;
         return fields(shift, "id", "openingCash", "expectedCash") && id(shift.opt("id"))
             && money(shift.opt("openingCash")) && money(shift.opt("expectedCash"));
+    }
+
+    /** One catalog item of the current branch, identical to the state projection. */
+    private static boolean item(JSONObject item) {
+        return fields(item, "id", "name", "price", "stock") && id(item.opt("id"))
+            && label(item.opt("name")) && money(item.opt("price")) && count(item.opt("stock"));
     }
 
     private static boolean opened(JSONObject data) {
