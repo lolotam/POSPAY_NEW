@@ -104,7 +104,7 @@ Run `python -B -X utf8 docs/management/execution/context.py ROLE ID` to resolve 
 | `X-SALQA-033-T058` | P1 · T2 | BACKLOG | — | verify · Phase 4 — US2 · Monthly payroll (P1, Track 2) · 033:T058, 033:T059, 033:T060, 033:T061 |
 | `X-SALQA-033-T062` | P1 · T2 | BACKLOG | — | verify · Phase 4 — US2 · Monthly payroll (P1, Track 2) · 033:T062, 033:T063, 033:T064, 033:T065 |
 | `X-SALQA-033-T066` | P1 · T2 | BACKLOG | — | verify · Phase 4 — US2 · Monthly payroll (P1, Track 2) · 033:T066, 033:T067 |
-| `X-SALQA-033-T068` | P1 · T2 | HELD | — | hold · 033:T068 · Require the approved isolated PG18 payroll interleaving count and both deletion paths. Staged cases are not executed. |
+| `X-SALQA-033-T068` | P1 · T2 | HELD | — | hold · 033:T068 · Historical T068 executed. Station 4.12 records both deletion paths (753c01941) and JOB #73b (1209ff84b, PostgreSQL 18.7, 52/52). Retain the planning hold pending PM queue disposition. T069 and 032:T041 remain separate. |
 | `X-SALQA-033-T070` | P1 · T2 | BACKLOG | — | verify · Phase 5 — US3 · Excess tender (P1, Track 3) · 033:T070, 033:T071, 033:T072, 033:T073 |
 | `X-SALQA-033-T074` | P1 · T2 | BACKLOG | — | verify · Phase 5 — US3 · Excess tender (P1, Track 3) · 033:T074, 033:T075, 033:T076, 033:T077 |
 | `X-SALQA-033-T078` | P1 · T2 | BACKLOG | — | verify · Phase 6 — US4 · Station defects and missing evidence (P2, Track 4) · 033:T078, 033:T079, 033:T080, 033:T081 |

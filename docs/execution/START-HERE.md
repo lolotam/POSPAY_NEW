@@ -1,5 +1,7 @@
 # POSPAY · Execution
 
+[Salon closure and checks](../modules/salon/closure/README.md)
+
 [README](../../README.md) · [Instructions](../../AGENTS.md) · [Agent 1](../../agents/agent-1/AGENTS.md) · [Agent 2](../../agents/agent-2/AGENTS.md) · [Requests](../../agents/shared/REQUEST-ROUTING.md) · [Models](../../agents/shared/MODEL-ROUTING.md) · [Quality](../../agents/shared/QUALITY-GATES.md) · [Recovery](../../agents/shared/RECOVERY.md)
 
 [Interactive workflow](../../agents/shared/WORKFLOW.md) · Current T3 checkpoints

@@ -24,9 +24,10 @@ let pool: Pool
 let ownerSession: { user: { id: string; tenantId: string; role: string } }
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({ authWithCompany: async () => ownerSession }))
-jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => pool }))
+jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => pool, getSharedPool: () => pool }))
 jest.mock('@/lib/db', () => ({
   get db() { return drizzle(pool, { schema: s }) },
+  get withTenant() { return jest.requireActual('@/lib/db/tenant-context').withTenant },
   get withTenantTransaction() { return jest.requireActual('@/lib/db/tenant-context').withTenantTransaction }
 }))
 jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), notifyUserScopeChanged: jest.fn() }))

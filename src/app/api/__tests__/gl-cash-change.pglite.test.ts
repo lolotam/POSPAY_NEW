@@ -399,8 +399,11 @@ describe('GL-CASH-CHANGE: single-tender cash sales', () => {
     } })
     mockResolveUserIdRequired.mockResolvedValue(cashier)
     await query('UPDATE items SET track_stock=false WHERE id=$1', [a1.line.itemId])
+    // restaurant_orders.updated_at is timestamp without time zone, so raw PGlite
+    // parses OID 1114 in the process time zone while the app adapter treats it as
+    // UTC. AT TIME ZONE 'UTC' returns timestamptz, parsed as the same instant in any zone.
     const { rows: [order] } = await pglite.query<{ updated_at: Date }>(
-      "UPDATE restaurant_orders SET status='closed', created_by=$2 WHERE id=$1 RETURNING updated_at",
+      "UPDATE restaurant_orders SET status='closed', created_by=$2 WHERE id=$1 RETURNING updated_at AT TIME ZONE 'UTC' AS updated_at",
       [a1.order.id, cashier],
     )
     const response = await createSale(saleRequest({

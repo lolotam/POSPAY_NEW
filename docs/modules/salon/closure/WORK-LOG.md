@@ -1,0 +1,125 @@
+# Salon checkpoint • 2026-12-29
+
+## 2026-12-29 - Customer verification follow-up
+
+- Review R8 of 8899bc15. DeepSeek approved with a digest attribution note. Sol requested correction of AC-01 evidence. The [test ledger](SALON-TESTING.md) separates the earlier container check from the visible-number run and records the new isolated negative control. Only the evidence changed. No approval transfers to a replacement head.
+
+- SALON-CUST-003 with the corrected spec from fe6273b2, SHA-256 ef29be3d3d88154159269fa0de4638e42d92c8ccd775a5ad482c5db04a7cfcc7. Header phone element visibility is now required. Isolated Chromium on 666ec242 passed 4/4, synthetic count 4 to 5. HTTP 200 x1148 and 304 x18, 221 aborted requests, eight warnings and 19 console errors. This is the earlier app, so it cannot certify request recovery. Both isolated containers returned to stopped. TypeScript and scoped ESLint passed.
+- SAL-P01-ACCESS / SAL-P02-CAT on f5ae9b71: 25 passed and two independently reproduced failures. Awaited recovery completed early and A's sales persisted under B on partial HTTP 500. On 635b237e the caller follows replacement reads, and related collections are keyed to customer identity. Independent 32/32 including WebSocket control, partial failures for all four collections and late superseded reads. The coordinator's 56/56 before the extra cases overlaps those suites. Separate six-suite 32/32 on payments, voids, pending counts and returns. A local Jest probe with the real sales page and paginated hook, simulated network and clock found the dialog absent before replacement on f5ae9b71, visible until replacement with one POST on the correction. Final TypeScript and ESLint passed. No live payment or hosted login.
+
+## 2026-12-29 - Resumption after provider interruption
+
+- Remote main verified at `cf8ed59b98a5696f79953ce8cdaced8584232e2b`. The transport interruption and provider exit 3221226505 interrupted local checks. Neither is a reproduced application defect.
+- [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) published at `9c08c64d5b94c60ae14689f112dfc99f7b96cd7f`. Independent local PostgreSQL 18.7 on ab3cd164 plus the final test file (SHA-256 `a5f9f5b1ed7b28d76d3c209f1f460a2b069b498837172c9e8fc0ca5cbb7a9355`): 23/23, no skips. The 22/23 run sent an unsupported posOpeningEntryId to the completion PUT. Removing it exercised the actual handler without relaxing order, balance, or delivery cancellation assertions. The tested file matches the published content. Review R5 consumed. No merge.
+- Workforce verification on 5b3162df: 31/31 isolated checks in five temporary suites after correcting test assumptions (leave cursors, QR clock, roster, location, overtime). No physical or browser credit.
+- Login inspection on the production-backed test hostname: Arabic RTL at 390 and 1280 CSS px, HTTP 200, required email and password controls, no horizontal overflow or HTTP 4xx/5xx in the recorded resource timing entries. No credentials submitted, no signed-in acceptance, no deployed revision inferred.
+- Previous PR review counters remain in effect. No G8 approval carries forward. The implementation team retains 010:T077.
+
+## 2026-12-29 - Candidate freezes, dual approvals and joint PG 18.7 proof
+
+- Completed independent baseline QA audits on `340ab11a` for Phases 01/02 (400 tests, 0 correctness blockers; console/abort hygiene split to PR #567) and Phases 09/10 (682 + 21 + 7 + 2 Kuwait TZ boundary tests, 0 defects).
+- Shipped and obtained R2/3 dual approval + CI 22/22 on [PR #566](https://github.com/lolotam/POSPAY_NEW/pull/566) (`f6c58b8b`, SAL-P13-VIEW) and R3/3 dual approval + CI 22/22 on [PR #565](https://github.com/lolotam/POSPAY_NEW/pull/565) (`38d5bd13`, SAL-P12-BOOKS).
+- Completed cross-family Heavy plan challenge (Sol + Neon) and zero-migration PG 18.7 `40P01` fix on [PR #563](https://github.com/lolotam/POSPAY_NEW/pull/563) (`ab3cd164`), achieving 21/21 real PG 18.7 (zero `40P01`) and CI 22/22 passed; verified jointly with [PR #564](https://github.com/lolotam/POSPAY_NEW/pull/564) (`5ac68119`, CI 22/22) and [PR #565](https://github.com/lolotam/POSPAY_NEW/pull/565) (`38d5bd13`) on `340ab11a` (75/75 + 21/21 real PG 18.7).
+- Froze R5 fixes on [PR #553](https://github.com/lolotam/POSPAY_NEW/pull/553) (`64df9d69`) and R3 fixes on [PR #567](https://github.com/lolotam/POSPAY_NEW/pull/567) (`4a0120be`), preserving strict review-round caps and G8 separation.
+- Coordinated cleanly with sibling UI thread (`567d6f30`): PR #562 (`010:T077`) and separate `AnalyticsConsent` language follow-up remain exclusively with that thread; PR #566 (`f6c58b8b`) remains owned here.
+
+## 2026-12-28 - Financial corrections after main 340ab11a
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) at 59ea6a43 received two R5 change requests. Address mixed tender tax, partial returns, issuance identity, locked funding type, cost of goods and rounding. A sixth review is not authorized.
+
+## 2026-12-28 - SAL-P16-GATE integrated and deployed
+
+[PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) merged into main at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). Only the GET handler signature changed. The tree `7c6783f295bcae336b26e692e0c0d0e3722d8365` equals reviewed `fd93ba175a1d633478fc03a0caef1010cd160340` (two approvals, 481/481 build routes). Scoped G8 consumed for this PR only. Read-only migration comparison before and after found 193/193 matching timestamps and hashes through 0192 with no pending entries. Normal Dokploy finished at 20:38:59 UTC, app health returned HTTP 200. No operator migration or settings change.
+
+[Main CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) passed lint, typecheck, 16/16 full Jest shards and ci-gate. Related-only selection was skipped. Local merged archive passed 90/90 across six delivery suites, with a separate overlapping 28/28 settings run by the T077 team. Do not sum these. This closes the build-signature correction, not the full Salon day, package acceptance or T116.
+
+## 2026-12-28 - Sale void decision
+
+The owner requires the accountant to release any live accounting allocation before a sale may be voided. Ordinary cancellation stays available under existing rules. This is independent of the batch rollback rule. Reproduced on the original delivery invoice and the combined candidates. See [phase 12](phases/12-accounting-reports/ACCEPTANCE.md).
+
+## 2026-12-28 - Owner rollback rule and R4
+
+PM reproduced stale receipt acceptance and implemented the owner rule through DeepSeek with independent GLM cases in [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564). Verified PostgreSQL 18.7 rollback/replay, including committed and abandoned protection. Owner authorized exactly one R4 review of [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563). Published the probe correction only to the topic branch. [Evidence](phases/06-pos-sales-payments/TESTING.md). No merge, deployment or production database access.
+
+## 2026-12-28 - Second opening and staff findings
+
+The direct-cash risk is now reproduced on both heads. A scratch SQL adapter control returned 200/409 after narrowing order locks. It also intercepted setup queries and is not application verification. Sol and Neon R2 on c6406ce4 apply only to the earlier later-protection change. T077 needs repairs despite the successful five-input run. No further review authority inferred for the closure PR.
+
+## 2026-12-28 - R1 retest and financial hold
+
+The 06.07 regression was rerun on c6406ce4. Both new cases passed. The original SQL deadlock and the independent cash-first and pending-attempt findings keep the gate open. [P06 evidence](phases/06-pos-sales-payments/TESTING.md). The separate 67-suite staff rerun passed, excluding this change.
+
+## 2026-12-28 - 06.07 and T077
+
+Opened [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) as a draft for the later protection lock correction on ce1cbb70. [06.07](phases/06-pos-sales-payments/TESTING.md) remains held at 17/18. Added the separate [T077](phases/03-staff-management/TESTING.md) receipt. No integration, deployment, production migration or phase closure.
+
+## 2026-12-28 - Peer handoff
+
+Interim T077 and SAL-P16-GATE receipts in [staff testing](phases/03-staff-management/TESTING.md) and [release testing](phases/16-final-closure/TESTING.md). T077 stays with the separate UI owner. No duplicate assignment.
+
+## 2026-12-28 - 06.07 application reproduction
+
+PM retained sole QA coordination for the financial correction on `fix/salon-split-reconcile-lock-order` from `4a701e2c`. Separate from PR #553 (SAL-P06-GIFT). One application writer only after the Heavy plan challenge and independent failing control. GLM owns the test only. The T077 team owns its notification/navigation scope and isolated browser resources. No change to review counts, staging, G8 or release acceptance.
+
+
+## 2026-12-28 · Isolated candidate
+
+PM used GPT-6.3 Astra High. A/C/D ran with GLM-5.3-Flash, B and fixture repair with DeepSeek V4.1 Flash. GPT-6.2 Sol challenged the lock plan. No extra round on the three input PRs. The independent Next build repair entered R1 separately. The local PG 18.7 installation applied 193 migrations in an empty disposable database. Only loopback was present, with ENETUNREACH in Node and ERR_NAME_NOT_RESOLVED twice in Chromium. No host port. The first diagnostics preload failed at startup. The first export lacked Git metadata. Both attempts were invalid and excluded. A temporary Git commit identified the assembled test tree only. See [current results](SALON-TESTING.md) before older entries. No activation, branch merge, public issue or deployment.
+
+## Reconciliation · 2026-12-28
+
+Status-only pass on docs/salon-closure-00-16 at 2ed3e8c3. Read the existing 17 phase folders and source crosswalk. Checked pospay main 4a701e2c, open heads and CI, 96 source fingerprints, original receipts, branch diffs and the 20-file PM manifest. See [candidate ledger](SALON-STATUS.md) and [test boundaries](SALON-TESTING.md). The T2 controls and D1 changes have PM results only on the latest local patch. GPT and Gemini verdicts apply to their named heads.
+
+Updated the eight existing central records and 85 phase pages. No task transitions, source edits, application test runs, new review, commit, push, merge, migration or deployment in this reconciliation. Earlier entries below retain their original revision context.
+
+## Earlier work
+
+Source main at 4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672. PM used an isolated test database. No live access or customer data changes.
+
+1. Compared source tasks and success criteria with registry and original files. Indexed 315 numbered scenarios. Cross-checked merged historical PR heads for 425, 448, 449, 467, 498, 549 and 550. No original pre-implementation debate established by an absent keyword.
+2. Validated migration numbering. Ran drizzle-kit check and generation on a shadow copy. Verified no generated changes, retained warning disposition. No production migration.
+3. Reproduced booking and leave harness failures. Updated only calendar.pg.test.ts, workorder-lock-inversion.pg.test.ts, leave-decisions.pg.test.ts and overtime.pg.test.ts. See [test ledger](SALON-TESTING.md). No runtime behavior inferred from a harness edit.
+4. Reproduced gift-only discrepancy independently with PGlite. Escalated separate Heavy scope per handoff. No backfill.
+5. Use PR metadata for commit and review status. This capture precedes final candidate, merge and rollout. Update evidence on changed scope only.
+
+## Follow-up evidence
+
+The initial fixture head 68b276e9 received independent review. Both reviewers found the fixture boundaries sound. Corrected the two timing populations, operator scope, stale queue, digest normalization and false persistence token. The separate af00b109 candidate passed scoped checks. Gift-inclusive tax, mapping consistency and additional coverage were returned for correction. Neither candidate is recorded as accepted or deployed.
+
+## 2026-12-28 follow-up
+
+Reconciled six historical source dispositions without advancing registry states. Split shared checks under P01, P02, P07 and P12. Recorded separate gift, payroll, staff, attendance, setup, commissions and reporting [rechecks](SALON-TESTING.md#2026-12-28-scoped-rechecks). See [candidate dispositions](SALON-STATUS.md#2026-12-28-separate-candidates). No production operations.
+
+R4 evidence correction for X-SALQA-033-T068 — replaced the outdated execution claim in the planning unit with dated station references. Historical source disposition and operational hold remain distinct. No new test run, approval or delivery inferred.
+
+### PR #552 (SAL-P04-CLEAN / SAL-P10-RACE) · shared round 4
+
+One authorized read-only round on 2ed3e8c33131049a9983026fa1d07ddb6f66edb7 against 4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672. Gemini 4 Neon High approved. GPT-6.2 Sol High requested changes for the P2 inconsistency in X-SALQA-033-T068. Both found the scoped test harness sound. The coordinator confirmed that the published unit still contradicted the [historical receipt](SALON-ACCEPTANCE.md#pm-reconciliation-of-the-six-source-differences). The local correction distinguishes executed checks from the planning hold. T069, 032:T041 and staging remain open. Neither verdict covers the local edits. No further round, publication, integration or deployment authorized by this decision.
+
+### 2026-12-28 · independent work continues
+
+The owner confirmed no staging environment is available. Phase A is a pre-merge hold on PR #555 (033 T069 F5) only. Local verification of independent scenarios continues. The owner authorized one read-only shared R4 on PR #553 (SAL-P06-GIFT), 56d90481fa9d7ce4af6fa1b1a1caf821b474e681. Requested independent GPT-6.2 Sol High and Gemini 4 Neon High verdicts after verifying the free-line, priced-line and midnight receipts. No authorization for spending, merge, publication or deployment.
+
+### 2026-12-28 · R4 disposition
+
+PR #553 (SAL-P06-GIFT) held after the split verdict on 56d90481. PM reproduced the lock regression on native PG and confirmed two inherited discount discrepancies. See [controls](SALON-TESTING.md#r4-bank-reclassification). No new review, publication, merge or production operation.
+
+### 2026-12-28 · Independent of Phase A
+
+PM completed twelve [local batches](SALON-TESTING.md#remaining-inventory-runs) on 56d90481 without changing the supervised payroll hold. 169 additional test paths, 1,838 passes, 0 failures and 0 skips. Seven browser files and the earlier isolated attendance check remain outside this result. No registry status changed.
+
+### 2026-12-28 · Bank repair verified locally
+
+SAL-P06-GIFT now checks the prepared bank ID under the existing ledger lock for both voucher paths. See [local tests](SALON-TESTING.md#local-r4-correction). The original gift and bank findings remain on hold for financial disposition and reviewed delivery. No change to main, task ownership, autoDeploy or any production data.
+
+### 2026-12-28 · Owner decision on discounted issuance
+
+SAL-P06-GIFT (Heavy). Reject gift-card line discounts. Invoice discounts apply only to ordinary lines after their own discounts. Example: 10.999 KWD issuance plus 2.000 merchandise at 10% yields 0.200 discount. Neither the card nor a delivery fee funds that discount. Redemption as tender is unaffected.
+
+PM confirmed both discounted gift-only cases still succeeded on 56d90481 plus the local bank repair. Independent GLM challenge identified a now-ineligible fee-offset fixture and the need to check order splits, commissions, tax and linked refunds. Replace the impossible positive case with rejection plus valid delivery settlement. Roll out the API and cashier changes together after review, CI and G8. If inconsistent, stop affected checkout and roll back the scoped change through reviewed delivery. No automatic data repair or migration. No extra review round was started.
+
+### 2026-12-28 · SAL-P06-GIFT local retest
+
+D1 applied tenant catalogue classification to the register, scanned items, sales API, restaurant pricing and settlement, commission discount weights and partial returns. T2 authored targeted cases. PM verified the stable digest and 573/573 selected cases across 33 files plus 46/46 in the adapted native run. [Receipts and limitations](SALON-TESTING.md#issuance-discount-exclusion). Separate native checks 21/22. Split gateway deadlock reproduced on unchanged base. Preserve sale, invoice and order constraints. Keep this slice open pending the independent concurrency fix, browser and full checks, owner-authorized further review, exact-head CI and G8 before any production trigger. Remote gift head still 56d90481, main still 4a701e2c. No commit, push, migration change or deploy.
