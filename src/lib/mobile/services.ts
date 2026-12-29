@@ -202,7 +202,7 @@ async function branchWarehouseIds(tx: TenantDb, ctx: MobileServicesContext): Pro
  * belong to the bound branch (the web rule of the work-order oracle).
  */
 async function availableStockMills(
-  tx: TenantDb, ctx: MobileServicesContext, itemIds: string[],
+  tx: TenantDb, ctx: MobileServicesContext, itemIds: string[], excludeWorkOrderId?: string,
 ): Promise<Map<string, bigint>> {
   const available = new Map<string, bigint>()
   if (itemIds.length === 0) return available
@@ -249,6 +249,24 @@ async function availableStockMills(
     if (!row.itemId) continue
     const key = row.itemId.toLowerCase()
     available.set(key, (available.get(key) ?? BigInt(0)) - parseBaseQuantityText(row.reservedQty, { allowNegative: false }).mills)
+  }
+  // The invoice of one work order judges its parts against the stock the OTHER
+  // orders commit: the order's own reservation is given back, whatever reader
+  // counted it (a warehouse-bound order included), so a completed order can
+  // invoice its own parts and every unrelated reservation stays in place.
+  if (excludeWorkOrderId) {
+    const ownParts = await tx.select({
+      itemId: workOrderParts.itemId, quantity: workOrderParts.quantity,
+    }).from(workOrderParts).where(and(
+      eq(workOrderParts.tenantId, ctx.tenantId),
+      eq(workOrderParts.workOrderId, excludeWorkOrderId),
+      inArray(workOrderParts.itemId, unique),
+    ))
+    for (const part of ownParts) {
+      if (!part.itemId) continue
+      const key = part.itemId.toLowerCase()
+      available.set(key, (available.get(key) ?? BigInt(0)) + parseBaseQuantityText(part.quantity, { allowNegative: false }).mills)
+    }
   }
   return available
 }
@@ -368,6 +386,25 @@ function appointmentView(stored: StoredAppointment) {
     scheduledTime: stored.row.scheduledTime.slice(0, 5),
     serviceItemIds: stored.serviceItemIds,
     serviceNames: stored.serviceNames,
+  }
+}
+
+/**
+ * The contract appointment answer of a write: the actual names of the customer
+ * and the performer come from the scoped records, on a create, a replay, an
+ * update and a status step alike (ServicesProtocol.parseAppointment).
+ */
+async function appointmentViewWithNames(tx: TenantDb, ctx: MobileServicesContext, stored: StoredAppointment) {
+  const [customer] = await tx.select({ name: customers.name }).from(customers).where(and(
+    eq(customers.tenantId, ctx.tenantId), eq(customers.id, stored.row.customerId),
+  ))
+  const [performer] = await tx.select({ fullName: users.fullName }).from(users).where(and(
+    eq(users.tenantId, ctx.tenantId), eq(users.id, stored.row.staffUserId),
+  ))
+  return {
+    ...appointmentView(stored),
+    customerName: customer?.name ?? stored.row.customerId,
+    performerName: performer?.fullName ?? stored.row.staffUserId,
   }
 }
 
@@ -574,7 +611,7 @@ async function createAppointment(
   // state is now: the slot identity, not the state, decides the replay.
   const signature = appointmentSignature(input.customerId, input.staffUserId, input.scheduledDate, input.scheduledTime, input.serviceItemIds)
   const existing = await appointmentBySignature(tx, ctx, signature)
-  if (existing) return { ok: true as const, value: appointmentView(existing) }
+  if (existing) return { ok: true as const, value: await appointmentViewWithNames(tx, ctx, existing) }
 
   const zone = await readBookingBranch(tx, ctx.tenantId, ctx.branchId)
   if (!zone) return refuse(409, 'INVALID_STATE')
@@ -611,7 +648,7 @@ async function createAppointment(
   logAndBroadcast(ctx.tenantId, 'service-appointment', 'created', row.id, { branchIds: [ctx.branchId] })
   return {
     ok: true as const,
-    value: appointmentView({
+    value: await appointmentViewWithNames(tx, ctx, {
       row,
       serviceItemIds: lines.map(line => line.itemId),
       serviceNames: lines.map(line => line.serviceName),
@@ -696,7 +733,7 @@ async function updateAppointment(
   logAndBroadcast(ctx.tenantId, 'service-appointment', 'updated', row.id, { branchIds: [ctx.branchId] })
   return {
     ok: true as const,
-    value: appointmentView({
+    value: await appointmentViewWithNames(tx, ctx, {
       row: saved,
       serviceItemIds: lines.map(line => line.itemId),
       serviceNames: lines.map(line => line.serviceName),
@@ -744,7 +781,7 @@ async function changeAppointmentStatus(
   const lines = await appointmentLinesOf(tx, ctx, row.id)
   return {
     ok: true as const,
-    value: appointmentView({
+    value: await appointmentViewWithNames(tx, ctx, {
       row: saved,
       serviceItemIds: lines.map(line => line.itemId),
       serviceNames: lines.map(line => line.serviceName),
@@ -968,9 +1005,13 @@ async function writeProductSale(
   }
   // The stock is deducted before the sale is written: the item rows were
   // locked above, so a concurrent sale cannot slip between check and move.
+  // Every deducted row records its outbound movement of the shared ledger,
+  // linked to the sale and its warehouse, in the same transaction.
+  const takenByItem: Array<{ itemId: string; movement: { warehouseId: string; quantity: number } }> = []
   for (const [itemId, demandMills] of demand) {
     const taken = await deductItemStock(tx, ctx, itemId, demandMills)
     if (!taken) return refuse(409, 'INSUFFICIENT_STOCK')
+    for (const movement of taken) takenByItem.push({ itemId, movement })
   }
   const customerRow = input.customerId ? await tx.select({ taxExempt: customers.taxExempt })
     .from(customers).where(and(eq(customers.tenantId, ctx.tenantId), eq(customers.id, input.customerId))) : []
@@ -1000,6 +1041,10 @@ async function writeProductSale(
       tenantId: ctx.tenantId, saleId: sale.id, itemId: line.itemId, itemName: line.name,
       quantity: String(line.quantity), unitPrice: line.price, discount: '0', tax: '0', total: line.subtotal,
     })
+  }
+  for (const { itemId, movement } of takenByItem) {
+    await recordStockMovement(tx, ctx, itemId, movement.warehouseId, movement.quantity,
+      'sale', sale.id, 'Mobile product sale')
   }
   logAndBroadcast(ctx.tenantId, 'sale', 'created', sale.id, { branchIds: [ctx.branchId] })
   return {
@@ -1221,7 +1266,8 @@ async function invoiceWorkOrder(
     demandByItem.set(part.itemId, (demandByItem.get(part.itemId) ?? BigInt(0)) + BigInt(Math.round(Number(part.quantity) * 1000)))
   }
   if (demandByItem.size > 0) {
-    const available = await availableStockMills(tx, ctx, [...demandByItem.keys()])
+    // The invoice excludes its own order from the reservation oracle.
+    const available = await availableStockMills(tx, ctx, [...demandByItem.keys()], row.id)
     for (const [itemId, demandMills] of demandByItem) {
       if ((available.get(itemId.toLowerCase()) ?? BigInt(0)) < demandMills) return refuse(409, 'INSUFFICIENT_STOCK')
     }
