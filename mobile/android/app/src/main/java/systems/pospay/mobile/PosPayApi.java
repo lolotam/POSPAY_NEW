@@ -39,6 +39,7 @@ public final class PosPayApi extends Plugin {
     private boolean loginInFlight;
     private Call accountInFlight;
     private Call posInFlight;
+    private Call restaurantInFlight;
     private long accountGeneration;
     private AccountLink pendingAccountLink;
     private long armedLinkDocument;
@@ -159,6 +160,7 @@ public final class PosPayApi extends Plugin {
     private long invalidateRequests() {
         invalidateAccountRequests();
         if (posInFlight != null) posInFlight.cancel();
+        if (restaurantInFlight != null) restaurantInFlight.cancel();
         generation++;
         if (inFlight != null) inFlight.cancel();
         return generation;
@@ -461,6 +463,92 @@ public final class PosPayApi extends Plugin {
                 else call.reject(refusal.code, refusal.code, new JSObject().put("status", refusal.status));
             }
         });
+    }
+
+    /**
+     * Restaurant execution (037-E1 T033): the same fences as the sale
+     * protocol — current document, foreground check, credential in the vault,
+     * one network worker — with the response validated by RestaurantProtocol
+     * before it reaches the page. A session revoked mid-call clears the local
+     * credential exactly like the other protected protocols do.
+     */
+    synchronized void restaurantCall(PluginCall call, long document, Action action, JSONObject input) {
+        if (!currentDocument(document)) return;
+        long epoch = generation;
+        try {
+            if (!configured()) throw UNAVAILABLE;
+            if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
+            if (storageBlocked) throw UNAVAILABLE;
+            Credential credential = vault.read();
+            if (credential == null) throw SIGNED_OUT;
+            if (credential.expired()) {
+                if (!clearLocal()) throw UNAVAILABLE;
+                throw SIGNED_OUT;
+            }
+            String token = credential.token;
+            if (network.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
+            network.execute(() -> exchangeRestaurant(call, document, epoch, action, input, token));
+        } catch (Failure failed) {
+            completeRestaurant(call, document, epoch, null, failed);
+        } catch (IOException | GeneralSecurityException | RuntimeException failed) {
+            completeRestaurant(call, document, epoch, null, UNAVAILABLE);
+        }
+    }
+
+    private void exchangeRestaurant(PluginCall call, long document, long epoch, Action action,
+                                    JSONObject input, String token) {
+        JSObject result = null;
+        Failure refusal = null;
+        try {
+            Call request = MobileTransport.restaurantRequest(action, token, restaurantMethod(action), input);
+            synchronized (this) {
+                if (!currentDocument(document) || epoch != generation) throw new Failure(0, "REQUEST_SUPERSEDED");
+                restaurantInFlight = request;
+            }
+            result = RestaurantProtocol.response(action, MobileTransport.exchange(action, request));
+        } catch (Failure failed) {
+            refusal = failed;
+        } catch (IOException failed) {
+            refusal = new Failure(0, "NETWORK_UNAVAILABLE");
+        } catch (JSONException | RuntimeException malformed) {
+            refusal = INVALID;
+        }
+        synchronized (this) {
+            restaurantInFlight = null;
+            if (refusal != null && refusal.status == 401 && currentDocument(document) && epoch == generation) {
+                epoch = invalidateRequests();
+                clearLocal();
+            }
+            completeRestaurant(call, document, epoch, result, refusal);
+        }
+    }
+
+    private void completeRestaurant(PluginCall call, long document, long epoch, JSObject result, Failure refusal) {
+        getBridge().executeOnMainThread(() -> {
+            synchronized (this) {
+                if (!currentDocument(document)) return;
+                if (epoch != generation || !((MainActivity) getActivity()).isForeground()) {
+                    call.reject("Request superseded", "REQUEST_SUPERSEDED");
+                } else if (refusal == null) call.resolve(result);
+                else if (refusal.status == 0) call.reject(refusal.code, refusal.code);
+                else call.reject(refusal.code, refusal.code, new JSObject().put("status", refusal.status));
+            }
+        });
+    }
+
+    /** The wire action name of a restaurant action: the page's plugin method name. */
+    private static String restaurantMethod(Action action) {
+        switch (action) {
+            case RESTAURANT_STATE: return "state";
+            case RESTAURANT_ORDER_CREATE: return "orderCreate";
+            case RESTAURANT_ORDER_SEND: return "orderSend";
+            case RESTAURANT_ORDER_STATUS: return "orderStatus";
+            case RESTAURANT_SPLIT: return "splitOrder";
+            case RESTAURANT_KITCHEN_STATE: return "kitchenState";
+            case RESTAURANT_KITCHEN_ACTION: return "kitchenAction";
+            case RESTAURANT_DELIVERY: return "deliveryUpdate";
+            default: throw new IllegalArgumentException("Not a restaurant action");
+        }
     }
 
     private void complete(PluginCall call, long document, long epoch, JSObject result, Failure refusal) {
