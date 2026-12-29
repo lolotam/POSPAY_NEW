@@ -89,11 +89,11 @@ export function OrderDetail(props: OrderDetailProps) {
           <Button className="action action-secondary" disabled={busy} data-pending={props.pending === 'check' ? '' : undefined}
             onClick={props.onCheck}>{t('restaurant.send.check')}</Button>
         )}
-        {order.orderType === 'delivery' && typeAllowed && order.deliveryStatus === 'pending' && (
+        {order.orderType === 'delivery' && snapshot.permissions.manageKitchen && typeAllowed && order.deliveryStatus === 'pending' && (
           <Button className="action action-secondary" disabled={busy} data-pending={props.pending === 'delivery' ? '' : undefined}
             onClick={() => props.onDelivery('dispatched')}>{t('restaurant.delivery.dispatch')}</Button>
         )}
-        {order.orderType === 'delivery' && typeAllowed && order.deliveryStatus === 'dispatched' && (
+        {order.orderType === 'delivery' && snapshot.permissions.manageKitchen && typeAllowed && order.deliveryStatus === 'dispatched' && (
           <Button className="action action-secondary" disabled={busy} data-pending={props.pending === 'delivery' ? '' : undefined}
             onClick={() => props.onDelivery('delivered')}>{t('restaurant.delivery.deliver')}</Button>
         )}

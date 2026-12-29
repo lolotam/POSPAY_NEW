@@ -79,7 +79,7 @@ final class RestaurantProtocol {
             .put("orderType", (String) type)
             .put("items", clean);
         if (in.has("tableId")) {
-            if (!id(in.opt("tableId"))) return null;
+            if (!"dine_in".equals(type) || !id(in.opt("tableId"))) return null;
             body.put("tableId", in.optString("tableId"));
         }
         if (in.has("deliveryAddress")) {
@@ -247,7 +247,9 @@ final class RestaurantProtocol {
     }
 
     private static boolean count(Object value, int max, int min) {
-        return value instanceof Integer && (Integer) value >= min && (Integer) value <= max;
+        if (!(value instanceof Integer) && !(value instanceof Long)) return false;
+        long number = ((Number) value).longValue();
+        return number >= min && number <= max;
     }
 
     private static boolean label(Object value, int max) {

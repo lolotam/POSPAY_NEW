@@ -351,7 +351,7 @@ function draftOk(draft: RestaurantOrderDraft): boolean {
   const linesOk = draft.items.every(({ itemId, quantity }) =>
     normalizeUuid(itemId) !== null && Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_QUANTITY)
   if (!linesOk) return false
-  if (draft.tableId !== undefined && normalizeUuid(draft.tableId) === null) return false
+  if (draft.tableId !== undefined && (draft.orderType !== 'dine_in' || normalizeUuid(draft.tableId) === null)) return false
   if (draft.deliveryAddress !== undefined
     && (draft.deliveryAddress.trim().length === 0 || draft.deliveryAddress.length > MAX_ADDRESS)) return false
   return draft.deliveryPhone === undefined || draft.deliveryPhone.length <= MAX_PHONE
@@ -360,7 +360,15 @@ function draftOk(draft: RestaurantOrderDraft): boolean {
 export const restaurantBridge: RestaurantBridge = {
   state() {
     if (!hasNativePlugin('PosPayRestaurant')) return unavailable()
-    return invoke((version) => PosPayRestaurant.state(version), parseState)
+    // Only the non-restaurant response should select the regular register.
+    return invoke(async (version) => {
+      try {
+        return await PosPayRestaurant.state(version)
+      } catch (error) {
+        if (isRecord(error) && error.code === 'FORBIDDEN') throw { code: 'NOT_FOUND' }
+        throw error
+      }
+    }, parseState)
   },
 
   orderCreate(draft) {

@@ -5,6 +5,8 @@ import { restaurantBridge, supportsRestaurant, withOrder } from '../../api/resta
 import { PosRegister } from '../pos/PosRegister'
 import { BootScreen } from '../shell/BootScreen'
 import { useSession } from '../../session'
+import { Notice } from '../shell/Notice'
+import { useI18n } from '../../i18n'
 import { RestaurantWorkspace } from './RestaurantWorkspace'
 
 // Between the account workspace and the touch surfaces: a branch serves the
@@ -14,7 +16,8 @@ import { RestaurantWorkspace } from './RestaurantWorkspace'
 // recovery pass after a load or a reconnect is strictly read-only: it
 // re-reads open orders whose kitchen work may have committed without a
 // response, and never sends, queues or creates anything on its own.
-export function RestaurantGate() {
+export function RestaurantGate({ allowRegister }: { allowRegister: boolean }) {
+  const { t } = useI18n()
   const { controller } = useSession()
   const [snapshot, setSnapshot] = useState<BridgeResult<RestaurantState> | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -69,9 +72,13 @@ export function RestaurantGate() {
     }
   }, [])
 
-  if (!native) return <PosRegister />
+  if (!native) return allowRegister ? <PosRegister /> : null
   if (snapshot === null) return <BootScreen message="restaurant.loading" />
-  if (!snapshot.ok) return <PosRegister />
+  if (!snapshot.ok) {
+    if (snapshot.failure === 'denied') return <Notice tone="error" message={t('restaurant.denied')} />
+    return allowRegister ? <PosRegister /> : null
+  }
+  if (!snapshot.value.permissions.takeOrders && !snapshot.value.permissions.manageKitchen) return null
   return (
     <RestaurantWorkspace
       snapshot={snapshot.value}

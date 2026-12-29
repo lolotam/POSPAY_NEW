@@ -2,7 +2,7 @@ import type { NextResponse } from 'next/server'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { withTenant, type TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
-import { scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
 import { nextCounterNumber } from '@/lib/db/document-number'
@@ -98,6 +98,14 @@ export function mobileRestaurantResponse<T>(result: MobileRestaurantResult<T>): 
   }
 }
 
+// A refusal can follow writes such as delivery acceptance. Throw inside
+// the transaction so both the writes and deferred broadcasts are discarded.
+class RestaurantRefusal extends Error {
+  constructor(readonly step: Extract<MobileRestaurantStep<never>, { ok: false }>) {
+    super(step.code)
+  }
+}
+
 function refuse(status: 400 | 403 | 404 | 409, code: MobileRestaurantRefusalCode): MobileRestaurantStep<never> {
   return { ok: false, status, code }
 }
@@ -134,17 +142,23 @@ export async function withMobileRestaurantContext<T>(
       const member = await readLinkedMobileMember(tx, binding.tenantId, session.accountId)
       if (!member || member.user.id !== actor.userId) return { kind: 'denied' } as const
       if (!(await readActiveBranch(tx, binding.tenantId, binding.branchId))) return { kind: 'denied' } as const
+      const scope = scopeOf(person)
+      requireBranchAccess(scope, binding.branchId)
       // The restaurant methods exist only for restaurant branches: a retail
       // or supermarket state refuses before any record is read.
       if (member.tenant.businessType !== 'restaurant') {
         return { kind: 'refused', status: 403, code: 'FORBIDDEN' }
       }
-      const step = await run(tx, member, ctx, scopeOf(person))
-      return step.ok ? { kind: 'ok', value: step.value } : { kind: 'refused', status: step.status, code: step.code }
+      const step = await run(tx, member, ctx, scope)
+      if (!step.ok) throw new RestaurantRefusal(step)
+      return { kind: 'ok', value: step.value }
     }))
     flushEffects(effects)
     return value
   } catch (error) {
+    if (error instanceof RestaurantRefusal) {
+      return { kind: 'refused', status: error.step.status, code: error.step.code }
+    }
     if (error instanceof BranchScopeError) return { kind: 'denied' }
     // A shared-domain rule that fired behind the adapter's own checks keeps
     // its status; the code maps to the stable mobile vocabulary.
@@ -430,11 +444,10 @@ async function readRestaurantState(
     .where(and(eq(items.tenantId, ctx.tenantId), eq(items.isActive, true)))
     .orderBy(asc(items.name), asc(items.id))
   const routing = await menuStations(tx, ctx, menuRows.map(item => item.id))
-  const rows = await openOrdersOfBranch(tx, ctx)
+  const rows = permissions.takeOrders ? await openOrdersOfBranch(tx, ctx) : []
   return {
     ok: true as const,
     value: {
-      // The demo branch ledger carries no web station 006 session.
       station006: false,
       orderTypes: permissions.orderTypes,
       permissions: {
@@ -446,7 +459,8 @@ async function readRestaurantState(
         id: table.id, name: table.name, status: table.status === 'occupied' ? 'occupied' : 'available',
       })),
       menu: menuRows.map(item => ({ id: item.id, name: item.name, price: item.price, ...routedMenuStation(routing, item.id) })),
-      openOrders: await projectDemoOrders(tx, ctx, scope, rows),
+      // A member without the live order permission reads no order data.
+      openOrders: await projectDemoOrders(tx, ctx, scope, rows.filter(row => permissions.orderTypes.includes(row.orderType))),
     },
   }
 }
@@ -463,6 +477,7 @@ async function createRestaurantOrder(
   if (!permissions.orderTypes.includes(input.orderType)) return refuse(403, 'ORDER_TYPE_NOT_ALLOWED')
   if (!(MOBILE_RESTAURANT_ORDER_TYPES as readonly string[]).includes(input.orderType)) return refuse(400, 'INVALID_REQUEST')
   const orderType = input.orderType
+  if (orderType !== 'dine_in' && input.tableId !== undefined) return refuse(400, 'INVALID_REQUEST')
   if (orderType === 'dine_in' && !input.tableId) return refuse(400, 'INVALID_REQUEST')
   if (orderType === 'delivery' && !input.deliveryAddress) return refuse(400, 'INVALID_REQUEST')
 
@@ -506,6 +521,12 @@ async function createRestaurantOrder(
     tableId = table.id
     assignedServer = table.serverId
   }
+  // The assigned server is validated before the counter or the order run, so
+  // a rejected server consumes no order number and leaves no orphan order.
+  if (assignedServer) {
+    const staff = await checkStaffAllowedInBranch(tx, ctx.tenantId, ctx.branchId, [assignedServer])
+    if (!staff.ok) return refuse(400, 'INVALID_REQUEST')
+  }
 
   // The shared counter of the web restaurant (B26), after the checks: a
   // refused request consumes no number.
@@ -535,11 +556,6 @@ async function createRestaurantOrder(
     }),
     createdBy: ctx.userId,
   })).returning()
-
-  if (assignedServer) {
-    const staff = await checkStaffAllowedInBranch(tx, ctx.tenantId, ctx.branchId, [assignedServer])
-    if (!staff.ok) return refuse(400, 'INVALID_REQUEST')
-  }
 
   const profile = await resolveSalePosProfileRules(tx, {
     tenantId: ctx.tenantId, userId: ctx.userId, branchId: ctx.branchId, scope,
@@ -620,11 +636,14 @@ async function sendOrderToKitchen(
   }
 }
 
-/** The read-only authoritative recovery read of one order. */
+/** The read-only authoritative recovery read of one order, behind the live order permission and allowed types. */
 async function readOrderStatus(
-  tx: TenantDb, ctx: MobileRestaurantContext, scope: BranchScope, orderId: string,
+  tx: TenantDb, member: LinkedMobileMember, ctx: MobileRestaurantContext, scope: BranchScope, orderId: string,
 ) {
+  const permissions = await restaurantPermissions(tx, member)
+  if (!permissions.takeOrders) return refuse(403, 'FORBIDDEN')
   const order = await readBill(tx, ctx.tenantId, scope, orderId, undefined)
+  if (!permissions.orderTypes.includes(order.orderType)) return refuse(403, 'ORDER_TYPE_NOT_ALLOWED')
   const [view] = await projectDemoOrders(tx, ctx, scope, [order])
   return { ok: true as const, value: view }
 }
@@ -832,8 +851,7 @@ async function updateDeliveryStatus(
   scope: BranchScope,
   input: MobileRestaurantInputMap['deliveryUpdate'],
 ) {
-  const permissions = await restaurantPermissions(tx, member)
-  if (!permissions.takeOrders) return refuse(403, 'FORBIDDEN')
+  if (!(await holdsMobilePermission(tx, member, 'manageRestaurantOrders'))) return refuse(403, 'FORBIDDEN')
   const [preview] = await tx.select({ branchId: restaurantOrders.branchId, orderType: restaurantOrders.orderType })
     .from(restaurantOrders)
     .where(and(eq(restaurantOrders.tenantId, ctx.tenantId), eq(restaurantOrders.id, input.orderId),
@@ -846,7 +864,7 @@ async function updateDeliveryStatus(
   if (policyLock && !policyLock.branchFound) return refuse(404, 'NOT_FOUND')
   const order = await lockBill(tx, ctx.tenantId, scope, input.orderId, undefined)
   if (order.orderType !== 'delivery') return refuse(400, 'INVALID_REQUEST')
-  if (!permissions.orderTypes.includes('delivery')) return refuse(403, 'ORDER_TYPE_NOT_ALLOWED')
+  if (!allowedOrderTypesFor(member.effectiveRole, true).includes('delivery')) return refuse(403, 'ORDER_TYPE_NOT_ALLOWED')
   const next = input.deliveryStatus === 'dispatched' || input.deliveryStatus === 'delivered'
     ? input.deliveryStatus
     : null
@@ -897,7 +915,7 @@ export async function runMobileRestaurantAction(
     }
     case 'orderStatus': {
       if (!hasActionInput('orderStatus', input)) return refuse(400, 'INVALID_REQUEST')
-      return readOrderStatus(tx, ctx, scope, input.orderId)
+      return readOrderStatus(tx, member, ctx, scope, input.orderId)
     }
     case 'splitOrder': {
       if (!hasActionInput('splitOrder', input)) return refuse(400, 'INVALID_REQUEST')

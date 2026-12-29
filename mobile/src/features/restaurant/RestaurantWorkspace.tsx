@@ -15,7 +15,6 @@ import { Kitchen } from './Kitchen'
 import { NewOrder } from './Orders'
 import { OrderDetail } from './OrderDetail'
 import { OrderList } from './OrderList'
-import { workspaceMemory } from './workspaceMemory'
 
 type WorkspaceProps = {
   snapshot: RestaurantState
@@ -31,6 +30,7 @@ type Pending = 'send' | 'check' | 'delivery' | 'split' | null
 export function RestaurantWorkspace({ snapshot, refresh, apply }: WorkspaceProps) {
   const { t } = useI18n()
   const { controller } = useSession()
+  const workspaceMemory = controller.restaurantMemory
   // The working context initializes from the workspace memory and mirrors
   // back on every change, so a connectivity remount reopens the same place.
   const [selectedId, setSelectedId] = useState<string | null>(workspaceMemory.selectedId)
@@ -43,11 +43,8 @@ export function RestaurantWorkspace({ snapshot, refresh, apply }: WorkspaceProps
   const [splitPreview, setSplitPreview] = useState<Money[] | null>(workspaceMemory.splitPreview)
 
   useEffect(() => {
-    workspaceMemory.selectedId = selectedId
-    workspaceMemory.sendFailedFor = sendFailedFor
-    workspaceMemory.splitParts = splitParts
-    workspaceMemory.splitPreview = splitPreview
-  }, [selectedId, sendFailedFor, splitParts, splitPreview])
+    controller.saveRestaurant({ selectedId, sendFailedFor, splitParts, splitPreview })
+  }, [controller, selectedId, sendFailedFor, splitParts, splitPreview])
 
   const orders = snapshot.openOrders.filter((order) => snapshot.orderTypes.includes(order.orderType))
   const selected = selectedId === null ? null : orders.find((order) => order.orderId === selectedId) ?? null
@@ -165,6 +162,10 @@ export function RestaurantWorkspace({ snapshot, refresh, apply }: WorkspaceProps
           }} />
       )}
       <OrderList orders={orders} selectedId={selectedId} onSelect={(orderId) => {
+        if (orderId !== selectedId) {
+          setSplitParts('')
+          setSplitPreview(null)
+        }
         setSelectedId(orderId)
         clearMessages()
       }} />

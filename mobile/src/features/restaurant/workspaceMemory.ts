@@ -12,9 +12,11 @@ export interface WorkspaceMemory {
   splitPreview: string[] | null
 }
 
-export const workspaceMemory: WorkspaceMemory = {
-  selectedId: null,
-  sendFailedFor: null,
-  splitParts: '',
-  splitPreview: null,
+export function newWorkspaceMemory(): WorkspaceMemory {
+  return {
+    selectedId: null,
+    sendFailedFor: null,
+    splitParts: '',
+    splitPreview: null,
+  }
 }

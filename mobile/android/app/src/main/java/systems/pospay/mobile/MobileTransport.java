@@ -365,7 +365,7 @@ final class MobileTransport {
             switch (status) {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
                 case 401: return "UNAUTHENTICATED".equals(code);
-                case 403: return "FORBIDDEN".equals(code) || "ORDER_TYPE_NOT_ALLOWED".equals(code);
+                case 403: return "BRANCH_DENIED".equals(code) || "FORBIDDEN".equals(code) || "ORDER_TYPE_NOT_ALLOWED".equals(code);
                 case 404: return "NOT_FOUND".equals(code);
                 case 409: return "TABLE_OCCUPIED".equals(code) || "SPLIT_INELIGIBLE".equals(code)
                     || "INVALID_STATE".equals(code);
