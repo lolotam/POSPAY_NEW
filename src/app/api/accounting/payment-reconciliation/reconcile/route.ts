@@ -58,6 +58,16 @@ export async function POST(request: NextRequest) {
       const tenantId = session.user.tenantId
       const { allocations } = parsed.data
 
+      // Only the three targets the reconciliation reader can offer are
+      // accepted. The allowlist is checked before the idempotency replay so a
+      // stored response of an older malformed request cannot bypass it.
+      if (allocations.some(allocation =>
+        allocation.referenceType !== 'sale' &&
+        allocation.referenceType !== 'purchase' &&
+        allocation.referenceType !== 'journal_entry')) {
+        throw NextResponse.json({ error: 'Unsupported allocation target type' }, { status: 400 })
+      }
+
       if (!idempotencyKey) {
         console.warn('[idempotency] idempotency_key_missing', {
           operation: RECONCILE_OPERATION,
@@ -124,6 +134,7 @@ export async function POST(request: NextRequest) {
       const lockedPurchases = new Map<string, {
         id: string
         branchId: string | null
+        supplierId: string | null
         total: string
         paidAmount: string
         status: string
@@ -133,6 +144,7 @@ export async function POST(request: NextRequest) {
         const lockedRows = await tx.select({
           id: purchases.id,
           branchId: purchases.branchId,
+          supplierId: purchases.supplierId,
           total: purchases.total,
           paidAmount: purchases.paidAmount,
           status: purchases.status,
@@ -262,6 +274,7 @@ export async function POST(request: NextRequest) {
       type LockedSaleForBatch = {
         id: string
         branchId: string | null
+        customerId: string | null
         total: string
         paidAmount: string
         status: string
@@ -382,15 +395,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      const batchTouchesSale = allocations.some((allocation) => allocation.referenceType === 'sale')
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
         if ((!paymentEntryId && !sourceJeItemId) || !referenceType || !referenceId || !allocatedAmount) {
-          if (batchTouchesSale) {
-            throw NextResponse.json({ error: 'Invalid allocation line' }, { status: 400 })
-          }
-          continue
+          throw NextResponse.json({ error: 'Invalid allocation line' }, { status: 400 })
         }
 
         // The amount arrives as decimal text; an amount with more decimals than the
@@ -400,29 +409,23 @@ export async function POST(request: NextRequest) {
           throw new Error('MONEY_INPUT: The allocated amount must have at most the decimals of the currency')
         }
 
-        // Validate the target before any source skip: a missing or unposted
-        // journal source cannot hide an invalid sale target, and a valid sale
-        // line of the same batch must never commit while a sibling is skipped.
-        if (referenceType === 'journal_entry' && journals.get(referenceId.toLowerCase())?.status !== 'submitted') {
-          if (batchTouchesSale) {
-            throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
-          }
-          continue
-        }
-
-        // The invoice the payment is allocated to is read ONCE for this
-        // allocation, with the tenant filter. Its branch is checked before
-        // anything is written (station 1.9, fix round 2, item 3): a sale of
-        // another branch is invisible on the money tables, so it is
-        // answered like a sale that does not exist, and the batch never
-        // commits a partial result.
+        // Static target eligibility is checked before the source and before
+        // any replay skip. A missing or unposted source cannot hide an invalid
+        // target, and an invalid line never commits beside a valid sibling.
         let targetSale: LockedSaleForBatch | undefined
-        let targetPurchase: { id: string; branchId: string | null; total: string; paidAmount: string; status: string; isReturn: boolean } | undefined
+        let targetPurchase: {
+          id: string; branchId: string | null; supplierId: string | null; total: string;
+          paidAmount: string; status: string; isReturn: boolean
+        } | undefined
+        let targetJournalItem: {
+          id: string; debit: string; credit: string; partyType: string | null; partyId: string | null
+        } | undefined
         if (referenceType === 'sale') {
           const [row] = await tx
             .select({
               id: sales.id,
               branchId: sales.branchId,
+              customerId: sales.customerId,
               total: sales.total,
               paidAmount: sales.paidAmount,
               status: sales.status,
@@ -448,39 +451,142 @@ export async function POST(request: NextRequest) {
           }
           const excess = purchaseOverpayment(targetPurchase, allocatedText, currency)
           if (excess) throw NextResponse.json(excess, { status: 400 })
+        } else if (referenceType === 'journal_entry') {
+          const targetJournalStatus = journals.get(referenceId.toLowerCase())?.status
+          // The existing standalone cancelled-target retry stays a no-op.
+          // Only an explicitly cancelled parent qualifies: a missing or draft
+          // target and any mixed batch remain refused.
+          if (targetJournalStatus === 'cancelled' && allocations.length === 1) continue
+          if (targetJournalStatus !== 'submitted') {
+            throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
+          }
+          const [jeTarget] = await tx
+            .select({
+              id: journalEntryItems.id,
+              debit: journalEntryItems.debit,
+              credit: journalEntryItems.credit,
+              partyType: journalEntryItems.partyType,
+              partyId: journalEntryItems.partyId,
+            })
+            .from(journalEntryItems)
+            .where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
+            .limit(1)
+          if (!jeTarget) {
+            throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
+          }
+          targetJournalItem = jeTarget
+        } else {
+          throw NextResponse.json({ error: 'Unsupported allocation target type' }, { status: 400 })
         }
 
-        // The journal source is checked after the target so a missing or
-        // unposted source cannot hide an invalid target. A sale-related batch
-        // rejects the invalid source line; non-sale batches keep their silent
-        // skip, including the single-line cancelled journal no-op.
-        const sourceJournal = sourceJeItemId ? journals.get(sourceJeItemId.toLowerCase()) : undefined
-        if (sourceJeItemId && sourceJournal?.status !== 'submitted') {
-          const legacyCancelledSingleLine = allocations.length === 1 && sourceJournal?.status === 'cancelled'
-          if (batchTouchesSale && !legacyCancelledSingleLine) {
+        const sourceLookupKey = (paymentEntryId ?? sourceJeItemId ?? '').toLowerCase()
+        let selectedPartyType: 'customer' | 'supplier' | null = null
+        let selectedPartyId: string | null = null
+        let sourcePaymentEntry: typeof paymentEntries.$inferSelect | null = null
+        let sourceJournalItem: {
+          id: string; debit: string; credit: string; partyType: string | null; partyId: string | null;
+          accountId: string; jeStatus: string; jePostingDate: string; journalEntryId: string
+        } | null = null
+
+        if (paymentEntryId) {
+          const [pe] = await tx
+            .select()
+            .from(paymentEntries)
+            .where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, paymentEntryId)))
+            .limit(1)
+          if (!pe || pe.status !== 'submitted') {
+            throw NextResponse.json({ error: 'Payment entry source is not posted' }, { status: 400 })
+          }
+          if ((pe.partyType !== 'customer' && pe.partyType !== 'supplier') || !pe.partyId) {
+            throw NextResponse.json({ error: 'Payment entry source has no identified party' }, { status: 400 })
+          }
+          selectedPartyType = pe.partyType === 'customer' ? 'customer' : 'supplier'
+          selectedPartyId = pe.partyId
+          sourcePaymentEntry = pe
+        } else if (sourceJeItemId) {
+          const sourceJournalStatus = journals.get(sourceLookupKey)?.status
+          // The existing single-line cancelled journal no-op is kept as-is.
+          if (sourceJournalStatus === 'cancelled' && allocations.length === 1) continue
+          if (sourceJournalStatus !== 'submitted') {
             throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
           }
-          continue
+          const [jeItem] = await tx
+            .select({
+              id: journalEntryItems.id,
+              debit: journalEntryItems.debit,
+              credit: journalEntryItems.credit,
+              partyType: journalEntryItems.partyType,
+              partyId: journalEntryItems.partyId,
+              accountId: journalEntryItems.accountId,
+              jeStatus: journalEntries.status,
+              jePostingDate: journalEntries.postingDate,
+              journalEntryId: journalEntryItems.journalEntryId,
+            })
+            .from(journalEntryItems)
+            .innerJoin(journalEntries, and(
+              eq(journalEntries.tenantId, tenantId),
+              eq(journalEntryItems.journalEntryId, journalEntries.id),
+            ))
+            .where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, sourceJeItemId)))
+            .limit(1)
+          if (!jeItem || jeItem.jeStatus !== 'submitted') {
+            throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
+          }
+          if ((jeItem.partyType !== 'customer' && jeItem.partyType !== 'supplier') || !jeItem.partyId) {
+            throw NextResponse.json({ error: 'Journal entry source has no identified party' }, { status: 400 })
+          }
+          const sourceSideAmount = jeItem.partyType === 'customer' ? jeItem.credit : jeItem.debit
+          if (compareMoney(sourceSideAmount, '0', currency) <= 0) {
+            throw NextResponse.json({ error: 'Journal entry source side is not eligible for this party' }, { status: 400 })
+          }
+          selectedPartyType = jeItem.partyType === 'customer' ? 'customer' : 'supplier'
+          selectedPartyId = jeItem.partyId
+          sourceJournalItem = jeItem
+        } else {
+          throw NextResponse.json({ error: 'Invalid allocation line' }, { status: 400 })
         }
+
+        if (!selectedPartyType || !selectedPartyId) {
+          throw NextResponse.json({ error: 'Allocation source has no identified party' }, { status: 400 })
+        }
+        const partyType: 'customer' | 'supplier' = selectedPartyType
+        const partyId = selectedPartyId
+
+        // The selected party and the side of the target must agree with GET:
+        // sale against customer, purchase against supplier, and a journal
+        // target on the opposite side for the same identified party.
+        if (referenceType === 'sale') {
+          if (partyType !== 'customer' || !targetSale?.customerId ||
+              targetSale.customerId.toLowerCase() !== partyId.toLowerCase()) {
+            throw NextResponse.json({ error: 'Sale does not belong to the selected customer' }, { status: 400 })
+          }
+        } else if (referenceType === 'purchase') {
+          if (partyType !== 'supplier' || !targetPurchase?.supplierId ||
+              targetPurchase.supplierId.toLowerCase() !== partyId.toLowerCase()) {
+            throw NextResponse.json({ error: 'Purchase does not belong to the selected supplier' }, { status: 400 })
+          }
+        } else if (referenceType === 'journal_entry') {
+          if (!targetJournalItem || targetJournalItem.partyType !== partyType ||
+              !targetJournalItem.partyId ||
+              targetJournalItem.partyId.toLowerCase() !== partyId.toLowerCase()) {
+            throw NextResponse.json({ error: 'Journal entry target does not belong to the selected party' }, { status: 400 })
+          }
+          const targetSideAmount = partyType === 'customer' ? targetJournalItem.debit : targetJournalItem.credit
+          if (compareMoney(targetSideAmount, '0', currency) <= 0) {
+            throw NextResponse.json({ error: 'Journal entry target side is not eligible for this party' }, { status: 400 })
+          }
+        }
+
         const allocated = toDbAmount(allocatedText, currency, { integerDigits: 13 })
 
         // Variables for payment ledger entry
-        let partyType: 'customer' | 'supplier' | null = null
-        let partyId: string | null = null
         let postingDate: string = new Date().toISOString().split('T')[0]
         let voucherType: string
         let voucherId: string
 
         if (paymentEntryId) {
           // === Payment Entry-based allocation (existing flow) ===
-          const [pe] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, paymentEntryId)))
-          if (!pe || pe.status !== 'submitted') {
-            if (batchTouchesSale) {
-              throw NextResponse.json({ error: 'Payment entry source is not posted' }, { status: 400 })
-            }
-            continue
-          }
-
+          const pe = sourcePaymentEntry!
           const sourceKey = paymentEntryId.toLowerCase()
           let openingRemaining = openingPaymentEntryRemaining.get(sourceKey)
           if (openingRemaining === undefined) {
@@ -497,8 +603,6 @@ export async function POST(request: NextRequest) {
             replayPeSources.has(sourceKey)
           ) continue
 
-          partyType = pe.partyType as 'customer' | 'supplier'
-          partyId = pe.partyId
           postingDate = pe.postingDate
           voucherType = 'payment_entry'
           voucherId = pe.id
@@ -511,10 +615,7 @@ export async function POST(request: NextRequest) {
             preparedSale = await prepareSaleAllocation(targetSale!, allocatedText)
           }
           if (sourceInsufficient) {
-            if (referenceType === 'sale' || batchTouchesSale) {
-              refuseSaleSourceOverconsumption(allocatedText, moneyText(pe.unallocatedAmount, currency))
-            }
-            continue
+            refuseSaleSourceOverconsumption(allocatedText, moneyText(pe.unallocatedAmount, currency))
           }
 
           // Get invoice total for reference
@@ -534,14 +635,7 @@ export async function POST(request: NextRequest) {
             totalAmount = targetPurchase.total
             outstandingAmount = purchaseBalanceDue(targetPurchase, currency)
           } else if (referenceType === 'journal_entry') {
-            const [jeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
-            if (!jeItem) {
-              if (batchTouchesSale) {
-                throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
-              }
-              continue
-            }
-            const jeAmount = pe.partyType === 'customer' ? jeItem.debit : jeItem.credit
+            const jeAmount = partyType === 'customer' ? targetJournalItem!.debit : targetJournalItem!.credit
             const [allocatedRow] = await tx.select({
               total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
             })
@@ -557,8 +651,7 @@ export async function POST(request: NextRequest) {
           }
 
           if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) {
-            if (batchTouchesSale) refuseJournalTargetOverconsumption(allocatedText, outstandingAmount)
-            continue
+            refuseJournalTargetOverconsumption(allocatedText, outstandingAmount)
           }
 
           // Create payment entry reference
@@ -584,31 +677,7 @@ export async function POST(request: NextRequest) {
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'payment-entry', 'updated', paymentEntryId))
         } else if (sourceJeItemId) {
           // === JE-based payment allocation (new flow) ===
-          const [jeItem] = await tx.select({
-            id: journalEntryItems.id,
-            debit: journalEntryItems.debit,
-            credit: journalEntryItems.credit,
-            partyType: journalEntryItems.partyType,
-            partyId: journalEntryItems.partyId,
-            accountId: journalEntryItems.accountId,
-            jeStatus: journalEntries.status,
-            jePostingDate: journalEntries.postingDate,
-            journalEntryId: journalEntryItems.journalEntryId,
-          })
-            .from(journalEntryItems)
-            .innerJoin(journalEntries, and(eq(journalEntries.tenantId, tenantId),
-              eq(journalEntryItems.journalEntryId, journalEntries.id)))
-            .where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, sourceJeItemId)))
-
-          if (!jeItem || jeItem.jeStatus !== 'submitted') {
-            if (batchTouchesSale) {
-              throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
-            }
-            continue
-          }
-
-          partyType = jeItem.partyType as 'customer' | 'supplier'
-          partyId = jeItem.partyId
+          const jeItem = sourceJournalItem!
           postingDate = jeItem.jePostingDate
           voucherType = 'journal_entry'
           voucherId = jeItem.journalEntryId
@@ -644,10 +713,7 @@ export async function POST(request: NextRequest) {
             preparedSale = await prepareSaleAllocation(targetSale!, allocatedText)
           }
           if (sourceInsufficient) {
-            if (referenceType === 'sale' || batchTouchesSale) {
-              refuseSaleSourceOverconsumption(allocatedText, moneyText(remaining, currency))
-            }
-            continue
+            refuseSaleSourceOverconsumption(allocatedText, moneyText(remaining, currency))
           }
 
           // Get invoice total for reference
@@ -664,14 +730,7 @@ export async function POST(request: NextRequest) {
             totalAmount = targetPurchase.total
             outstandingAmount = purchaseBalanceDue(targetPurchase, currency)
           } else if (referenceType === 'journal_entry') {
-            const [invJeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
-            if (!invJeItem) {
-              if (batchTouchesSale) {
-                throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
-              }
-              continue
-            }
-            const jeAmount = partyType === 'customer' ? invJeItem.debit : invJeItem.credit
+            const jeAmount = partyType === 'customer' ? targetJournalItem!.debit : targetJournalItem!.credit
             const [invAllocated] = await tx.select({
               total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
             })
@@ -686,8 +745,7 @@ export async function POST(request: NextRequest) {
           }
 
           if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) {
-            if (batchTouchesSale) refuseJournalTargetOverconsumption(allocatedText, outstandingAmount)
-            continue
+            refuseJournalTargetOverconsumption(allocatedText, outstandingAmount)
           }
 
           // Create payment entry reference with sourceJeItemId
@@ -705,7 +763,7 @@ export async function POST(request: NextRequest) {
 
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', jeItem.journalEntryId))
         } else {
-          continue
+          throw NextResponse.json({ error: 'Invalid allocation line' }, { status: 400 })
         }
 
         reconciled++

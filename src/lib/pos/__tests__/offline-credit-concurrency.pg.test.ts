@@ -272,20 +272,24 @@ function post(path:string,body:object){
 async function journalRace(){
   const {a,a1,cashier}=fixture
   const tenant=a.tenantId
-  const [account,entry,item,first,second]=Array.from({length:5},()=>crypto.randomUUID())
+  const [account,entry,item,first,second,customer]=Array.from({length:6},()=>crypto.randomUUID())
+  await mockPool.query("insert into customers(tenant_id,id,name) values($1,$2,'Journal race customer')",[tenant,customer])
   await mockPool.query(`insert into chart_of_accounts(tenant_id,id,name,account_number,root_type,account_type)
     values($1,$2,'Receivable','1100','asset','receivable')`,[tenant,account])
+  await mockPool.query(`insert into accounting_settings(tenant_id,default_receivable_account_id)
+    values($1,$2) on conflict(tenant_id) do update
+    set default_receivable_account_id=excluded.default_receivable_account_id`,[tenant,account])
   await mockPool.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
     values($1,$2,'R3-JE',current_date,5,5,'submitted',$3)`,[tenant,entry,cashier])
-  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,credit)
-    values($1,$2,$3,$4,'customer',5)`,[tenant,item,entry,account])
-  await mockPool.query(`insert into sales(tenant_id,branch_id,id,invoice_no,total,subtotal)
-    values($1,$2,$3,'R3-1',5,5),($1,$2,$4,'R3-2',5,5)`,[tenant,a1.branchId,first,second])
+  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,party_id,credit)
+    values($1,$2,$3,$4,'customer',$5,5)`,[tenant,item,entry,account,customer])
+  await mockPool.query(`insert into sales(tenant_id,branch_id,id,invoice_no,customer_id,total,subtotal)
+    values($1,$2,$3,'R3-1',$5,5,5),($1,$2,$4,'R3-2',$5,5,5)`,[tenant,a1.branchId,first,second,customer])
   const target=crypto.randomUUID(),targetItem=crypto.randomUUID()
   await mockPool.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
     values($1,$2,'R3-target',current_date,5,5,'submitted',$3)`,[tenant,target,cashier])
-  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,debit)
-    values($1,$2,$3,$4,'customer',5)`,[tenant,targetItem,target,account])
+  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,party_id,debit)
+    values($1,$2,$3,$4,'customer',$5,5)`,[tenant,targetItem,target,account,customer])
   const againstJournal=()=>reconcile(post('accounting/payment-reconciliation/reconcile',{
     allocations:[{referenceType:'journal_entry',referenceId:targetItem,sourceJeItemId:item,allocatedAmount:'5.000'}]}))
   const cancelTarget=()=>cancelJournal(post('accounting/journal-entries/'+target+'/cancel',{cancellationReason:'Duplicate'}),
@@ -303,7 +307,10 @@ async function journalRace(){
   const probe=()=>mockPool.query('select id from journal_entries where tenant_id=$1 and id=$2 for update nowait',[tenant,entry])
   const verify=async()=>{await expect(probe()).rejects.toMatchObject({code:'55P03'})}
   const free=async()=>{expect((await probe()).rowCount).toBe(1)}
-  return {againstJournal,cancelTarget,one:apply(first),two:apply(second),cancel,undo,refs,first,second,lock,verify,free}
+  const ledger=async()=> (await mockPool.query(
+    `select party_id,against_voucher_id,amount::text as amount from payment_ledger
+     where tenant_id=$1 and voucher_id=$2`,[tenant,entry])).rows
+  return {againstJournal,cancelTarget,one:apply(first),two:apply(second),cancel,undo,refs,ledger,customer,first,second,lock,verify,free}
 }
 
 describeIf('Journal allocations',()=>{
@@ -334,6 +341,7 @@ describeIf('Journal allocations',()=>{
       expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[j.second])).rows)
         .toEqual([{paid:'0.000',status:'pending'}])
       expect(await j.refs()).toHaveLength(1)
+      expect(await j.ledger()).toEqual([{party_id:j.customer,against_voucher_id:j.first,amount:'-5.000'}])
       expect((await mockPool.query('select count(*)::int as n from payment_ledger where against_voucher_id=$1',[j.second])).rows)
         .toEqual([{n:0}])
     }else{
