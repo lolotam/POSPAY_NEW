@@ -378,9 +378,11 @@ export function usePaginatedData<T>({
       }
       // In-flight request exceeded the stale recovery threshold; abort and replace it
       // so polling/realtime can recover even if the prior fetch/json never settles.
+      // The recovery replaces the awaited read, so waiters on the wedged request follow
+      // it until completion (and through any later recoveries) instead of resolving on
+      // the abort. Only a trailing coalesced refresh is marked background below.
       realtimeQueuedRef.current = false
     }
-    nextFetchIsBackgroundRef.current = true
     void fetchDataRef.current()
   }, [])
 

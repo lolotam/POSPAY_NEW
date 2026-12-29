@@ -1,0 +1,392 @@
+/**
+ * SAL-P02 · the detail panel of the customers page after a partial failure.
+ *
+ * Selecting customer B must never show the related records of customer A:
+ * the four reads of the panel are per customer, and a failed (HTTP 500)
+ * answer for one of them must leave that group empty — never filled with the
+ * rows of the previously selected customer.
+ */
+import '@/test-utils/fetch-globals'
+import { act, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({ data: { user: { role: 'owner' } }, status: 'authenticated' }),
+}))
+
+jest.mock('@/components/ui/toast', () => ({
+  toast: {
+    success: jest.fn(),
+    error: jest.fn(),
+    warning: jest.fn(),
+    info: jest.fn(),
+  },
+  ToastContainer: () => null,
+  useToastStore: jest.fn(),
+}))
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: jest.fn(() => ({ isRealtime: false })),
+}))
+
+jest.mock('@/components/modals', () => ({
+  CustomerFormModal: () => null,
+}))
+
+jest.mock('@/components/import-export/ExportDialog', () => ({
+  ExportDialog: () => null,
+}))
+
+jest.mock('@/components/import-export/ImportWizard', () => ({
+  ImportWizard: () => null,
+}))
+
+jest.mock('@/components/appointments/NoShowAttention', () => ({
+  NoShowAttention: () => null,
+}))
+
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import CustomersPage from '@/app/c/[slug]/customers/page'
+
+const COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'test-shop',
+  tenantName: 'Test Shop',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+const CUSTOMER_A = {
+  id: '11111111-1111-4111-8111-1111111111aa',
+  name: 'Alpha One',
+  firstName: null,
+  lastName: null,
+  companyName: null,
+  email: 'alpha@example.com',
+  phone: '+96550000001',
+  mobilePhone: null,
+  alternatePhone: null,
+  addressLine1: null,
+  addressLine2: null,
+  city: null,
+  state: null,
+  postalCode: null,
+  country: null,
+  useSameBillingAddress: true,
+  billingAddressLine1: null,
+  billingAddressLine2: null,
+  billingCity: null,
+  billingState: null,
+  billingPostalCode: null,
+  billingCountry: null,
+  taxId: null,
+  taxExempt: false,
+  businessType: 'individual',
+  creditLimit: null,
+  paymentTerms: null,
+  defaultPaymentMethod: null,
+  customerType: 'retail',
+  referralSource: null,
+  marketingOptIn: false,
+  birthday: null,
+  notes: null,
+  specialInstructions: null,
+  driverLicenseNumber: null,
+  paymentTermsTemplateId: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+}
+
+const CUSTOMER_B = {
+  ...CUSTOMER_A,
+  id: '22222222-2222-4222-8222-2222222222bb',
+  name: 'Beta Two',
+  email: 'beta@example.com',
+  phone: '+96550000002',
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+// jsdom lacks the Web Animations API, the CSS query API, the observer of the
+// size and the paint entries that the dialog of ui-sdk asks for.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      value: jest.fn(() => []),
+    })
+  }
+})
+
+describe('the related records of the customers detail panel', () => {
+  const originalFetch = global.fetch
+  let errorSpy: jest.SpyInstance
+
+  beforeEach(() => {
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+    errorSpy.mockRestore()
+  })
+
+  it('never shows the sales of customer A under customer B after a partial HTTP 500', async () => {
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+
+      if (url.startsWith('/api/customers?')) {
+        return jsonResponse({
+          data: [CUSTOMER_A, CUSTOMER_B],
+          pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+        })
+      }
+
+      const forCustomer = (id: string) => url.includes(`customerId=${id}`)
+
+      if (url.startsWith('/api/vehicles?')) {
+        if (forCustomer(CUSTOMER_A.id)) {
+          return jsonResponse([{
+            id: 'veh-a', make: 'Toyota', model: 'Camry', year: 2020,
+            licensePlate: 'A-PLATE', vin: null, color: null,
+          }])
+        }
+        if (forCustomer(CUSTOMER_B.id)) return jsonResponse([])
+        return jsonResponse({ error: `Unexpected vehicles URL: ${url}` }, 404)
+      }
+
+      if (url.startsWith('/api/sales?')) {
+        if (forCustomer(CUSTOMER_A.id)) {
+          return jsonResponse([{
+            id: 'sale-a', invoiceNo: 'INV-A-001', total: '10.000',
+            status: 'completed', createdAt: '2026-01-02T00:00:00.000Z',
+          }])
+        }
+        if (forCustomer(CUSTOMER_B.id)) {
+          // The partial failure: the sales read of customer B is HTTP 500.
+          return jsonResponse({ error: 'Partial failure' }, 500)
+        }
+        return jsonResponse({ error: `Unexpected sales URL: ${url}` }, 404)
+      }
+
+      if (url.startsWith('/api/work-orders?')) return jsonResponse([])
+      if (url.startsWith('/api/insurance-estimates?')) return jsonResponse([])
+      return jsonResponse({ error: `Unexpected URL: ${url}` }, 404)
+    }) as unknown as typeof global.fetch
+
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <CustomersPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const table = await screen.findByRole('table')
+    const rows = within(table).getAllByRole('row')
+    // The list is ordered by name: Alpha One, then Beta Two. The header row
+    // comes first.
+    await userEvent.click(rows[1])
+    expect(await screen.findByText('INV-A-001')).toBeInTheDocument()
+    expect(await screen.findByText('A-PLATE')).toBeInTheDocument()
+
+    await userEvent.click(rows[2])
+    // Customer B answers: its vehicles arrived, its sales read failed with 500.
+    expect(await screen.findByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+    expect(screen.queryByText('A-PLATE')).toBeNull()
+
+    // THE CONTRACT: the failed sales read of customer B must leave the sales
+    // card empty — never filled with the invoices of customer A.
+    expect(screen.queryByText('INV-A-001')).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  type RelatedEndpoint = keyof typeof RELATED_ENDPOINTS
+
+  const RELATED_ENDPOINTS = {
+    vehicles: '/api/vehicles?',
+    sales: '/api/sales?',
+    'work orders': '/api/work-orders?',
+    estimates: '/api/insurance-estimates?',
+  }
+
+  const A_MARKERS: Record<RelatedEndpoint, string> = {
+    vehicles: 'A-PLATE',
+    sales: 'INV-A-001',
+    'work orders': 'WO-A-001',
+    estimates: 'EST-A-001',
+  }
+
+  const B_MARKERS: Record<RelatedEndpoint, string> = {
+    vehicles: 'B-PLATE',
+    sales: 'INV-B-001',
+    'work orders': 'WO-B-001',
+    estimates: 'EST-B-001',
+  }
+
+  function relatedRow(endpoint: RelatedEndpoint, marker: string, letter: 'a' | 'b'): Record<string, unknown> {
+    if (endpoint === 'vehicles') {
+      return { id: `veh-${letter}`, make: 'Toyota', model: 'Camry', year: 2020, licensePlate: marker, vin: null, color: null }
+    }
+    if (endpoint === 'sales') {
+      return { id: `sale-${letter}`, invoiceNo: marker, total: '10.000', status: 'completed', createdAt: '2026-01-02T00:00:00.000Z' }
+    }
+    if (endpoint === 'work orders') {
+      return { id: `wo-${letter}`, orderNo: marker, status: 'in_progress', grandTotal: '5.000', createdAt: '2026-01-02T00:00:00.000Z', vehiclePlate: null }
+    }
+    return { id: `est-${letter}`, estimateNo: marker, status: 'draft', grandTotal: '7.000', createdAt: '2026-01-02T00:00:00.000Z' }
+  }
+
+  const RELATED_KEYS = Object.keys(RELATED_ENDPOINTS) as RelatedEndpoint[]
+
+  it.each(RELATED_KEYS)(
+    'shows no rows of customer A under customer B when the %s read of B fails with HTTP 500',
+    async (failing) => {
+      global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        const forCustomer = (id: string) => url.includes(`customerId=${id}`)
+        for (const key of RELATED_KEYS) {
+          if (url.startsWith(RELATED_ENDPOINTS[key])) {
+            if (forCustomer(CUSTOMER_A.id)) return jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])
+            if (forCustomer(CUSTOMER_B.id)) {
+              return key === failing
+                ? jsonResponse({ error: 'Partial failure' }, 500)
+                : jsonResponse([relatedRow(key, B_MARKERS[key], 'b')])
+            }
+            return jsonResponse({ error: `Unexpected ${key} URL: ${url}` }, 404)
+          }
+        }
+        return jsonResponse({ error: `Unexpected URL: ${url}` }, 404)
+      }) as unknown as typeof global.fetch
+
+      renderWithIntl(
+        <CompanyContextProvider value={COMPANY}>
+          <CustomersPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      const table = await screen.findByRole('table')
+      const rows = within(table).getAllByRole('row')
+      await userEvent.click(rows[1])
+      // Customer A answers on every group.
+      for (const key of RELATED_KEYS) {
+        expect(await screen.findByText(A_MARKERS[key])).toBeInTheDocument()
+      }
+
+      await userEvent.click(rows[2])
+      expect(await screen.findByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+
+      // Customer B keeps its own successful groups; the failed group is empty.
+      for (const key of RELATED_KEYS) {
+        if (key === failing) continue
+        expect(await screen.findByText(B_MARKERS[key])).toBeInTheDocument()
+      }
+
+      // Nothing of customer A survives the selection, in any group.
+      for (const key of RELATED_KEYS) {
+        expect(screen.queryByText(A_MARKERS[key])).toBeNull()
+      }
+      expect(screen.queryByText(B_MARKERS[failing])).toBeNull()
+      expect(errorSpy).not.toHaveBeenCalled()
+    },
+  )
+
+  it('never lets the delayed answers of a superseded selection overwrite customer B', async () => {
+    const unhandled: Array<unknown> = []
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      let releaseA!: () => void
+      const gateA = new Promise<void>((resolve) => { releaseA = resolve })
+
+      global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        const forCustomer = (id: string) => url.includes(`customerId=${id}`)
+        for (const key of RELATED_KEYS) {
+          if (url.startsWith(RELATED_ENDPOINTS[key])) {
+            if (forCustomer(CUSTOMER_A.id)) {
+              // Customer A answers late: the response was already buffered when
+              // the selection changed, so the abort cannot stop its body.
+              return gateA.then(() => jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])) as unknown as Response
+            }
+            if (forCustomer(CUSTOMER_B.id)) return jsonResponse([relatedRow(key, B_MARKERS[key], 'b')])
+            return jsonResponse({ error: `Unexpected ${key} URL: ${url}` }, 404)
+          }
+        }
+        return jsonResponse({ error: `Unexpected URL: ${url}` }, 404)
+      }) as unknown as typeof global.fetch
+
+      renderWithIntl(
+        <CompanyContextProvider value={COMPANY}>
+          <CustomersPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      const table = await screen.findByRole('table')
+      const rows = within(table).getAllByRole('row')
+      await userEvent.click(rows[1])
+      await userEvent.click(rows[2])
+
+      expect(await screen.findByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+      for (const key of RELATED_KEYS) {
+        expect(await screen.findByText(B_MARKERS[key])).toBeInTheDocument()
+      }
+
+      // Customer A answers after the selection moved on: its rows must never
+      // reach the screen, and the abort must stay silent.
+      await act(async () => { releaseA() })
+      await act(async () => {})
+      await act(async () => {})
+
+      for (const key of RELATED_KEYS) {
+        expect(screen.queryByText(A_MARKERS[key])).toBeNull()
+        expect(screen.queryByText(B_MARKERS[key])).toBeInTheDocument()
+      }
+      expect(errorSpy).not.toHaveBeenCalled()
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+})

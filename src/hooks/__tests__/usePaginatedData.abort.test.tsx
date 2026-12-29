@@ -508,6 +508,112 @@ describe('usePaginatedData abort hygiene', () => {
     }
   })
 
+  it('keeps an awaited refresh pending until its stale replacement resolves', async () => {
+    const signals: Array<AbortSignal | null | undefined> = []
+    let now = 2_000_000
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      let releaseReplacement!: () => void
+      const gateReplacement = new Promise<void>((resolve) => { releaseReplacement = resolve })
+
+      fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+        signals.push(init?.signal)
+        const call = fetchMock.mock.calls.length
+        if (call === 1) return Promise.resolve(pageOf([]) as Response)
+        if (call === 2) return new Promise<Response>(() => {})
+        return gateReplacement.then(() => pageOf([{ id: 'RECOVERED_ROWS' }]) as Response)
+      })
+
+      const { result } = renderHook(() =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+      )
+      await act(async () => {})
+      expect(result.current.data).toEqual([])
+
+      let settled = false
+      await act(async () => {
+        void result.current.refresh().then(() => { settled = true })
+      })
+      expect(signals[1]).toBeDefined()
+
+      // Past the threshold the next realtime tick replaces the wedged read.
+      now += STALE_REQUEST_RECOVERY_MS
+      await act(async () => { mockRealtimeRefresh?.() })
+      await act(async () => {})
+      await act(async () => {})
+
+      expect(signals[1]?.aborted).toBe(true)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      // THE CONTRACT: a caller that awaited the wedged refresh must not see it
+      // complete while the replacement that recovers its read is still pending
+      // — a payment dialog must close on the recovered rows, not on the abort.
+      expect(settled).toBe(false)
+
+      await act(async () => { releaseReplacement() })
+      await act(async () => {})
+      await act(async () => {})
+
+      expect(settled).toBe(true)
+      expect(result.current.data.map((row) => row.id)).toEqual(['RECOVERED_ROWS'])
+      expect(result.current.loading).toBe(false)
+      expect(result.current.error).toBeNull()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('does not extend a settled refresh when ordinary websocket events arrive after success', async () => {
+    const signals: Array<AbortSignal | null | undefined> = []
+    let releaseFollowUp!: () => void
+    const gateFollowUp = new Promise<void>((resolve) => { releaseFollowUp = resolve })
+
+    fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      const call = fetchMock.mock.calls.length
+      if (call === 1) return Promise.resolve(pageOf([]) as Response)
+      if (call === 2) return Promise.resolve(pageOf([{ id: 'ROW_FROM_REFRESH' }]) as Response)
+      return gateFollowUp.then(() => pageOf([{ id: 'ROW_FROM_WS' }]) as Response)
+    })
+
+    const { result } = renderHook(() =>
+      usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+    )
+    await act(async () => {})
+
+    let settled = false
+    await act(async () => {
+      void result.current.refresh().then(() => { settled = true })
+    })
+    await act(async () => {})
+    await act(async () => {})
+
+    // The read of the caller succeeded: its await has already completed.
+    expect(settled).toBe(true)
+    expect(result.current.data.map((row) => row.id)).toEqual(['ROW_FROM_REFRESH'])
+
+    // Ordinary websocket events after success gather into one follow-up read,
+    // but they must not extend the await that already completed.
+    await act(async () => {
+      mockRealtimeRefresh?.()
+      mockRealtimeRefresh?.()
+    })
+    await act(async () => {})
+    await act(async () => {})
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(settled).toBe(true)
+    expect(result.current.error).toBeNull()
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    await act(async () => { releaseFollowUp() })
+    await act(async () => {})
+    await act(async () => {})
+
+    expect(result.current.data.map((row) => row.id)).toEqual(['ROW_FROM_WS'])
+    expect(result.current.loading).toBe(false)
+  })
+
   it('keeps a genuine network failure loud and sets the error state', async () => {
     fetchMock.mockImplementation(async () => {
       throw new TypeError('Network down')

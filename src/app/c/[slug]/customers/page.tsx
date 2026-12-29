@@ -107,6 +107,14 @@ interface Estimate {
   createdAt: string
 }
 
+interface RelatedData {
+  customerId: string
+  vehicles: Vehicle[]
+  sales: Sale[]
+  workOrders: WorkOrder[]
+  estimates: Estimate[]
+}
+
 // Customer type badge colors
 const customerTypeColors: Record<string, 'gray' | 'blue' | 'purple'> = {
   retail: 'gray',
@@ -168,11 +176,9 @@ export default function CustomersPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null; name: string }>({ open: false, id: null, name: '' })
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
 
-  // Related data for selected customer
-  const [vehicles, setVehicles] = useState<Vehicle[]>([])
-  const [sales, setSales] = useState<Sale[]>([])
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
-  const [estimates, setEstimates] = useState<Estimate[]>([])
+  // Related data for the selected customer, kept under the customer it was read
+  // for so rows of a previous customer are never rendered under the new one.
+  const [relatedData, setRelatedData] = useState<RelatedData | null>(null)
   const [loadingRelated, setLoadingRelated] = useState(false)
 
   const {
@@ -208,33 +214,47 @@ export default function CustomersPage() {
         fetch(`/api/insurance-estimates?customerId=${customerId}&all=true`, { signal: controller.signal }),
       ])
 
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || relatedFetchControllerRef.current !== controller) return
 
-      if (vehiclesRes.ok) {
-        const data = await vehiclesRes.json()
-        if (controller.signal.aborted) return
-        setVehicles(Array.isArray(data) ? data : data.data || [])
+      // Each section reads its own response. A section that fails (non-ok or an
+      // unreadable body) yields no rows, so it never keeps rows of another customer.
+      const readRows = async <T,>(response: Response): Promise<T[]> => {
+        if (!response.ok) return []
+        const data = await response.json()
+        if (Array.isArray(data)) return data as T[]
+        return Array.isArray(data?.data) ? (data.data as T[]) : []
       }
-      if (salesRes.ok) {
-        const data = await salesRes.json()
-        if (controller.signal.aborted) return
-        setSales(Array.isArray(data) ? data : data.data || [])
-      }
-      if (workOrdersRes.ok) {
-        const data = await workOrdersRes.json()
-        if (controller.signal.aborted) return
-        setWorkOrders(Array.isArray(data) ? data : data.data || [])
-      }
-      if (estimatesRes.ok) {
-        const data = await estimatesRes.json()
-        if (controller.signal.aborted) return
-        setEstimates(Array.isArray(data) ? data : data.data || [])
-      }
+
+      const [vehiclesData, salesData, workOrdersData, estimatesData] = await Promise.all([
+        readRows<Vehicle>(vehiclesRes),
+        readRows<Sale>(salesRes),
+        readRows<WorkOrder>(workOrdersRes),
+        readRows<Estimate>(estimatesRes),
+      ])
+
+      if (controller.signal.aborted || relatedFetchControllerRef.current !== controller) return
+
+      setRelatedData({
+        customerId,
+        vehicles: vehiclesData,
+        sales: salesData,
+        workOrders: workOrdersData,
+        estimates: estimatesData,
+      })
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
       failed = true
       controller.abort()
       console.error('Error fetching related data:', error)
+      if (relatedFetchControllerRef.current === controller) {
+        setRelatedData({
+          customerId,
+          vehicles: [],
+          sales: [],
+          workOrders: [],
+          estimates: [],
+        })
+      }
     } finally {
       if (relatedFetchControllerRef.current === controller) {
         relatedFetchControllerRef.current = null
@@ -252,8 +272,19 @@ export default function CustomersPage() {
       relatedFetchControllerRef.current?.abort()
       relatedFetchControllerRef.current = null
       setLoadingRelated(false)
+      setRelatedData(null)
     }
   }, [selectedCustomer, fetchRelatedData])
+
+  // Only rows read for the customer on screen are rendered.
+  const selectedCustomerId = selectedCustomer?.id ?? null
+  const related = relatedData && relatedData.customerId === selectedCustomerId ? relatedData : null
+  const vehicles = related?.vehicles ?? []
+  const sales = related?.sales ?? []
+  const workOrders = related?.workOrders ?? []
+  const estimates = related?.estimates ?? []
+  const relatedLoading =
+    selectedCustomerId !== null && (loadingRelated || related === null)
 
   useEffect(() => {
     return () => {
@@ -461,14 +492,14 @@ export default function CustomersPage() {
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {loadingRelated ? (
+            {relatedLoading ? (
               <div className="flex items-center justify-center py-8">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
               </div>
             ) : (
               <>
                 {/* Customer Info */}
-                <SectionCard title={t('customers.contactInformation')} icon={<Car size={16} />} collapsible defaultCollapsed>
+                <SectionCard key={`contact-${selectedCustomer.id}`} title={t('customers.contactInformation')} icon={<Car size={16} />} collapsible defaultCollapsed>
                   <FieldGrid columns={2}>
                     <Field label={t('customers.emailLabel')} value={selectedCustomer.email} copyable valueDir="ltr" />
                     <Field label={t('customers.phoneLabel')} value={selectedCustomer.phone} copyable valueDir="ltr" />
@@ -481,6 +512,7 @@ export default function CustomersPage() {
 
                 {/* Vehicles */}
                 <SectionCard
+                  key={`vehicles-${selectedCustomer.id}`}
                   title={t('customers.vehicles')}
                   icon={<Car size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{vehicles.length}</span>}
@@ -517,6 +549,7 @@ export default function CustomersPage() {
 
                 {/* POS Sales */}
                 <SectionCard
+                  key={`sales-${selectedCustomer.id}`}
                   title={t('customers.posSales')}
                   icon={<ShoppingCart size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{sales.length}</span>}
@@ -557,6 +590,7 @@ export default function CustomersPage() {
 
                 {/* Work Orders */}
                 <SectionCard
+                  key={`work-orders-${selectedCustomer.id}`}
                   title={t('customers.workOrders')}
                   icon={<Wrench size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{workOrders.length}</span>}
@@ -600,6 +634,7 @@ export default function CustomersPage() {
 
                 {/* Insurance Estimates */}
                 <SectionCard
+                  key={`estimates-${selectedCustomer.id}`}
                   title={t('customers.insuranceEstimates')}
                   icon={<FileText size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{estimates.length}</span>}
