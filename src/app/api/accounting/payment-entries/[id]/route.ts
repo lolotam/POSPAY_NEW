@@ -189,6 +189,21 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       )
     }
 
+    const effectiveReferenceCount = body.references !== undefined
+      ? body.references.length
+      : effectivePaymentType === 'internal_transfer'
+        ? (await tx.select({ id: paymentEntryReferences.id }).from(paymentEntryReferences).where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            eq(paymentEntryReferences.paymentEntryId, id),
+          ))).length
+        : 0
+    if (effectivePaymentType === 'internal_transfer' && effectiveReferenceCount > 0) {
+      return NextResponse.json(
+        { error: 'Internal transfers cannot carry payment references' },
+        { status: 400 },
+      )
+    }
+
     const editClassification = await classifyPaymentEntry(tx, session.user.tenantId, {
       paymentType: effectivePaymentType,
       partyType: effectivePartyType,

@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
           and(
             eq(paymentEntries.tenantId, tenantId),
             eq(paymentEntries.partyType, 'supplier'),
+            eq(paymentEntries.paymentType, 'pay'),
             eq(paymentEntries.status, 'submitted'),
             gt(paymentEntries.unallocatedAmount, '0')
           )

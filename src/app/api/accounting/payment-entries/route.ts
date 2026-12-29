@@ -116,6 +116,13 @@ export async function POST(request: NextRequest) {
       } = parsed.data
       const tenantId = session.user.tenantId
 
+      if (paymentType === 'internal_transfer' && references.length > 0) {
+        return NextResponse.json(
+          { error: 'Internal transfers cannot carry payment references' },
+          { status: 400 },
+        )
+      }
+
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(tx, tenantId)
 

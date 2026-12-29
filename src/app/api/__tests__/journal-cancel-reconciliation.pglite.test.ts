@@ -15,6 +15,13 @@ import { POST as unreconcile } from '@/app/api/accounting/payment-reconciliation
 import { POST as createPayment } from '@/app/api/accounting/payment-entries/route'
 import { POST as submitPayment } from '@/app/api/accounting/payment-entries/[id]/submit/route'
 import { POST as cancelPayment } from '@/app/api/accounting/payment-entries/[id]/cancel/route'
+import { isDeepStrictEqual } from 'node:util'
+import { and, eq } from 'drizzle-orm'
+import { PUT as editPayment } from '@/app/api/accounting/payment-entries/[id]/route'
+import { POST as proposeAllocations } from '@/app/api/accounting/payment-reconciliation/allocate/route'
+import { GET as getUnallocatedPayments } from '@/app/api/accounting/payment-entries/unallocated-payments/route'
+import { GET as getAccountsReceivable } from '@/app/api/accounting/reports/accounts-receivable/route'
+import { GET as getAccountsPayable } from '@/app/api/accounting/reports/accounts-payable/route'
 
 type Fixture = Awaited<ReturnType<typeof freshSplitScenario>>
 type Party = { type: 'customer' | 'supplier'; id: string; account: string }
@@ -1069,5 +1076,441 @@ describe('W02-J-R12-SUBMIT AC4 related readers and cancelled no-op controls', ()
       excess: { status: 400, body: expect.objectContaining({ code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '10.000' }) },
       wrongParty: r12ClientRefusal(),
     })
+  }, 120000)
+})
+
+type R13Invoice = Awaited<ReturnType<typeof makeInvoice>>
+type R13Line = R13Invoice & { paymentEntryId: string; allocatedAmount: string }
+
+async function r13Transfer(fixture: Fixture, party: Party) {
+  const tenantId = fixture.f.a.tenantId
+  const from = fixture.f.accounts.accounts.cash
+  const [bank] = await fixture.db.insert(schema.chartOfAccounts).values({
+    tenantId, currency: 'KWD', name: 'W02-J R13 transfer bank', accountNumber: 'W02J-' + randomUUID().slice(0, 8),
+    rootType: 'asset', accountType: 'bank',
+  }).returning()
+  const result = await createPayment(request('/payment-entries', {
+    paymentType: 'internal_transfer', postingDate, partyType: party.type, partyId: party.id,
+    paidFromAccountId: from, paidToAccountId: bank.id, paidAmount: '4.000', references: [],
+  }))
+  const body = await result.json()
+  expect({ status: result.status, body }).toMatchObject({
+    status: 201, body: {
+      id: expect.any(String), status: 'draft', paymentType: 'internal_transfer', partyType: party.type,
+      partyId: party.id, paidAmount: '4.000', paidFromAccountId: from, paidToAccountId: bank.id,
+    },
+  })
+  const paymentId = body.id as string
+  await r12SubmitPayment(paymentId)
+  const posted = await incomingPaymentRows(fixture, paymentId)
+  expect(posted.payment).toMatchObject({ status: 'submitted' })
+  expect(posted.refs).toEqual([])
+  expect(posted.gl).toHaveLength(2)
+  expect(posted.gl).toEqual(expect.arrayContaining([
+    expect.objectContaining({ account_id: from, debit: '0.000', credit: '4.000', against_voucher_id: null }),
+    expect.objectContaining({ account_id: bank.id, debit: '4.000', credit: '0.000', against_voucher_id: null }),
+  ]))
+  return { paymentId, posted }
+}
+
+async function r13InvoiceState({ rows, f }: Fixture, invoice: R13Invoice) {
+  const args = [f.a.tenantId, invoice.referenceId]
+  const table = invoice.referenceType === 'sale' ? 'sales' : 'purchases'
+  return {
+    invoice: (await rows('select total::text, paid_amount::text as paid, status from ' + table +
+      ' where tenant_id=$1 and id=$2', args))[0],
+    refs: await rows('select payment_entry_id, allocated_amount::text as amount from payment_entry_references' +
+      ' where tenant_id=$1 and reference_id=$2 order by id', args),
+    ledger: await rows('select voucher_id, account_id, party_id, amount::text from payment_ledger' +
+      ' where tenant_id=$1 and against_voucher_id=$2 order by id', args),
+    gl: await rows('select id, account_id, debit::text, credit::text from gl_entries' +
+      ' where tenant_id=$1 and (voucher_id=$2 or against_voucher_id=$2) order by id', args),
+  }
+}
+
+async function r13Reconciliation(party: Party) {
+  const url = new URL(base + '/payment-reconciliation')
+  url.searchParams.set('partyType', party.type)
+  url.searchParams.set('partyId', party.id)
+  const response = await getReconciliation(new NextRequest(url))
+  expect(response.status).toBe(200)
+  return await response.json() as {
+    payments: Array<{ id: string; sourceType: string; unallocatedAmount: string; postingDate: string }>
+    invoices: Array<R13Invoice & { outstandingAmount: number; postingDate: string }>
+  }
+}
+
+async function r13SupplierOffered(supplierId: string) {
+  const response = await getSupplierOptions(new NextRequest(base + '/payment-reconciliation/supplier-options'))
+  expect(response.status).toBe(200)
+  return (await response.json() as Array<{ id: string }>).some(supplier => supplier.id === supplierId)
+}
+
+async function r13Allocate(...allocations: R13Line[]) {
+  const response = await reconcile(request('/payment-reconciliation/reconcile', { allocations }))
+  return { status: response.status, body: await response.json() }
+}
+
+function r13Line(paymentEntryId: string, invoice: R13Invoice, allocatedAmount = '4.000'): R13Line {
+  return { paymentEntryId, ...invoice, allocatedAmount }
+}
+
+describe('W02-J-R13 internal transfers in payment reconciliation', () => {
+  it.each(['customer', 'supplier'] as const)('excludes a posted %s 4.000 transfer and refuses a direct allocation', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const { paymentId, posted } = await r13Transfer(fixture, party)
+    // Test the supplier selector before any open purchase could make the supplier independently eligible.
+    const transferOnlySupplier = type === 'supplier' ? await r13SupplierOffered(party.id) : null
+    const invoice = await makeInvoice(fixture, party)
+    const { payments, invoices } = await r13Reconciliation(party)
+    expect(invoices).toContainEqual(expect.objectContaining({ ...invoice, outstandingAmount: 10 }))
+    const offered = payments.filter(payment => payment.id === paymentId)
+    let proposedAmounts: number[] = []
+    if (offered.length) {
+      const proposal = await proposeAllocations(request('/payment-reconciliation/allocate', {
+        payments: offered, invoices: invoices.filter(row => row.referenceId === invoice.referenceId),
+      }))
+      expect(proposal.status).toBe(200)
+      proposedAmounts = (await proposal.json()).allocations.map((line: { allocatedAmount: number }) => line.allocatedAmount)
+    }
+    const before = await r13InvoiceState(fixture, invoice)
+    expect(before).toMatchObject({ invoice: { total: '10.000', paid: '0.000', status: 'pending' }, refs: [], ledger: [] })
+    const eventCount = events()
+    const result = await r13Allocate(r13Line(paymentId, invoice))
+    const after = await r13InvoiceState(fixture, invoice)
+    const afterSource = await incomingPaymentRows(fixture, paymentId)
+    expect({
+      transferOnlySupplier,
+      listedAmount: payments.find(payment => payment.id === paymentId)?.unallocatedAmount ?? null,
+      proposedAmounts,
+      submitPartyLedger: posted.ledger.map(entry => entry.amount),
+      responseStatus: result.status,
+      targetPaid: after.invoice.paid,
+      targetStatus: after.invoice.status,
+      targetReferenceAmounts: after.refs.map(ref => ref.amount),
+      targetLedgerAmounts: after.ledger.map(entry => entry.amount),
+      targetUnchanged: isDeepStrictEqual(after, before),
+      sourceAvailable: afterSource.payment.available,
+      sourceUnchanged: isDeepStrictEqual(afterSource, posted),
+      broadcasts: events() - eventCount,
+    }).toEqual({
+      transferOnlySupplier: type === 'supplier' ? false : null, listedAmount: null, proposedAmounts: [], submitPartyLedger: [],
+      responseStatus: 400, targetPaid: '0.000', targetStatus: 'pending', targetReferenceAmounts: [],
+      targetLedgerAmounts: [], targetUnchanged: true, sourceAvailable: posted.payment.available, sourceUnchanged: true,
+      broadcasts: 0,
+    })
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('rolls back %s batch when a transfer follows a valid line, then retries the valid line', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const { paymentId: transferId } = await r13Transfer(fixture, party)
+    const ordinaryId = await makePaymentDraft(fixture, party)
+    await r12SubmitPayment(ordinaryId)
+    const ordinaryInvoice = await makeInvoice(fixture, party)
+    const transferInvoice = await makeInvoice(fixture, party)
+    const first = r13Line(ordinaryId, ordinaryInvoice, '2.000')
+    const second = r13Line(transferId, transferInvoice)
+    const snapshot = async () => ({
+      ordinary: await incomingPaymentRows(fixture, ordinaryId), transfer: await incomingPaymentRows(fixture, transferId),
+      first: await r13InvoiceState(fixture, ordinaryInvoice), second: await r13InvoiceState(fixture, transferInvoice),
+    })
+    const before = await snapshot()
+    const eventCount = events()
+    const attempt = await r13Allocate(first, second)
+    const after = await snapshot()
+
+    expect({
+      status: attempt.status,
+      paid: [after.first.invoice.paid, after.second.invoice.paid],
+      refs: [after.first.refs.map(ref => ref.amount), after.second.refs.map(ref => ref.amount)],
+      ledger: [after.first.ledger.map(entry => entry.amount), after.second.ledger.map(entry => entry.amount)],
+      remaining: [after.ordinary.payment.available, after.transfer.payment.available],
+      persistentStateUnchanged: isDeepStrictEqual(after, before),
+      broadcasts: events() - eventCount,
+    }).toEqual({
+      status: 400, paid: ['0.000', '0.000'], refs: [[], []], ledger: [[], []],
+      remaining: ['10.000', before.transfer.payment.available], persistentStateUnchanged: true, broadcasts: 0,
+    })
+
+    expect(await r13Allocate(first)).toEqual({ status: 200, body: { success: true, reconciled: 1 } })
+    const recovered = await snapshot()
+    expect(recovered.first).toMatchObject({
+      invoice: { paid: '2.000', status: 'partial' }, refs: [{ payment_entry_id: ordinaryId, amount: '2.000' }],
+      ledger: [{ voucher_id: ordinaryId, account_id: party.account, party_id: party.id, amount: '-2.000' }],
+      gl: before.first.gl,
+    })
+    expect(recovered.ordinary).toMatchObject({ payment: { available: '8.000' }, gl: before.ordinary.gl })
+    expect(recovered.transfer).toEqual(before.transfer)
+    expect(recovered.second).toEqual(before.second)
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('still allocates a submitted ordinary %s bank payment', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const paymentId = await makePaymentDraft(fixture, party)
+    await r12SubmitPayment(paymentId)
+    const before = await incomingPaymentRows(fixture, paymentId)
+    if (type === 'supplier') expect(await r13SupplierOffered(party.id)).toBe(true)
+    const invoice = await makeInvoice(fixture, party)
+    const { payments, invoices } = await r13Reconciliation(party)
+    expect(payments).toContainEqual(expect.objectContaining({ id: paymentId, unallocatedAmount: '10.000' }))
+    expect(invoices).toContainEqual(expect.objectContaining({ ...invoice, outstandingAmount: 10 }))
+    expect(await r13Allocate(r13Line(paymentId, invoice))).toEqual({ status: 200, body: { success: true, reconciled: 1 } })
+    expect(await incomingPaymentRows(fixture, paymentId)).toMatchObject({ payment: { available: '6.000' }, gl: before.gl })
+    expect(await r13InvoiceState(fixture, invoice)).toMatchObject({
+      invoice: { paid: '4.000', status: 'partial' }, refs: [{ payment_entry_id: paymentId, amount: '4.000' }],
+      ledger: [{ voucher_id: paymentId, account_id: party.account, party_id: party.id, amount: '-4.000' }],
+    })
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('still rejects a %s transfer sent to the opposite invoice type', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const opposite = await makeParty(fixture, type === 'customer' ? 'supplier' : 'customer')
+    const { paymentId, posted } = await r13Transfer(fixture, party)
+    const invoice = await makeInvoice(fixture, opposite)
+    const before = await r13InvoiceState(fixture, invoice)
+    const eventCount = events()
+    expect((await r13Allocate(r13Line(paymentId, invoice))).status).toBe(400)
+    expect(await r13InvoiceState(fixture, invoice)).toEqual(before)
+    expect(await incomingPaymentRows(fixture, paymentId)).toEqual(posted)
+    expect(events()).toBe(eventCount)
+  }, 120000)
+})
+
+
+function r13InvoiceReference(invoice: R13Invoice) {
+  return { ...invoice, totalAmount: '10.000', outstandingAmount: '10.000', allocatedAmount: '4.000' }
+}
+
+async function r13TransferDraft(fixture: Fixture, party: Party, references: ReturnType<typeof r13InvoiceReference>[] = []) {
+  const { db, f } = fixture
+  const [bank] = await db.insert(schema.chartOfAccounts).values({
+    tenantId: f.a.tenantId, currency: 'KWD', name: 'W02-J R13 draft transfer bank', accountNumber: 'W02J-' + randomUUID().slice(0, 8),
+    rootType: 'asset', accountType: 'bank',
+  }).returning()
+  const accounts = { paidFromAccountId: f.accounts.accounts.cash, paidToAccountId: bank.id }
+  const response = await createPayment(request('/payment-entries', {
+    paymentType: 'internal_transfer', postingDate, partyType: party.type, partyId: party.id,
+    ...accounts, paidAmount: '4.000', references,
+  }))
+  return { accounts, status: response.status, body: await response.json() }
+}
+
+const r13Edit = (id: string, data: object) => editPayment(new NextRequest(base + '/payment-entries/' + id, {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+}), params(id))
+
+async function r13StoreLegacyReference(fixture: Fixture, paymentId: string, reference: {
+  referenceId: string; referenceType: 'sale' | 'purchase' | 'journal_entry'; referenceNumber: string
+}) {
+  const tenantId = fixture.f.a.tenantId
+  await fixture.db.transaction(async tx => {
+    await tx.insert(schema.paymentEntryReferences).values({
+      tenantId, paymentEntryId: paymentId, ...reference, totalAmount: '10.000', outstandingAmount: '10.000', allocatedAmount: '4.000',
+    })
+    await tx.update(schema.paymentEntries).set({ totalAllocatedAmount: '4.000', unallocatedAmount: '0.000' })
+      .where(and(eq(schema.paymentEntries.tenantId, tenantId), eq(schema.paymentEntries.id, paymentId)))
+  })
+}
+
+const r13DraftPaths = [
+  ['customer', 'create'], ['supplier', 'create'], ['customer', 'edit'], ['supplier', 'edit'],
+] as const
+
+describe('W02-J-R13 direct and historical transfer references', () => {
+  it.each(r13DraftPaths)('refuses a %s invoice reference on transfer %s before it can post', async (type, entryPath) => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const invoice = await makeInvoice(fixture, party)
+    const reference = r13InvoiceReference(invoice)
+    const before = await r13InvoiceState(fixture, invoice)
+    const draft = await r13TransferDraft(fixture, party, entryPath === 'create' ? [reference] : [])
+    let status = draft.status
+    let paymentId: string | undefined
+    if (entryPath === 'edit') {
+      expect({ status, body: draft.body }).toMatchObject({ status: 201, body: { id: expect.any(String), status: 'draft' } })
+      paymentId = draft.body.id as string
+      status = (await r13Edit(paymentId, { references: [reference] })).status
+    } else if (status === 201) {
+      expect(draft.body).toMatchObject({ id: expect.any(String), status: 'draft' })
+      paymentId = draft.body.id as string
+    }
+    // On the baseline both write paths accept the draft. Follow the supported submit path to measure its impact.
+    let submitStatus: number | null = null
+    if (paymentId && (status === 201 || status === 200)) {
+      expect(await incomingPaymentRows(fixture, paymentId)).toMatchObject({
+        payment: { status: 'draft' }, refs: [{ reference_id: invoice.referenceId, amount: '4.000' }], ledger: [], gl: [],
+      })
+      submitStatus = Number((await r12SubmitResult(paymentId)).status)
+    }
+    const source = paymentId ? await incomingPaymentRows(fixture, paymentId) : undefined
+    const after = await r13InvoiceState(fixture, invoice)
+    expect({
+      writeStatus: status, submitStatus, sourceStatus: source?.payment.status ?? null, sourceGL: source?.gl.length ?? 0,
+      targetPaid: after.invoice.paid, targetStatus: after.invoice.status, referenceAmounts: after.refs.map(row => row.amount),
+      ledgerAmounts: after.ledger.map(row => row.amount), targetUnchanged: isDeepStrictEqual(after, before),
+    }).toEqual({
+      writeStatus: 400, submitStatus: null, sourceStatus: entryPath === 'edit' ? 'draft' : null, sourceGL: 0,
+      targetPaid: '0.000', targetStatus: 'pending', referenceAmounts: [], ledgerAmounts: [], targetUnchanged: true,
+    })
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('refuses switching an ordinary %s draft with retained references to a transfer', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const target = await postJournal(fixture, party, 'target')
+    const paymentId = await makePaymentDraft(fixture, party, target, '4.000')
+    const readDraft = async () => ({
+      ...await incomingPaymentRows(fixture, paymentId),
+      header: (await fixture.rows('select payment_type, paid_from_account_id, paid_to_account_id from payment_entries' +
+        ' where tenant_id=$1 and id=$2', [fixture.f.a.tenantId, paymentId]))[0],
+    })
+    const before = await readDraft()
+    const to = type === 'customer' ? before.header.paid_to_account_id : before.header.paid_from_account_id
+    const response = await r13Edit(paymentId, {
+      paymentType: 'internal_transfer', paidFromAccountId: fixture.f.accounts.accounts.cash, paidToAccountId: to,
+    })
+    const after = await readDraft()
+    expect({
+      status: response.status, paymentType: after.header.payment_type,
+      refs: after.refs.map(ref => ref.amount), unchanged: isDeepStrictEqual(after, before),
+    }).toEqual({ status: 400, paymentType: type === 'customer' ? 'receive' : 'pay', refs: ['4.000'], unchanged: true })
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('refuses submit of a historical %s transfer draft with an invoice reference', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const invoice = await makeInvoice(fixture, party)
+    const draft = await r13TransferDraft(fixture, party)
+    expect({ status: draft.status, body: draft.body }).toMatchObject({ status: 201, body: { id: expect.any(String), status: 'draft' } })
+    const paymentId = draft.body.id as string
+    await r13StoreLegacyReference(fixture, paymentId, invoice)
+    const before = { source: await incomingPaymentRows(fixture, paymentId), target: await r13InvoiceState(fixture, invoice) }
+    expect(before.source).toMatchObject({
+      payment: { status: 'draft' }, refs: [{ reference_id: invoice.referenceId, amount: '4.000' }], gl: [], ledger: [],
+    })
+    const eventCount = events()
+    const result = await r12SubmitResult(paymentId)
+    const after = { source: await incomingPaymentRows(fixture, paymentId), target: await r13InvoiceState(fixture, invoice) }
+    expect({
+      status: Number(result.status), sourceStatus: after.source.payment.status, gl: after.source.gl.length,
+      paid: after.target.invoice.paid, invoiceStatus: after.target.invoice.status,
+      ledger: after.target.ledger.map(row => row.amount), unchanged: isDeepStrictEqual(after, before),
+      broadcasts: events() - eventCount,
+    }).toEqual({
+      status: 400, sourceStatus: 'draft', gl: 0, paid: '0.000', invoiceStatus: 'pending', ledger: [],
+      unchanged: true, broadcasts: 0,
+    })
+  }, 120000)
+
+  it('reverses only the two account postings on cancellation of a reference-free transfer', async () => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, 'customer')
+    const { paymentId, posted } = await r13Transfer(fixture, party)
+    const response = await cancelPayment(request('/payment-entries/' + paymentId + '/cancel', {
+      cancellationReason: 'R13 reverse the bank transfer',
+    }), params(paymentId))
+    expect(response.status).toBe(200)
+    const after = await incomingPaymentRows(fixture, paymentId)
+    expect(after).toMatchObject({ payment: { status: 'cancelled' }, refs: [], ledger: [] })
+    expect(after.gl).toHaveLength(4)
+    expect(after.gl).toEqual(expect.arrayContaining(posted.gl))
+    for (const row of posted.gl) {
+      expect(after.gl).toContainEqual(expect.objectContaining({
+        account_id: row.account_id, debit: row.credit, credit: row.debit, voucher_number: 'REV-' + row.voucher_number,
+      }))
+    }
+    expect(posted.ledger).toEqual([])
+  }, 120000)
+
+  it('refuses a transfer before the single cancelled journal target no-op', async () => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, 'supplier')
+    const target = await postJournal(fixture, party, 'target')
+    await expectBalancedCancellation(fixture, target)
+    const { paymentId, posted } = await r13Transfer(fixture, party)
+    const before = await r12TargetState(fixture, target.itemId)
+    const targetGL = await glFor(fixture, target.id)
+    const result = await r12Apply({ paymentEntryId: paymentId }, target.itemId, '4.000')
+    expect(await incomingPaymentRows(fixture, paymentId)).toEqual(posted)
+    expect(await r12TargetState(fixture, target.itemId)).toEqual(before)
+    expect(await glFor(fixture, target.id)).toEqual(targetGL)
+    expect(result).toMatchObject({ status: 400, body: { error: expect.any(String) } })
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('excludes a historical %s submitted transfer from live journal due', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const target = await postJournal(fixture, party, 'target')
+    const { paymentId } = await r13Transfer(fixture, party)
+    await r13StoreLegacyReference(fixture, paymentId, {
+      referenceId: target.itemId, referenceType: 'journal_entry', referenceNumber: target.entryNumber,
+    })
+    const ordinary = await makePaymentDraft(fixture, party)
+    await r12SubmitPayment(ordinary)
+    const history = await incomingPaymentRows(fixture, paymentId)
+    const before = await r12TargetState(fixture, target.itemId)
+    const targetGL = await glFor(fixture, target.id)
+    expect(before.refs).toEqual([expect.objectContaining({ payment_entry_id: paymentId, amount: '4.000' })])
+    const offer = await r12Offer(party, target.itemId, ordinary)
+    const url = new URL(base + '/payment-entries/outstanding-invoices')
+    url.searchParams.set('partyType', type)
+    url.searchParams.set('partyId', party.id)
+    const response = await getOutstandingInvoices(new NextRequest(url))
+    expect(response.status).toBe(200)
+    const outstanding = await response.json() as Array<{ referenceId: string; outstandingAmount: number }>
+    const result = await r12Apply({ paymentEntryId: ordinary }, target.itemId, '10.000')
+    const after = await r12TargetState(fixture, target.itemId)
+    expect(after.refs).toContainEqual(before.refs[0])
+    expect(await incomingPaymentRows(fixture, paymentId)).toEqual(history)
+    expect(await glFor(fixture, target.id)).toEqual(targetGL)
+    expect({
+      reconciliationDue: offer.due, invoicesDue: outstanding.find(row => row.referenceId === target.itemId)?.outstandingAmount,
+      result, referenceAmounts: after.refs.map(ref => ref.amount).sort(), ledgerAmounts: after.ledger.map(entry => entry.amount),
+    }).toEqual({
+      reconciliationDue: 10, invoicesDue: 10, result: { status: 200, body: { success: true, reconciled: 1 } },
+      referenceAmounts: ['10.000', '4.000'], ledgerAmounts: ['-10.000'],
+    })
+  }, 120000)
+})
+
+describe('W02-J-R13 party credit readers', () => {
+  it.each(['customer', 'supplier'] as const)('does not change %s credits when a reference-free transfer posts', async type => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, type)
+    const ordinary = await makePaymentDraft(fixture, party)
+    await r12SubmitPayment(ordinary)
+
+    const url = new URL(base + '/payment-entries/unallocated-payments')
+    url.searchParams.set('partyType', type)
+    url.searchParams.set('partyId', party.id)
+    const reportPath = type === 'customer' ? 'accounts-receivable' : 'accounts-payable'
+    const reportHandler = type === 'customer' ? getAccountsReceivable : getAccountsPayable
+    const readCredits = async () => {
+      const unallocatedResponse = await getUnallocatedPayments(new NextRequest(url))
+      expect(unallocatedResponse.status).toBe(200)
+      const unallocated = await unallocatedResponse.json() as Array<{ id: string; unallocatedAmount: string }>
+      expect(unallocated).toContainEqual(expect.objectContaining({ id: ordinary, unallocatedAmount: '10.000' }))
+
+      const reportResponse = await reportHandler(new NextRequest(base + '/reports/' + reportPath + '?asOfDate=' + postingDate))
+      expect(reportResponse.status).toBe(200)
+      const report = await reportResponse.json() as {
+        data: Array<{ customerId?: string; supplierId?: string; total: number; payments: Array<{ id: string; unallocated: number }> }>
+      }
+      const partyRow = report.data.find(row => (row.customerId ?? row.supplierId) === party.id)!
+      expect(partyRow.payments).toContainEqual(expect.objectContaining({ id: ordinary, unallocated: 10 }))
+      return { unallocated, partyRow }
+    }
+    const before = await readCredits()
+    const { paymentId: transferId } = await r13Transfer(fixture, party)
+    const after = await readCredits()
+    expect({
+      listedTransfer: after.unallocated.find(row => row.id === transferId)?.unallocatedAmount ?? null,
+      reportAdvance: after.partyRow.payments.find(row => row.id === transferId)?.unallocated ?? null,
+      reportPartyTotal: after.partyRow.total,
+    }).toEqual({ listedTransfer: null, reportAdvance: null, reportPartyTotal: before.partyRow.total })
   }, 120000)
 })

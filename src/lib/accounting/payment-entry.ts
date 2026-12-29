@@ -363,6 +363,7 @@ export async function createPaymentLedgerEntries(
   config: AccountingConfig | null,
   resolvedCurrency?: string
 ): Promise<void> {
+  if (data.paymentType === 'internal_transfer') return
   if (!data.partyType || !data.partyId) return
 
   const currency = resolvedCurrency || (await getTenantCurrency(tx, data.tenantId))

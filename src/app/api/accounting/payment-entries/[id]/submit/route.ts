@@ -76,6 +76,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const references = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.paymentEntryId, id)))
     const deductions = await tx.select().from(paymentEntryDeductions).where(and(eq(paymentEntryDeductions.tenantId, tenantId), eq(paymentEntryDeductions.paymentEntryId, id)))
 
+    if (entry.paymentType === 'internal_transfer' && references.length > 0) {
+      return NextResponse.json(
+        { error: 'Internal transfers cannot carry payment references' },
+        { status: 400 },
+      )
+    }
+
     // Reject historic draft entries carrying sub-currency decimals (e.g.
     // 1.005 SAR) before locking sales/purchases or posting GL, matching
     // POST /api/accounting/payment-entries and reconcile, so GL,

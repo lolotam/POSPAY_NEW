@@ -371,6 +371,7 @@ export async function GET(request: NextRequest) {
         .where(and(
           eq(paymentEntries.tenantId, session.user.tenantId),
           eq(paymentEntries.partyType, 'customer'),
+          eq(paymentEntries.paymentType, 'receive'),
           // A payment entry that was cancelled after the day of the
           // report was still submitted on that day.
           or(

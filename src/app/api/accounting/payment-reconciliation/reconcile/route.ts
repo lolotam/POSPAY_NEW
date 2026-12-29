@@ -18,7 +18,7 @@ import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/a
 import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
-import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
+import { activeAllocationReferenceCondition, isEligibleAllocationPaymentEntry } from '@/lib/accounting/journal-allocations'
 
 const RECONCILE_SCOPE = 'accounting.payment-reconciliation.reconcile'
 const RECONCILE_OPERATION = 'POST /api/accounting/payment-reconciliation/reconcile'
@@ -564,6 +564,12 @@ export async function POST(request: NextRequest) {
             .limit(1)
           if (!pe || pe.status !== 'submitted') {
             throw NextResponse.json({ error: 'Payment entry source is not posted' }, { status: 400 })
+          }
+          if (!isEligibleAllocationPaymentEntry(pe)) {
+            throw NextResponse.json(
+              { error: 'Payment entry source is not eligible for party reconciliation' },
+              { status: 400 },
+            )
           }
           if ((pe.partyType !== 'customer' && pe.partyType !== 'supplier') || !pe.partyId) {
             throw NextResponse.json({ error: 'Payment entry source has no identified party' }, { status: 400 })
