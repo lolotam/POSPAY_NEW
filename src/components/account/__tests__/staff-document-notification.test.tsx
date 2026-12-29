@@ -417,6 +417,15 @@ function installBulkInbox(firstList: ListAnswer) {
       countJournal.push({ id, stage: 'delivered', unreadCount: value })
       resolve(jsonResponse({ unreadCount: value }))
     },
+    /** Delivers a count response with no usable snapshot by explicit id. */
+    deliverCountWithoutValue(id: number, status: number) {
+      const resolve = countResolvers.get(id)
+      if (!resolve) throw new Error(`fixture: unknown count read id ${id}`)
+      countResolvers.delete(id)
+      countStaged.delete(id)
+      countJournal.push({ id, stage: 'delivered', unreadCount: null })
+      resolve(jsonResponse({}, status))
+    },
     /** The ids of the count reads still waiting for their delivery. */
     pendingCountIds: () => [...countResolvers.keys()].sort((a, b) => a - b),
     /** The journal of created and delivered count reads. */
@@ -2089,5 +2098,151 @@ describe('the count reconciliation matrix (station 010 R7, Sol P2 + GLM 5.4)', (
     }
     expect(server.putCount()).toBe(row.puts)
     expect(server.countCalls()).toBe(row.counts)
+  })
+})
+
+describe('the post-write count (station 010 R8, AC-T077-04/07/08)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  async function startSingleRead(reopen = false) {
+    const a = staffNotification({ id: 'notification-a', link: undefined })
+    const server = installBulkInbox({ notifications: [a], unreadCount: 1 })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    expect(server.listCalls()).toBe(1)
+    expect(server.pendingLists()).toBe(1)
+    await act(async () => server.releaseList())
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    expect(bell.textContent).toBe('1')
+    expect(readRequests(server.fetchMock)).toEqual([{ notificationIds: ['notification-a'] }])
+
+    if (reopen) {
+      await userEvent.setup({ delay: null }).keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      fireEvent.click(bell)
+      expect(server.listCalls()).toBe(2)
+      expect(server.pendingLists()).toBe(1)
+      // Capture the reopened list before the commit. Use a distinguishable
+      // aggregate to detect any stale badge update, even while correcting.
+      server.setListAnswer({ notifications: [a], unreadCount: 7 })
+    }
+
+    expect(mockRealtimeCallback.current).toBeDefined()
+    // A has committed on the server. Deliver its count before the PUT answers.
+    await act(async () => {
+      mockRealtimeCallback.current!()
+    })
+    expect(server.pendingCountIds()).toEqual([1])
+    server.stageCount(1, 0)
+    await act(async () => server.deliverCount(1))
+    expect(bell.textContent).toBe('')
+    expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
+    expect(server.pendingCountIds()).toEqual([])
+
+    // C arrives after request 1 captured zero. The PUT settles, and the
+    // corrective request captures the new total before another GET starts.
+    await act(async () => server.releasePut())
+    expect(server.pendingCountIds()).toEqual([2])
+    server.stageCount(2, 1)
+    return { bell, server }
+  }
+
+  function badgeAndBulk(bell: HTMLElement) {
+    const bulk = screen.queryByRole<HTMLButtonElement>('button', { name: MARK_ALL_EN })
+    return { badge: bell.textContent, bulkAvailable: bulk !== null && !bulk.disabled }
+  }
+
+  it.each([
+    ['HTTP 503 arrives before the correction', 'newer-first', 503, 1],
+    ['HTTP 503 arrives after the correction', 'correction-first', 503, 1],
+    ['a newer response is missing the count', 'newer-first', 200, 1],
+    ['a newer valid count supersedes the correction', 'newer-first', null, 2],
+  ] as const)('keeps the latest valid observation when %s', async (_name, order, status, expectedCount) => {
+    const { bell, server } = await startSingleRead()
+    await act(async () => {
+      mockRealtimeCallback.current!()
+    })
+    expect(server.pendingCountIds()).toEqual([2, 3])
+    if (status === null) server.stageCount(3, expectedCount)
+    const deliverCorrection = () => act(async () => server.deliverCount(2))
+    const deliverNewer = () => act(async () => {
+      if (status === null) server.deliverCount(3)
+      else server.deliverCountWithoutValue(3, status)
+    })
+
+    let beforeNewerReply: ReturnType<typeof badgeAndBulk> | undefined
+    if (order === 'correction-first') {
+      await deliverCorrection()
+      expect(server.pendingCountIds()).toEqual([3])
+      beforeNewerReply = badgeAndBulk(bell)
+      await deliverNewer()
+    } else {
+      await deliverNewer()
+      expect(server.pendingCountIds()).toEqual([2])
+      await deliverCorrection()
+    }
+
+    expect(server.pendingCountIds()).toEqual([])
+    expect(server.countCalls()).toBe(3)
+    expect(server.listCalls()).toBe(1)
+    expect(server.putCount()).toBe(1)
+    expect(badgeAndBulk(bell)).toEqual({ badge: String(expectedCount), bulkAvailable: true })
+    if (order === 'correction-first') {
+      expect(beforeNewerReply).toEqual({ badge: '1', bulkAvailable: true })
+    }
+  })
+
+  it.each([
+    ['the stale list arrives after a successful correction', 'list-after'],
+    ['the stale list arrives while the correction is pending', 'list-during'],
+    ['the stale list arrives after a failed correction', 'failed-correction'],
+  ] as const)('reconciles a reopened inbox when %s', async (_name, order) => {
+    const { bell, server } = await startSingleRead(true)
+    const deliverStaleList = () => act(async () => server.releaseList())
+
+    if (order === 'list-during') {
+      await deliverStaleList()
+      expect(server.pendingCountIds()).toEqual([2])
+      expect(bell.textContent).toBe('')
+    }
+    if (order === 'failed-correction') {
+      await act(async () => server.deliverCountWithoutValue(2, 503))
+      expect(server.pendingCountIds()).toEqual([])
+      expect(bell.textContent).toBe('')
+    } else {
+      await act(async () => server.deliverCount(2))
+    }
+    if (order !== 'list-during') await deliverStaleList()
+
+    // A's stale unread payload must neither restore the unread styling nor
+    // make a second click send another write.
+    expect(screen.getByText(STAFF_TITLE)).toHaveClass('font-medium')
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    expect(readRequests(server.fetchMock)).toEqual([{ notificationIds: ['notification-a'] }])
+    expect(push).not.toHaveBeenCalled()
+    expect(server.listCalls()).toBe(2)
+    expect(server.pendingLists()).toBe(0)
+
+    const pendingAfterList = server.pendingCountIds()
+    if (order === 'failed-correction') {
+      expect(pendingAfterList).toEqual([3])
+      expect(bell.textContent).toBe('')
+    } else {
+      expect(badgeAndBulk(bell)).toEqual({ badge: '1', bulkAvailable: true })
+    }
+
+    // Settle the recovery read in the control and the extra read on the red
+    // baseline so an unanswered request cannot mask the result.
+    if (pendingAfterList.includes(3)) {
+      server.stageCount(3, 1)
+      await act(async () => server.deliverCount(3))
+    }
+    expect(server.pendingCountIds()).toEqual([])
+    expect(badgeAndBulk(bell)).toEqual({ badge: '1', bulkAvailable: true })
+    expect(server.countCalls()).toBe(order === 'failed-correction' ? 3 : 2)
   })
 })

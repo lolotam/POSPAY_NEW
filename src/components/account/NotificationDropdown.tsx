@@ -32,6 +32,10 @@ interface Notification {
   createdAt: string
 }
 
+function writeBoundary(epoch: number, completion: number) {
+  return `${epoch}:${completion}`
+}
+
 const notificationIcons: Record<string, typeof Bell> = {
   info: Info,
   warning: AlertCircle,
@@ -72,9 +76,11 @@ export function NotificationDropdown() {
   const activeWritesRef = useRef(0)
   const writeEpochRef = useRef(0)
   const writeCompletionSeqRef = useRef(0)
-  const countRequestSeqRef = useRef(0)
   const readOrderSeqRef = useRef(0)
   const acceptedBadgeReadOrderRef = useRef(0)
+  const reconciledBoundaryRef = useRef<string | null>(null)
+  const correctiveBoundaryRef = useRef<string | null>(null)
+  const pendingListRecoveryBoundaryRef = useRef<string | null>(null)
   const countRequestsInFlightRef = useRef(0)
   const refreshCountAfterWritesRef = useRef(false)
   const authoritativeCountInFlightRef = useRef(false)
@@ -122,6 +128,7 @@ export function NotificationDropdown() {
       if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
       if (readOrder <= acceptedBadgeReadOrderRef.current) return
       acceptedBadgeReadOrderRef.current = readOrder
+      reconciledBoundaryRef.current = writeBoundary(epochAtStart, completionAtStart)
       if (unreadCount <= 0 && markAllRef.current && document.activeElement === markAllRef.current) {
         contentRef.current?.focus()
       }
@@ -133,7 +140,6 @@ export function NotificationDropdown() {
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
     if (!mountedRef.current) return
-    const requestSeq = ++countRequestSeqRef.current
     const readOrder = ++readOrderSeqRef.current
     const epochAtStart = writeEpochRef.current
     const completionAtStart = writeCompletionSeqRef.current
@@ -145,7 +151,6 @@ export function NotificationDropdown() {
       if (!mountedRef.current || !res.ok) return
       const data = await res.json()
       if (!mountedRef.current) return
-      if (requestSeq !== countRequestSeqRef.current) return
       if (typeof data?.unreadCount !== 'number') return
       if (activeWritesRef.current > 0) refreshCountAfterWritesRef.current = true
       acceptBadgeObservation(readOrder, data.unreadCount, epochAtStart, completionAtStart)
@@ -163,9 +168,27 @@ export function NotificationDropdown() {
       try {
         while (mountedRef.current && activeWritesRef.current === 0 && refreshCountAfterWritesRef.current) {
           refreshCountAfterWritesRef.current = false
+          const attemptBoundary = writeBoundary(writeEpochRef.current, writeCompletionSeqRef.current)
+          correctiveBoundaryRef.current = attemptBoundary
           await fetchUnreadCount()
+          correctiveBoundaryRef.current = null
+          if (reconciledBoundaryRef.current === attemptBoundary) {
+            if (pendingListRecoveryBoundaryRef.current === attemptBoundary) {
+              pendingListRecoveryBoundaryRef.current = null
+            }
+          } else if (pendingListRecoveryBoundaryRef.current === attemptBoundary) {
+            pendingListRecoveryBoundaryRef.current = null
+            if (
+              mountedRef.current &&
+              activeWritesRef.current === 0 &&
+              writeBoundary(writeEpochRef.current, writeCompletionSeqRef.current) === attemptBoundary
+            ) {
+              refreshCountAfterWritesRef.current = true
+            }
+          }
         }
       } finally {
+        correctiveBoundaryRef.current = null
         authoritativeCountInFlightRef.current = false
       }
     }
@@ -227,8 +250,18 @@ export function NotificationDropdown() {
         epochAtStart !== writeEpochRef.current ||
         completionAtStart !== writeCompletionSeqRef.current
       if (overlapped) {
-        refreshCountAfterWritesRef.current = true
-        scheduleCountRefresh()
+        const boundary = writeBoundary(writeEpochRef.current, writeCompletionSeqRef.current)
+        if (activeWritesRef.current > 0) {
+          refreshCountAfterWritesRef.current = true
+          scheduleCountRefresh()
+        } else if (reconciledBoundaryRef.current !== boundary) {
+          if (correctiveBoundaryRef.current === boundary) {
+            pendingListRecoveryBoundaryRef.current = boundary
+          } else {
+            refreshCountAfterWritesRef.current = true
+            scheduleCountRefresh()
+          }
+        }
       }
       if (typeof data?.unreadCount === 'number') {
         acceptBadgeObservation(readOrder, data.unreadCount, epochAtStart, completionAtStart)
