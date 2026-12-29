@@ -3654,7 +3654,7 @@ export const mobileOperations = pgTable('mobile_operations', {
     foreignColumns: [users.tenantId, users.id] }),
   foreignKey({ name: 'mobile_operations_payment_attempt_fk', columns: [table.tenantId, table.paymentAttemptId],
     foreignColumns: [posPaymentAttempts.tenantId, posPaymentAttempts.id] }),
-  check('mobile_operations_kind_check', sql`${table.kind} IN ('sale', 'return')`),
+  check('mobile_operations_kind_check', sql`${table.kind} IN ('sale', 'return', 'stockCount', 'stockAdjust', 'stockTransfer', 'collect')`),
   check('mobile_operations_terms_check', sql`${table.revision} > 0 AND ${table.generation} > 0 AND btrim(${table.workRef}) <> ''
     AND ${table.termsFingerprint} ~ '^[0-9a-f]{64}$'`),
   check('mobile_operations_state_check', sql`${table.state} IN ('reserved', 'in_progress', 'committed', 'closed_no_effect', 'manual_review')
@@ -3668,6 +3668,44 @@ export const mobileOperations = pgTable('mobile_operations', {
   // parity check (schema-indexes.pglite.test.ts) reports a mismatch.
   uniqueIndex('mobile_operations_pending_work_key').on(table.tenantId, table.branchId, table.kind, table.workRef)
     .where(sql`${table.state} = ANY (ARRAY['reserved', 'in_progress', 'manual_review'])`),
+])
+
+// 037 mobile (037-F T038–T040): the scoped durable evidence of one
+// management operation (the stockCount, stockAdjust, stockTransfer and
+// collect kinds the 0196 migration wires onto mobile_operations). One row is
+// sealed at the reservation with the frozen reviewed terms, the live
+// snapshot and the fingerprint of the re-presented body, then sealed again
+// at the commit — inside the confirming transaction — with the canonical
+// committed answer and its durable record reference; never deleted, never
+// rewritten elsewhere. The replay of a lost confirmation and the read-only
+// outcome return that answer verbatim after a fresh authorization. The
+// business effects themselves stay in the shared records the writers already
+// use (stock_takes, stock_movements, stock_transfers, payments, customers,
+// customer_credit_transactions); this row is the frozen answer of the
+// operation, not a second ledger, and mobile_operations still carries no
+// commercial payload — only this result reference. RLS is forced with a
+// restrictive branch-scope policy, exactly like the registry itself.
+export const mobileManagementResults = pgTable('mobile_management_results', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().primaryKey(),
+  branchId: uuid('branch_id').notNull(),
+  operationId: uuid('operation_id').notNull(),
+  kind: text('kind').notNull(),
+  inputFingerprint: varchar('input_fingerprint', { length: 64 }).notNull(),
+  terms: jsonb('terms').$type<Record<string, unknown>>().notNull(),
+  snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+  recordRef: varchar('record_ref', { length: 255 }),
+  result: jsonb('result').$type<Record<string, unknown>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('mobile_management_results_tenant_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'mobile_management_results_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'mobile_management_results_operation_fk', columns: [table.tenantId, table.operationId],
+    foreignColumns: [mobileOperations.tenantId, mobileOperations.id] }),
+  check('mobile_management_results_kind_check', sql`${table.kind} IN ('stockCount', 'stockAdjust', 'stockTransfer', 'collect')`),
+  check('mobile_management_results_commit_check', sql`(${table.recordRef} IS NULL) = (${table.result} IS NULL)`),
+  uniqueIndex('mobile_management_results_operation_key').on(table.tenantId, table.operationId),
 ])
 
 export const restaurantBillParts = pgTable('restaurant_bill_parts', {

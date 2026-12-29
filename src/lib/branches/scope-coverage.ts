@@ -48,6 +48,7 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'posClosingEntries',
   'posOpeningEntries',
   'mobileOperations',
+  'mobileManagementResults',
   'posPaymentAttempts',
   'posProfiles',
   'purchaseOrders',
@@ -103,6 +104,7 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   // 037 mobile (T022/T023): the coordination registry carries the branch
   // stamp and a RESTRICTIVE branch_scope_policy of its own (migration 0194).
   'mobileOperations',
+  'mobileManagementResults',
   'payments',
   'posClosingEntries',
   'posOpeningEntries',
@@ -752,6 +754,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/mobile/account/[action]/route.ts#POST': { d: 'B', reason: 'Account entry has no branch. Staff grants require fresh authority and allowed branches in the linked company.' },
   'src/app/api/mobile/context/route.ts#GET': { d: 'B', reason: 'Lists only accepted memberships and active branches visible to the linked user.' },
   'src/app/api/mobile/context/route.ts#POST': { d: 'B', reason: 'Validates the selected branch against fresh actor scope before binding the session.' },
+  'src/app/api/mobile/customers/[id]/statement/route.ts#GET': { d: 'B', reason: 'Requires access to the bound branch and filters customer invoices to the current member scope.' },
+  'src/app/api/mobile/management/route.ts#POST': { d: 'B', reason: 'Checks the bound branch and current membership before dispatching scoped team, report, inventory and collection actions.' },
   'src/app/api/mobile/drafts/bind/route.ts#POST': { d: 'B', reason: 'The bound branch of the mobile session is re-checked live (membership, active branch, createSales) and against the actor branch scope before an installation binding is issued; no draft row exists.' },
   'src/app/api/mobile/drafts/[draftId]/quote/route.ts#POST': { d: 'B', reason: 'The bound branch is checked against the fresh actor scope and the live createSales permission; the read-only quote prices and stocks the cart of that branch only.' },
   'src/app/api/mobile/drafts/[draftId]/review-access/route.ts#POST': { d: 'B', reason: 'The supervisor and the sealed installation must share the same tenant and branch, checked with requireBranchAccess and the live manageSales permission; grants and disposals are audited and no cart content is read.' },

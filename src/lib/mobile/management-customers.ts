@@ -373,8 +373,8 @@ export async function readManagementCustomers(
   member: LinkedMobileMember,
   ctx: ManagementCustomersContext,
   scope: BranchScope,
-): Promise<{ customers: ManagementCustomerView[] }> {
-  if (!(await holdsMobilePermission(tx, member, 'manageCustomers'))) return { customers: [] }
+): Promise<{ customers?: ManagementCustomerView[] }> {
+  if (!(await holdsMobilePermission(tx, member, 'manageCustomers'))) return {}
 
   const rows = await tx.select({
     id: customers.id,

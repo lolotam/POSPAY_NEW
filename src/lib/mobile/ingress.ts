@@ -20,6 +20,7 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/pos/close',
   '/api/mobile/restaurant',
   '/api/mobile/services',
+  '/api/mobile/management',
   '/api/mobile/drafts/bind',
   '/api/mobile/operations',
   '/api/mobile/returns/preview',
@@ -40,6 +41,11 @@ const MOBILE_OPERATION_HANDLE_PATH =
 // wildcard segment (037-D T029).
 const MOBILE_RETURN_HANDLE_PATH =
   /^\/api\/mobile\/returns\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+// The statement endpoint of one customer id: a lowercase UUID followed by
+// exactly the statement action, never a wildcard segment (037-F T040).
+const MOBILE_CUSTOMER_STATEMENT_PATH =
+  /^\/api\/mobile\/customers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/statement$/
 
 export function handleMobileRequestFailure(res: Pick<ServerResponse, 'headersSent' | 'writeHead' | 'end' | 'destroy'>): void {
   if (res.headersSent) {
@@ -86,7 +92,8 @@ export function allowMobileRequest(host: string | undefined, url: string, upgrad
   if (typeof host !== 'string') return !namesMobileApi(path)
   if (host === mobileHost) {
     return !upgrade && (MOBILE_PATHS.has(path) || MOBILE_DRAFT_HANDLE_PATH.test(path) ||
-      MOBILE_OPERATION_HANDLE_PATH.test(path) || MOBILE_RETURN_HANDLE_PATH.test(path))
+      MOBILE_OPERATION_HANDLE_PATH.test(path) || MOBILE_RETURN_HANDLE_PATH.test(path) ||
+      MOBILE_CUSTOMER_STATEMENT_PATH.test(path))
   }
   if (mobileHost !== undefined && namesApiHost(host, mobileHost)) return false
   return !namesMobileApi(path)
