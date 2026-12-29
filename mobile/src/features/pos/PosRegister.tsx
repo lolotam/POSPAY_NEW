@@ -18,6 +18,7 @@ import { Notice } from '../shell/Notice'
 import { InsufficientCard, Kwd, RevisedQuoteCard, useDraftSync, type QuoteOutcome } from './Draft'
 import type { DraftQuote } from '../../api/drafts'
 import { PaymentPanel, type PaymentOperation } from './Payment'
+import { PrintControls } from '../print/PrintControls'
 import { ReturnPanel } from './Return'
 import { ScanPanel, type ScanAddOutcome } from './Scan'
 
@@ -135,6 +136,10 @@ function ReceiptView({ receipt, onDone, onReturn }: { receipt: SaleReceipt; onDo
         <span>{t('pos.cart.total')}</span>
         <Kwd value={receipt.total} />
       </div>
+      {/* Print controls of the confirmed demo sale (FR-020). The receipt view
+      mounts only on a fresh commit display, so the non-zero token below is
+      the one automatic dispatch pass; recoveries replay elsewhere. */}
+      <PrintControls documentKind="receipt" documentId={receipt.saleId} autoToken={1} />
       <p className="pos-item-meta">{t('pos.payment.simulated')}</p>
       <div className="draft-actions">
         {onReturn !== undefined && (

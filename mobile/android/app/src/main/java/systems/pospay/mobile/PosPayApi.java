@@ -181,10 +181,12 @@ public final class PosPayApi extends Plugin {
         }
     }
 
-    /** Active draft carts are private state of the signed-in session: clear them at sign-out and sign-in (037-C). */
+    /** Active private state clears on explicit sign-out and on sign-in; the print bridge dies with the session too (037-G). */
     private void purgeDrafts() {
         PluginHandle handle = getBridge() == null ? null : getBridge().getPlugin("PosPayDraft");
         if (handle != null) ((PosPayDraft) handle.getInstance()).purgeActiveDrafts();
+        handle = getBridge() == null ? null : getBridge().getPlugin("PosPayPrint");
+        if (handle != null) ((PosPayPrint) handle.getInstance()).invalidateRequests();
     }
 
     private synchronized void prepare(PluginCall call, long document, Action action, String first, String second) {

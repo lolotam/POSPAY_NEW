@@ -55,7 +55,8 @@ final class MobileTransport {
         MANAGEMENT_STOCK_COUNT(ManagementTag.MANAGEMENT), MANAGEMENT_STOCK_ADJUST(ManagementTag.MANAGEMENT),
         MANAGEMENT_STOCK_TRANSFER(ManagementTag.MANAGEMENT), MANAGEMENT_CUSTOMER_CREATE(ManagementTag.MANAGEMENT),
         MANAGEMENT_CUSTOMER_UPDATE(ManagementTag.MANAGEMENT), MANAGEMENT_STATEMENT(ManagementTag.MANAGEMENT),
-        MANAGEMENT_COLLECT(ManagementTag.MANAGEMENT), MANAGEMENT_OUTCOME(ManagementTag.MANAGEMENT);
+        MANAGEMENT_COLLECT(ManagementTag.MANAGEMENT), MANAGEMENT_OUTCOME(ManagementTag.MANAGEMENT),
+        PRINT_LIST(PrintTag.PRINT), PRINT_CLAIM(PrintTag.PRINT), PRINT_OUTCOME(PrintTag.PRINT);
 
         /** Distinguishes the operation-protocol constructors from the draft one. */
         enum OperationTag { OPERATIONS, RETURNS }
@@ -69,6 +70,9 @@ final class MobileTransport {
         /** Distinguishes the management-protocol constructor from the draft one. */
         enum ManagementTag { MANAGEMENT }
 
+        /** Distinguishes the print-protocol constructor from the draft one. */
+        enum PrintTag { PRINT }
+
         final String accountPath;
         final boolean protectedAccount;
         final boolean accountProtocol;
@@ -79,6 +83,7 @@ final class MobileTransport {
         final boolean restaurantProtocol;
         final boolean servicesProtocol;
         final boolean managementProtocol;
+        final boolean printProtocol;
 
         Action() {
             this(false);
@@ -95,6 +100,7 @@ final class MobileTransport {
             restaurantProtocol = false;
             servicesProtocol = false;
             managementProtocol = false;
+            printProtocol = false;
         }
 
         Action(OperationTag operation) {
@@ -108,6 +114,7 @@ final class MobileTransport {
             restaurantProtocol = false;
             servicesProtocol = false;
             managementProtocol = false;
+            printProtocol = false;
         }
 
         Action(RestaurantTag restaurant) {
@@ -121,6 +128,7 @@ final class MobileTransport {
             restaurantProtocol = true;
             servicesProtocol = false;
             managementProtocol = false;
+            printProtocol = false;
         }
 
         Action(ServicesTag services) {
@@ -134,6 +142,7 @@ final class MobileTransport {
             restaurantProtocol = false;
             servicesProtocol = true;
             managementProtocol = false;
+            printProtocol = false;
         }
 
         Action(ManagementTag management) {
@@ -147,6 +156,21 @@ final class MobileTransport {
             restaurantProtocol = false;
             servicesProtocol = false;
             managementProtocol = true;
+            printProtocol = false;
+        }
+
+        Action(PrintTag print) {
+            accountPath = null;
+            protectedAccount = false;
+            accountProtocol = false;
+            salePath = null;
+            saleProtocol = false;
+            draftProtocol = false;
+            operationProtocol = false;
+            restaurantProtocol = false;
+            servicesProtocol = false;
+            managementProtocol = false;
+            printProtocol = true;
         }
 
         Action(String accountPath, boolean protectedAccount) {
@@ -160,6 +184,7 @@ final class MobileTransport {
             restaurantProtocol = false;
             servicesProtocol = false;
             managementProtocol = false;
+            printProtocol = false;
         }
 
         Action(String salePath) {
@@ -173,6 +198,7 @@ final class MobileTransport {
             restaurantProtocol = false;
             servicesProtocol = false;
             managementProtocol = false;
+            printProtocol = false;
         }
 
         static Action accountAction(String name) {
@@ -191,6 +217,7 @@ final class MobileTransport {
     private static final String RESTAURANT = "/api/mobile/restaurant";
     private static final String SERVICES = "/api/mobile/services";
     private static final String MANAGEMENT = "/api/mobile/management";
+    private static final String PRINT_JOBS = "/api/mobile/print-jobs";
     private static final String RETURN_PREVIEW_PATH = "/api/mobile/returns/preview";
     private static final String RETURN_CONFIRM_PATH = "/api/mobile/returns/confirm";
     private static final MediaType JSON = MediaType.get("application/json");
@@ -211,6 +238,11 @@ final class MobileTransport {
     // collection operation with at most 50 branch references; answers are read
     // with the shared nested limit below.
     private static final int MANAGEMENT_BODY_LIMIT = 16 * 1024;
+    // Print bodies carry only a document identity, a claim envelope or an
+    // outcome state; answers are read with the nested limit and the print
+    // response limit below (the claim carries the bounded server output).
+    private static final int PRINT_BODY_LIMIT = 4096;
+    private static final int PRINT_RESPONSE_LIMIT = 4 * 1024 * 1024;
     private static final int ACCOUNT_RESPONSE_LIMIT = 256 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -481,6 +513,35 @@ final class MobileTransport {
         return CLIENT.newCall(request.build());
     }
 
+    /**
+     * Print transport (037-G T045): the enumerated /api/mobile/print-jobs
+     * routes only. The list action posts the validated document identity; the
+     * claim and outcome paths are built from a validated UUID, and the
+     * credential rides the Authorization header alone. Every action is a POST.
+     */
+    static Call printRequest(Action action, String token, String jobId, JSONObject input) throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (!action.printProtocol || token == null || !MobilePolicy.validToken(token)) {
+            throw new Failure(401, "UNAUTHENTICATED");
+        }
+        StringBuilder path = new StringBuilder(PRINT_JOBS);
+        if (action == Action.PRINT_LIST) path.append("/list");
+        else path.append('/').append(jobId).append(action == Action.PRINT_CLAIM ? "/claim" : "/outcome");
+        String payload = input.toString();
+        if (payload.getBytes(StandardCharsets.UTF_8).length > PRINT_BODY_LIMIT) {
+            throw new Failure(400, "INVALID_REQUEST");
+        }
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + path)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(payload, JSON));
+        return CLIENT.newCall(request.build());
+    }
+
     static JSONObject exchange(Action action, Call request) throws IOException, JSONException {
         try (Response response = request.execute()) {
             int status = response.code();
@@ -496,6 +557,19 @@ final class MobileTransport {
     }
 
     private static boolean allowedError(int status, String code, Action action) {
+        if (action.printProtocol) {
+            switch (status) {
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
+                case 401: return "UNAUTHENTICATED".equals(code);
+                case 403: return "BRANCH_DENIED".equals(code) || "MOBILE_NOT_ALLOWED".equals(code);
+                case 404: return "NOT_FOUND".equals(code);
+                case 409: return "PRINT_CAPABILITY_STALE".equals(code) || "PRINT_ALREADY_CLAIMED".equals(code)
+                    || "PRINT_OUTCOME_INVALID".equals(code);
+                case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+                case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+                default: return false;
+            }
+        }
         if (action.servicesProtocol) {
             switch (status) {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
@@ -616,8 +690,8 @@ final class MobileTransport {
         boolean nested = success
             && (action.accountProtocol || action.saleProtocol || action.draftProtocol
                 || action.operationProtocol || action.restaurantProtocol || action.servicesProtocol
-                || action.managementProtocol);
-        int limit = nested ? ACCOUNT_RESPONSE_LIMIT : LIMIT;
+                || action.managementProtocol || action.printProtocol);
+        int limit = nested ? (action.printProtocol ? PRINT_RESPONSE_LIMIT : ACCOUNT_RESPONSE_LIMIT) : LIMIT;
         MediaType type = body == null ? null : body.contentType();
         if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype()) || body.contentLength() > limit) {
             throw new Failure(0, "INVALID_RESPONSE");
@@ -655,6 +729,11 @@ final class MobileTransport {
                 // and integral ones stored as longs, re-validated afterwards by
                 // ManagementProtocol.
                 object = readReturnObject(reader, 0);
+            } else if (nested && action.printProtocol) {
+                // Print answers nest arrays and objects and carry the bounded
+                // base64 output beside integer revisions and dimensions;
+                // numbers are read as longs and re-validated by PrintProtocol.
+                object = readNestedObject(reader, 0);
             } else if (nested) {
                 object = readAccountObject(reader, 0);
             } else {

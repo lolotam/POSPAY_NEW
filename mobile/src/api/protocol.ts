@@ -73,6 +73,44 @@ export interface PosPayDevicePlugin {
   scan(input: Versioned): Promise<unknown>
 }
 
+// Print bridge (037-G T045, FR-020). Two methods over the durable mobile
+// print jobs of data-model.md "Print routing and delivery": list reads the
+// original jobs of exactly one document (a confirmed demo sale or one kitchen
+// station portion), deliver claims and runs one job through its registered
+// destination. The page never touches document bytes, transport targets or
+// the claim/outcome routes directly; native owns both the HTTP exchange and
+// the certified adapters.
+export type PrintDocumentKind = 'receipt' | 'kitchen'
+export type PrintMode = 'automatic' | 'manual'
+export type PrintTransport = 'lan' | 'bluetooth' | 'system' | 'pdf'
+export type PrintJobState = 'unclaimed' | 'claimed' | 'not_sent' | 'accepted' | 'uncertain'
+export type PrintOutcomeState = 'not_sent' | 'accepted' | 'uncertain'
+
+export interface PrintJobView {
+  jobId: string
+  destinationId: string
+  name: string
+  mode: PrintMode
+  transport: PrintTransport
+  paperMm: 58 | 80 | null
+  capabilityRevision: number
+  state: PrintJobState
+}
+
+export interface PrintDeliverInput {
+  jobId: string
+  destinationId: string
+  transport: PrintTransport
+  paperMm: 58 | 80 | null
+  capabilityRevision: number
+  copy: boolean
+}
+
+export interface PosPayPrintPlugin {
+  list(input: Versioned & { documentKind: PrintDocumentKind; documentId: string }): Promise<unknown>
+  deliver(input: Versioned & PrintDeliverInput): Promise<unknown>
+}
+
 export interface SaleLineInput {
   itemId: string
   quantity: number
@@ -423,6 +461,7 @@ export const INPUT_LIMITS = {
   currency: 3,
   businessDate: 10, // YYYY-MM-DD
   capturedAt: 35, // ISO 8601 with offset
+  destinationName: 100, // mobile_print_destinations.name varchar(100)
 } as const
 
 // KWD amounts travel as decimal strings with exactly three fractional digits
