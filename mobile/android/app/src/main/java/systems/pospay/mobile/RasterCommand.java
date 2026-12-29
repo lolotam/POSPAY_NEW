@@ -22,8 +22,9 @@ final class RasterCommand {
         out.write(0x76);
         out.write(0x30);
         out.write(0x00);
-        out.write(bytes & 0xFF);
-        out.write((bytes >> 8) & 0xFF);
+        int rowBytes = width / 8;
+        out.write(rowBytes & 0xFF);
+        out.write((rowBytes >> 8) & 0xFF);
         out.write(height & 0xFF);
         out.write((height >> 8) & 0xFF);
         out.write(raster, 0, bytes);

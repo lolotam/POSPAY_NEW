@@ -237,7 +237,7 @@ export async function readDemoPosState(tx: TenantDb, ctx: DemoPosContext): Promi
 }
 
 // The control characters of Unicode (Cc): a scanned barcode never carries one.
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/g
 
 const MAX_DEMO_BARCODE = 128
 

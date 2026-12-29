@@ -312,6 +312,8 @@ public final class PosPayPrint extends Plugin {
             } catch (IOException broken) {
                 return PrintProtocol.UNCERTAIN;
             }
+        } catch (Failure superseded) {
+            throw superseded;
         } catch (IOException closed) {
             return PrintProtocol.UNCERTAIN;
         }
