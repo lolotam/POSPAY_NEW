@@ -8,6 +8,7 @@ export const MOBILE_POS_OPEN_PATH = '/api/mobile/pos/open'
 export const MOBILE_POS_SALE_PATH = '/api/mobile/pos/sale'
 export const MOBILE_POS_CLOSE_PATH = '/api/mobile/pos/close'
 export const MOBILE_RESTAURANT_PATH = '/api/mobile/restaurant'
+export const MOBILE_SERVICES_PATH = '/api/mobile/services'
 export const MOBILE_DRAFTS_BIND_PATH = '/api/mobile/drafts/bind'
 export const MOBILE_OPERATIONS_PATH = '/api/mobile/operations'
 export const MOBILE_RETURNS_PREVIEW_PATH = '/api/mobile/returns/preview'
@@ -53,6 +54,13 @@ export type MobileErrorCode =
   | 'TABLE_OCCUPIED'
   | 'INVALID_STATE'
   | 'SPLIT_INELIGIBLE'
+  // The refusal codes of the PosPayServices v1 bridge (037-E2 T034/T035): the
+  // codes the shared services fixture contract answers with.
+  | 'APPOINTMENT_CHANGED'
+  | 'WORK_ORDER_CHANGED'
+  | 'VEHICLE_CHANGED'
+  | 'VEHICLE_SOLD'
+  | 'PERFORMERS_INVALID'
 
 export type MobileRefusalStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503
 
@@ -91,7 +99,7 @@ export function mobileIngressRefusal(request: NextRequest, path: string): NextRe
   return null
 }
 
-type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'demo restaurant' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm' | 'return preview' | 'return confirm' | 'return status'
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'demo restaurant' | 'demo services' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm' | 'return preview' | 'return confirm' | 'return status'
 
 export function mobileValidationUnavailable(operation: MobileOperation) {
   // Database exceptions may include bound values, so log only the fixed operation name.

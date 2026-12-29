@@ -1366,6 +1366,13 @@
       "when": 1798481540109,
       "tag": "0194_mobile_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1798524498554,
+      "tag": "0195_mobile_appointment_edits",
+      "breakpoints": true
     }
   ]
 }

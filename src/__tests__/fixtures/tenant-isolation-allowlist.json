@@ -143,7 +143,8 @@
     "src/app/api/mobile/restaurant/route.ts": "account",
     "src/app/api/mobile/returns/[id]/route.ts": "account",
     "src/app/api/mobile/returns/confirm/route.ts": "account",
-    "src/app/api/mobile/returns/preview/route.ts": "account"
+    "src/app/api/mobile/returns/preview/route.ts": "account",
+    "src/app/api/mobile/services/route.ts": "account"
   },
   "rawDbModules": {
     "src/app/(dashboard)/dashboard/page.tsx": "reads only tenants.currency by the tenant id from authWithCompany(); operational reads use withTenant(session), with branch and warehouse filters where applicable",

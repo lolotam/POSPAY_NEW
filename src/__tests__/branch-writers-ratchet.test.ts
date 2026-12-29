@@ -100,6 +100,9 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/lib/mobile/return-confirm.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/mobile/return-confirm.ts', table: 'refunds', inserts: 1 },
   { file: 'src/lib/mobile/return-confirm.ts', table: 'sales', inserts: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'sales', inserts: 4 },
+  { file: 'src/lib/mobile/services.ts', table: 'stock_movements', inserts: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'work_orders', inserts: 1 },
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'payments', inserts: 1 },
   // Fix round 2 moved the payment rows and the stock movements of a sale into
   // the shared finalisation (B9 P1): the POS sale route and the drawer settle
@@ -240,6 +243,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   // writers the web routes use: the priced header of a create, the delivery
   // step and the two writes of a split confirmation (version, then split).
   { file: 'src/lib/mobile/restaurant.ts', table: 'restaurantOrders', mutations: 4 },
+  { file: 'src/lib/mobile/services.ts', table: 'workOrders', mutations: 2 },
   // The payment of the customer is applied to the sale: the sale is paid in
   // the same transaction as the payment row.
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
@@ -396,6 +400,11 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/lib/leave/notices.ts', table: 'leaveDecisionNotices', count: 1 },
   { file: 'src/lib/mobile/operation-confirm.ts', table: 'saleItems', count: 1 },
   { file: 'src/lib/mobile/return-confirm.ts', table: 'saleItems', count: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'saleItems', count: 4 },
+  { file: 'src/lib/mobile/services.ts', table: 'serviceAppointmentLines', count: 2 },
+  { file: 'src/lib/mobile/services.ts', table: 'vehicleSaleDetails', count: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'workOrderParts', count: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'workOrderServices', count: 1 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 2 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 2 },
@@ -536,6 +545,9 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/appointments/deposits/payment-link.ts', table: 'gatewayTransactions', count: 1 },
   { file: 'src/lib/appointments/deposits/refunds.ts', table: 'gatewayTransactions', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'itemSerialNumbers', count: 2 },
+  { file: 'src/lib/mobile/services.ts', table: 'serviceAppointmentLines', count: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'vehicleInventory', count: 1 },
+  { file: 'src/lib/mobile/services.ts', table: 'warehouseStock', count: 1 },
   // The other open links of the sale are suspended when the money of one of
   // its links was taken and is not settled: a sale is paid once, and the
   // links are children of the sale, so the branch of the sale is read in the
