@@ -787,6 +787,57 @@ describe('037-F T037 team reassignment', () => {
       [fixture.tenantId, fixture.cashier.userId])).rows[0].count).toBe(2)
   })
 
+  it('clears a superseded same-base custom role on reassignment and leaves a plain built-in reassignment without a session bump', async () => {
+    const fixture = await seedManagementTenant()
+    const ownerToken = await signIn(fixture, fixture.owner, true)
+
+    // A scoped cashier carrying an active custom role based on cashier: the
+    // effective role equals the requested built-in role, so only the custom
+    // grant is superseded by the reassignment.
+    const customRoleId = randomUUID()
+    await database.query(
+      `INSERT INTO custom_roles (id, tenant_id, name, slug, base_role, is_active)
+       VALUES ($1, $2, 'Cashier Plus', $3, 'cashier', true)`,
+      [customRoleId, fixture.tenantId, `cashier-plus-${customRoleId.slice(0, 8)}`])
+    const member = await seedMember(fixture.tenantId, {
+      role: 'cashier', fullName: 'Lina Custom', accessMode: 'scoped', branchIds: [fixture.mainBranchId],
+    })
+    await database.query('UPDATE users SET custom_role_id = $1 WHERE id = $2', [customRoleId, member.userId])
+    const versionOf = async () => {
+      const row = await database.query<{ session_version: number; custom_role_id: string | null; role: string }>(
+        'SELECT session_version, custom_role_id, role::text AS role FROM users WHERE id = $1', [member.userId])
+      return row.rows[0]
+    }
+    const before = await versionOf()
+    expect(before).toEqual({ session_version: 0, custom_role_id: customRoleId, role: 'cashier' })
+
+    const state = await ok<StateView>(await action(ownerToken, 'state'))
+    const row = state.staff!.find((entry) => entry.userId === member.userId)!
+    expect(row).toMatchObject({ name: 'Lina Custom', role: 'cashier', branchIds: [fixture.mainBranchId], editable: true })
+
+    // Owner reassigns the same built-in cashier role: the custom grant is
+    // cleared and the session version is raised once.
+    const cleared = await ok<StaffView>(await action(ownerToken, 'teamUpdate', {
+      staffUserId: member.userId, expectedVersion: row.version, role: 'cashier', branchIds: [fixture.mainBranchId],
+    }))
+    expect(cleared).toMatchObject({ userId: member.userId, role: 'cashier', branchIds: [fixture.mainBranchId] })
+    const afterClear = await versionOf()
+    expect(afterClear).toEqual({ session_version: before.session_version + 1, custom_role_id: null, role: 'cashier' })
+
+    // Repeating the unchanged plain cashier assignment with the fresh version
+    // changes nothing and raises no session version again.
+    const stable = await ok<StaffView>(await action(ownerToken, 'teamUpdate', {
+      staffUserId: member.userId, expectedVersion: cleared.version, role: 'cashier', branchIds: [fixture.mainBranchId],
+    }))
+    expect(stable).toMatchObject({ userId: member.userId, role: 'cashier', branchIds: [fixture.mainBranchId] })
+    expect(await versionOf()).toEqual({
+      session_version: before.session_version + 1, custom_role_id: null, role: 'cashier',
+    })
+    expect((await database.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM user_scopes WHERE tenant_id = $1 AND user_id = $2',
+      [fixture.tenantId, member.userId])).rows[0].count).toBe(1)
+  })
+
   it('lets a branch-limited manager assign only subordinate roles in scope and refuses higher roles, foreign branches and other categories', async () => {
     const fixture = await seedManagementTenant()
     const managerToken = await signIn(fixture, fixture.manager, false)
