@@ -34,6 +34,7 @@ export type ManagementWorkspaceProps = {
 
 export function managementError(failure: BridgeFailure): MessageKey {
   if (failure === 'denied') return 'account.denied'
+  if (failure === 'shift-closed') return 'payment.shiftClosed'
   if (failure === 'conflict') return 'management.conflict'
   return 'failure.unreachable'
 }

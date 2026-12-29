@@ -514,12 +514,12 @@ final class MobileTransport {
             switch (status) {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
                 case 401: return "UNAUTHENTICATED".equals(code);
-                case 403: return "FORBIDDEN".equals(code);
+                case 403: return "FORBIDDEN".equals(code) || "BRANCH_DENIED".equals(code);
                 case 404: return "NOT_FOUND".equals(code);
                 case 409: return "STAFF_CHANGED".equals(code) || "ITEM_CHANGED".equals(code)
                     || "CUSTOMER_CHANGED".equals(code) || "STOCK_CHANGED".equals(code)
                     || "INSUFFICIENT_STOCK".equals(code) || "REVIEW_STALE".equals(code)
-                    || "COLLECTION_CHANGED".equals(code);
+                    || "COLLECTION_CHANGED".equals(code) || "SHIFT_NOT_OPEN".equals(code);
                 case 429: return "TOO_MANY_ATTEMPTS".equals(code);
                 case 503: return "VALIDATION_UNAVAILABLE".equals(code);
                 default: return false;
