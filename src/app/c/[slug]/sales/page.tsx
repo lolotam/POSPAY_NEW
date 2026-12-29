@@ -118,7 +118,7 @@ interface Sale {
   } | null
   user: {
     fullName: string
-  }
+  } | null
   items: SaleItem[]
   isReturn?: boolean
   returnAgainst?: string
@@ -575,7 +575,8 @@ export default function SalesPage() {
                         )}
                       </div>
                       <div className="text-sm text-pp-fg-muted">
-                        {sale.customer?.name || walkInCustomerTerm} | {sale.user.fullName}
+                        {sale.customer?.name || walkInCustomerTerm}
+                        {sale.user?.fullName ? ` | ${sale.user.fullName}` : ''}
                       </div>
                       <div className="text-xs text-pp-fg-muted mt-1">
                         {formatting.formatDateTime(sale.createdAt)}
