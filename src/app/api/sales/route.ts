@@ -3513,7 +3513,6 @@ export async function POST(request: NextRequest) {
               })
 
               const originalSale = origin.sale
-              originalSaleRestaurantOrderId = originalSale.restaurantOrderId ?? null
 
               // Station 1.9, K7: a return may be posted in another branch. The
               // scope of the person has to contain the branch of the original
@@ -3563,6 +3562,7 @@ export async function POST(request: NextRequest) {
               if (!originalSale) {
                 return { errorResponse: NextResponse.json({ error: 'Original sale not found' }, { status: 400 }) }
               }
+              originalSaleRestaurantOrderId = originalSale.restaurantOrderId ?? null
               if (originalSale.isReturn) {
                 return { errorResponse: NextResponse.json({ error: 'A return cannot be made against another return' }, { status: 400 }) }
               }
