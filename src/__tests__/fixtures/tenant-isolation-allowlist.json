@@ -131,6 +131,8 @@
     "src/app/api/auth/staff-reset-password/route.ts": "auth-or-internal",
     "src/app/api/mobile/account/[action]/route.ts": "account",
     "src/app/api/mobile/context/route.ts": "account",
+    "src/app/api/mobile/customers/[id]/statement/route.ts": "account",
+    "src/app/api/mobile/management/route.ts": "account",
     "src/app/api/mobile/drafts/[draftId]/quote/route.ts": "account",
     "src/app/api/mobile/drafts/[draftId]/review-access/route.ts": "account",
     "src/app/api/mobile/drafts/bind/route.ts": "account",

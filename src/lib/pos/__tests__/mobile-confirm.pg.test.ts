@@ -557,7 +557,7 @@ describeIf('mobile sale confirmation serializes under contention (PostgreSQL)', 
 
   beforeEach(async () => {
     harness.reset()
-    await observerPool.query('TRUNCATE mobile_operations, pos_payment_attempts, account_sessions, rate_limit_attempts')
+    await observerPool.query('TRUNCATE mobile_management_results, mobile_operations, pos_payment_attempts, account_sessions, rate_limit_attempts')
     await observerPool.query(
       'TRUNCATE mobile_demo.demo_sale_lines, mobile_demo.demo_sale_tenders, mobile_demo.demo_sales, ' +
       'mobile_demo.demo_output_intents, mobile_demo.demo_shifts, mobile_demo.demo_items, ' +

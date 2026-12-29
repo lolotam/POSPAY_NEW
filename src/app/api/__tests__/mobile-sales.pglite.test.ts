@@ -564,7 +564,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   process.env.MOBILE_API_HOST = MOBILE_HOST
   process.env.POSPAY_MOBILE_DEMO = '1'
-  await database.exec('TRUNCATE mobile_operations, pos_payment_attempts, account_sessions, rate_limit_attempts')
+  await database.exec('TRUNCATE mobile_management_results, mobile_operations, pos_payment_attempts, account_sessions, rate_limit_attempts')
   await database.exec(
     'TRUNCATE mobile_demo.demo_return_refunds, mobile_demo.demo_return_lines, mobile_demo.demo_returns, ' +
     'mobile_demo.demo_sale_lines, mobile_demo.demo_sale_tenders, mobile_demo.demo_sales, ' +

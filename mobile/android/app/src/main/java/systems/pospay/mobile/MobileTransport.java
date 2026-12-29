@@ -47,7 +47,14 @@ final class MobileTransport {
         SERVICES_SERVICE_INVOICE(ServicesTag.SERVICES), SERVICES_PRODUCT_SALE(ServicesTag.SERVICES),
         SERVICES_WORK_ORDER_CREATE(ServicesTag.SERVICES), SERVICES_WORK_ORDER_UPDATE(ServicesTag.SERVICES),
         SERVICES_WORK_ORDER_INVOICE(ServicesTag.SERVICES), SERVICES_VEHICLE_CREATE(ServicesTag.SERVICES),
-        SERVICES_VEHICLE_UPDATE(ServicesTag.SERVICES), SERVICES_VEHICLE_SALE(ServicesTag.SERVICES);
+        SERVICES_VEHICLE_UPDATE(ServicesTag.SERVICES), SERVICES_VEHICLE_SALE(ServicesTag.SERVICES),
+        MANAGEMENT_STATE(ManagementTag.MANAGEMENT), MANAGEMENT_TEAM_UPDATE(ManagementTag.MANAGEMENT),
+        MANAGEMENT_REPORT(ManagementTag.MANAGEMENT), MANAGEMENT_INVOICE(ManagementTag.MANAGEMENT),
+        MANAGEMENT_ITEM_CREATE(ManagementTag.MANAGEMENT), MANAGEMENT_ITEM_UPDATE(ManagementTag.MANAGEMENT),
+        MANAGEMENT_STOCK_COUNT(ManagementTag.MANAGEMENT), MANAGEMENT_STOCK_ADJUST(ManagementTag.MANAGEMENT),
+        MANAGEMENT_STOCK_TRANSFER(ManagementTag.MANAGEMENT), MANAGEMENT_CUSTOMER_CREATE(ManagementTag.MANAGEMENT),
+        MANAGEMENT_CUSTOMER_UPDATE(ManagementTag.MANAGEMENT), MANAGEMENT_STATEMENT(ManagementTag.MANAGEMENT),
+        MANAGEMENT_COLLECT(ManagementTag.MANAGEMENT), MANAGEMENT_OUTCOME(ManagementTag.MANAGEMENT);
 
         /** Distinguishes the operation-protocol constructors from the draft one. */
         enum OperationTag { OPERATIONS, RETURNS }
@@ -58,6 +65,9 @@ final class MobileTransport {
         /** Distinguishes the services-protocol constructor from the draft one. */
         enum ServicesTag { SERVICES }
 
+        /** Distinguishes the management-protocol constructor from the draft one. */
+        enum ManagementTag { MANAGEMENT }
+
         final String accountPath;
         final boolean protectedAccount;
         final boolean accountProtocol;
@@ -67,6 +77,7 @@ final class MobileTransport {
         final boolean operationProtocol;
         final boolean restaurantProtocol;
         final boolean servicesProtocol;
+        final boolean managementProtocol;
 
         Action() {
             this(false);
@@ -82,6 +93,7 @@ final class MobileTransport {
             operationProtocol = false;
             restaurantProtocol = false;
             servicesProtocol = false;
+            managementProtocol = false;
         }
 
         Action(OperationTag operation) {
@@ -94,6 +106,7 @@ final class MobileTransport {
             operationProtocol = true;
             restaurantProtocol = false;
             servicesProtocol = false;
+            managementProtocol = false;
         }
 
         Action(RestaurantTag restaurant) {
@@ -106,6 +119,7 @@ final class MobileTransport {
             operationProtocol = false;
             restaurantProtocol = true;
             servicesProtocol = false;
+            managementProtocol = false;
         }
 
         Action(ServicesTag services) {
@@ -118,6 +132,20 @@ final class MobileTransport {
             operationProtocol = false;
             restaurantProtocol = false;
             servicesProtocol = true;
+            managementProtocol = false;
+        }
+
+        Action(ManagementTag management) {
+            accountPath = null;
+            protectedAccount = false;
+            accountProtocol = false;
+            salePath = null;
+            saleProtocol = false;
+            draftProtocol = false;
+            operationProtocol = false;
+            restaurantProtocol = false;
+            servicesProtocol = false;
+            managementProtocol = true;
         }
 
         Action(String accountPath, boolean protectedAccount) {
@@ -130,6 +158,7 @@ final class MobileTransport {
             operationProtocol = false;
             restaurantProtocol = false;
             servicesProtocol = false;
+            managementProtocol = false;
         }
 
         Action(String salePath) {
@@ -142,6 +171,7 @@ final class MobileTransport {
             operationProtocol = false;
             restaurantProtocol = false;
             servicesProtocol = false;
+            managementProtocol = false;
         }
 
         static Action accountAction(String name) {
@@ -159,6 +189,7 @@ final class MobileTransport {
     private static final String RETURNS = "/api/mobile/returns";
     private static final String RESTAURANT = "/api/mobile/restaurant";
     private static final String SERVICES = "/api/mobile/services";
+    private static final String MANAGEMENT = "/api/mobile/management";
     private static final String RETURN_PREVIEW_PATH = "/api/mobile/returns/preview";
     private static final String RETURN_CONFIRM_PATH = "/api/mobile/returns/confirm";
     private static final MediaType JSON = MediaType.get("application/json");
@@ -175,6 +206,10 @@ final class MobileTransport {
     // Services bodies carry an appointment or work order draft with at most 50
     // short lines; answers are read with the shared nested limit below.
     private static final int SERVICES_BODY_LIMIT = 16 * 1024;
+    // Management bodies carry a team assignment, a report query or one stock or
+    // collection operation with at most 50 branch references; answers are read
+    // with the shared nested limit below.
+    private static final int MANAGEMENT_BODY_LIMIT = 16 * 1024;
     private static final int ACCOUNT_RESPONSE_LIMIT = 256 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -410,6 +445,41 @@ final class MobileTransport {
         return CLIENT.newCall(request.build());
     }
 
+    /**
+     * Management transport (037-F T038–T040): one enumerated /api/mobile/management
+     * route for all fourteen actions. The page's method name and its remaining
+     * arguments travel as { action, input } with the version header alone —
+     * the version field never enters the body — and the credential rides the
+     * Authorization header only. Every action is a POST, including the stateless
+     * reads, whose input is the empty object. A confirm repeats the same input
+     * fields plus the reviewed revision inside the body, so a lost reply is
+     * never retried implicitly: the page reads the operation outcome instead.
+     */
+    static Call managementRequest(Action action, String token, String method, JSONObject input) throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (!action.managementProtocol || token == null || !MobilePolicy.validToken(token)) {
+            throw new Failure(401, "UNAUTHENTICATED");
+        }
+        String payload;
+        try {
+            payload = new JSONObject().put("action", method).put("input", input).toString();
+        } catch (JSONException malformed) {
+            throw new Failure(400, "INVALID_REQUEST");
+        }
+        if (payload.getBytes(StandardCharsets.UTF_8).length > MANAGEMENT_BODY_LIMIT) {
+            throw new Failure(400, "INVALID_REQUEST");
+        }
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + MANAGEMENT)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(payload, JSON));
+        return CLIENT.newCall(request.build());
+    }
+
     static JSONObject exchange(Action action, Call request) throws IOException, JSONException {
         try (Response response = request.execute()) {
             int status = response.code();
@@ -435,6 +505,21 @@ final class MobileTransport {
                 case 409: return "APPOINTMENT_CHANGED".equals(code) || "WORK_ORDER_CHANGED".equals(code)
                     || "VEHICLE_CHANGED".equals(code) || "INVALID_STATE".equals(code)
                     || "VEHICLE_SOLD".equals(code) || "INSUFFICIENT_STOCK".equals(code);
+                case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+                case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+                default: return false;
+            }
+        }
+        if (action.managementProtocol) {
+            switch (status) {
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
+                case 401: return "UNAUTHENTICATED".equals(code);
+                case 403: return "FORBIDDEN".equals(code) || "BRANCH_DENIED".equals(code);
+                case 404: return "NOT_FOUND".equals(code);
+                case 409: return "STAFF_CHANGED".equals(code) || "ITEM_CHANGED".equals(code)
+                    || "CUSTOMER_CHANGED".equals(code) || "STOCK_CHANGED".equals(code)
+                    || "INSUFFICIENT_STOCK".equals(code) || "REVIEW_STALE".equals(code)
+                    || "COLLECTION_CHANGED".equals(code) || "SHIFT_NOT_OPEN".equals(code);
                 case 429: return "TOO_MANY_ATTEMPTS".equals(code);
                 case 503: return "VALIDATION_UNAVAILABLE".equals(code);
                 default: return false;
@@ -529,7 +614,8 @@ final class MobileTransport {
     private static JSONObject readJson(ResponseBody body, Action action, boolean success) throws IOException, JSONException {
         boolean nested = success
             && (action.accountProtocol || action.saleProtocol || action.draftProtocol
-                || action.operationProtocol || action.restaurantProtocol || action.servicesProtocol);
+                || action.operationProtocol || action.restaurantProtocol || action.servicesProtocol
+                || action.managementProtocol);
         int limit = nested ? ACCOUNT_RESPONSE_LIMIT : LIMIT;
         MediaType type = body == null ? null : body.contentType();
         if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype()) || body.contentLength() > limit) {
@@ -561,6 +647,12 @@ final class MobileTransport {
                 // Service answers carry fractional hours (1.5); numbers are read
                 // as doubles and integral ones stored as longs, re-validated
                 // afterwards by ServicesProtocol.
+                object = readReturnObject(reader, 0);
+            } else if (nested && action.managementProtocol) {
+                // Management answers carry integer counts, quantities and
+                // revisions beside money strings; numbers are read as doubles
+                // and integral ones stored as longs, re-validated afterwards by
+                // ManagementProtocol.
                 object = readReturnObject(reader, 0);
             } else if (nested) {
                 object = readAccountObject(reader, 0);

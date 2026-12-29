@@ -1373,6 +1373,13 @@
       "when": 1798524498554,
       "tag": "0195_mobile_appointment_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1798524558554,
+      "tag": "0196_mobile_management_operations",
+      "breakpoints": true
     }
   ]
 }

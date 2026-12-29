@@ -247,7 +247,7 @@ describeIf('PostgreSQL competing mixed-tender mobile refunds (T028)', () => {
       'mobile_demo.demo_sale_lines, mobile_demo.demo_sale_tenders, mobile_demo.demo_sales, ' +
       'mobile_demo.demo_output_intents, mobile_demo.demo_shifts, mobile_demo.demo_items, mobile_demo.demo_customers',
     )
-    await mockPool.query('TRUNCATE mobile_operations, account_sessions, rate_limit_attempts, role_permission_overrides')
+    await mockPool.query('TRUNCATE mobile_management_results, mobile_operations, account_sessions, rate_limit_attempts, role_permission_overrides')
     await mockPool.query(
       `INSERT INTO mobile_demo.demo_items (id, tenant_id, branch_id, name, price, stock)
        VALUES ($1, $3, $4, 'Demo Water', '1.500', 10), ($2, $3, $4, 'Demo Juice', '2.250', 5)`,
