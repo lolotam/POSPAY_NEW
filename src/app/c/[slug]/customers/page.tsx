@@ -204,35 +204,47 @@ export default function CustomersPage() {
     const controller = new AbortController()
     relatedFetchControllerRef.current = controller
 
-    let failed = false
-    setLoadingRelated(true)
-    try {
-      const [vehiclesRes, salesRes, workOrdersRes, estimatesRes] = await Promise.all([
-        fetch(`/api/vehicles?customerId=${customerId}&all=true`, { signal: controller.signal }),
-        fetch(`/api/sales?customerId=${customerId}&all=true`, { signal: controller.signal }),
-        fetch(`/api/work-orders?customerId=${customerId}&all=true`, { signal: controller.signal }),
-        fetch(`/api/insurance-estimates?customerId=${customerId}&all=true`, { signal: controller.signal }),
-      ])
+    const isCurrent = () =>
+      !controller.signal.aborted && relatedFetchControllerRef.current === controller
 
-      if (controller.signal.aborted || relatedFetchControllerRef.current !== controller) return
+    const rowsFrom = <T,>(data: unknown): T[] => {
+      if (Array.isArray(data)) return data as T[]
+      if (data && typeof data === 'object' && Array.isArray((data as { data?: unknown }).data)) {
+        return (data as { data: T[] }).data
+      }
+      return []
+    }
 
-      // Each section reads its own response. A section that fails (non-ok or an
-      // unreadable body) yields no rows, so it never keeps rows of another customer.
-      const readRows = async <T,>(response: Response): Promise<T[]> => {
+    // Each section owns its fetch and body read. A failure yields no rows for
+    // that section only and stays silent when it is a stale or aborted read.
+    const readSection = async <T,>(url: string): Promise<T[]> => {
+      try {
+        const response = await fetch(url, { signal: controller.signal })
+        if (!isCurrent()) return []
         if (!response.ok) return []
         const data = await response.json()
-        if (Array.isArray(data)) return data as T[]
-        return Array.isArray(data?.data) ? (data.data as T[]) : []
+        if (!isCurrent()) return []
+        return rowsFrom<T>(data)
+      } catch (error) {
+        if (
+          !isCurrent() ||
+          (error instanceof Error && error.name === 'AbortError')
+        ) return []
+        console.error('Error fetching related data:', error)
+        return []
       }
+    }
 
+    setLoadingRelated(true)
+    try {
       const [vehiclesData, salesData, workOrdersData, estimatesData] = await Promise.all([
-        readRows<Vehicle>(vehiclesRes),
-        readRows<Sale>(salesRes),
-        readRows<WorkOrder>(workOrdersRes),
-        readRows<Estimate>(estimatesRes),
+        readSection<Vehicle>(`/api/vehicles?customerId=${customerId}&all=true`),
+        readSection<Sale>(`/api/sales?customerId=${customerId}&all=true`),
+        readSection<WorkOrder>(`/api/work-orders?customerId=${customerId}&all=true`),
+        readSection<Estimate>(`/api/insurance-estimates?customerId=${customerId}&all=true`),
       ])
 
-      if (controller.signal.aborted || relatedFetchControllerRef.current !== controller) return
+      if (!isCurrent()) return
 
       setRelatedData({
         customerId,
@@ -241,24 +253,10 @@ export default function CustomersPage() {
         workOrders: workOrdersData,
         estimates: estimatesData,
       })
-    } catch (error) {
-      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
-      failed = true
-      controller.abort()
-      console.error('Error fetching related data:', error)
-      if (relatedFetchControllerRef.current === controller) {
-        setRelatedData({
-          customerId,
-          vehicles: [],
-          sales: [],
-          workOrders: [],
-          estimates: [],
-        })
-      }
     } finally {
       if (relatedFetchControllerRef.current === controller) {
         relatedFetchControllerRef.current = null
-        if (!controller.signal.aborted || failed) {
+        if (!controller.signal.aborted) {
           setLoadingRelated(false)
         }
       }
@@ -289,6 +287,7 @@ export default function CustomersPage() {
   useEffect(() => {
     return () => {
       relatedFetchControllerRef.current?.abort()
+      relatedFetchControllerRef.current = null
     }
   }, [])
 

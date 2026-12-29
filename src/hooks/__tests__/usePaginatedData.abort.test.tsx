@@ -8,13 +8,14 @@
  * keeps failing loudly.
  */
 import { act, renderHook } from '@testing-library/react'
+import type { RealtimeRefreshFn } from '../useRealtimeData'
 import { STALE_REQUEST_RECOVERY_MS, usePaginatedData } from '../usePaginatedData'
 
 const fetchMock = jest.fn()
-let mockRealtimeRefresh: (() => void) | null = null
+let mockRealtimeRefresh: RealtimeRefreshFn | null = null
 
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: (callback: () => void) => {
+  useRealtimeData: (callback: RealtimeRefreshFn) => {
     mockRealtimeRefresh = callback
     return { isRealtime: false }
   },
@@ -560,6 +561,159 @@ describe('usePaginatedData abort hygiene', () => {
       expect(errorSpy).not.toHaveBeenCalled()
     } finally {
       nowSpy.mockRestore()
+    }
+  })
+
+  it('completes an awaited refresh from a successful slow read under continuous disconnected polling', async () => {
+    const pollMs = 15_000
+    const responseMs = 20_000
+    const signals: Array<AbortSignal | null | undefined> = []
+    const payloadsRead: string[] = []
+    const refreshCompletions: Array<string | undefined> = []
+    const onPoll = jest.fn(() => mockRealtimeRefresh?.({ source: 'poll', fresh: false }))
+
+    jest.useFakeTimers()
+    let polling: ReturnType<typeof setInterval> | undefined
+    try {
+      fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+        signals.push(init?.signal)
+        const attempt = signals.length - 1
+        if (attempt === 0) return Promise.resolve(pageOf([{ id: 'BEFORE_REFRESH' }]))
+
+        const id = 'GET_' + attempt
+        const response = pageOf([{ id }])
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            resolve({
+              ...response,
+              json: async () => {
+                payloadsRead.push(id)
+                return response.json()
+              },
+            })
+          }, responseMs)
+
+          // The first two cancelled responses can still arrive from a buffered
+          // read. Subsequent GETs reject on abort like a live transport.
+          if (attempt > 2) {
+            init?.signal?.addEventListener('abort', () => {
+              clearTimeout(timer)
+              reject(new DOMException('The operation was aborted.', 'AbortError'))
+            }, { once: true })
+          }
+        })
+      })
+
+      const { result } = renderHook(() =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/sales', entityType: 'sale' }),
+      )
+      const advance = async (ms: number) => {
+        await act(async () => { await jest.advanceTimersByTimeAsync(ms) })
+      }
+      await act(async () => {})
+      expect(result.current.data).toEqual([{ id: 'BEFORE_REFRESH' }])
+
+      await act(async () => {
+        void result.current.refresh().then(() => {
+          refreshCompletions.push(payloadsRead.at(-1))
+        })
+      })
+      expect(signals).toHaveLength(2)
+      polling = setInterval(onPoll, pollMs)
+
+      await advance(pollMs - 1)
+      expect(signals[1]?.aborted).toBe(false)
+      await advance(1)
+      expect(signals[1]?.aborted).toBe(true)
+      expect(signals).toHaveLength(3)
+      expect(refreshCompletions).toEqual([])
+
+      await advance(pollMs)
+      expect(signals[2]?.aborted).toBe(true)
+      expect(signals).toHaveLength(4)
+      expect(refreshCompletions).toEqual([])
+
+      // At 35s both cancelled responses have arrived. The next GET is still
+      // in flight, and neither stale payload can update the list or the caller.
+      await advance(responseMs - pollMs)
+      expect(result.current.data).toEqual([{ id: 'BEFORE_REFRESH' }])
+      expect(refreshCompletions).toEqual([])
+
+      // Advance through four uninterrupted polls. Each replacement has its
+      // own 20s response clock, so perpetual 15s aborts cannot pass this bound.
+      await advance(4 * pollMs - (pollMs + responseMs))
+      expect(onPoll).toHaveBeenCalledTimes(4)
+      expect(refreshCompletions).toEqual([expect.stringMatching(/^GET_[3-9]\d*$/)])
+      expect(result.current.data).toEqual([{ id: refreshCompletions[0] }])
+      expect(result.current.error).toBeNull()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      clearInterval(polling)
+      jest.useRealTimers()
+    }
+  })
+
+  it('reports a bounded failure for repeated unending reads and permits a successful retry', async () => {
+    const pollMs = 15_000
+    const signals: Array<AbortSignal | null | undefined> = []
+    const refreshCompleted = jest.fn()
+    let canRead = false
+
+    jest.useFakeTimers()
+    let polling: ReturnType<typeof setInterval> | undefined
+    try {
+      fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+        signals.push(init?.signal)
+        if (signals.length === 1) return Promise.resolve(pageOf([]))
+        if (canRead) return Promise.resolve(pageOf([{ id: 'AFTER_RETRY' }]))
+        return new Promise<Response>(() => {})
+      })
+
+      const { result } = renderHook(() =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/sales', entityType: 'sale' }),
+      )
+      const advancePoll = async () => {
+        await act(async () => { await jest.advanceTimersByTimeAsync(pollMs) })
+      }
+      await act(async () => {})
+      await act(async () => {
+        void result.current.refresh().then(refreshCompleted, refreshCompleted)
+      })
+      expect(signals).toHaveLength(2)
+      polling = setInterval(() => mockRealtimeRefresh?.({ source: 'poll', fresh: false }), pollMs)
+
+      await advancePoll()
+      expect(signals[1]?.aborted).toBe(true)
+      expect(signals).toHaveLength(3)
+      expect(refreshCompleted).not.toHaveBeenCalled()
+
+      await advancePoll()
+      expect(signals[2]?.aborted).toBe(true)
+      expect(signals).toHaveLength(4)
+      expect(refreshCompleted).not.toHaveBeenCalled()
+      expect(result.current.error).toBeNull()
+
+      // Every transport remains stalled, including after its cancellation. The
+      // caller must get an observable failure within six polls of its refresh.
+      for (let tick = 2; tick < 6 && refreshCompleted.mock.calls.length === 0; tick += 1) {
+        await advancePoll()
+      }
+      expect(refreshCompleted).toHaveBeenCalledTimes(1)
+      expect(result.current.error).toEqual(expect.stringMatching(/\S/))
+      expect(result.current.data).toEqual([])
+
+      canRead = true
+      const retryCompleted = jest.fn()
+      await act(async () => {
+        void result.current.refresh().then(retryCompleted, retryCompleted)
+      })
+      expect(retryCompleted).toHaveBeenCalledWith(undefined)
+      expect(result.current.data).toEqual([{ id: 'AFTER_RETRY' }])
+      expect(result.current.error).toBeNull()
+      expect(result.current.loading).toBe(false)
+    } finally {
+      clearInterval(polling)
+      jest.useRealTimers()
     }
   })
 

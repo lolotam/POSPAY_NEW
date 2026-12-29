@@ -6,6 +6,13 @@ import { useRealtimeData } from './useRealtimeData'
 import type { EntityType } from '@/lib/websocket/events'
 
 export const STALE_REQUEST_RECOVERY_MS = 15_000
+export const FINAL_ATTEMPT_TIMEOUT_MS = 30_000
+const MAX_STALE_RECOVERIES = 2
+
+interface FetchDataOptions {
+  /** A stale-recovery replacement continues the current attempt chain. */
+  replacement?: boolean
+}
 
 interface PaginationInfo {
   page: number
@@ -139,11 +146,14 @@ export function usePaginatedData<T>({
   const activeControllerRef = useRef<AbortController | null>(null)
   const activeStartedAtRef = useRef<number>(0)
   const activePromiseRef = useRef<Promise<void> | null>(null)
+  const activeRecoveryCountRef = useRef(0)
+  const activeWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastTerminalFailureAtRef = useRef<number | null>(null)
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
   const mountedRef = useRef(true)
   const realtimeQueuedRef = useRef(false)
-  const fetchDataRef = useRef<() => Promise<void>>(() => Promise.resolve())
+  const fetchDataRef = useRef<(options?: FetchDataOptions) => Promise<void>>(() => Promise.resolve())
   const nextFetchIsBackgroundRef = useRef(false)
   const backgroundWaitableRef = useRef<Promise<void> | null>(null)
 
@@ -204,13 +214,23 @@ export function usePaginatedData<T>({
   }, [page, pageSize, debouncedSearch, stableAdditionalParams])
 
   // Fetch data
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: FetchDataOptions) => {
     // Increment request counter and capture it for this request
     const thisRequest = ++requestCounterRef.current
     currentRequestRef.current = thisRequest
     const isBackground = nextFetchIsBackgroundRef.current
     nextFetchIsBackgroundRef.current = false
+    const isReplacement = options?.replacement === true
+    if (!isReplacement) {
+      activeRecoveryCountRef.current = 0
+      lastTerminalFailureAtRef.current = null
+    }
+    const recoveryCount = activeRecoveryCountRef.current
 
+    if (activeWatchdogRef.current !== null) {
+      clearTimeout(activeWatchdogRef.current)
+      activeWatchdogRef.current = null
+    }
     activeControllerRef.current?.abort()
     activePromiseRef.current = null
     const controller = new AbortController()
@@ -220,6 +240,7 @@ export function usePaginatedData<T>({
     let settled = false
     let onAbort: (() => void) | null = null
     let waitable: Promise<void> | null = null
+    let watchdogId: ReturnType<typeof setTimeout> | null = null
     const run = (async () => {
       try {
         setError(null)
@@ -280,6 +301,12 @@ export function usePaginatedData<T>({
       } finally {
         settled = true
         if (onAbort) controller.signal.removeEventListener('abort', onAbort)
+        if (watchdogId !== null) {
+          clearTimeout(watchdogId)
+          if (activeWatchdogRef.current === watchdogId) {
+            activeWatchdogRef.current = null
+          }
+        }
         // Only clear loading if this is still the current request
         if (currentRequestRef.current === thisRequest && !controller.signal.aborted) {
           setLoading(false)
@@ -329,6 +356,54 @@ export function usePaginatedData<T>({
       if (isBackground) backgroundWaitableRef.current = waitable
     }
 
+    if (!settled && currentRequestRef.current === thisRequest && activeControllerRef.current === controller) {
+      if (recoveryCount < MAX_STALE_RECOVERIES) {
+        // The first two stalled reads are replaced on time. The timer also
+        // guarantees the chain progresses when realtime/polling ticks cease.
+        watchdogId = setTimeout(() => {
+          const firedWatchdog = watchdogId
+          watchdogId = null
+          if (activeWatchdogRef.current === firedWatchdog) activeWatchdogRef.current = null
+          if (!mountedRef.current || !enabledRef.current) return
+          if (
+            currentRequestRef.current !== thisRequest ||
+            activeControllerRef.current !== controller ||
+            controller.signal.aborted
+          ) return
+          realtimeQueuedRef.current = false
+          activeRecoveryCountRef.current = recoveryCount + 1
+          void fetchDataRef.current({ replacement: true })
+        }, STALE_REQUEST_RECOVERY_MS)
+      } else {
+        // The protected final read gets one bounded window to finish. If it
+        // wedges, report one genuine terminal error and release its waiter.
+        watchdogId = setTimeout(() => {
+          const firedWatchdog = watchdogId
+          watchdogId = null
+          if (activeWatchdogRef.current === firedWatchdog) activeWatchdogRef.current = null
+          if (!mountedRef.current || !enabledRef.current) return
+          if (
+            currentRequestRef.current !== thisRequest ||
+            activeControllerRef.current !== controller ||
+            controller.signal.aborted
+          ) return
+          const terminalError = new Error('Request timed out')
+          realtimeQueuedRef.current = false
+          lastTerminalFailureAtRef.current = Date.now()
+          console.error('Error fetching paginated data:', terminalError)
+          setError(terminalError.message)
+          setLoading(false)
+          activeWatchdogRef.current = null
+          activeControllerRef.current = null
+          activeStartedAtRef.current = 0
+          if (activePromiseRef.current === waitable) activePromiseRef.current = null
+          if (backgroundWaitableRef.current === waitable) backgroundWaitableRef.current = null
+          controller.abort()
+        }, FINAL_ATTEMPT_TIMEOUT_MS)
+      }
+      activeWatchdogRef.current = watchdogId
+    }
+
     let awaited: Promise<void> = waitable
     await awaited
     while (activePromiseRef.current && activePromiseRef.current !== awaited) {
@@ -342,11 +417,17 @@ export function usePaginatedData<T>({
   // Initial fetch and fetch on dependencies change
   useEffect(() => {
     if (!enabled) {
+      if (activeWatchdogRef.current !== null) {
+        clearTimeout(activeWatchdogRef.current)
+        activeWatchdogRef.current = null
+      }
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
       activeStartedAtRef.current = 0
       activePromiseRef.current = null
       backgroundWaitableRef.current = null
+      activeRecoveryCountRef.current = 0
+      lastTerminalFailureAtRef.current = null
       realtimeQueuedRef.current = false
       setLoading(false)
       return
@@ -361,18 +442,27 @@ export function usePaginatedData<T>({
     return () => {
       mountedRef.current = false
       realtimeQueuedRef.current = false
+      if (activeWatchdogRef.current !== null) {
+        clearTimeout(activeWatchdogRef.current)
+        activeWatchdogRef.current = null
+      }
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
       activeStartedAtRef.current = 0
       activePromiseRef.current = null
       backgroundWaitableRef.current = null
+      activeRecoveryCountRef.current = 0
+      lastTerminalFailureAtRef.current = null
     }
   }, [])
 
   const realtimeRefresh = useCallback(() => {
     if (!enabledRef.current || !mountedRef.current) return
     if (activeControllerRef.current) {
-      if (Date.now() - activeStartedAtRef.current < STALE_REQUEST_RECOVERY_MS) {
+      if (
+        Date.now() - activeStartedAtRef.current < STALE_REQUEST_RECOVERY_MS ||
+        activeRecoveryCountRef.current >= MAX_STALE_RECOVERIES
+      ) {
         realtimeQueuedRef.current = true
         return
       }
@@ -380,9 +470,16 @@ export function usePaginatedData<T>({
       // so polling/realtime can recover even if the prior fetch/json never settles.
       // The recovery replaces the awaited read, so waiters on the wedged request follow
       // it until completion (and through any later recoveries) instead of resolving on
-      // the abort. Only a trailing coalesced refresh is marked background below.
+      // the abort. The final replacement is protected from polling starvation by a
+      // bounded watchdog. Only a trailing coalesced refresh is marked background below.
       realtimeQueuedRef.current = false
+      activeRecoveryCountRef.current += 1
+      void fetchDataRef.current({ replacement: true })
+      return
     }
+    // A poll firing in the same tick after a terminal watchdog abort must not
+    // immediately clear the observable failure before the caller sees it.
+    if (lastTerminalFailureAtRef.current === Date.now()) return
     void fetchDataRef.current()
   }, [])
 

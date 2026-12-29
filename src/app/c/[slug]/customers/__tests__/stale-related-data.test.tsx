@@ -325,6 +325,165 @@ describe('the related records of the customers detail panel', () => {
     },
   )
 
+  const failureModes = ['malformed HTTP 200', 'rejected fetch'] as const
+  type FailureMode = (typeof failureModes)[number]
+  const failureCases = RELATED_KEYS.flatMap((section) =>
+    failureModes.map((mode) => ({ section, mode })),
+  )
+
+  function failRelatedRead(mode: FailureMode, networkError: TypeError): Response {
+    if (mode === 'rejected fetch') throw networkError
+    return {
+      ...jsonResponse(null),
+      json: async () => JSON.parse('{"data":'),
+    }
+  }
+
+  it.each(failureCases)(
+    'keeps the other three B collections when the $section read fails with $mode',
+    async ({ section, mode }) => {
+      let releaseFailure!: () => void
+      let releaseSiblings!: () => void
+      const failureGate = new Promise<void>((resolve) => { releaseFailure = resolve })
+      const siblingGate = new Promise<void>((resolve) => { releaseSiblings = resolve })
+      const networkError = new TypeError('Synthetic related GET rejection')
+      const fetchRelated = jest.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        for (const key of RELATED_KEYS) {
+          if (!url.startsWith(RELATED_ENDPOINTS[key])) continue
+          if (url.includes('customerId=' + CUSTOMER_A.id)) {
+            return jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])
+          }
+          if (url.includes('customerId=' + CUSTOMER_B.id)) {
+            if (key === section) {
+              await failureGate
+              return failRelatedRead(mode, networkError)
+            }
+            await siblingGate
+            return jsonResponse([relatedRow(key, B_MARKERS[key], 'b')])
+          }
+        }
+        return jsonResponse({ error: 'Unexpected URL: ' + url }, 404)
+      })
+      global.fetch = fetchRelated
+
+      renderWithIntl(
+        <CompanyContextProvider value={COMPANY}>
+          <CustomersPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      const table = await screen.findByRole('table')
+      const rows = within(table).getAllByRole('row')
+      await userEvent.click(rows[1])
+      for (const key of RELATED_KEYS) {
+        expect(await screen.findByText(A_MARKERS[key])).toBeInTheDocument()
+      }
+
+      await userEvent.click(rows[2])
+      expect(screen.getByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+      for (const key of RELATED_KEYS) {
+        expect(screen.queryByText(A_MARKERS[key])).not.toBeInTheDocument()
+        expect(fetchRelated).toHaveBeenCalledWith(
+          RELATED_ENDPOINTS[key] + 'customerId=' + CUSTOMER_B.id + '&all=true',
+          expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        )
+      }
+
+      await act(async () => { releaseFailure() })
+      await act(async () => { releaseSiblings() })
+
+      expect(RELATED_KEYS.filter((key) => screen.queryByText(B_MARKERS[key]))).toEqual(
+        RELATED_KEYS.filter((key) => key !== section),
+      )
+      for (const key of RELATED_KEYS) {
+        expect(screen.queryByText(A_MARKERS[key])).not.toBeInTheDocument()
+      }
+      const expectedError = mode === 'rejected fetch' ? networkError : expect.any(SyntaxError)
+      expect(errorSpy.mock.calls.flat()).toContainEqual(expectedError)
+    },
+  )
+
+  it.each(failureModes)(
+    'ignores a late %s from customer A after the four B collections load',
+    async (mode) => {
+      let releaseStale!: () => void
+      const staleGate = new Promise<void>((resolve) => { releaseStale = resolve })
+      const networkError = new TypeError('Synthetic stale related GET rejection')
+      const startFailure = jest.fn()
+      let staleSignal: AbortSignal | null | undefined
+
+      global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        for (const key of RELATED_KEYS) {
+          if (!url.startsWith(RELATED_ENDPOINTS[key])) continue
+          if (url.includes('customerId=' + CUSTOMER_B.id)) {
+            return jsonResponse([relatedRow(key, B_MARKERS[key], 'b')])
+          }
+          if (url.includes('customerId=' + CUSTOMER_A.id)) {
+            if (key !== 'estimates') return jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])
+            staleSignal = init?.signal
+            if (mode === 'rejected fetch') {
+              startFailure()
+              await staleGate
+              return failRelatedRead(mode, networkError)
+            }
+            const malformed = failRelatedRead(mode, networkError)
+            return {
+              ...malformed,
+              json: async () => {
+                startFailure()
+                await staleGate
+                return malformed.json()
+              },
+            }
+          }
+        }
+        return jsonResponse({ error: 'Unexpected URL: ' + url }, 404)
+      })
+
+      renderWithIntl(
+        <CompanyContextProvider value={COMPANY}>
+          <CustomersPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      const table = await screen.findByRole('table')
+      const rows = within(table).getAllByRole('row')
+      await userEvent.click(rows[1])
+      expect(startFailure).toHaveBeenCalledTimes(1)
+      expect(staleSignal?.aborted).toBe(false)
+
+      await userEvent.click(rows[2])
+      expect(staleSignal?.aborted).toBe(true)
+      expect(screen.getByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+      for (const key of RELATED_KEYS) {
+        expect(await screen.findByText(B_MARKERS[key])).toBeInTheDocument()
+      }
+
+      await act(async () => { releaseStale() })
+      for (const key of RELATED_KEYS) {
+        expect(screen.queryByText(A_MARKERS[key])).not.toBeInTheDocument()
+        expect(screen.getByText(B_MARKERS[key])).toBeInTheDocument()
+      }
+      expect(errorSpy).not.toHaveBeenCalled()
+    },
+  )
+
   it('never lets the delayed answers of a superseded selection overwrite customer B', async () => {
     const unhandled: Array<unknown> = []
     const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
