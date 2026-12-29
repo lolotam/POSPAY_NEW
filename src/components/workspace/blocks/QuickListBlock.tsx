@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { QuickListBlock as QuickListBlockType, QuickListData } from '@/lib/workspace/types'
 import { useFormatting } from '@/hooks/useFormatting'
+import { usePageReadLifecycle } from '../usePageReadLifecycle'
 import type { Formatting } from '@/i18n/formatting'
 
 interface QuickListBlockProps {
@@ -97,26 +98,64 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
   const { title, listKey, limit = 5, href } = block.data
   const [data, setData] = useState<QuickListData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [resumeKey, setResumeKey] = useState(0)
+  const requestIdRef = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
+  const pageHiddenRef = useRef(false)
 
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/workspace/quick-list?key=${listKey}&limit=${limit}`)
-      if (res.ok) {
-        const result = await res.json()
-        setData(result)
-      } else {
-        console.error(`Failed to fetch quick list '${listKey}' (${res.status})`)
-      }
-    } catch (error) {
-      console.error('Failed to fetch quick list:', error)
-    } finally {
-      setLoading(false)
-    }
-  }, [listKey, limit])
+  usePageReadLifecycle(
+    () => {
+      pageHiddenRef.current = true
+      requestIdRef.current += 1
+      controllerRef.current?.abort()
+      controllerRef.current = null
+    },
+    () => {
+      pageHiddenRef.current = false
+      setResumeKey(key => key + 1)
+    },
+  )
 
   useEffect(() => {
-    fetchData()
-  }, [fetchData, refreshKey])
+    if (pageHiddenRef.current) return
+    const controller = new AbortController()
+    const requestId = ++requestIdRef.current
+    controllerRef.current = controller
+    const isCurrent = () =>
+      requestIdRef.current === requestId && !controller.signal.aborted
+
+    async function fetchData() {
+      try {
+        const res = await fetch(`/api/workspace/quick-list?key=${listKey}&limit=${limit}`, {
+          signal: controller.signal,
+        })
+        if (!isCurrent()) return
+        if (res.ok) {
+          const result = await res.json()
+          if (!isCurrent()) return
+          setData(result)
+        } else {
+          console.error(`Failed to fetch quick list '${listKey}' (${res.status})`)
+        }
+      } catch (error) {
+        if (isCurrent()) console.error('Failed to fetch quick list:', error)
+      } finally {
+        if (isCurrent()) {
+          if (controllerRef.current === controller) controllerRef.current = null
+          setLoading(false)
+        } else if (controllerRef.current === controller) {
+          controllerRef.current = null
+        }
+      }
+    }
+
+    void fetchData()
+    return () => {
+      requestIdRef.current += 1
+      controller.abort()
+      if (controllerRef.current === controller) controllerRef.current = null
+    }
+  }, [listKey, limit, refreshKey, resumeKey])
 
   return (
     <div className="bg-pp-surface rounded-md border border-pp-border overflow-hidden w-full flex flex-col">
