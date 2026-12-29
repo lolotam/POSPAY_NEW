@@ -15,6 +15,9 @@ export type BridgeFailure =
   | 'conflict'
   | 'superseded'
   | 'unavailable'
+  | 'exceeds-remaining'
+  | 'drawer-limit'
+  | 'shift-closed'
   | 'unknown'
 
 export type BridgeResult<T> = { ok: true; value: T } | { ok: false; failure: BridgeFailure }
@@ -53,9 +56,16 @@ const FAILURE_BY_CODE: ReadonlyMap<string, BridgeFailure> = new Map([
   ['SLUG_TAKEN', 'conflict'],
   ['INSUFFICIENT_STOCK', 'conflict'],
   ['SHIFT_ALREADY_OPEN', 'conflict'],
-  ['SHIFT_NOT_OPEN', 'conflict'],
   ['IDEMPOTENCY_CONFLICT', 'conflict'],
   ['REQUEST_SUPERSEDED', 'superseded'],
+  ['OPERATION_STALE', 'superseded'],
+  ['OPERATION_CONFLICT', 'conflict'],
+  ['OPERATION_NOT_CLOSABLE', 'conflict'],
+  ['EXTERNAL_COLLECTION_BLOCKED', 'conflict'],
+  ['OPERATION_RESOLUTION_REFUSED', 'conflict'],
+  ['RETURN_EXCEEDS_REMAINING', 'exceeds-remaining'],
+  ['REFUND_CASH_EXCEEDS_DRAWER', 'drawer-limit'],
+  ['SHIFT_NOT_OPEN', 'shift-closed'],
   ['GRANT_INVALID', 'denied'],
   ['TIMEOUT', 'offline'],
 ])

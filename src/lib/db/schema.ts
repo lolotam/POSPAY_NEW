@@ -3615,6 +3615,61 @@ export const posPaymentAttempts = pgTable('pos_payment_attempts', {
     .where(sql`${table.state} = ANY (ARRAY['pending', 'review', 'approved'])`),
 ])
 
+// 037 mobile (T022): the narrow coordination registry for mobile writes that
+// must stay answerable after a lost response. One row per operation binds the
+// initiating membership to a stable scoped work reference (sale draft, order
+// or bill identity, return intent plus original invoice), the accepted
+// revision, the fingerprint of the reviewed terms, the confirmation
+// generation and the terminal outcome. The sale, return or collection write
+// itself stays the authority for committed effects; no commercial payload is
+// duplicated here. Every reference is composite with tenant_id, so a
+// cross-tenant id can never satisfy a foreign key; the migration also enables
+// and forces RLS with a restrictive branch-scope policy. Exactly one
+// UNRESOLVED operation (reserved, in_progress or manual_review) may exist per
+// branch, kind and work reference across all cashiers; terminal rows sit
+// outside that rule so a fresh explicit attempt can follow a closed
+// generation, and the migration's guard trigger freezes identity, accepted
+// terms, generation and terminal state (a committed or closed_no_effect row
+// can never be revived or overwritten).
+export const mobileOperations = pgTable('mobile_operations', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().primaryKey(),
+  branchId: uuid('branch_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  kind: text('kind').notNull(),
+  workRef: text('work_ref').notNull(),
+  revision: integer('revision').notNull(),
+  termsFingerprint: varchar('terms_fingerprint', { length: 64 }).notNull(),
+  generation: integer('generation').default(1).notNull(),
+  state: text('state').default('reserved').notNull(),
+  resultRef: uuid('result_ref'),
+  paymentAttemptId: uuid('payment_attempt_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('mobile_operations_tenant_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'mobile_operations_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'mobile_operations_user_fk', columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'mobile_operations_payment_attempt_fk', columns: [table.tenantId, table.paymentAttemptId],
+    foreignColumns: [posPaymentAttempts.tenantId, posPaymentAttempts.id] }),
+  check('mobile_operations_kind_check', sql`${table.kind} IN ('sale', 'return')`),
+  check('mobile_operations_terms_check', sql`${table.revision} > 0 AND ${table.generation} > 0 AND btrim(${table.workRef}) <> ''
+    AND ${table.termsFingerprint} ~ '^[0-9a-f]{64}$'`),
+  check('mobile_operations_state_check', sql`${table.state} IN ('reserved', 'in_progress', 'committed', 'closed_no_effect', 'manual_review')
+    AND (${table.state} = 'committed') = (${table.resultRef} IS NOT NULL)`),
+  index('mobile_operations_work_idx').on(table.tenantId, table.branchId, table.kind, table.workRef),
+  index('mobile_operations_branch_state_idx').on(table.tenantId, table.branchId, table.state),
+  index('mobile_operations_payment_attempt_idx').on(table.tenantId, table.paymentAttemptId),
+  // The predicate is written the way the catalog stores it: PostgreSQL turns
+  // `state IN (...)` into `state = ANY (ARRAY[...])` and `pg_get_expr` reads it
+  // back in that form, so the declaration has to be the same text or the index
+  // parity check (schema-indexes.pglite.test.ts) reports a mismatch.
+  uniqueIndex('mobile_operations_pending_work_key').on(table.tenantId, table.branchId, table.kind, table.workRef)
+    .where(sql`${table.state} = ANY (ARRAY['reserved', 'in_progress', 'manual_review'])`),
+])
+
 export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),

@@ -198,6 +198,15 @@ public final class PosPayDraft extends Plugin {
         store.clearBinding();
     }
 
+    /**
+     * Package-private native access for the operation bridge (037-D T026):
+     * the single shared encrypted store instance, so its in-memory cache stays
+     * consistent and the drafts' scope binding gates operation evidence too.
+     */
+    synchronized DraftStore draftStore() {
+        return store;
+    }
+
     // ---- lifecycle hook for the session plugin ----
 
     /** Active private state clears on explicit sign-out and on sign-in; sealed carts and disposal records stay. */

@@ -86,7 +86,11 @@ final class SaleProtocol {
     }
 
     private static boolean state(JSONObject data) {
-        if (!fields(data, "shift", "items", "customers")) return false;
+        // canProcessReturns (037-D T030): projected only when granted, so the
+        // field is either absent or exactly true — anything else fails closed.
+        if (!fields(data, "shift", "items", "customers", "?canProcessReturns")) return false;
+        Object granted = data.opt("canProcessReturns");
+        if (granted != null && !Boolean.TRUE.equals(granted)) return false;
         Object shift = data.opt("shift");
         if (!(shift == JSONObject.NULL || shiftObject(shift))) return false;
         JSONArray items = data.optJSONArray("items");

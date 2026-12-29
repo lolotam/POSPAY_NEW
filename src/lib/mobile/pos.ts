@@ -71,6 +71,12 @@ export interface MobileDemoPosState {
   shift: MobileDemoShiftView | null
   items: MobileDemoCatalogItem[]
   customers: MobileDemoCustomerView[]
+  /**
+   * The live processReturns permission of the verified member, projected
+   * only when granted (037-D T030): the absence of the field denies, so an
+   * older client and a revoked permission both stay closed.
+   */
+  canProcessReturns?: true
 }
 
 export interface MobileDemoReceiptLine {
