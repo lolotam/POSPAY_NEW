@@ -41,6 +41,7 @@ public final class PosPayApi extends Plugin {
     private Call posInFlight;
     private Call restaurantInFlight;
     private Call servicesInFlight;
+    private Call managementInFlight;
     private long accountGeneration;
     private AccountLink pendingAccountLink;
     private long armedLinkDocument;
@@ -163,6 +164,7 @@ public final class PosPayApi extends Plugin {
         if (posInFlight != null) posInFlight.cancel();
         if (restaurantInFlight != null) restaurantInFlight.cancel();
         if (servicesInFlight != null) servicesInFlight.cancel();
+        if (managementInFlight != null) managementInFlight.cancel();
         generation++;
         if (inFlight != null) inFlight.cancel();
         return generation;
@@ -640,6 +642,100 @@ public final class PosPayApi extends Plugin {
             case SERVICES_VEHICLE_UPDATE: return "vehicleUpdate";
             case SERVICES_VEHICLE_SALE: return "vehicleSale";
             default: throw new IllegalArgumentException("Not a services action");
+        }
+    }
+
+    /**
+     * Management execution (037-F T038–T040): the same fences as the services
+     * protocol — current document, foreground check, credential in the vault,
+     * one network worker — with the response validated by ManagementProtocol
+     * before it reaches the page. A session revoked mid-call clears the local
+     * credential exactly like the other protected protocols do. Confirm calls
+     * carry their reviewed revision inside the validated input and are never
+     * retried here: a lost reply leaves the operation for the outcome read.
+     */
+    synchronized void managementCall(PluginCall call, long document, Action action, JSONObject input) {
+        if (!currentDocument(document)) return;
+        long epoch = generation;
+        try {
+            if (!configured()) throw UNAVAILABLE;
+            if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
+            if (storageBlocked) throw UNAVAILABLE;
+            Credential credential = vault.read();
+            if (credential == null) throw SIGNED_OUT;
+            if (credential.expired()) {
+                if (!clearLocal()) throw UNAVAILABLE;
+                throw SIGNED_OUT;
+            }
+            String token = credential.token;
+            if (network.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
+            network.execute(() -> exchangeManagement(call, document, epoch, action, input, token));
+        } catch (Failure failed) {
+            completeManagement(call, document, epoch, null, failed);
+        } catch (IOException | GeneralSecurityException | RuntimeException failed) {
+            completeManagement(call, document, epoch, null, UNAVAILABLE);
+        }
+    }
+
+    private void exchangeManagement(PluginCall call, long document, long epoch, Action action,
+                                    JSONObject input, String token) {
+        JSObject result = null;
+        Failure refusal = null;
+        try {
+            Call request = MobileTransport.managementRequest(action, token, managementMethod(action), input);
+            synchronized (this) {
+                if (!currentDocument(document) || epoch != generation) throw new Failure(0, "REQUEST_SUPERSEDED");
+                managementInFlight = request;
+            }
+            result = ManagementProtocol.response(action, MobileTransport.exchange(action, request));
+        } catch (Failure failed) {
+            refusal = failed;
+        } catch (IOException failed) {
+            refusal = new Failure(0, "NETWORK_UNAVAILABLE");
+        } catch (JSONException | RuntimeException malformed) {
+            refusal = INVALID;
+        }
+        synchronized (this) {
+            managementInFlight = null;
+            if (refusal != null && refusal.status == 401 && currentDocument(document) && epoch == generation) {
+                epoch = invalidateRequests();
+                clearLocal();
+            }
+            completeManagement(call, document, epoch, result, refusal);
+        }
+    }
+
+    private void completeManagement(PluginCall call, long document, long epoch, JSObject result, Failure refusal) {
+        getBridge().executeOnMainThread(() -> {
+            synchronized (this) {
+                if (!currentDocument(document)) return;
+                if (epoch != generation || !((MainActivity) getActivity()).isForeground()) {
+                    call.reject("Request superseded", "REQUEST_SUPERSEDED");
+                } else if (refusal == null) call.resolve(result);
+                else if (refusal.status == 0) call.reject(refusal.code, refusal.code);
+                else call.reject(refusal.code, refusal.code, new JSObject().put("status", refusal.status));
+            }
+        });
+    }
+
+    /** The wire action name of a management action: the page's plugin method name. */
+    private static String managementMethod(Action action) {
+        switch (action) {
+            case MANAGEMENT_STATE: return "state";
+            case MANAGEMENT_TEAM_UPDATE: return "teamUpdate";
+            case MANAGEMENT_REPORT: return "report";
+            case MANAGEMENT_INVOICE: return "invoice";
+            case MANAGEMENT_ITEM_CREATE: return "itemCreate";
+            case MANAGEMENT_ITEM_UPDATE: return "itemUpdate";
+            case MANAGEMENT_STOCK_COUNT: return "stockCount";
+            case MANAGEMENT_STOCK_ADJUST: return "stockAdjust";
+            case MANAGEMENT_STOCK_TRANSFER: return "stockTransfer";
+            case MANAGEMENT_CUSTOMER_CREATE: return "customerCreate";
+            case MANAGEMENT_CUSTOMER_UPDATE: return "customerUpdate";
+            case MANAGEMENT_STATEMENT: return "statement";
+            case MANAGEMENT_COLLECT: return "collect";
+            case MANAGEMENT_OUTCOME: return "outcome";
+            default: throw new IllegalArgumentException("Not a management action");
         }
     }
 
