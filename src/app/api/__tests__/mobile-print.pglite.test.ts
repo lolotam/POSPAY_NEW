@@ -564,6 +564,10 @@ async function resetKitchen() {
     'UPDATE restaurant_tables SET status = $2, current_order_id = NULL, occupied_at = NULL WHERE tenant_id = $1',
     [BETA.id, 'available'],
   )
+  await database.query(
+    'UPDATE branches SET kitchen_stations_enabled = false WHERE tenant_id = $1',
+    [BETA.id],
+  )
   await database.query('DELETE FROM kitchen_station_assignments WHERE tenant_id = $1', [BETA.id])
   await database.query('DELETE FROM kitchen_stations WHERE tenant_id = $1', [BETA.id])
   await database.query(`UPDATE branches SET kitchen_output = 'kds' WHERE tenant_id = $1`, [BETA.id])
@@ -619,7 +623,8 @@ beforeEach(async () => {
   process.env.POSPAY_MOBILE_DEMO = '1'
   mockWebSession = null
   await database.exec(
-    'TRUNCATE mobile_print_jobs, mobile_print_destinations, mobile_operations, account_sessions, rate_limit_attempts',
+    'TRUNCATE mobile_print_jobs, mobile_print_destinations, mobile_management_results, mobile_operations, ' +
+    'account_sessions, rate_limit_attempts',
   )
   await database.exec(
     'TRUNCATE mobile_demo.demo_return_refunds, mobile_demo.demo_return_lines, mobile_demo.demo_returns, ' +

@@ -670,6 +670,21 @@ describeIf('mobile print jobs serialize original claims under contention (Postgr
     await observerPool.query('DELETE FROM kitchen_order_items WHERE tenant_id = $1', [BETA.id])
     await observerPool.query('DELETE FROM kitchen_station_portions WHERE tenant_id = $1', [BETA.id])
     await observerPool.query('DELETE FROM kitchen_orders WHERE tenant_id = $1', [BETA.id])
+    // Release the running order as well as the table before the next race.
+    const reset = await observerPool.connect()
+    try {
+      await reset.query('BEGIN')
+      await reset.query('DELETE FROM restaurant_bill_part_lines WHERE tenant_id = $1', [BETA.id])
+      await reset.query('DELETE FROM restaurant_bill_parts WHERE tenant_id = $1', [BETA.id])
+      await reset.query('DELETE FROM restaurant_order_items WHERE tenant_id = $1', [BETA.id])
+      await reset.query('DELETE FROM restaurant_orders WHERE tenant_id = $1', [BETA.id])
+      await reset.query('COMMIT')
+    } catch (error) {
+      await reset.query('ROLLBACK')
+      throw error
+    } finally {
+      reset.release()
+    }
     await observerPool.query(
       `UPDATE restaurant_tables SET status = 'available', current_order_id = NULL, occupied_at = NULL WHERE tenant_id = $1`,
       [BETA.id],

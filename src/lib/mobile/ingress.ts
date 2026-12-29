@@ -26,6 +26,7 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/operations',
   '/api/mobile/returns/preview',
   '/api/mobile/returns/confirm',
+  '/api/mobile/print-jobs/list',
 ])
 
 // The draft endpoints of one sealed handle: a lowercase installation UUID
@@ -47,6 +48,12 @@ const MOBILE_RETURN_HANDLE_PATH =
 // exactly the statement action, never a wildcard segment (037-F T040).
 const MOBILE_CUSTOMER_STATEMENT_PATH =
   /^\/api\/mobile\/customers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/statement$/
+
+// The claim and outcome endpoints of one print job id: a lowercase UUID
+// followed by exactly one enumerated action, never a wildcard segment
+// (037-G T044). The list endpoint of one document is an ordinary fixed path.
+const MOBILE_PRINT_JOB_HANDLE_PATH =
+  /^\/api\/mobile\/print-jobs\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:claim|outcome)$/
 
 export function handleMobileRequestFailure(res: Pick<ServerResponse, 'headersSent' | 'writeHead' | 'end' | 'destroy'>): void {
   if (res.headersSent) {
@@ -94,7 +101,7 @@ export function allowMobileRequest(host: string | undefined, url: string, upgrad
   if (host === mobileHost) {
     return !upgrade && (MOBILE_PATHS.has(path) || MOBILE_DRAFT_HANDLE_PATH.test(path) ||
       MOBILE_OPERATION_HANDLE_PATH.test(path) || MOBILE_RETURN_HANDLE_PATH.test(path) ||
-      MOBILE_CUSTOMER_STATEMENT_PATH.test(path))
+      MOBILE_CUSTOMER_STATEMENT_PATH.test(path) || MOBILE_PRINT_JOB_HANDLE_PATH.test(path))
   }
   if (mobileHost !== undefined && namesApiHost(host, mobileHost)) return false
   return !namesMobileApi(path)

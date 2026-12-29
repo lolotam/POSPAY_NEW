@@ -599,6 +599,8 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
         'kitchen_stations',
         'mobile_management_results',
         'mobile_operations',
+        'mobile_print_destinations',
+        'mobile_print_jobs',
         'payments',
         'pos_closing_entries',
         'pos_offline_action_events',

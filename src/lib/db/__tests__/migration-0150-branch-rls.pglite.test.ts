@@ -221,6 +221,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     const allPolicyTables = res.rows.map((r) => r.tablename).sort()
     const expectedAll = [...MONEY_RLS_TABLES, ...OPERATIONAL_RLS_TABLES, 'salon_commission_entries', 'restaurant_order_item_voids',
       ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, ...CUSTOMER_DISPLAY_RLS_TABLES, ...KITCHEN_STATIONS_RLS_TABLES, ...DELIVERY_PLATFORM_RLS_TABLES, 'pos_payment_attempts', 'mobile_operations', 'mobile_management_results',
+      'mobile_print_destinations', 'mobile_print_jobs',
       'customer_order_operations', 'customer_source_reviews', 'pos_offline_policy_receipts'].sort()
     expect(allPolicyTables).toEqual(expectedAll)
     expect(allPolicyTables).toEqual(RLS_BRANCH_TABLES.map(toSnakeCase).sort())

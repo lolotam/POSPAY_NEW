@@ -33,6 +33,7 @@ import { hasCurrentCompanyAccess, readActiveBranch, readLinkedMobileMember, type
 import { holdsMobilePermission } from './context'
 import { mobileJson, mobileRefusal } from './contract'
 import { formatKwdMills, parseKwdMills } from './pos-money'
+import { persistOriginalPrintJobs, routedBatchPortions } from './print'
 import type { MobilePosBinding } from './pos'
 import type { MobileSession } from './session'
 import {
@@ -623,6 +624,14 @@ async function sendOrderToKitchen(
   if (result.batch) {
     logAndBroadcast(ctx.tenantId, 'kitchen-order', 'created', result.batch.id,
       { branchIds: [order.branchId] }, { restaurantOrderId: orderId })
+    // The durable mobile print jobs of the same send (037-G T044, FR-020):
+    // one original kitchen job per station portion and per active kitchen
+    // destination of the branch, so the mobile claim and the browser print
+    // route share one original. A routed batch only: a legacy batch has no
+    // station portion to stamp, so the shared kitchen claim does not apply.
+    for (const portion of await routedBatchPortions(tx, ctx.tenantId, result.batch.id)) {
+      await persistOriginalPrintJobs(tx, { tenantId: ctx.tenantId, branchId: order.branchId }, 'kitchen', portion.id)
+    }
   }
   const itemIdsByAllocation = new Map(result.order.items.map(line => [line.id, line.itemId ?? '']))
   const general = (await loadRoutingContext(tx, ctx.tenantId, ctx.branchId,

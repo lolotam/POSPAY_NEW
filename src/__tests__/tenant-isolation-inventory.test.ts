@@ -514,8 +514,12 @@ function computeInventory(
     const usesMobilePos = /^src\/app\/api\/mobile\/pos\/(?:(?:open|sale|close|lookup)\/)?route\.ts$/.test(filePath)
       && /import\s*\{[^}]*\bwithMobilePosContext\b[^}]*\}\s*from\s*['"]@\/lib\/mobile\/pos['"]/.test(src)
       && /\bwithMobilePosContext\(session, actor, binding, async \(tx, person, ctx\) => \{\s*requireBranchAccess\(scopeOf\(person\), ctx\.branchId\)/.test(src)
+    // withMobilePrintContext opens withTenant for the authenticated actor.
+    const usesMobilePrint = /^src\/app\/api\/mobile\/print-jobs\/(?:list|\[id\]\/(?:claim|outcome))\/route\.ts$/.test(filePath)
+      && /import\s*\{[^}]*\bwithMobilePrintContext\b[^}]*\}\s*from\s*['"]@\/lib\/mobile\/print['"]/.test(src)
+      && /\bwithMobilePrintContext<[^>]+>\(session, actor, binding, async \(tx, member, scope\) => \{\s*requireBranchAccess\(scope, binding\.branchId\)/.test(src)
     const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand || usesPurchaseTransaction || usesRegister || usesIntake
-      || usesCustomerDisplay || usesMobilePos
+      || usesCustomerDisplay || usesMobilePos || usesMobilePrint
     const usesRawDb = RAW_DB_RE.test(src)
     const callsWithoutTenant = WITHOUT_RE.test(src)
 

@@ -3708,6 +3708,94 @@ export const mobileManagementResults = pgTable('mobile_management_results', {
   uniqueIndex('mobile_management_results_operation_key').on(table.tenantId, table.operationId),
 ])
 
+// 037 mobile (T044, FR-020): the tenant- and branch-scoped print routing of
+// the mobile station. A destination registers one approved output target of a
+// branch for one document kind — the automatic/manual mode, the transport
+// (LAN, Bluetooth, system print or PDF), the 58/80 mm paper profile with its
+// printable dot width (384/576) and a capability revision that changes
+// whenever transport, paper or target changes. target_ref is the registered
+// transport reference held by the server: a raw endpoint or device credential
+// is never accepted from the page, and no job ever carries printer commands.
+// RLS is forced with a restrictive branch-scope policy, exactly like
+// mobile_operations (drizzle/0198).
+export const mobilePrintDestinations = pgTable('mobile_print_destinations', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().primaryKey(),
+  branchId: uuid('branch_id').notNull(),
+  name: varchar('name', { length: 100 }).notNull(),
+  documentKind: text('document_kind').notNull(),
+  mode: text('mode').default('automatic').notNull(),
+  transport: text('transport').notNull(),
+  paperMm: integer('paper_mm'),
+  printableDots: integer('printable_dots'),
+  targetRef: varchar('target_ref', { length: 200 }).notNull(),
+  active: boolean('active').default(true).notNull(),
+  capabilityRevision: integer('capability_revision').default(1).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('mobile_print_destinations_tenant_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'mobile_print_destinations_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }).onDelete('cascade'),
+  check('mobile_print_destinations_kind_check', sql`${table.documentKind} IN ('receipt', 'kitchen')`),
+  check('mobile_print_destinations_mode_check', sql`${table.mode} IN ('automatic', 'manual')`),
+  check('mobile_print_destinations_transport_check', sql`${table.transport} IN ('lan', 'bluetooth', 'system', 'pdf')`),
+  check('mobile_print_destinations_paper_check', sql`${table.paperMm} IS NULL OR ${table.paperMm} IN (58, 80)`),
+  check('mobile_print_destinations_dots_check', sql`${table.printableDots} IS NULL OR ${table.printableDots} IN (384, 576)`),
+  check('mobile_print_destinations_profile_check', sql`(${table.transport} IN ('lan', 'bluetooth')) =
+    (${table.paperMm} IS NOT NULL AND ${table.printableDots} IS NOT NULL)`),
+  check('mobile_print_destinations_registration_check', sql`${table.capabilityRevision} >= 1
+    AND btrim(${table.name}) <> '' AND btrim(${table.targetRef}) <> ''`),
+  index('mobile_print_destinations_branch_kind_idx').on(table.tenantId, table.branchId, table.documentKind, table.active),
+])
+
+// One durable print job per tenant, branch, destination, document kind,
+// document identity and revision, persisted inside the business transaction
+// of the authoritative write (the fenced sale confirmation for receipts, the
+// kitchen send for station portions). The state follows the delivery
+// vocabulary of the mobile data model: unclaimed, claimed, not_sent when
+// proven, accepted when known and uncertain after a possible delivery, so an
+// uncertain outcome suppresses any automatic duplicate. A marked copy is a
+// separate row that reads the existing document only and never creates a
+// sale, tender, stock movement, kitchen order or portion.
+export const mobilePrintJobs = pgTable('mobile_print_jobs', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().primaryKey(),
+  branchId: uuid('branch_id').notNull(),
+  destinationId: uuid('destination_id').notNull(),
+  documentKind: text('document_kind').notNull(),
+  documentId: uuid('document_id').notNull(),
+  documentRevision: integer('document_revision').default(1).notNull(),
+  copy: boolean('copy').default(false).notNull(),
+  state: text('state').default('unclaimed').notNull(),
+  claimedBy: uuid('claimed_by'),
+  claimedAt: timestamp('claimed_at', { withTimezone: true }),
+  outcomeAt: timestamp('outcome_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('mobile_print_jobs_tenant_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'mobile_print_jobs_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }).onDelete('cascade'),
+  foreignKey({ name: 'mobile_print_jobs_destination_fk', columns: [table.tenantId, table.destinationId],
+    foreignColumns: [mobilePrintDestinations.tenantId, mobilePrintDestinations.id] }).onDelete('cascade'),
+  foreignKey({ name: 'mobile_print_jobs_claimant_fk', columns: [table.tenantId, table.claimedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  check('mobile_print_jobs_kind_check', sql`${table.documentKind} IN ('receipt', 'kitchen')`),
+  check('mobile_print_jobs_state_check', sql`${table.state} IN ('unclaimed', 'claimed', 'not_sent', 'accepted', 'uncertain')`),
+  check('mobile_print_jobs_claim_check', sql`(${table.state} = 'unclaimed') =
+    (${table.claimedBy} IS NULL AND ${table.claimedAt} IS NULL)
+    AND (${table.state} IN ('not_sent', 'accepted', 'uncertain')) = (${table.outcomeAt} IS NOT NULL)`),
+  check('mobile_print_jobs_revision_check', sql`${table.documentRevision} >= 1`),
+  uniqueIndex('mobile_print_jobs_one_original').on(
+    table.tenantId, table.branchId, table.destinationId, table.documentKind,
+    table.documentId, table.documentRevision,
+  ).where(sql`copy = false`),
+  index('mobile_print_jobs_document_idx').on(
+    table.tenantId, table.branchId, table.documentKind, table.documentId, table.copy,
+  ),
+])
+
 export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
