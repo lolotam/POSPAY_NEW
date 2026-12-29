@@ -7,7 +7,7 @@
  * rows of the previously selected customer.
  */
 import '@/test-utils/fetch-globals'
-import { act, screen, within } from '@testing-library/react'
+import { act, isInaccessible, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -597,6 +597,82 @@ describe('the related records of the customers detail panel', () => {
       }
     },
   )
+
+  it.each([
+    {
+      locale: 'en',
+      heading: 'Insurance Estimates',
+      errorMessage: 'An unexpected error occurred. Please try again.',
+      retryLabel: 'Try again',
+    },
+    {
+      locale: 'ar',
+      heading: 'تقديرات التأمين',
+      errorMessage: 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.',
+      retryLabel: 'أعد المحاولة',
+    },
+  ] as const)('announces a localized estimates failure for the selected customer ($locale)', async ({
+    locale, heading, errorMessage, retryLabel,
+  }) => {
+    let releaseFailure!: () => void
+    const failureGate = new Promise<void>((resolve) => { releaseFailure = resolve })
+    const estimatesRead = jest.fn()
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/customers?')) {
+        return jsonResponse({
+          data: [CUSTOMER_B],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      }
+      for (const key of RELATED_KEYS) {
+        if (!url.startsWith(RELATED_ENDPOINTS[key]) || !url.includes('customerId=' + CUSTOMER_B.id)) continue
+        if (key === 'estimates') {
+          estimatesRead()
+          if (estimatesRead.mock.calls.length === 1) {
+            await failureGate
+            return jsonResponse({ error: 'Synthetic estimates failure' }, 500)
+          }
+        }
+        return jsonResponse([relatedRow(key, B_MARKERS[key], 'b')])
+      }
+      return jsonResponse({ error: 'Unexpected fixture URL: ' + url }, 404)
+    })
+
+    const user = userEvent.setup()
+    const { container } = renderWithIntl(
+      <CompanyContextProvider value={COMPANY}><CustomersPage /></CompanyContextProvider>,
+      { locale },
+    )
+    const rows = within(await screen.findByRole('table')).getAllByRole('row')
+    await user.click(rows[1])
+    const card = screen.getByRole('heading', { name: heading }).closest<HTMLElement>('.rounded-pp-lg')!
+    const estimates = within(card)
+    expect(estimatesRead).toHaveBeenCalledTimes(1)
+    expect(estimates.queryByText(errorMessage)).not.toBeInTheDocument()
+
+    await act(async () => { releaseFailure() })
+    expect(await estimates.findByText(errorMessage)).toBeVisible()
+    expect(screen.getByRole('heading', { name: CUSTOMER_B.name })).toBeVisible()
+    expect(screen.getByText(B_MARKERS.sales)).toBeVisible()
+
+    const announcement = Array.from(container.querySelectorAll(
+      '[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]',
+    )).find((node) => !isInaccessible(node) && node.getAttribute('aria-live') !== 'off'
+      && node.textContent?.includes(errorMessage))
+
+    const retry = estimates.getByRole('button', { name: retryLabel })
+    expect(retry).toBeEnabled()
+    retry.focus()
+    expect(retry).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(await estimates.findByText(B_MARKERS.estimates)).toBeVisible()
+    expect(estimatesRead).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: CUSTOMER_B.name })).toBeVisible()
+
+    expect(announcement).toBeDefined()
+  })
 
   const failureModes = ['malformed HTTP 200', 'rejected fetch'] as const
   type FailureMode = (typeof failureModes)[number]

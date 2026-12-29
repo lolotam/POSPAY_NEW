@@ -423,16 +423,29 @@ export default function CustomersPage() {
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
     </div>
   )
+  const sectionTitle = (key: RelatedSectionKey) => {
+    switch (key) {
+      case 'vehicles': return t('customers.vehicles')
+      case 'sales': return t('customers.posSales')
+      case 'workOrders': return t('customers.workOrders')
+      case 'estimates': return t('customers.insuranceEstimates')
+    }
+  }
   const sectionFailure = (key: RelatedSectionKey) => (
     <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-pp-fg-soft">
-      <span>{tErrors('fallback.unknown')}</span>
-      <button
+      <div role="alert">
+        <span className="sr-only">{sectionTitle(key)}: </span>
+        <span>{tErrors('fallback.unknown')}</span>
+      </div>
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
         onClick={() => relatedRetryRef.current(key)}
-        className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center rounded-pp-sm border border-pp-border bg-pp-surface px-3 py-1.5 text-xs font-medium text-pp-fg hover:bg-pp-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring"
+        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
       >
         {tErrors('actions.retry')}
-      </button>
+      </Button>
     </div>
   )
 
