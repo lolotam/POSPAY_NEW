@@ -11,7 +11,7 @@
  * request is sent for it.
  */
 import { useState } from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -125,6 +125,22 @@ const SALE = {
 let listRows: unknown[] = []
 
 const originalFetch = global.fetch
+const originalSupports = Object.getOwnPropertyDescriptor(CSS, 'supports')
+
+beforeAll(() => {
+  // The real modal checks CSS support when locking scroll; jsdom omits it.
+  if (typeof CSS.supports !== 'function') {
+    Object.defineProperty(CSS, 'supports', { configurable: true, value: () => false })
+  }
+})
+
+afterAll(() => {
+  if (originalSupports) {
+    Object.defineProperty(CSS, 'supports', originalSupports)
+  } else {
+    Reflect.deleteProperty(CSS, 'supports')
+  }
+})
 
 /** The reads and the writes of the payment and of the void of an invoice. */
 function mockSaleFetch(): void {
@@ -153,7 +169,7 @@ beforeEach(() => {
   listSetSearch.mockClear()
   pendingSetSearch.mockClear()
   listRefresh.mockClear()
-  pendingRefresh.mockClear()
+  pendingRefresh.mockReset()
   pendingTotal = 42
   listRows = []
   // The mock keeps the search of each query as a state, the way the hook does:
@@ -266,15 +282,23 @@ describe('the pending count of the list of the sales', () => {
   it('reads the count again when a pending invoice is collected', async () => {
     listRows = [SALE]
     mockSaleFetch()
+    pendingRefresh.mockImplementationOnce(() => { pendingTotal = 41 })
     renderSalesPage()
+    expect(await screen.findByRole('option', { name: 'Pending (42)' })).toBeInTheDocument()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add payment to sale INV-1' }))
-    fireEvent.click(await screen.findByRole('button', { name: /Add Payment - / }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Payment' })
+    await waitFor(() => {
+      expect(dialog).not.toHaveAttribute('data-starting-style')
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /Add Payment - / }))
 
     await waitFor(() => expect(listRefresh).toHaveBeenCalled())
     // The invoice left the pending list: the count of the filter is read
     // again, or it keeps the number it had before the payment.
     expect(pendingRefresh).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('option', { name: 'Pending (41)' })).toBeInTheDocument()
   })
 
   it('reads the count again when an invoice is voided', async () => {
