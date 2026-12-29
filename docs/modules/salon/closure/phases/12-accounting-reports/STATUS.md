@@ -1,5 +1,9 @@
 # SAL-P12-BOOKS · STATUS
 
+## 2026-12-29 - Main 6b789bd3
+
+Purchase replay follow-up is local. Financial integration is on hold. See the [current delivery status](../../SALON-STATUS.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 Reconciliation aa258691 has R5 findings around journal eligibility and partial replay. Cancellation 38d5bd13 keeps R3 approvals subject to dependency and exact-base checks. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).

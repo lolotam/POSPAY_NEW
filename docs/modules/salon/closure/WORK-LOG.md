@@ -1,5 +1,15 @@
 # Salon checkpoint • 2026-12-29
 
+## 2026-12-29 - Main 6b789bd3
+
+[PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) was squash-merged from cbb2e87d after Sol and Neon approved R9 and the owner authorized this revision only. The [main commit](https://github.com/lolotam/POSPAY_NEW/commit/6b789bd377d80794aaa8927023858b2922ab8f4c) has parent cf8ed59b and tree 7c8037282992569ccef135bf87883305a73d676a, identical to the pre-merge projection. The [main run](https://github.com/lolotam/POSPAY_NEW/actions/runs/52495700852) passed typecheck, lint, 16/16 Jest shards and ci-gate. Related selection was skipped on the full path.
+
+Dokploy completed its normal deployment at 10:06:01 UTC. The public app health endpoint returned HTTP 200 and status ok. All 193 migration timestamps and hashes matched the Git inventory before and after deployment. No manual migration, configuration change or production mutation test. Isolated PostgreSQL 18.7 passed booking 29/29 and leave/overtime 83/83. GL and font checks passed 14/14. These are checks on the merged fixture and documentation change. Full Salon acceptance remains open.
+
+## 2026-12-29 - Dashboard read lifecycle
+
+Main at capture was `cf8ed59b`. [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573) at `ee7e109e` fixes obsolete widget reads and keeps keyboard focus visible during refresh. Independent focused tests passed. Local Windows build and [full CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52486933458) passed. Component browser evidence uses synthetic data. Dual independent review remains open. Integrated account journeys remain open. No release approval, main integration or phase acceptance is implied. On local tree `4f913d6e24c1868faba39e4faac3199d60bd3b91`, combined reconciliation, split and cancellation checks passed 24/24 offline credit and 24/24 split on PostgreSQL 18.7 plus 266/266 adjacent tests. Adding the gift changes produced `de47267fb292a18bd44955430a6ea5cf1789ff23`, with 126/126 additional checks. Overlapping runs on different trees must not be added together. See [test boundaries](SALON-TESTING.md).
+
 ## 2026-12-29 - Customer verification follow-up
 
 - Review R8 of 8899bc15. DeepSeek approved with a digest attribution note. Sol requested correction of AC-01 evidence. The [test ledger](SALON-TESTING.md) separates the earlier container check from the visible-number run and records the new isolated negative control. Only the evidence changed. No approval transfers to a replacement head.

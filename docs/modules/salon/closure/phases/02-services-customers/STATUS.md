@@ -1,5 +1,9 @@
 # SAL-P02-CAT · STATUS
 
+## 2026-12-29 - Main 6b789bd3
+
+Customer section recovery independently checked at 93dd8a3c. See the [current delivery status](../../SALON-STATUS.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 The new SALON-CUST-002 regression passed with the guarded four-case run on 666ec242. The empty-list heading and zero rows are required before each positive query. The remaining request errors require separate verification on the corrected application. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).

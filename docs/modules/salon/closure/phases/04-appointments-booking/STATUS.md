@@ -1,5 +1,9 @@
 # SAL-P04-CLEAN · STATUS
 
+## 2026-12-29 - Main 6b789bd3
+
+Booking fixture correction integrated. See the [current delivery status](../../SALON-STATUS.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 29 booking cleanup failures on the financial baseline. With fixture corrections 27/29, both original hook timeouts passed on a focused rerun without changing the limit. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).

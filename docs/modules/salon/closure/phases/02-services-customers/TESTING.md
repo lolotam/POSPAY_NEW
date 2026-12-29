@@ -1,5 +1,9 @@
 # SAL-P02-CAT · TESTING
 
+## 2026-12-29 - Main 6b789bd3
+
+On 91979775, a successful payment followed by exhausted refresh attempts left old rows actionable. A poll 500 ms later removed the timeout before fresh data. One hanging customer fetch or JSON body hid three completed sections. Independent probes failed 4/6 with two controls. On the files committed as 93dd8a3c, unchanged probes passed 6/6 and permanent suites passed 41/41. Counts overlap. Retry issued a GET only, with one synthetic payment POST. These are local Jest checks. See the [test ledger](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

@@ -2805,7 +2805,7 @@
 
   ],
   "checkpoint": {
-    "deliverySnapshot": {"date": "2026-12-29","main": "cf8ed59b98a5696f79953ce8cdaced8584232e2b","headsBeforeClosureUpdate": {"552": "5b3162dfd5437fba4f106d3a5dbad6c987207c8b","553": "9f3512bef3a1b90e4db98bf9605bcedf45a3779a","555": "d23c3d3324655ddad4bc3692b13b60a6056d7bd2","562": "502da9e08825e56f10f606ebdce214ff4e505796","563": "9c08c64d5b94c60ae14689f112dfc99f7b96cd7f","564": "aa25869187224bfd48b3a9887f3d7dd33ba46630","565": "38d5bd13a387c90e631d3dddba29745772b7247e","567": "f5ae9b71dcca7fceab3e121619536eb5f8b80f0c"},"stateSource": "SALON-STATUS.md","testSource": "SALON-TESTING.md","verificationTrees": {"financial": "ed6ff98dc89c38fdc23f3bb2008d81547db3437e","fixtures": "151d5a3dd882ad45c66d6f644c6cfe7890bb2944"},"replacesEarlierDeliveryStatusOnly": true},
+    "deliverySnapshot": {"date":"2026-12-29","main":"6b789bd377d80794aaa8927023858b2922ab8f4c","tree":"7c8037282992569ccef135bf87883305a73d676a","mergedPR":552,"candidate":"cbb2e87d9997071e773ad9befe137be3fab2a723","mainRun":52495700852,"postMerge":{"booking":{"passed":26,"failed":3,"sha256":"9ffc161eb06c3d45d8d970048c950192500e1d3ab9cf1ff74d2a03220bcc6996"},"booking-retry":{"passed":29,"failed":0,"sha256":"7c8ccda16ad35ccd1b036e755f157bd5bfc40a2c72ee9a623e3c5db9a51adc1e"},"leave":{"passed":83,"failed":0,"sha256":"356250436feb454871392855ab807005d5cec09ec0aa622e8f2a24a4acd9078a"},"glfonts-retry":{"passed":14,"failed":0,"sha256":"c8beb42b62d96a1b6d366d8722098d649a3b652b9d77214d87f2f3c184108c46"}},"reviewedHeads":{"552":{"head":"cbb2e87d9997071e773ad9befe137be3fab2a723","round":9,"scope":"SAL-P04-CLEAN / SAL-P10-RACE"},"553":{"head":"4b7290bc293e6c538f2954928103a04091d100f1","round":8,"scope":"SAL-P06-GIFT"},"563":{"head":"ed0a663a9117f1883e0776b4e3d8a58671adf53e","round":8,"scope":"06.07"},"564":{"head":"7dff8a54c795c3931672f3024324dd094c9cc0d9","round":7,"scope":"SAL-P12-BOOKS / 06.07"},"567":{"head":"91979775f080d43b818ea7e93a91ce02ddbe409d","round":7,"scope":"SAL-P01-ACCESS / SAL-P02-CAT"}},"replacementHead567":"93dd8a3c62b486b2de1255e61e522dc1d35ac6e5","outcomes":"SALON-STATUS.md","priorDeliverySnapshot":{"date":"2026-12-29","main":"cf8ed59b98a5696f79953ce8cdaced8584232e2b","headsBeforeClosureUpdate":{"552":"5b3162dfd5437fba4f106d3a5dbad6c987207c8b","553":"9f3512bef3a1b90e4db98bf9605bcedf45a3779a","555":"d23c3d3324655ddad4bc3692b13b60a6056d7bd2","562":"502da9e08825e56f10f606ebdce214ff4e505796","563":"9c08c64d5b94c60ae14689f112dfc99f7b96cd7f","564":"aa25869187224bfd48b3a9887f3d7dd33ba46630","565":"38d5bd13a387c90e631d3dddba29745772b7247e","567":"f5ae9b71dcca7fceab3e121619536eb5f8b80f0c"},"stateSource":"SALON-STATUS.md","testSource":"SALON-TESTING.md","verificationTrees":{"financial":"ed6ff98dc89c38fdc23f3bb2008d81547db3437e","fixtures":"151d5a3dd882ad45c66d6f644c6cfe7890bb2944"},"replacesEarlierDeliveryStatusOnly":true}},
     "date": "2026-12-28",
     "main": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",
     "deliveries": {
@@ -6712,6 +6712,36 @@
   },
   "digestMethod": "SHA-256 of source bytes after CRLF to LF conversion. Other bytes unchanged.",
   "candidateReceipts": {
+    "SAL-P01-ACCESS / SAL-P13-VIEW": {
+      "pr": 573,
+      "head": "ee7e109ed7cbbcff3fbe2691b7608b5127b4cdf2",
+      "tree": "a8ba7da706ae4b534918852ed27a52f67ca7de74",
+      "base": "cf8ed59b98a5696f79953ce8cdaced8584232e2b",
+      "source": "phases/01-foundation-setup/TESTING.md",
+      "state": "PR_OPEN",
+      "unit": "033:T110",
+      "scope": "Partial dashboard read coverage only",
+      "independent": {
+        "red": 5,
+        "controls": 2,
+        "passedIncludingControls": 7,
+        "passedIncludingAdjacent": 68,
+        "skipped": 0
+      },
+      "accepted": false,
+      "lifecycleEvidenceHead": "ab96ef66",
+      "focusEvidenceHead": "9557c5dc",
+      "focusAndLifecycleRetest": 10,
+      "indicatorStatesPassed": 64,
+      "adjacentScopeTestsPassed": 23,
+      "scopeComponentJourneys": 8,
+      "shellTestsPassed": 23,
+      "setupRoleApiCases": 5,
+      "ciGate": "https://github.com/lolotam/POSPAY_NEW/actions/runs/52486933458/job/162379228420",
+      "review": "pending",
+      "productionBuild": "Windows offline fonts 481/481",
+      "integrated": false
+    },
     "06.07": {
       "head": "6f1acb3724bca2931e0e3933e162d0bc94166231",
       "base": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",

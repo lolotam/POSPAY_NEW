@@ -1,5 +1,9 @@
 # SAL-P16-GATE · STATUS
 
+## 2026-12-29 - Main 6b789bd3
+
+Fixture deployment verified. Integrated acceptance remains open. See the [current delivery status](../../SALON-STATUS.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 Three main integrations recorded. Separate review, staging, device, migration and production gates remain open for outstanding work. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).

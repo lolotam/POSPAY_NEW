@@ -1,5 +1,17 @@
 # Finding register
 
+## 2026-12-29 - Main 6b789bd3
+
+[PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) P1. On 4b7290bc eight independent regression cases failed and two controls passed. An equal-face service was refused as a gift. UUID ordering shifted a 0.001 KWD invoice discount between returned lines. Orders and POS split deducted 250.000 instead of 0.250 kg. Invalid base precision was accepted and Orders could post without consuming stock. Return SQL acquired ingredient locks after the tracked sale insert. This is ordering evidence from PGlite, not a measured PostgreSQL deadlock. Preserve ambiguous legacy protection, immutable issue identity, accepted line allocations, aggregate base precision, original warehouse locks and atomic rollback. The POS fallback policy also needs parity verification.
+
+[PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) P2. On 7dff8a54 the final 0.001 KWD purchase allocation succeeded. Its exact exhausted payment-entry repeat without an idempotency key returned 400 AMOUNT_OVER_OUTSTANDING instead of 200 with zero reconciliations. No second posting. This ordering also exists on the former main. PM reproduced it after discarding an invalid harness result. Moving the purchase amount check behind exact replay recognition passed 46/46 in the local PGlite probe suite. Journal-source, mixed-batch, independent and combined verification are still required.
+
+[PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) P2. On 91979775, a successful payment followed by exhausted refresh attempts left old rows actionable. A poll 500 ms later removed the timeout before fresh data. One hanging customer fetch or JSON body hid three completed sections. Independent probes failed 4/6 with two controls. On the files committed as 93dd8a3c, unchanged probes passed 6/6 and permanent suites passed 41/41. Counts overlap. Retry issued a GET only, with one synthetic payment POST. These are local Jest checks.
+
+## 2026-12-29 - Dashboard read lifecycle
+
+SAL-P01-ACCESS / SAL-P13-VIEW | 033:T110 partial | P2 | [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573). A slow response overwrote newer metrics and quick lists after manual refresh. Page hide preceded React cleanup, so chart, list and metric requests logged spurious errors on reload. Windows of stale writes included JSON parsing. The fix cancels superseded reads, guards state and resumes on persisted page show. Active HTTP 503 and transport diagnostics must remain visible. Native disabled state also dropped focus after Enter. SDK focusable disabled state kept keyboard focus, but the pending opacity faded the indicator to 2.07:1 light and 2.29:1 dark under the active theme. The final scoped outline uses the existing pp-ring token at full opacity. Independently verified in Jest on the branch. Keep open through post-merge retest.
+
 ## 2026-12-29 - Review findings on the [published heads](SALON-STATUS.md)
 
 - SAL-P01-ACCESS / SAL-P02-CAT R6 P2. With 15-second polling, successful 20-second reads were repeatedly aborted and an awaiting caller stayed pending at 60 seconds. Never-ending reads still blocked at 90 seconds. In eight more cases a malformed response or rejected fetch in any one customer section discarded all three successful siblings. The two late-error controls passed. Require bounded recovery, a visible genuine failure on exhaustion, retry and isolated section results.

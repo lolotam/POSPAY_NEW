@@ -1,5 +1,9 @@
 # SAL-P06-GIFT · TESTING
 
+## 2026-12-29 - Main 6b789bd3
+
+On 4b7290bc eight independent regression cases failed and two controls passed. An equal-face service was refused as a gift. UUID ordering shifted a 0.001 KWD invoice discount between returned lines. Orders and POS split deducted 250.000 instead of 0.250 kg. Invalid base precision was accepted and Orders could post without consuming stock. Return SQL acquired ingredient locks after the tracked sale insert. This is ordering evidence from PGlite, not a measured PostgreSQL deadlock. Preserve ambiguous legacy protection, immutable issue identity, accepted line allocations, aggregate base precision, original warehouse locks and atomic rollback. See the [test ledger](../../SALON-TESTING.md).
+
 ## 2026-12-29 - PG 18.7 21/21 zero-40P01 pass and joint overlay verification
 
 - **PR #563 (`ab3cd164`):** real PostgreSQL 18.7 passed **21/21 (exit 0, zero `40P01`, `disposed True`)** on `restaurant-bill-split-concurrency.pg.test.ts` (including updated production lock-order sequence and new provider-vs-void concurrency race); 61/61 aligned SQL-log checks (`void.pglite.test.ts` 10/10, `b9-drawer-sale-finalisation.pglite.test.ts` 51/51); 91/91 adjacent checks; CI **22/22 passed**.

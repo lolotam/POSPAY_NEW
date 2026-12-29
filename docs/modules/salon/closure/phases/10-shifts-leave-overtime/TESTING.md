@@ -1,5 +1,9 @@
 # SAL-P10-RACE · TESTING
 
+## 2026-12-29 - Main 6b789bd3
+
+Leave and overtime fixtures passed 83/83 in isolated PostgreSQL 18.7. See the [test ledger](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

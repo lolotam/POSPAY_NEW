@@ -1,5 +1,13 @@
 # Execution queue
 
+## 2026-12-29 - Main 6b789bd3
+
+[PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) fixture correction and post-merge checks passed. Continue request recovery and gift fixes in parallel. Preserve order [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564), [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563), then [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565). Do not transfer earlier approvals to changed files.
+
+## 2026-12-29 - Dashboard read lifecycle
+
+SAL-P01-ACCESS 01.01 and 01.03, shared with SAL-P13-VIEW. Retain the tested setup replay and dashboard regressions. Confirm role and branch journeys with isolated sessions, independent reviews, G8, integration and post-merge checks on one baseline. See [delivery queue](SALON-STATUS.md).
+
 ## Active task contracts - 2026-12-29
 
 This checkpoint governs the remaining work in the [delivery queue](SALON-STATUS.md). It supplements the existing phase contracts in [TRACEABILITY](TRACEABILITY.json). IDs after a slash identify a finding within that task. Preserve completed evidence at its original SHA. The integration reference is `cf8ed59b98a5696f79953ce8cdaced8584232e2b`. Separate QA overlays below are not main.
