@@ -98,6 +98,7 @@ export type MobileManagementResult<T> =
 const MANAGEMENT_REFUSAL_CODES: readonly MobileErrorCode[] = [
   'INVALID_REQUEST', 'NOT_FOUND', 'FORBIDDEN', 'STAFF_CHANGED', 'ITEM_CHANGED',
   'CUSTOMER_CHANGED', 'STOCK_CHANGED', 'INSUFFICIENT_STOCK', 'REVIEW_STALE', 'COLLECTION_CHANGED',
+  'SHIFT_NOT_OPEN',
 ]
 
 function isManagementRefusalCode(code: string): code is MobileErrorCode {

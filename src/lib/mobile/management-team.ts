@@ -630,7 +630,7 @@ async function runTeamUpdate(
     return refuse(409, 'STAFF_CHANGED')
   }
 
-  const roleChanged = effective !== requestedRole
+  const roleChanged = effective !== requestedRole || target.customRoleId !== null
   // The stamp of the write advances by at least one millisecond past the
   // locked row's stamp, so two reassignments that land inside the same
   // millisecond still produce different versions and the second one is

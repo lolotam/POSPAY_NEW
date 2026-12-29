@@ -47,6 +47,7 @@ export type ManagementActionCode =
   | 'INSUFFICIENT_STOCK'
   | 'REVIEW_STALE'
   | 'COLLECTION_CHANGED'
+  | 'SHIFT_NOT_OPEN'
 
 /** One checked step of a management action: a value or the contract refusal. */
 export type ManagementActionStep<T> =
@@ -153,12 +154,6 @@ function refuse(status: 400 | 403 | 404 | 409, code: string): ManagementActionSt
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const direct = error as { code?: unknown } | null
-  const cause = (error as { cause?: { code?: unknown } } | null)?.cause
-  return direct?.code === '23505' || cause?.code === '23505'
 }
 
 /** A thrown or resolved writer refusal: the status and code of the contract. */
@@ -287,18 +282,23 @@ export async function reserveManagementOperation(
   },
 ): Promise<ManagementActionStep<unknown>> {
   const fingerprint = fingerprintManagementObject({ terms: params.terms, snapshot: params.snapshot })
-  try {
-    await tx.insert(mobileOperations).values({
-      tenantId: ctx.tenantId,
-      id: params.operationId,
-      branchId: ctx.branchId,
-      userId: ctx.userId,
-      kind: params.action,
-      workRef: params.operationId,
-      revision: 1,
-      termsFingerprint: fingerprint,
-      state: 'reserved',
-    })
+  // The operation identity is the primary key: an existing row of the same
+  // identity is a repeat of the same reservation, never a second one. The
+  // conflict is decided inside the insert itself, so the failed statement can
+  // never abort the transaction, and the evidence row is written only for a
+  // row this call actually inserted.
+  const [inserted] = await tx.insert(mobileOperations).values({
+    tenantId: ctx.tenantId,
+    id: params.operationId,
+    branchId: ctx.branchId,
+    userId: ctx.userId,
+    kind: params.action,
+    workRef: params.operationId,
+    revision: 1,
+    termsFingerprint: fingerprint,
+    state: 'reserved',
+  }).onConflictDoNothing().returning({ id: mobileOperations.id })
+  if (inserted) {
     await tx.insert(mobileManagementResults).values({
       tenantId: ctx.tenantId,
       branchId: ctx.branchId,
@@ -308,11 +308,9 @@ export async function reserveManagementOperation(
       terms: params.terms,
       snapshot: params.snapshot,
     })
-  } catch (error) {
-    // The operation identity is the primary key: an existing row of the same
-    // identity is a repeat of the same reservation, never a second one.
-    if (!isUniqueViolation(error)) throw error
   }
+  // The winner is read back under a lock and matched on the actor, the
+  // action, the branch and the re-presented body before anything replays.
   const row = await readOperation(tx, ctx, params.operationId, true)
   if (!row || row.kind !== params.action || row.branchId !== ctx.branchId || row.userId !== ctx.userId) {
     return refuse(409, 'REVIEW_STALE')
@@ -320,6 +318,7 @@ export async function reserveManagementOperation(
   if (row.state === 'committed') {
     const evidence = await readEvidence(tx, ctx, row.id)
     if (!evidence) throw new Error('MANAGEMENT_OPERATION_EVIDENCE_MISSING')
+    if (evidence.inputFingerprint !== params.inputFingerprint) return refuse(409, 'REVIEW_STALE')
     return { ok: true, value: committedEnvelope(row, committedEvidence(row, evidence)) }
   }
   if (row.state !== 'reserved' && row.state !== 'in_progress') return refuse(409, 'REVIEW_STALE')
