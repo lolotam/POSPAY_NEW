@@ -217,6 +217,79 @@ export interface PosPayRestaurantPlugin {
   deliveryUpdate(input: Versioned & { orderId: string; deliveryStatus: 'dispatched' | 'delivered' }): Promise<unknown>
 }
 
+// Services bridge (037-E2 T034/T035). Twelve actions over the shared
+// /api/mobile/services route; native strips the version and posts
+// { action, input } so the page never sees the credential or the URL. The
+// reply is the raw method result validated by the client in api/services.ts.
+export interface PosPayServicesPlugin {
+  state(input: Versioned): Promise<unknown>
+  appointmentCreate(input: Versioned & {
+    customerId: string
+    staffUserId: string
+    serviceItemIds: string[]
+    scheduledDate: string
+    scheduledTime: string
+  }): Promise<unknown>
+  appointmentUpdate(input: Versioned & {
+    appointmentId: string
+    expectedVersion: number
+    staffUserId?: string
+    serviceItemIds?: string[]
+    scheduledDate?: string
+    scheduledTime?: string
+  }): Promise<unknown>
+  appointmentStatus(input: Versioned & {
+    appointmentId: string
+    expectedVersion: number
+    action: 'confirm' | 'arrive' | 'complete' | 'cancel' | 'no_show'
+  }): Promise<unknown>
+  serviceInvoice(input: Versioned & {
+    appointmentId: string
+    lines: Array<{ itemId: string; quantity: number; performers?: Array<{ userId: string; shareBps: number }> }>
+  }): Promise<unknown>
+  productSale(input: Versioned & {
+    lines: Array<{ itemId: string; quantity: number }>
+    customerId?: string
+  }): Promise<unknown>
+  workOrderCreate(input: Versioned & {
+    customerId: string
+    vehicleId: string
+    odometerIn: number
+    complaint?: string
+    services?: Array<{ description: string; hours: number; rate: Money }>
+    parts?: Array<{ itemId: string; quantity: number; unitPrice: Money }>
+  }): Promise<unknown>
+  workOrderUpdate(input: Versioned & {
+    workOrderId: string
+    expectedUpdatedAt: string
+    status: 'draft' | 'confirmed' | 'in_progress' | 'completed' | 'invoiced' | 'cancelled'
+  }): Promise<unknown>
+  workOrderInvoice(input: Versioned & { workOrderId: string; expectedUpdatedAt: string }): Promise<unknown>
+  vehicleCreate(input: Versioned & {
+    customerId: string
+    make: string
+    model: string
+    year: number
+    vin?: string
+    licensePlate?: string
+  }): Promise<unknown>
+  vehicleUpdate(input: Versioned & {
+    vehicleId: string
+    expectedUpdatedAt: string
+    make?: string
+    model?: string
+    year?: number
+    vin?: string
+    licensePlate?: string
+  }): Promise<unknown>
+  vehicleSale(input: Versioned & {
+    vehicleInventoryId: string
+    customerId: string
+    askingPrice: Money
+    attemptId: string
+  }): Promise<unknown>
+}
+
 export const INPUT_LIMITS = {
   email: 254,
   password: 128,

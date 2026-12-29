@@ -40,6 +40,7 @@ public final class PosPayApi extends Plugin {
     private Call accountInFlight;
     private Call posInFlight;
     private Call restaurantInFlight;
+    private Call servicesInFlight;
     private long accountGeneration;
     private AccountLink pendingAccountLink;
     private long armedLinkDocument;
@@ -161,6 +162,7 @@ public final class PosPayApi extends Plugin {
         invalidateAccountRequests();
         if (posInFlight != null) posInFlight.cancel();
         if (restaurantInFlight != null) restaurantInFlight.cancel();
+        if (servicesInFlight != null) servicesInFlight.cancel();
         generation++;
         if (inFlight != null) inFlight.cancel();
         return generation;
@@ -548,6 +550,96 @@ public final class PosPayApi extends Plugin {
             case RESTAURANT_KITCHEN_ACTION: return "kitchenAction";
             case RESTAURANT_DELIVERY: return "deliveryUpdate";
             default: throw new IllegalArgumentException("Not a restaurant action");
+        }
+    }
+
+    /**
+     * Services execution (037-E2 T034/T035): the same fences as the restaurant
+     * protocol — current document, foreground check, credential in the vault,
+     * one network worker — with the response validated by ServicesProtocol
+     * before it reaches the page. A session revoked mid-call clears the local
+     * credential exactly like the other protected protocols do.
+     */
+    synchronized void servicesCall(PluginCall call, long document, Action action, JSONObject input) {
+        if (!currentDocument(document)) return;
+        long epoch = generation;
+        try {
+            if (!configured()) throw UNAVAILABLE;
+            if (!((MainActivity) getActivity()).isForeground()) throw new Failure(0, "REQUEST_SUPERSEDED");
+            if (storageBlocked) throw UNAVAILABLE;
+            Credential credential = vault.read();
+            if (credential == null) throw SIGNED_OUT;
+            if (credential.expired()) {
+                if (!clearLocal()) throw UNAVAILABLE;
+                throw SIGNED_OUT;
+            }
+            String token = credential.token;
+            if (network.getQueue().remainingCapacity() <= 1) throw new RejectedExecutionException();
+            network.execute(() -> exchangeServices(call, document, epoch, action, input, token));
+        } catch (Failure failed) {
+            completeServices(call, document, epoch, null, failed);
+        } catch (IOException | GeneralSecurityException | RuntimeException failed) {
+            completeServices(call, document, epoch, null, UNAVAILABLE);
+        }
+    }
+
+    private void exchangeServices(PluginCall call, long document, long epoch, Action action,
+                                  JSONObject input, String token) {
+        JSObject result = null;
+        Failure refusal = null;
+        try {
+            Call request = MobileTransport.servicesRequest(action, token, servicesMethod(action), input);
+            synchronized (this) {
+                if (!currentDocument(document) || epoch != generation) throw new Failure(0, "REQUEST_SUPERSEDED");
+                servicesInFlight = request;
+            }
+            result = ServicesProtocol.response(action, MobileTransport.exchange(action, request));
+        } catch (Failure failed) {
+            refusal = failed;
+        } catch (IOException failed) {
+            refusal = new Failure(0, "NETWORK_UNAVAILABLE");
+        } catch (JSONException | RuntimeException malformed) {
+            refusal = INVALID;
+        }
+        synchronized (this) {
+            servicesInFlight = null;
+            if (refusal != null && refusal.status == 401 && currentDocument(document) && epoch == generation) {
+                epoch = invalidateRequests();
+                clearLocal();
+            }
+            completeServices(call, document, epoch, result, refusal);
+        }
+    }
+
+    private void completeServices(PluginCall call, long document, long epoch, JSObject result, Failure refusal) {
+        getBridge().executeOnMainThread(() -> {
+            synchronized (this) {
+                if (!currentDocument(document)) return;
+                if (epoch != generation || !((MainActivity) getActivity()).isForeground()) {
+                    call.reject("Request superseded", "REQUEST_SUPERSEDED");
+                } else if (refusal == null) call.resolve(result);
+                else if (refusal.status == 0) call.reject(refusal.code, refusal.code);
+                else call.reject(refusal.code, refusal.code, new JSObject().put("status", refusal.status));
+            }
+        });
+    }
+
+    /** The wire action name of a services action: the page's plugin method name. */
+    private static String servicesMethod(Action action) {
+        switch (action) {
+            case SERVICES_STATE: return "state";
+            case SERVICES_APPOINTMENT_CREATE: return "appointmentCreate";
+            case SERVICES_APPOINTMENT_UPDATE: return "appointmentUpdate";
+            case SERVICES_APPOINTMENT_STATUS: return "appointmentStatus";
+            case SERVICES_SERVICE_INVOICE: return "serviceInvoice";
+            case SERVICES_PRODUCT_SALE: return "productSale";
+            case SERVICES_WORK_ORDER_CREATE: return "workOrderCreate";
+            case SERVICES_WORK_ORDER_UPDATE: return "workOrderUpdate";
+            case SERVICES_WORK_ORDER_INVOICE: return "workOrderInvoice";
+            case SERVICES_VEHICLE_CREATE: return "vehicleCreate";
+            case SERVICES_VEHICLE_UPDATE: return "vehicleUpdate";
+            case SERVICES_VEHICLE_SALE: return "vehicleSale";
+            default: throw new IllegalArgumentException("Not a services action");
         }
     }
 

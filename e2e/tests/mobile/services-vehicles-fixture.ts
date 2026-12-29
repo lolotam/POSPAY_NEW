@@ -281,7 +281,7 @@ function landingOf(role: ServicesRole): 'summary' | 'workspace' | 'pos' {
 function businessSeed(
   company: { id: string; name: string; branchId: string; branchName: string },
   role: ServicesRole,
-  services: Omit<ServicesSeed, 'businessType'> & { businessType?: ServicesBusinessType },
+  services: ServicesSeed,
   app: Partial<ServicesAppSeed> = {},
 ): ServicesAppSeed {
   return {
@@ -297,11 +297,7 @@ function businessSeed(
       branches: [{ id: company.branchId, name: company.branchName }],
     }],
     accounts: [{ email: 'staff@example.test', password: SERVICES_APP_PASSWORD, language: 'en' }],
-    services: {
-      ...services,
-      businessType: 'salon',
-      permissions: servicesPermissions(role),
-    },
+    services,
     ...app,
   }
 }

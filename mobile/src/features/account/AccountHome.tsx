@@ -14,6 +14,7 @@ import { CreateCompanyCard } from './CreateCompanyCard'
 import { TeamInvitations } from './TeamInvitations'
 import { accountError } from './useAccountTask'
 import { RestaurantGate } from '../restaurant/RestaurantGate'
+import { ServicesGate } from '../services/ServicesGate'
 import { DraftReview } from '../pos/DraftReview'
 
 export function AccountHome({ preferencePending }: { preferencePending: boolean }) {
@@ -94,6 +95,7 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
       </section>
       {success && <Notice tone="success" message={t(success)} />}
       {branch && <RestaurantGate allowRegister={landing === 'pos'} />}
+      {branch && <ServicesGate key={branch.id} />}
       <div className="workspace-panels">
         {(companies.length !== 1 || !branch || (company && company.branches.length > 1)) && (
           <Panel title={t('workspace.scope')} description={t('workspace.scopeNote')} icon={<BuildingIcon className="size-6" />}>

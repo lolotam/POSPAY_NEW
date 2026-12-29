@@ -616,6 +616,20 @@
   .restaurant-order-active { border-color: var(--pm-teal-fg); background: var(--pm-teal-soft); }
   .restaurant-detail-title { margin: 0; font-size: 1rem; font-weight: 700; }
 
+  .services { max-inline-size: 56rem; }
+  .services-stack { display: grid; gap: 1rem; max-inline-size: 56rem; }
+  .services-panel, .services-file { display: grid; gap: .75rem; }
+  .services-panel {
+    border: 1px solid var(--pm-border);
+    border-radius: .75rem;
+    padding: .75rem;
+    background: var(--pm-surface-2);
+  }
+  .services-panel-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+  .services-panel-title { margin: 0; font-size: 1rem; font-weight: 700; }
+  .services-receipt { display: grid; gap: .75rem; }
+  .services-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; justify-content: flex-end; }
+
   .pos-receipt { max-inline-size: 42rem; }
   .pos-receipt-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
   .pos-demo-tag {
