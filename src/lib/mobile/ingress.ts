@@ -18,6 +18,7 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/pos/open',
   '/api/mobile/pos/sale',
   '/api/mobile/pos/close',
+  '/api/mobile/pos/lookup',
   '/api/mobile/restaurant',
   '/api/mobile/services',
   '/api/mobile/management',

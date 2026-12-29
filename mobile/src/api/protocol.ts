@@ -41,6 +41,16 @@ export interface CameraPermission {
   granted: boolean
 }
 
+// One explicit scan result (037-G FR-019): the bounded barcode string, or the
+// current capability state. A previous grant is never kept — the result alone
+// says whether the camera worked now.
+export type CameraScan =
+  | { status: 'scanned'; barcode: string }
+  | { status: 'cancelled' }
+  | { status: 'denied' }
+  | { status: 'unsupported' }
+  | { status: 'unreadable' }
+
 // Native replies cross the bridge untrusted, so each method resolves `unknown`
 // and the caller in api/ validates it before the UI reads a field.
 export interface PosPayApiPlugin {
@@ -60,6 +70,7 @@ export interface PosPayAccountPlugin {
 
 export interface PosPayDevicePlugin {
   cameraPermission(input: Versioned): Promise<unknown>
+  scan(input: Versioned): Promise<unknown>
 }
 
 export interface SaleLineInput {
@@ -84,6 +95,9 @@ export interface PosPaySalePlugin {
   open(input: Versioned & { openingCash: string }): Promise<unknown>
   sale(input: Versioned & SaleDraft & { idempotencyKey: string }): Promise<unknown>
   close(input: Versioned & { shiftId: string; countedCash: string }): Promise<unknown>
+  // Scanner lookup (037-G FR-019): native posts only the bounded barcode and
+  // returns the same item projection as the state read.
+  lookup(input: Versioned & { barcode: string }): Promise<unknown>
 }
 
 // Draft contract (specs/037-pospay-mobile/contracts/mobile.md, "Sealed cart

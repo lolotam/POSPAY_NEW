@@ -19,6 +19,7 @@ import { InsufficientCard, Kwd, RevisedQuoteCard, useDraftSync, type QuoteOutcom
 import type { DraftQuote } from '../../api/drafts'
 import { PaymentPanel, type PaymentOperation } from './Payment'
 import { ReturnPanel } from './Return'
+import { ScanPanel, type ScanAddOutcome } from './Scan'
 
 // Bridge failures the demo register phrases in its own words; the rest reuse
 // the shared account wording.
@@ -176,6 +177,10 @@ export function PosRegister() {
   const [showReturns, setShowReturns] = useState(false)
   const [returnInvoice, setReturnInvoice] = useState<string | null>(null)
   const [returnCommitted, setReturnCommitted] = useState<{ operationId: string; resultRef: string }[]>([])
+  // Looked-up items the loaded snapshot did not list yet (037-G FR-019): the
+  // lookup result is the live branch answer, so a scanned item joins the cart
+  // even when the register list was read earlier.
+  const [scanItems, setScanItems] = useState<Record<string, PosItem>>({})
   const idempotency = useRef<{ signature: string; key: string } | null>(null)
   const restoredRef = useRef(false)
   const savedSignature = useRef<string | null>(null)
@@ -212,6 +217,18 @@ export function PosRegister() {
     setAttempt((next) => next + 1)
   }
 
+  // Item entry (037-G FR-019): the looked-up item joins the cart through the
+  // same quantity rules as the Add button — one step per scan, bounded by
+  // stock, and never for an out-of-stock item.
+  function addScannedItem(item: PosItem): ScanAddOutcome {
+    if (item.stock <= 0) return 'out-of-stock'
+    setQuantity(item, (quantities[item.id] ?? 0) + 1)
+    if (!catalog?.items.some((entry) => entry.id === item.id)) {
+      setScanItems((existing) => (existing[item.id] ? existing : { ...existing, [item.id]: item }))
+    }
+    return 'added'
+  }
+
   function setQuantity(item: PosItem, next: number) {
     const bounded = Math.max(0, Math.min(item.stock, next))
     setQuantities((current) => {
@@ -228,13 +245,20 @@ export function PosRegister() {
   const catalog = loaded?.ok ? loaded.value : null
   const loadFailure = loaded && !loaded.ok ? posError(loaded.failure) : null
 
+  // Scanned items missing from the loaded snapshot; the register list is the
+  // price source of record, so a refreshed snapshot absorbs an extra back.
+  const scanExtras = useMemo(() => {
+    if (!catalog) return []
+    return Object.values(scanItems).filter((item) => !catalog.items.some((entry) => entry.id === item.id))
+  }, [catalog, scanItems])
+
   const cart = useMemo<CartLine[]>(() => {
     if (!catalog) return []
-    return catalog.items.flatMap((item) => {
+    return [...catalog.items, ...scanExtras].flatMap((item) => {
       const quantity = quantities[item.id] ?? 0
       return quantity > 0 ? [{ item, quantity, price: priceOverrides[item.id] ?? item.price }] : []
     })
-  }, [catalog, quantities, priceOverrides])
+  }, [catalog, scanExtras, quantities, priceOverrides])
 
   const totalMills = useMemo(() =>
     cart.reduce((sum, { price, quantity }) => sum + (kwdMills(price) ?? 0) * quantity, 0), [cart])
@@ -256,6 +280,7 @@ export function PosRegister() {
     setQuantities({})
     setPriceOverrides({})
     setCustomerId(null)
+    setScanItems({})
     setRevised(null)
     setRefused(null)
     setActionError('pos.denied')
@@ -448,6 +473,7 @@ export function PosRegister() {
       setQuantities({})
       setPriceOverrides({})
       setCustomerId(null)
+      setScanItems({})
       sync.discard()
     }
     // A permitted cashier with an unresolved submitted return lands on the
@@ -709,6 +735,7 @@ export function PosRegister() {
       setQuantities({})
       setPriceOverrides({})
       setCustomerId(null)
+      setScanItems({})
       refresh()
     })
   }
@@ -872,6 +899,8 @@ export function PosRegister() {
           </ul>
         )}
       </section>
+      <ScanPanel disabled={busy || cartLocked || cartFrozen} onAdd={addScannedItem}
+        onSessionEnded={() => { void controller.revalidate() }} />
       <div className="pos-side">
         <section className="card pos-card" aria-labelledby="pos-shift-heading">
           <div className="pos-card-head">
@@ -943,6 +972,7 @@ export function PosRegister() {
                     setQuantities({})
                     setPriceOverrides({})
                     setCustomerId(null)
+                    setScanItems({})
                     setOpNotice(null)
                     refresh()
                   }}

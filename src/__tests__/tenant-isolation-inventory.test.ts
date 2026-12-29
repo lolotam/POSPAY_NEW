@@ -511,7 +511,7 @@ function computeInventory(
     // AST import and invocation. Raw db imports still fail below.
     const usesCustomerDisplay = usesReviewedCustomerDisplayRoute(filePath, src)
     // The authenticated demo branch is checked inside withMobilePosContext's withTenant transaction.
-    const usesMobilePos = /^src\/app\/api\/mobile\/pos\/(?:(?:open|sale|close)\/)?route\.ts$/.test(filePath)
+    const usesMobilePos = /^src\/app\/api\/mobile\/pos\/(?:(?:open|sale|close|lookup)\/)?route\.ts$/.test(filePath)
       && /import\s*\{[^}]*\bwithMobilePosContext\b[^}]*\}\s*from\s*['"]@\/lib\/mobile\/pos['"]/.test(src)
       && /\bwithMobilePosContext\(session, actor, binding, async \(tx, person, ctx\) => \{\s*requireBranchAccess\(scopeOf\(person\), ctx\.branchId\)/.test(src)
     const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand || usesPurchaseTransaction || usesRegister || usesIntake
