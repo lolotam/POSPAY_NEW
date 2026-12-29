@@ -1323,6 +1323,142 @@ describe('the count against the delayed lists (station 010 R5, Sol P2)', () => {
   })
 })
 
+describe('a newer count surviving the writes (station 010 R6, Sol P2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('does not subtract the accepted count again when the write completes', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-a', link: undefined })],
+      unreadCount: 1,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe('1')
+
+    // The write of the linkless row is in flight. The server commits it, and
+    // two new unread rows arrive: the real-time count of 2 is the truth now.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(2)
+    })
+    expect(bell.textContent).toBe('2')
+
+    // The write completes: the accepted count must not be subtracted again.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(bell.textContent).toBe('2')
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+
+    // Exactly one authoritative refresh reconciles the changed count.
+    expect(server.pendingCounts()).toBe(1)
+    await act(async () => {
+      server.releaseCount(2)
+    })
+    expect(bell.textContent).toBe('2')
+    expect(server.putCount()).toBe(1)
+  })
+
+  it('does not zero the badge when the bulk completes after a newer count', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-a', link: undefined })],
+      unreadCount: 1,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe('1')
+
+    // The bulk read is in flight. The server commits it, and two new unread
+    // rows arrive: the real-time count of 2 is the truth now.
+    fireEvent.click(screen.getByRole('button', { name: MARK_ALL_EN }))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(2)
+    })
+    expect(bell.textContent).toBe('2')
+
+    // The bulk completes: the accepted count must survive it, and the bulk
+    // control remains.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(bell.textContent).toBe('2')
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+
+    // Exactly one authoritative refresh reconciles the changed count.
+    expect(server.pendingCounts()).toBe(1)
+    await act(async () => {
+      server.releaseCount(2)
+    })
+    expect(bell.textContent).toBe('2')
+    expect(server.putCount()).toBe(1)
+  })
+
+  it('hands the focus to the popup when the overlapping refresh starts and keeps it inside', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-a', link: undefined })],
+      unreadCount: 1,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+
+    // The bulk read is in flight, and the person closes and reopens while it
+    // is outstanding.
+    fireEvent.click(screen.getByRole('button', { name: MARK_ALL_EN }))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    const user = userEvent.setup({ delay: null })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(bell)
+
+    // The reopened list carries the committed rows, and the person holds one
+    // focused while the write is still outstanding.
+    server.setListAnswer({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined, isRead: true }),
+      ],
+      unreadCount: 0,
+    })
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    const rowButton = notificationRow(STAFF_TITLE)
+    rowButton.focus()
+    expect(rowButton).toHaveFocus()
+
+    // The write completes: the overlapping refresh hands the focus to the
+    // popup before its rows are replaced.
+    await act(async () => {
+      server.releasePut()
+    })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('dialog')))
+
+    // The refreshed rows keep the focus inside the popup.
+    await act(async () => {
+      server.releaseLatestList()
+    })
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+  })
+})
+
 describe('the same row chosen again after a close (station 010 R2, finding 1)', () => {
   beforeEach(() => {
     jest.clearAllMocks()

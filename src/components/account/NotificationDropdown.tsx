@@ -67,10 +67,8 @@ export function NotificationDropdown() {
   const requestIdRef = useRef(0)
   const requestInFlightRef = useRef(false)
   const readWritesRef = useRef<Map<string, Promise<boolean>>>(new Map())
-  const readWriteMetaRef = useRef<Map<string, { coveredByCount: boolean }>>(new Map())
   const confirmedReadIdsRef = useRef<Set<string>>(new Set())
   const notificationsRef = useRef<Notification[]>([])
-  const unreadCountRef = useRef(0)
   const activeWritesRef = useRef(0)
   const writeEpochRef = useRef(0)
   const writeCompletionSeqRef = useRef(0)
@@ -92,10 +90,6 @@ export function NotificationDropdown() {
   useEffect(() => {
     notificationsRef.current = notifications
   }, [notifications])
-
-  useEffect(() => {
-    unreadCountRef.current = unreadCount
-  }, [unreadCount])
 
   useEffect(() => {
     isOpenRef.current = isOpen
@@ -133,10 +127,6 @@ export function NotificationDropdown() {
       if (readOrder <= acceptedBadgeReadOrderRef.current) return
       acceptedBadgeReadOrderRef.current = readOrder
       setUnreadCount(data.unreadCount)
-      if (activeWrites === 1 && readWriteMetaRef.current.size === 1 && data.unreadCount < unreadCountRef.current) {
-        const meta = readWriteMetaRef.current.values().next().value
-        if (meta) meta.coveredByCount = true
-      }
     } catch {
       // Silently fail
     } finally {
@@ -164,7 +154,7 @@ export function NotificationDropdown() {
     writeEpochRef.current += 1
     activeWritesRef.current += 1
     if (countRequestsInFlightRef.current > 0) refreshCountAfterWritesRef.current = true
-    return writeEpochRef.current
+    return acceptedBadgeReadOrderRef.current
   }
 
   function endWrite() {
@@ -255,9 +245,7 @@ export function NotificationDropdown() {
     const existing = readWritesRef.current.get(id)
     if (existing) return existing
     if (markingAllRef.current) return Promise.resolve(false)
-    beginWrite()
-    const meta = { coveredByCount: false }
-    readWriteMetaRef.current.set(id, meta)
+    const acceptedBadgeOrderAtWriteStart = beginWrite()
     setSingleReadInFlight(count => count + 1)
     const write = (async () => {
       try {
@@ -269,14 +257,15 @@ export function NotificationDropdown() {
         if (!res.ok) return false
         rememberConfirmedRead(id)
         setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n))
-        if (!meta.coveredByCount) setUnreadCount(prev => Math.max(0, prev - 1))
+        if (acceptedBadgeReadOrderRef.current === acceptedBadgeOrderAtWriteStart) {
+          setUnreadCount(prev => Math.max(0, prev - 1))
+        }
         return true
       } catch {
         // Silently fail
         return false
       } finally {
         readWritesRef.current.delete(id)
-        readWriteMetaRef.current.delete(id)
         setSingleReadInFlight(count => Math.max(0, count - 1))
         endWrite()
       }
@@ -294,7 +283,7 @@ export function NotificationDropdown() {
     listOverlappedBulkRef.current = requestInFlightRef.current
     markingAllRef.current = true
     setMarkAllPending(true)
-    beginWrite()
+    const acceptedBadgeOrderAtWriteStart = beginWrite()
     let refreshListAfterBulk = false
     try {
       const res = await fetch('/api/account/notifications', {
@@ -309,7 +298,9 @@ export function NotificationDropdown() {
       setNotifications(prev => prev.map(notification => (
         scopeIds.has(notification.id) ? { ...notification, isRead: true } : notification
       )))
-      setUnreadCount(0)
+      if (acceptedBadgeReadOrderRef.current === acceptedBadgeOrderAtWriteStart) {
+        setUnreadCount(0)
+      }
     } catch {
       // Silently fail
     } finally {
