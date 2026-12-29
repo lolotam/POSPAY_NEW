@@ -262,8 +262,12 @@ test.describe('T031 FR-016 kitchen routing and work', () => {
 })
 
 test.describe('T031 FR-016 delivery management', () => {
-  test('a delivery order records the destination and advances to dispatched then delivered', async ({ page }) => {
-    await openApp(page, restaurantAppSeed('cashier'))
+  test('an authorized manager records the destination and advances the delivery to dispatched then delivered', async ({ page }) => {
+    // Dispatch is the restaurant station's work (web [id] route): it needs
+    // manageRestaurantOrders, so the authorized flow uses the manager, whose
+    // real landing is the management summary (never the register).
+    await openApp(page, restaurantAppSeed('manager'))
+    await expect(page.getByRole('heading', { name: 'Management overview' })).toBeVisible()
     await expect(restaurantRoot(page)).toBeVisible()
 
     await startOrder(page, 'Delivery', 'Burger')
@@ -287,6 +291,42 @@ test.describe('T031 FR-016 delivery management', () => {
     expect(snap.orders?.[0]).toMatchObject({
       orderType: 'delivery', deliveryAddress: 'Block 4, Street 12', deliveryStatus: 'delivered',
     })
+  })
+
+  test('a cashier without the kitchen permission cannot dispatch a delivery', async ({ page }) => {
+    await openApp(page, restaurantAppSeed('cashier', {
+      orders: [{
+        orderNo: 'ORD-0001', orderType: 'delivery',
+        items: [{ itemId: MENU.burger.id, quantity: 1 }],
+        deliveryAddress: 'Block 4, Street 12', deliveryPhone: '55500001',
+      }],
+    }))
+    await expect(page.getByRole('heading', { name: 'Point of sale' })).toBeVisible()
+    await expect(restaurantRoot(page)).toBeVisible()
+    await page.getByRole('list', { name: 'Open orders' }).getByRole('button', { name: /Delivery/ }).click()
+    await expect(restaurantRoot(page)).toContainText('Block 4, Street 12')
+
+    // A cashier never dispatches the driver: the dispatch control is absent.
+    await expect(page.getByRole('button', { name: 'Dispatch' })).toHaveCount(0)
+
+    // The service refuses the dispatch the same way, and the delivery stays pending.
+    const refusal = await page.evaluate(async () => {
+      const holder = window as unknown as {
+        __pospayRestaurant: { snapshot: () => { orders?: Array<{ orderId: string }> } }
+        Capacitor: { nativePromise: (plugin: string, method: string, options: unknown) => Promise<unknown> }
+      }
+      const orderId = holder.__pospayRestaurant.snapshot().orders?.[0]?.orderId
+      try {
+        await holder.Capacitor.nativePromise('PosPayRestaurant', 'deliveryUpdate',
+          { version: 1, orderId, deliveryStatus: 'dispatched' })
+        return 'resolved'
+      } catch (error) {
+        return (error as { code?: string }).code
+      }
+    })
+    expect(refusal).toBe('FORBIDDEN')
+    const snap = await restaurantSnapshot(page)
+    expect(snap.orders?.[0]).toMatchObject({ deliveryStatus: 'pending' })
   })
 })
 
@@ -369,6 +409,30 @@ test.describe('T031 FR-016 eligible bill split and denied split', () => {
     expect(snap.counters?.split).toBe(1)
     expect(snap.orders?.[0].split).toBeNull()
     await expect(restaurantRoot(page)).not.toContainText('Part 1')
+  })
+
+  test('a split preview belongs to its order and resets when another order is selected', async ({ page }) => {
+    await openApp(page, restaurantAppSeed('cashier', {
+      orders: [
+        { orderNo: 'ORD-0001', orderType: 'dine_in', tableId: T1, items: [{ itemId: MENU.burger.id, quantity: 1 }] },
+        { orderNo: 'ORD-0002', orderType: 'takeaway', items: [{ itemId: MENU.tea.id, quantity: 1 }] },
+      ],
+    }))
+    await expect(restaurantRoot(page)).toBeVisible()
+    await page.getByRole('list', { name: 'Open orders' }).getByRole('button', { name: /ORD-0001/ }).click()
+    await page.getByLabel('Parts').fill('3')
+    await page.getByRole('button', { name: 'Preview split' }).click()
+    await expect(page.getByRole('list', { name: 'Split parts' }).getByRole('listitem')).toHaveCount(3)
+
+    // Selecting another order clears the split draft and its preview.
+    await page.getByRole('list', { name: 'Open orders' }).getByRole('button', { name: /ORD-0002/ }).click()
+    await expect(page.getByLabel('Parts')).toHaveValue('')
+    await expect(page.getByRole('list', { name: 'Split parts' })).toHaveCount(0)
+
+    // Neither order was split by the preview alone.
+    const snap = await restaurantSnapshot(page)
+    expect(snap.counters?.split ?? 0).toBe(0)
+    expect(snap.orders?.every((order) => order.split === null)).toBe(true)
   })
 
   test('a waiter may not split a bill type outside their scope', async ({ page }) => {

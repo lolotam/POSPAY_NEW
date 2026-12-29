@@ -105,6 +105,18 @@ import { syntheticRecoveryBridgeInit, type RecoverySeed } from './recovery-fixtu
 export type RestaurantRole = 'owner' | 'manager' | 'cashier' | 'chef' | 'waiter'
 export type RestaurantOrderTypeName = 'dine_in' | 'takeaway' | 'delivery'
 
+// The real landing of a member (src/lib/mobile/context.ts): the owner and the
+// manager land on the management summary, the cashier on the POS register,
+// and the chef and waiter on their workspace. Only the POS landing may fall
+// back to the register; the others never do.
+const RESTAURANT_LANDING: Record<RestaurantRole, 'pos' | 'summary' | 'workspace'> = {
+  owner: 'summary',
+  manager: 'summary',
+  cashier: 'pos',
+  chef: 'workspace',
+  waiter: 'workspace',
+}
+
 export type RestaurantSeedOrder = {
   orderNo?: string
   orderType: RestaurantOrderTypeName
@@ -187,7 +199,7 @@ export function restaurantAppSeed(
     ...defaultSeed(),
     authenticated: true,
     language: 'en',
-    landing: 'pos',
+    landing: RESTAURANT_LANDING[role],
     tenantId: RESTAURANT.id,
     branchId: RESTAURANT.branchId,
     companies: [{
@@ -321,17 +333,24 @@ export const syntheticStoreRestaurantBridgeInit = syntheticRecoveryBridgeInit + 
     try {
       switch (method) {
         case 'state': {
+          // Live permission and allowed types: a member without takeOrders
+          // receives the flags but no order types and no order data.
+          const canTake = state.permissions.takeOrders === true;
+          const orderTypes = canTake ? state.allowedOrderTypes.slice() : [];
           return {
             station006: state.station006 === true,
-            orderTypes: state.allowedOrderTypes.slice(),
+            orderTypes,
             permissions: {
-              takeOrders: state.permissions.takeOrders === true,
+              takeOrders: canTake,
               manageKitchen: state.permissions.manageKitchen === true,
               split: state.permissions.split === true,
             },
             tables: Object.keys(state.tables).map((id) => Object.assign({}, state.tables[id])),
             menu: MENU.map((entry) => Object.assign({}, entry)),
-            openOrders: Object.keys(state.orders).map((id) => viewOrder(state.orders[id])),
+            openOrders: canTake
+              ? Object.keys(state.orders).map((id) => viewOrder(state.orders[id]))
+                .filter((order) => orderTypes.includes(order.orderType))
+              : [],
           };
         }
         case 'orderCreate': {
@@ -350,6 +369,7 @@ export const syntheticStoreRestaurantBridgeInit = syntheticRecoveryBridgeInit + 
             items.push(menuLine(line.itemId, line.quantity));
           }
           let table = null;
+          if (orderType !== 'dine_in' && options.tableId !== undefined) fail('INVALID_REQUEST', 400);
           if (orderType === 'dine_in') {
             table = options.tableId ? state.tables[options.tableId] : null;
             if (!table) fail('INVALID_REQUEST', 400);
@@ -414,8 +434,10 @@ export const syntheticStoreRestaurantBridgeInit = syntheticRecoveryBridgeInit + 
         case 'orderStatus': {
           state.counters.status += 1;
           refuseOffline();
+          if (!state.permissions.takeOrders) fail('FORBIDDEN', 403);
           const order = state.orders[options.orderId];
           if (!order) fail('NOT_FOUND', 404);
+          if (!state.allowedOrderTypes.includes(order.orderType)) fail('ORDER_TYPE_NOT_ALLOWED', 403);
           return viewOrder(order);
         }
         case 'splitOrder': {
@@ -479,7 +501,9 @@ export const syntheticStoreRestaurantBridgeInit = syntheticRecoveryBridgeInit + 
         case 'deliveryUpdate': {
           state.counters.delivery += 1;
           refuseOffline();
-          if (!state.permissions.takeOrders) fail('FORBIDDEN', 403);
+          // Dispatch is the restaurant station's work (web [id] route): it
+          // needs manageRestaurantOrders and the delivery order type.
+          if (!state.permissions.manageKitchen) fail('FORBIDDEN', 403);
           const order = state.orders[options.orderId];
           if (!order) fail('NOT_FOUND', 404);
           if (order.orderType !== 'delivery') fail('INVALID_REQUEST', 400);

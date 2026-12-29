@@ -326,10 +326,13 @@ beforeEach(async () => {
   await database.query('DELETE FROM kitchen_order_items WHERE tenant_id = $1', [BETA.id])
   await database.query('DELETE FROM kitchen_station_portions WHERE tenant_id = $1', [BETA.id])
   await database.query('DELETE FROM kitchen_orders WHERE tenant_id = $1', [BETA.id])
-  await database.query('DELETE FROM restaurant_bill_part_lines WHERE tenant_id = $1', [BETA.id])
-  await database.query('DELETE FROM restaurant_bill_parts WHERE tenant_id = $1', [BETA.id])
-  await database.query('DELETE FROM restaurant_order_items WHERE tenant_id = $1', [BETA.id])
-  await database.query('DELETE FROM restaurant_orders WHERE tenant_id = $1', [BETA.id])
+  // The deferred split_order_check must see the order and its parts removed together.
+  await database.transaction(async (tx) => {
+    await tx.query('DELETE FROM restaurant_bill_part_lines WHERE tenant_id = $1', [BETA.id])
+    await tx.query('DELETE FROM restaurant_bill_parts WHERE tenant_id = $1', [BETA.id])
+    await tx.query('DELETE FROM restaurant_order_items WHERE tenant_id = $1', [BETA.id])
+    await tx.query('DELETE FROM restaurant_orders WHERE tenant_id = $1', [BETA.id])
+  })
   await database.query(
     `UPDATE restaurant_tables SET status = 'available', current_order_id = NULL, occupied_at = NULL WHERE tenant_id = $1`,
     [BETA.id])
@@ -643,5 +646,83 @@ describe('T033 mobile restaurant shared records', () => {
        VALUES ($1, $2, 'ORD-FOREIGN-1', 'takeaway', 'open', '1.000', $3) RETURNING id`,
       [BETA.id, SECOND_BETA_BRANCH, OWNER.userId])
     await expectError(await action(owner, 'orderStatus', { orderId: foreign.rows[0].id }), 404, 'NOT_FOUND')
+  })
+
+  it('answers a restricted cashier state with false flags and no order data, and refuses order status', async () => {
+    const owner = await login(OWNER.email)
+    await bindContext(owner)
+    const state = await openState(owner)
+    const burger = menuItem(state, 'Burger')
+    const create = await action(owner, 'orderCreate', {
+      orderType: 'takeaway', items: [{ itemId: burger.id, quantity: 1 }],
+    })
+    expect(create.status).toBe(200)
+    const order = await create.json() as RestaurantOrderView
+
+    const cashier = await seedMember({ email: uniqueEmail('cashier'), role: 'cashier', branchIds: [BETA.branchId] })
+    const cashierToken = await login(cashier.email)
+    await bindContext(cashierToken)
+    await database.query(
+      `INSERT INTO role_permission_overrides (tenant_id, role, permission_key, is_granted)
+       VALUES ($1, 'cashier', 'takeRestaurantOrders', false)`, [BETA.id])
+
+    // The state keeps the live flags but strips the order types and every order record.
+    const restricted = await openState(cashierToken)
+    expect(restricted.permissions).toEqual({ takeOrders: false, manageKitchen: false, split: true })
+    expect(restricted.orderTypes).toEqual([])
+    expect(restricted.openOrders).toEqual([])
+
+    // The read-only order status is behind the same live permission and writes nothing.
+    await expectError(await action(cashierToken, 'orderStatus', { orderId: order.orderId }), 403, 'FORBIDDEN')
+    expect(await sharedCounts()).toMatchObject({ orders: 1, orderItems: 1 })
+  })
+
+  it('refuses a cashier delivery dispatch without manageRestaurantOrders and leaves the delivery pending', async () => {
+    const owner = await login(OWNER.email)
+    await bindContext(owner)
+    const state = await openState(owner)
+    const burger = menuItem(state, 'Burger')
+    const created = await action(owner, 'orderCreate', {
+      orderType: 'delivery', items: [{ itemId: burger.id, quantity: 1 }],
+      deliveryAddress: 'Block 4, Street 12', deliveryPhone: '55500001',
+    })
+    expect(created.status).toBe(200)
+    const order = await created.json() as RestaurantOrderView
+
+    // The cashier takes orders but never dispatches the driver (web [id] route rule).
+    const cashier = await seedMember({ email: uniqueEmail('cashier'), role: 'cashier', branchIds: [BETA.branchId] })
+    const cashierToken = await login(cashier.email)
+    await bindContext(cashierToken)
+    expect((await openState(cashierToken)).permissions).toMatchObject({ takeOrders: true, manageKitchen: false })
+    await expectError(await action(cashierToken, 'deliveryUpdate', {
+      orderId: order.orderId, deliveryStatus: 'dispatched',
+    }), 403, 'FORBIDDEN')
+    expect((await storedOrder(order.orderId)).delivery_status).toBe('pending')
+
+    // The authorized station (the owner) dispatches the same delivery.
+    const dispatched = await action(owner, 'deliveryUpdate', { orderId: order.orderId, deliveryStatus: 'dispatched' })
+    expect(dispatched.status).toBe(200)
+    expect((await storedOrder(order.orderId)).delivery_status).toBe('dispatched')
+  })
+
+  it('refuses a non-dine-in order that names a table without persisting any effect', async () => {
+    const token = await login(OWNER.email)
+    await bindContext(token)
+    const state = await openState(token)
+    const burger = menuItem(state, 'Burger')
+    const t1 = tableId(state, 'T1')
+    const before = await sharedCounts()
+
+    await expectError(await action(token, 'orderCreate', {
+      orderType: 'takeaway', tableId: t1, items: [{ itemId: burger.id, quantity: 1 }],
+    }), 400, 'INVALID_REQUEST')
+    await expectError(await action(token, 'orderCreate', {
+      orderType: 'delivery', tableId: t1, items: [{ itemId: burger.id, quantity: 1 }],
+      deliveryAddress: 'Block 4, Street 12',
+    }), 400, 'INVALID_REQUEST')
+
+    // No order, line or table claim was written.
+    expect(await sharedCounts()).toEqual(before)
+    expect(await storedTable(t1)).toEqual({ status: 'available', current_order_id: null })
   })
 })
