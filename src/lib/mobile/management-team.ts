@@ -956,7 +956,10 @@ async function runShiftsReport(
     // A shift that is still open has counted nothing yet: the counted cash and
     // the variance carry zero until the cashier closes the drawer.
     const counted = row.countedCash === null ? ZERO_MILLS : moneyMills(row.countedCash)
-    const variance = row.variance === null ? ZERO_MILLS : moneyMills(row.variance)
+    const varianceText = row.variance ?? '0.000'
+    const variance = varianceText.startsWith('-')
+      ? -moneyMills(varianceText.slice(1))
+      : moneyMills(varianceText)
     totalExpectedMills += expected
     totalCountedMills += counted
     return {

@@ -1,5 +1,7 @@
 /** @jest-environment node */
 
+import fs from 'node:fs'
+import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -224,8 +226,6 @@ interface TenantFixture {
   mainShiftId: string
   marinaShiftId: string
   priorShiftId: string
-  mainProfileId: string
-  marinaProfileId: string
 }
 
 async function seedMember(
@@ -305,41 +305,28 @@ async function seedInvoice(options: {
   return saleId
 }
 
+/**
+ * A closed shift on the demo POS ledger (mobile_demo.demo_shifts): the ledger
+ * the shift report reads, opened at 08:00 UTC of the given day.
+ */
 async function seedClosedShift(options: {
   tenantId: string
   branchId: string
-  warehouseId: string
   userId: string
-  entryNumber: string
-  closingNumber: string
   day: string
   openingCash: string
   expectedCash: string
   countedCash: string
-}): Promise<{ profileId: string; openingEntryId: string }> {
-  const profileId = randomUUID()
-  const openingEntryId = randomUUID()
-  const closingEntryId = randomUUID()
+  variance: string
+}): Promise<string> {
+  const id = randomUUID()
   await database.query(
-    `INSERT INTO pos_profiles (id, tenant_id, name, branch_id, warehouse_id)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [profileId, options.tenantId, `Register ${options.entryNumber}`, options.branchId, options.warehouseId])
-  await database.query(
-    `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, branch_id, opening_time, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamp, 'closed')`,
-    [openingEntryId, options.tenantId, options.entryNumber, profileId, options.userId, options.warehouseId,
-      options.branchId, `${options.day}T08:00:00Z`])
-  await database.query(
-    `INSERT INTO pos_closing_entries (id, tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, branch_id,
-       opening_time, closing_time, total_sales, total_returns, net_sales, total_transactions, status, submitted_at, submitted_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamp, $9::timestamp, '5.000', '0', '5.000', 1, 'submitted', $9::timestamp, $6)`,
-    [closingEntryId, options.tenantId, options.closingNumber, openingEntryId, profileId, options.userId,
-      options.branchId, `${options.day}T08:00:00Z`, `${options.day}T18:00:00Z`])
-  await database.query(
-    `INSERT INTO pos_closing_reconciliation (tenant_id, closing_entry_id, payment_method, opening_amount, expected_amount, actual_amount)
-     VALUES ($1, $2, 'cash', $3, $4, $5)`,
-    [options.tenantId, closingEntryId, options.openingCash, options.expectedCash, options.countedCash])
-  return { profileId, openingEntryId }
+    `INSERT INTO mobile_demo.demo_shifts
+       (id, tenant_id, branch_id, user_id, opening_cash, expected_cash, status, counted_cash, variance, opened_at, closed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 'closed', $7, $8, $9::timestamptz, ($9::timestamptz + interval '10 hours'))`,
+    [id, options.tenantId, options.branchId, options.userId, options.openingCash, options.expectedCash,
+      options.countedCash, options.variance, `${options.day}T08:00:00Z`])
+  return id
 }
 
 async function seedOpenShift(options: {
@@ -446,20 +433,17 @@ async function seedManagementTenant(): Promise<TenantFixture> {
     payments: [{ method: 'cash', amount: '5.000' }],
   })
 
-  const mainShift = await seedClosedShift({
-    tenantId, branchId: mainBranchId, warehouseId: mainStoreId, userId: cashier.userId,
-    entryNumber: 'POS-MAIN-1', closingNumber: 'CLOSE-MAIN-1', day: MAIN_DAY,
-    openingCash: '20.000', expectedCash: '35.000', countedCash: '34.500',
+  const mainShiftId = await seedClosedShift({
+    tenantId, branchId: mainBranchId, userId: cashier.userId, day: MAIN_DAY,
+    openingCash: '20.000', expectedCash: '35.000', countedCash: '34.500', variance: '-0.500',
   })
-  const marinaShift = await seedClosedShift({
-    tenantId, branchId: marinaBranchId, warehouseId: marinaStoreId, userId: owner.userId,
-    entryNumber: 'POS-MARINA-1', closingNumber: 'CLOSE-MARINA-1', day: MAIN_DAY,
-    openingCash: '10.000', expectedCash: '22.000', countedCash: '22.000',
+  const marinaShiftId = await seedClosedShift({
+    tenantId, branchId: marinaBranchId, userId: owner.userId, day: MAIN_DAY,
+    openingCash: '10.000', expectedCash: '22.000', countedCash: '22.000', variance: '0.000',
   })
-  const priorShift = await seedClosedShift({
-    tenantId, branchId: mainBranchId, warehouseId: mainStoreId, userId: cashier.userId,
-    entryNumber: 'POS-MAIN-0', closingNumber: 'CLOSE-MAIN-0', day: PRIOR_DAY,
-    openingCash: '15.000', expectedCash: '15.000', countedCash: '15.000',
+  const priorShiftId = await seedClosedShift({
+    tenantId, branchId: mainBranchId, userId: cashier.userId, day: PRIOR_DAY,
+    openingCash: '15.000', expectedCash: '15.000', countedCash: '15.000', variance: '0.000',
   })
 
   return {
@@ -467,8 +451,7 @@ async function seedManagementTenant(): Promise<TenantFixture> {
     owner, manager, cashier, waiter, stockManager, marinaCashier,
     nouraId, hamadId, teaId, coffeeId, teapotId,
     mainNouraSaleId, marinaNouraSaleId, mainHamadSaleId,
-    mainShiftId: mainShift.openingEntryId, marinaShiftId: marinaShift.openingEntryId, priorShiftId: priorShift.openingEntryId,
-    mainProfileId: mainShift.profileId, marinaProfileId: marinaShift.profileId,
+    mainShiftId, marinaShiftId, priorShiftId,
   }
 }
 
@@ -564,6 +547,12 @@ beforeAll(async () => {
     },
   }
   passwordHash = await bcrypt.hash(PASSWORD, 4)
+  // The deployed demo schema as bootstrap.mjs applies it: provision.sql, then
+  // the idempotent mobile_demo DDL and app_user grants of pos.sql. The shift
+  // report reads the demo POS ledger (mobile_demo.demo_shifts).
+  const deployDir = path.join(process.cwd(), 'deploy', 'mobile-demo')
+  await database.exec(fs.readFileSync(path.join(deployDir, 'provision.sql'), 'utf8'))
+  await database.exec(fs.readFileSync(path.join(deployDir, 'pos.sql'), 'utf8'))
 
   sessionPost = (await import('@/app/api/mobile/session/route')).POST
   contextGet = (await import('@/app/api/mobile/context/route')).GET
@@ -773,7 +762,6 @@ describe('037-F T037 team reassignment', () => {
   it('lets a branch-limited manager assign only subordinate roles in scope and refuses higher roles, foreign branches and other categories', async () => {
     const fixture = await seedManagementTenant()
     const managerToken = await signIn(fixture, fixture.manager, false)
-    const cashierToken = await signIn(fixture, fixture.cashier, false)
     const before = await ok<StateView>(await action(managerToken, 'state'))
     const salem = before.staff!.find((entry) => entry.userId === fixture.cashier.userId)!
 
@@ -801,7 +789,10 @@ describe('037-F T037 team reassignment', () => {
     await expectError(await action(managerToken, 'teamUpdate', {
       staffUserId: fixture.owner.userId, expectedVersion: ownerRow.version, role: 'manager', branchIds: [fixture.mainBranchId],
     }), 403, 'FORBIDDEN')
-    // A cashier has no team authority at all.
+    // A cashier has no team authority at all. The accepted reassignment
+    // above changed the cashier's role and raised the session version, so
+    // the old token is revoked: the cashier signs in again.
+    const cashierToken = await signIn(fixture, fixture.cashier, false)
     await expectError(await action(cashierToken, 'teamUpdate', {
       staffUserId: fixture.manager.userId, expectedVersion: managerRow.version, role: 'cashier', branchIds: [fixture.mainBranchId],
     }), 403, 'FORBIDDEN')
@@ -1356,9 +1347,11 @@ describe('037-F T037 customers, statements and collection', () => {
 
     // The shared records: one new payment row with the applied part, the
     // invoice settled, the excess as the customer's advance (store credit).
+    // Ordered by amount so the seeded rows and the collection row sort
+    // deterministically whatever their statement timestamps.
     const payments = await database.query<{ amount: string; applied_amount: string; method: string; branch_id: string }>(
       `SELECT amount::text AS amount, applied_amount::text AS applied_amount, method::text AS method, branch_id
-         FROM payments WHERE tenant_id = $1 AND sale_id = $2 ORDER BY created_at, id`,
+         FROM payments WHERE tenant_id = $1 AND sale_id = $2 ORDER BY amount, id`,
       [fixture.tenantId, fixture.mainNouraSaleId])
     expect(payments.rows).toEqual([
       { amount: '1.000', applied_amount: '1.000', method: 'cash', branch_id: fixture.mainBranchId },

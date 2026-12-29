@@ -151,10 +151,12 @@ export async function withMobileManagementContext<T>(
       const scope = scopeOf(person)
       requireBranchAccess(scope, binding.branchId)
       const step = await run(tx, member, ctx, scope)
+      // Preserve the terminal marker after any business writes have been rolled back.
+      if (!step.ok && step.closedNoEffect) return { kind: 'refused', status: step.status, code: step.code }
       if (!step.ok) throw new ManagementStepRefusal(step)
       return { kind: 'ok', value: step.value } as const
     }))
-    flushEffects(effects)
+    if (value.kind === 'ok') flushEffects(effects)
     return value
   } catch (error) {
     if (error instanceof ManagementStepRefusal) {

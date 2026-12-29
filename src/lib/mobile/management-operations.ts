@@ -51,7 +51,7 @@ export type ManagementActionCode =
 /** One checked step of a management action: a value or the contract refusal. */
 export type ManagementActionStep<T> =
   | { ok: true; value: T }
-  | { ok: false; status: 400 | 403 | 404 | 409; code: ManagementActionCode }
+  | { ok: false; status: 400 | 403 | 404 | 409; code: ManagementActionCode; closedNoEffect?: true }
 
 /** The outcome of one writer commit: the committed answer or its refusal. */
 export type ManagementCommitOutcome =
@@ -247,12 +247,15 @@ function committedEvidence(
   return evidence as ManagementEvidenceRow & { recordRef: string; result: Record<string, unknown> }
 }
 
-async function sealOperationClosed(tx: TenantDb, ctx: MobileManagementContext, row: ManagementOperationRow): Promise<void> {
+async function sealOperationClosed(
+  tx: TenantDb, ctx: MobileManagementContext, row: ManagementOperationRow, code: string,
+): Promise<ManagementActionStep<never>> {
   await tx.update(mobileOperations).set({
     state: 'closed_no_effect', updatedAt: new Date(),
   }).where(and(
     eq(mobileOperations.tenantId, ctx.tenantId), eq(mobileOperations.id, row.id),
   ))
+  return { ok: false, status: 409, code: code as ManagementActionCode, closedNoEffect: true }
 }
 
 /** The committed answer of one operation, exactly as the commit answered it. */
@@ -367,6 +370,9 @@ export async function confirmManagementOperation(
   if (row.state === 'committed') {
     const evidence = await readEvidence(tx, ctx, row.id)
     if (!evidence) throw new Error('MANAGEMENT_OPERATION_EVIDENCE_MISSING')
+    if (evidence.inputFingerprint !== params.inputFingerprint) return refuse(409, 'REVIEW_STALE')
+    const auth = await params.revalidate(params.action, evidence.terms)
+    if (!auth.ok) return refuse(auth.status, auth.code)
     return { ok: true, value: committedEnvelope(row, committedEvidence(row, evidence)) }
   }
   if (row.state !== 'reserved' && row.state !== 'in_progress') return refuse(409, 'REVIEW_STALE')
@@ -379,18 +385,17 @@ export async function confirmManagementOperation(
   // standing for the confirmation that can still pass.
   const prepared = await params.prepare()
   if (!prepared.ok) {
-    if (FENCE_CODES.has(prepared.code)) await sealOperationClosed(tx, ctx, row)
+    if (FENCE_CODES.has(prepared.code)) return sealOperationClosed(tx, ctx, row, prepared.code)
     return refuse(prepared.status, prepared.code)
   }
 
   // The fence: the reviewed terms and snapshot must re-derive identically. A
   // drifted snapshot is the live drift the contract refuses per kind.
   if (fingerprintManagementObject({ terms: prepared.terms, snapshot: prepared.snapshot }) !== row.termsFingerprint) {
-    await sealOperationClosed(tx, ctx, row)
     if (canonicalText(prepared.snapshot) !== canonicalText(sealed.snapshot)) {
-      return refuse(409, params.action === 'collect' ? 'COLLECTION_CHANGED' : 'STOCK_CHANGED')
+      return sealOperationClosed(tx, ctx, row, params.action === 'collect' ? 'COLLECTION_CHANGED' : 'STOCK_CHANGED')
     }
-    return refuse(409, 'REVIEW_STALE')
+    return sealOperationClosed(tx, ctx, row, 'REVIEW_STALE')
   }
 
   // The fresh authorization after the lock wait: a member or permission
@@ -408,14 +413,14 @@ export async function confirmManagementOperation(
   } catch (error) {
     await tx.execute(sql`rollback to savepoint management_operation_commit`)
     if (isRefusalShape(error)) {
-      if (FENCE_CODES.has(error.code)) await sealOperationClosed(tx, ctx, row)
+      if (FENCE_CODES.has(error.code)) return sealOperationClosed(tx, ctx, row, error.code)
       return refuse(error.status, error.code)
     }
     throw error
   }
   if (isRecord(outcome) && outcome.ok === false) {
     await tx.execute(sql`rollback to savepoint management_operation_commit`)
-    if (FENCE_CODES.has(String(outcome.code))) await sealOperationClosed(tx, ctx, row)
+    if (FENCE_CODES.has(String(outcome.code))) return sealOperationClosed(tx, ctx, row, String(outcome.code))
     return refuse(outcome.status as 400 | 403 | 404 | 409, String(outcome.code))
   }
   const success = outcome as { resultRef?: unknown; result?: unknown }

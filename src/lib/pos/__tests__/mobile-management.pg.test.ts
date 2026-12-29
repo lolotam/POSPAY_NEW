@@ -180,7 +180,7 @@ const originalEnv = {
 
 type Handler = (request: NextRequest) => Promise<Response>
 let sessionPost: Handler
-let contextGet: Handler
+let contextPost: Handler
 let managementPost: Handler
 
 function request(url: string, options: { method?: string; token?: string; body?: unknown } = {}): NextRequest {
@@ -378,12 +378,17 @@ describeIf('mobile management stock and collection writers contend without dupli
     }
   }
 
-  async function signIn(email: string): Promise<string> {
+  async function signIn(email: string, tenantId: string, branchId: string): Promise<string> {
     const response = await sessionPost(request(SESSION, { method: 'POST', body: { email, password: PASSWORD } }))
     expect(response.status).toBe(200)
     const token = (await response.json()).token as string
-    const context = await contextGet(request(CONTEXT, { token }))
+    // The company-scoped owner has two eligible branches, so the login alone
+    // leaves the session without an operating branch: the context selection
+    // binds the branch the management actions run in (a scoped member with
+    // one branch would auto-bind the same way).
+    const context = await contextPost(request(CONTEXT, { method: 'POST', token, body: { tenantId, branchId } }))
     expect(context.status).toBe(200)
+    expect(await context.json()).toMatchObject({ tenantId, branchId })
     return token
   }
 
@@ -436,7 +441,7 @@ describeIf('mobile management stock and collection writers contend without dupli
     await applyMigrations(observerPool)
 
     sessionPost = (await import('@/app/api/mobile/session/route')).POST
-    contextGet = (await import('@/app/api/mobile/context/route')).GET
+    contextPost = (await import('@/app/api/mobile/context/route')).POST
     managementPost = (await import('@/app/api/mobile/management/route')).POST
   }, 240_000)
 
@@ -469,8 +474,8 @@ describeIf('mobile management stock and collection writers contend without dupli
 
   it('serializes two conflicting stock adjustments on one balance: one effect, the loser is STOCK_CHANGED', async () => {
     const fixture = await seedFixture(observerPool, '5.000')
-    const firstToken = await signIn(fixture.ownerEmail)
-    const secondToken = await signIn(fixture.managerEmail)
+    const firstToken = await signIn(fixture.ownerEmail, fixture.tenantId, fixture.mainBranchId)
+    const secondToken = await signIn(fixture.managerEmail, fixture.tenantId, fixture.mainBranchId)
 
     const firstOp = randomUUID()
     const secondOp = randomUUID()
@@ -521,8 +526,8 @@ describeIf('mobile management stock and collection writers contend without dupli
 
   it('serializes two collections of one invoice under distinct operations: one receipt, the loser is refused', async () => {
     const fixture = await seedFixture(observerPool, '5.000')
-    const firstToken = await signIn(fixture.ownerEmail)
-    const secondToken = await signIn(fixture.managerEmail)
+    const firstToken = await signIn(fixture.ownerEmail, fixture.tenantId, fixture.mainBranchId)
+    const secondToken = await signIn(fixture.managerEmail, fixture.tenantId, fixture.mainBranchId)
 
     const firstOp = randomUUID()
     const secondOp = randomUUID()
@@ -571,7 +576,7 @@ describeIf('mobile management stock and collection writers contend without dupli
     expect(sale.rows[0]).toEqual({ paid_amount: '5.000', status: 'completed' })
     const payments = await observerPool.query<{ amount: string; applied_amount: string; method: string }>(
       `SELECT amount::text AS amount, applied_amount::text AS applied_amount, method::text AS method
-         FROM payments WHERE tenant_id = $1 AND sale_id = $2 ORDER BY created_at, id`,
+         FROM payments WHERE tenant_id = $1 AND sale_id = $2 ORDER BY amount, id`,
       [fixture.tenantId, fixture.invoiceId])
     expect(payments.rows).toEqual([
       { amount: '1.000', applied_amount: '1.000', method: 'cash' },
@@ -586,7 +591,7 @@ describeIf('mobile management stock and collection writers contend without dupli
 
   it('answers two concurrent confirmations of the same collect operation with the identical single receipt', async () => {
     const fixture = await seedFixture(observerPool, '5.000')
-    const token = await signIn(fixture.ownerEmail)
+    const token = await signIn(fixture.ownerEmail, fixture.tenantId, fixture.mainBranchId)
 
     const operationId = randomUUID()
     const input = {
