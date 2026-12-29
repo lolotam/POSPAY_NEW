@@ -647,7 +647,11 @@ async function updateAppointment(
   // Unchanged services keep the stored line snapshots; changed services are
   // re-read from the service items with the shared reader.
   const existingLines = await appointmentLinesOf(tx, ctx, row.id)
-  const lines = input.serviceItemIds === undefined
+  const servicesChanged = input.serviceItemIds !== undefined && (
+    input.serviceItemIds.length !== existingLines.length ||
+    input.serviceItemIds.some((id, index) => id !== existingLines[index].itemId)
+  )
+  const lines = !servicesChanged || input.serviceItemIds === undefined
     ? existingLines
     : await readServiceLines(tx, ctx.tenantId, input.serviceItemIds)
   if (!lines) return refuse(400, 'INVALID_REQUEST')
@@ -674,7 +678,7 @@ async function updateAppointment(
     bufferMinutes: times.bufferMinutes, blockedUntil: times.blockedUntil,
     version: row.version + 1, updatedAt: now,
   }).where(and(eq(serviceAppointments.tenantId, ctx.tenantId), eq(serviceAppointments.id, row.id))).returning()
-  if (input.serviceItemIds !== undefined) {
+  if (servicesChanged) {
     await tx.delete(serviceAppointmentLines).where(and(
       eq(serviceAppointmentLines.tenantId, ctx.tenantId), eq(serviceAppointmentLines.appointmentId, row.id),
     ))
