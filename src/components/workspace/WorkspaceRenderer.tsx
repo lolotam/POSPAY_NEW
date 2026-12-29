@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { RefreshCw, Settings2, Loader2 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { useRealtimeData, useModuleAccess } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useMyScope } from '@/hooks/useMyScope'
@@ -60,6 +61,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const metricKeysRef = useRef<string[]>([])
   const lastMetricsSignatureRef = useRef<string | null>(null)
   const configLoadedForKeyRef = useRef<string | null>(null)
+  const refreshRunRef = useRef(0)
+  const refreshLockedRef = useRef(false)
 
   // Business context for shortcut picker
   const { data: session } = useSession()
@@ -204,6 +207,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
 
   const handlePageHide = useCallback(() => {
     pageHiddenRef.current = true
+    refreshRunRef.current += 1
+    refreshLockedRef.current = false
     configRequestIdRef.current += 1
     configControllerRef.current?.abort()
     configControllerRef.current = null
@@ -215,6 +220,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const handlePageShow = useCallback(() => {
     pageHiddenRef.current = false
     if (!mountedRef.current) return
+    refreshRunRef.current += 1
+    refreshLockedRef.current = false
     setRefreshing(false)
     void fetchConfig()
     if (configLoadedForKeyRef.current === workspaceKey && metricKeysRef.current.length > 0) {
@@ -254,13 +261,21 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
 
   // Manual refresh
   const handleRefresh = useCallback(async () => {
-    if (pageHiddenRef.current) return
+    if (pageHiddenRef.current || refreshLockedRef.current) return
+    refreshLockedRef.current = true
+    const runId = ++refreshRunRef.current
     setRefreshing(true)
     setMetricsLoading(true)
     setRefreshKey(k => k + 1)
-    await Promise.all([fetchConfig(), fetchMetrics()])
-    if (mountedRef.current && !pageHiddenRef.current) {
-      setRefreshing(false)
+    try {
+      await Promise.all([fetchConfig(), fetchMetrics()])
+    } finally {
+      if (refreshRunRef.current === runId) {
+        refreshLockedRef.current = false
+        if (mountedRef.current && !pageHiddenRef.current) {
+          setRefreshing(false)
+        }
+      }
     }
   }, [fetchConfig, fetchMetrics])
 
@@ -385,14 +400,16 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
           <span className="text-sm text-pp-fg-muted hidden sm:inline">{description}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={handleRefresh}
+          <Button
+            type="button"
+            onClick={() => { void handleRefresh() }}
             disabled={refreshing}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+            focusableWhenDisabled
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50 data-disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             {t('renderer.refresh')}
-          </button>
+          </Button>
           <button
             onClick={() => setEditMode(true)}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
