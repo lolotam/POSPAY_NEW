@@ -115,7 +115,7 @@ async function write(tx: TenantDb, session: TenantSessionContext, scope: BranchS
   if (!access) return bookingFailure('NOT_FOUND',404)
   await setBookingLockTimeout(tx)
   const operation = 'service-waitlist:' + action
-  return runIdempotentWrite(tx, { tenantId, key, scope: operation, userId: access.actor.id, membershipId: access.actor.membershipId,
+  const response = await runIdempotentWrite(tx, { tenantId, key, scope: operation, userId: access.actor.id, membershipId: access.actor.membershipId,
     membershipActive: true, routeResources: resource, requestHash: hashRequest(operation, resource, intent) },
   async () => {
     const fresh = await authorizeBooking(tx,session,branchId)
@@ -124,6 +124,8 @@ async function write(tx: TenantDb, session: TenantSessionContext, scope: BranchS
   }, { scope: access.scope, operationBranch: () => branchId,
     authorizeReplay: async evidence => evidence.branchId === branchId && await authorizeBooking(tx,session,branchId)
       ? null : bookingFailure('REPLAY_FORBIDDEN',403) })
+  response.headers.set('Cache-Control', 'private, no-store')
+  return response
 }
 async function audit(tx: TenantDb, tenantId: string, actorId: string, id: string, action: 'create' | 'update') {
   await logActivityTx(tx,{ tenantId,userId:actorId,entityType:'service-waitlist',entityId:id,action })

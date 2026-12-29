@@ -2,13 +2,14 @@
 import { randomUUID } from 'node:crypto'
 import { pg, login, request, bookingFixtureDay, observedAdvisoryLocks } from '../booking/test-support/service-booking'
 import { seedDepositCompany } from '../test-support/service-deposit'
-import { seedBookingShift, reserveFixture, seedBookingEvidence } from '../booking/test-support/fixtures'
+import { seedBookingCompany, seedBookingShift, reserveFixture, seedBookingEvidence } from '../booking/test-support/fixtures'
 import { POST as changeStatus } from '@/app/api/service-appointments/[id]/status/route'
 import { POST as join, GET as list, PUT as leave } from '@/app/api/service-appointments/waitlist/route'
 import { GET as matches } from '@/app/api/service-appointments/waitlist/matches/route'
 import { POST as promote } from '@/app/api/service-appointments/waitlist/[entryId]/promote/route'
 import { POST as message } from '@/app/api/service-appointments/waitlist/[entryId]/message/route'
 import { runDepositWork } from '../deposits/work'
+import { broadcastChange } from '@/lib/websocket/broadcast'
 import { sendEmailWithLogging } from '@/lib/notifications/email/send'
 jest.mock('@/lib/notifications/email/send', () => ({ sendEmailWithLogging: jest.fn() }))
 
@@ -345,4 +346,153 @@ it('enforces FIFO order, duplicate and branch non-disclosure, consent refusal, s
   ])
   expect((await queuedWork()).rows).toEqual([])
   expect(sendEmailWithLogging).not.toHaveBeenCalled()
+})
+
+it('keeps fresh and replayed waitlist write receipts private without repeating their effects', async () => {
+  const company = await seedBookingCompany(pg.query.bind(pg))
+  login(company)
+  const day = bookingFixtureDay()
+  await seedBookingShift(pg.query.bind(pg), company, { day })
+  const mobile = '+96550000004'
+  await pg.query("UPDATE tenants SET country='KW' WHERE id=$1", [company.tenantId])
+  await pg.query('UPDATE customers SET mobile_phone=$2 WHERE tenant_id=$1 AND id=$3',
+    [company.tenantId, mobile, company.customer])
+  jest.mocked(broadcastChange).mockClear()
+  jest.mocked(sendEmailWithLogging).mockClear()
+
+  async function verifyReceipt(write: () => Promise<Response>, status: number) {
+    const fresh = await write()
+    expect(fresh.status).toBe(status)
+    expect(fresh.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(fresh.headers.has('Idempotent-Replay')).toBe(false)
+    const body = await fresh.json()
+
+    const replay = await write()
+    expect(replay.status).toBe(status)
+    expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+    expect(await replay.json()).toEqual(body)
+    return { body, replayCache: replay.headers.get('Cache-Control') }
+  }
+
+  async function verifyKeyMismatch(response: Response) {
+    expect(response.status).toBe(422)
+    expect(response.headers.has('Idempotent-Replay')).toBe(false)
+    expect(await response.json()).toEqual({ error: 'Idempotency-Key reused with a different request' })
+    return response.headers.get('Cache-Control')
+  }
+
+  const form = { branchId: company.east, itemId: company.item, preferredDate: day, customerId: company.customer }
+  const joinKey = randomUUID()
+  const joinRequest = () => join(request('POST', form, joinKey))
+  const joined = await verifyReceipt(joinRequest, 201)
+  expect(joined.body).toEqual({ id: expect.any(String), version: 1, state: 'waiting' })
+  const joinMismatchCache = await verifyKeyMismatch(
+    await join(request('POST', { ...form, preferredDate: bookingFixtureDay(31) }, joinKey)),
+  )
+
+  const withdrawKey = randomUUID()
+  const withdrawal = { entryId: joined.body.id, version: 1 }
+  const withdrawRequest = () => leave(request('PUT', withdrawal, withdrawKey))
+  const withdrawn = await verifyReceipt(withdrawRequest, 200)
+  expect(withdrawn.body).toEqual({ id: joined.body.id, version: 2, state: 'withdrawn' })
+  const withdrawMismatchCache = await verifyKeyMismatch(
+    await leave(request('PUT', { ...withdrawal, version: 2 }, withdrawKey)),
+  )
+
+  const reentered = await join(request('POST', form, randomUUID()))
+  expect(reentered.status).toBe(201)
+  const { id: entryId } = await reentered.json() as { id: string }
+  expect(entryId).not.toBe(joined.body.id)
+  const params = { params: Promise.resolve({ entryId }) }
+  const previewKey = randomUUID()
+  const draft = { version: 1, channel: 'whatsapp', locale: 'en' }
+  const previewRequest = () => message(request('POST', draft, previewKey), params)
+  const fetchAttempt = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected waitlist preview fetch'))
+  let previewed: Awaited<ReturnType<typeof verifyReceipt>>
+  let previewMismatchCache: string | null
+  try {
+    previewed = await verifyReceipt(previewRequest, 200)
+    // Inspect the device handoff as data. The test never follows the URL.
+    expect(previewed.body).toEqual({ id: entryId, url: expect.any(String) })
+    const url = new URL(previewed.body.url)
+    expect(url.origin).toBe('https://wa.me')
+    expect(url.pathname).toBe('/' + mobile.slice(1))
+    expect(url.searchParams.get('text')).toContain('Please contact reception to confirm your booking.')
+    previewMismatchCache = await verifyKeyMismatch(
+      await message(request('POST', { ...draft, locale: 'ar' }, previewKey), params),
+    )
+    expect(fetchAttempt).not.toHaveBeenCalled()
+  } finally {
+    fetchAttempt.mockRestore()
+  }
+  expect((await pg.query('SELECT state,version,appointment_id FROM service_waitlist_entries WHERE id=$1', [entryId])).rows)
+    .toEqual([{ state: 'waiting', version: 1, appointment_id: null }])
+  expect((await pg.query('SELECT id FROM service_appointments WHERE tenant_id=$1', [company.tenantId])).rows).toEqual([])
+
+  const slot = await matches(request('GET', undefined, undefined, {
+    branchId: company.east, preferredDate: day, staffUserId: company.staff,
+    scheduledDate: day, scheduledTime: '09:00', availableMinutes: '40',
+  }))
+  expect(slot.status).toBe(200)
+  const { rows } = await slot.json()
+  expect(rows).toEqual([expect.objectContaining({ id: entryId, booking: expect.any(Object) })])
+
+  const promotionKey = randomUUID()
+  const confirmed = { version: 1, confirmed: true, booking: rows[0].booking }
+  const promoteRequest = () => promote(request('POST', confirmed, promotionKey), params)
+  const promoted = await verifyReceipt(promoteRequest, 201)
+  expect(promoted.body).toEqual({ id: entryId, appointmentId: expect.any(String), state: 'booked', version: 2 })
+  const promoteMismatchCache = await verifyKeyMismatch(
+    await promote(request('POST', { ...confirmed, version: 2 }, promotionKey), params),
+  )
+
+  await pg.query("UPDATE users SET access_mode='scoped' WHERE id=$1", [company.actor])
+  await pg.query('INSERT INTO user_scopes (tenant_id,user_id,branch_id) VALUES ($1,$2,$3)',
+    [company.tenantId, company.actor, company.west])
+  for (const retry of [joinRequest, withdrawRequest, previewRequest, promoteRequest]) {
+    const response = await retry()
+    expect(response.status).toBe(404)
+    expect(response.headers.has('Idempotent-Replay')).toBe(false)
+    expect(await response.json()).toEqual({ code: 'NOT_FOUND' })
+  }
+
+  const queue = await pg.query(
+    'SELECT id,state,version,appointment_id FROM service_waitlist_entries WHERE tenant_id=$1',
+    [company.tenantId],
+  )
+  expect(queue.rows).toHaveLength(2)
+  expect(queue.rows).toEqual(expect.arrayContaining([
+    { id: joined.body.id, state: 'withdrawn', version: 2, appointment_id: null },
+    { id: entryId, state: 'booked', version: 2, appointment_id: promoted.body.appointmentId },
+  ]))
+  expect((await pg.query('SELECT id,status,version FROM service_appointments WHERE tenant_id=$1',
+    [company.tenantId])).rows).toEqual([{ id: promoted.body.appointmentId, status: 'scheduled', version: 1 }])
+  expect((await pg.query('SELECT kind,version FROM service_appointment_events WHERE tenant_id=$1',
+    [company.tenantId])).rows).toEqual([{ kind: 'created', version: 1 }])
+  expect((await pg.query(
+    "SELECT action FROM activity_logs WHERE tenant_id=$1 AND entity_type='service-waitlist' ORDER BY action",
+    [company.tenantId],
+  )).rows).toEqual([{ action: 'create' }, { action: 'create' }, { action: 'update' }, { action: 'update' }])
+  expect(jest.mocked(broadcastChange)).toHaveBeenCalledTimes(1)
+  expect(jest.mocked(broadcastChange)).toHaveBeenCalledWith(
+    company.tenantId, 'service-appointment', 'created', promoted.body.appointmentId, undefined, { branchIds: [company.east] },
+  )
+  expect((await pg.query('SELECT id FROM service_deposit_work WHERE tenant_id=$1', [company.tenantId])).rows).toEqual([])
+  expect((await pg.query('SELECT id FROM service_deposits WHERE tenant_id=$1', [company.tenantId])).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
+
+  const privateCache = {
+    join: 'private, no-store', withdraw: 'private, no-store',
+    contactPreview: 'private, no-store', promote: 'private, no-store',
+  }
+  expect({
+    replay: {
+      join: joined.replayCache, withdraw: withdrawn.replayCache,
+      contactPreview: previewed.replayCache, promote: promoted.replayCache,
+    },
+    mismatchedKey: {
+      join: joinMismatchCache, withdraw: withdrawMismatchCache,
+      contactPreview: previewMismatchCache, promote: promoteMismatchCache,
+    },
+  }).toEqual({ replay: privateCache, mismatchedKey: privateCache })
 })
