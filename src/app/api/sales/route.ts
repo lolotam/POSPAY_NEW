@@ -54,7 +54,7 @@ import { uomError } from '@/lib/uom/errors'
 import { validateLockedHeldSaleForResume, type ValidatedResumedHold } from '@/lib/uom/holds'
 import { uomErrorResponse } from '@/lib/uom/http'
 import { prelockInventory } from '@/lib/uom/locks'
-import { minorFromAmount } from '@/lib/uom/money'
+import { allocateReturnEntitlement, amountFromMinor, minorFromAmount } from '@/lib/uom/money'
 import { formatBaseQuantity, parseBaseQuantityText, parseQuantity } from '@/lib/uom/quantity'
 import { parseCommercialUomRequestWithClient } from '@/lib/uom/resolve'
 import {
@@ -105,7 +105,7 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
-import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, type SaleStockPrelock } from '@/lib/sales/sale-finalisation'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, loadRecipeStockImpactItemIds, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, restoreRecipeStockForReturn, type SaleStockPrelock } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
@@ -2473,6 +2473,7 @@ export async function POST(request: NextRequest) {
               computeSalonPostingBasis({
                 currency,
                 invoiceDiscount: toAmountText(finalDiscount),
+                discountPolicy: restaurant ? 'restaurant' : 'retail',
                 lines: expandedCartItems.map((line, index) => ({
                   lineId: String(index + 1),
                   ordinal: index,
@@ -3258,6 +3259,9 @@ export async function POST(request: NextRequest) {
             let returnPart:typeof sales.$inferSelect|undefined
             const restored=new Map<string,Restored>()
             let partSources: (typeof saleItems.$inferSelect)[]=[]
+            let originalSaleItems: (typeof saleItems.$inferSelect)[] = []
+            let existingReturnItems: (typeof saleItems.$inferSelect)[] = []
+            let originalSaleRestaurantOrderId: string | null = null
             let originalLoyaltySaleTotal = '0'
             let allOriginalLinesReturned = false
             let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null;
@@ -3509,6 +3513,7 @@ export async function POST(request: NextRequest) {
               })
 
               const originalSale = origin.sale
+              originalSaleRestaurantOrderId = originalSale.restaurantOrderId ?? null
 
               // Station 1.9, K7: a return may be posted in another branch. The
               // scope of the person has to contain the branch of the original
@@ -3706,13 +3711,14 @@ export async function POST(request: NextRequest) {
                 }
               }
 
-              const originalSaleItems = await tx
+              originalSaleItems = await tx
                 .select()
                 .from(saleItems)
                 .where(and(
                   eq(saleItems.saleId, returnAgainst),
                   eq(saleItems.tenantId, session.user.tenantId),
                 ))
+                .orderBy(asc(saleItems.restaurantOrderItemId), asc(saleItems.id))
 
               // Station 5.2: the stored service evidence of the original
               // invoice is read from its single service_charge line. The
@@ -3841,7 +3847,7 @@ export async function POST(request: NextRequest) {
               }
 
               const existingReturnIds = existingReturns.map((r) => r.id)
-              const existingReturnItems = existingReturnIds.length > 0
+              existingReturnItems = existingReturnIds.length > 0
                 ? await tx.select().from(saleItems).where(and(
                     eq(saleItems.tenantId, session.user.tenantId),
                     inArray(saleItems.saleId, existingReturnIds),
@@ -4219,6 +4225,12 @@ export async function POST(request: NextRequest) {
                 // card line.
                 performersOf: (saleItemId) => performersByOriginalLine.get(saleItemId) ?? [],
                 giftCardItemIds: originalGiftCardItemIds,
+                giftCardLineIds: originalGiftEvidence.lineIds,
+                discountPolicy: (
+                  originalSale.restaurantOrderId !== null ||
+                  originalSale.restaurantBillPartId !== null ||
+                  originalSaleItems.some((line) => line.restaurantOrderItemId !== null)
+                ) ? 'restaurant' : 'retail',
                 currency,
               })
 
@@ -5031,6 +5043,31 @@ export async function POST(request: NextRequest) {
             const giftCardItemIds = !isReturn && lockedGiftCardItemIds
               ? lockedGiftCardItemIds
               : new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
+            const cogsItemRows = lockedItemIds.length > 0
+              ? await tx
+                  .select({
+                    id: items.id,
+                    costPrice: items.costPrice,
+                    trackStock: items.trackStock,
+                    isGiftCard: items.isGiftCard,
+                  })
+                  .from(items)
+                  .where(and(
+                    eq(items.tenantId, session.user.tenantId),
+                    inArray(items.id, lockedItemIds),
+                  ))
+              : []
+            const cogsItemById = new Map(cogsItemRows.map((row) => [row.id, row]))
+            const recipeStockItemIds = await loadRecipeStockImpactItemIds(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              lockedItemIds,
+            )
+            const originalOrderItemIds = isReturn && originalSaleRestaurantOrderId
+              ? [...new Set(originalSaleItems
+                  .map((line) => line.restaurantOrderItemId)
+                  .filter((id): id is string => typeof id === 'string' && id.length > 0))]
+              : []
             const persistedLineCogs: string[] = []
             for (const cartItem of txCartItems) {
 
@@ -5092,19 +5129,132 @@ export async function POST(request: NextRequest) {
               baseQuantity: formatBaseQuantity(legacyBaseMills),
               pricingBaseAmount: null,
             } : null
+            const cogsMeta = cartItem.itemId ? cogsItemById.get(cartItem.itemId) : undefined
+            const recipeImpact = Boolean(cartItem.itemId && recipeStockItemIds.has(cartItem.itemId.toLowerCase()))
+            const stockImpact = Boolean(
+              cogsMeta
+              && !cogsMeta.isGiftCard
+              && (cogsMeta.trackStock || recipeImpact),
+            )
             let lineCogs: string | null = null
-            if (lockedLine) {
-              lineCogs = giftCardItemIds.has(cartItem.itemId) ? toDbAmount('0', currency, { integerDigits: 13 }) : lockedLine.cost.lineCogs
+            let returnedCogs: string | null = null
+            if (isReturn) {
+              let reversalMinor = BigInt(0)
+              const returnQuantityMills = (() => {
+                try {
+                  return parseBaseQuantityText(String(Math.abs(Number(cartItem.quantity)))).mills
+                } catch {
+                  return BigInt(0)
+                }
+              })()
+              if (returnPart) {
+                const restoredCost = restored.get(cartItem.originalSaleItemId!)?.cost
+                reversalMinor = restoredCost !== undefined && restoredCost !== null
+                  ? minorFromAmount(restoredCost, currency)
+                  : BigInt(0)
+              } else {
+                const originalLine = cartItem.originalSaleItemId
+                  ? originalSaleItems.find((row) => row.id === cartItem.originalSaleItemId)
+                  : undefined
+                if (originalLine) {
+                  const originalMeta = originalLine.itemId ? cogsItemById.get(originalLine.itemId) : undefined
+                  const originalRecipeImpact = Boolean(
+                    originalLine.itemId && recipeStockItemIds.has(originalLine.itemId.toLowerCase()),
+                  )
+                  const originalStockImpact = Boolean(
+                    originalMeta
+                    && !originalMeta.isGiftCard
+                    && (originalMeta.trackStock || originalRecipeImpact),
+                  )
+                  const originalCogsText = originalLine.lineCogs !== null && originalLine.lineCogs !== undefined
+                    ? moneyText(originalLine.lineCogs, currency)
+                    : originalStockImpact && originalMeta
+                      ? mulMoney(originalMeta.costPrice, Math.abs(Number(originalLine.quantity)), currency)
+                      : roundMoney('0', currency)
+                  const originalMinor = minorFromAmount(originalCogsText, currency)
+                  if (originalMinor > BigInt(0)) {
+                    let originalBaseMills = BigInt(0)
+                    try {
+                      originalBaseMills = parseBaseQuantityText(
+                        String(originalLine.baseQuantity ?? originalLine.quantity),
+                      ).mills
+                    } catch {
+                      originalBaseMills = BigInt(0)
+                    }
+                    const priorReturns = existingReturnItems.filter((row) =>
+                      row.originalSaleItemId === originalLine.id)
+                    let priorMills = BigInt(0)
+                    let priorAllocatedMinor = BigInt(0)
+                    let hasStoredPrior = false
+                    for (const prior of priorReturns) {
+                      try {
+                        priorMills += parseBaseQuantityText(
+                          String(Math.abs(Number(prior.baseQuantity ?? prior.quantity))),
+                        ).mills
+                      } catch {
+                        // An unreadable prior quantity leaves no cumulative slice.
+                      }
+                      if (prior.returnedCogs !== null && prior.returnedCogs !== undefined) {
+                        priorAllocatedMinor += minorFromAmount(prior.returnedCogs, currency)
+                        hasStoredPrior = true
+                      }
+                    }
+                    if (originalBaseMills > BigInt(0)) {
+                      if (!hasStoredPrior && priorMills > BigInt(0)) {
+                        priorAllocatedMinor = allocateReturnEntitlement({
+                          originalMinor,
+                          originalBaseMills,
+                          cumulativeReturnedBaseMills: priorMills,
+                          previouslyAllocatedMinor: BigInt(0),
+                        })
+                      }
+                      const cumulative = priorMills + returnQuantityMills
+                      reversalMinor = allocateReturnEntitlement({
+                        originalMinor,
+                        originalBaseMills,
+                        cumulativeReturnedBaseMills: cumulative > originalBaseMills ? originalBaseMills : cumulative,
+                        previouslyAllocatedMinor: priorAllocatedMinor,
+                      })
+                    }
+                  }
+                } else if (stockImpact && cogsMeta) {
+                  reversalMinor = minorFromAmount(
+                    mulMoney(cogsMeta.costPrice, String(Math.abs(cartItem.quantity)), currency),
+                    currency,
+                  )
+                }
+              }
+              returnedCogs = amountFromMinor(reversalMinor, currency)
+              persistedLineCogs.push(returnedCogs)
+            } else if (lockedLine) {
+              lineCogs = giftCardItemIds.has(cartItem.itemId)
+                ? toDbAmount('0', currency, { integerDigits: 13 })
+                : !lockedLine.trackStock && recipeImpact && lockedLine.unitCostLocked
+                  ? saleLineCost({
+                      mode: 'issue',
+                      currency,
+                      baseMills: lockedLine.baseMills,
+                      baseCost: lockedLine.unitCostLocked,
+                      trackStock: true,
+                      hasUnitSnapshot: true,
+                    }).lineCogs
+                  : lockedLine.cost.lineCogs
             } else if (legacyBaseMills !== null && legacyItem) {
               lineCogs = saleLineCost({
                 mode: 'issue', currency, baseMills: legacyBaseMills,
                 baseCost: moneyText(legacyItem.costPrice, currency),
-                trackStock: legacyItem.trackStock && !legacyItem.isGiftCard,
+                trackStock: (legacyItem.trackStock || recipeImpact) && !legacyItem.isGiftCard,
                 hasUnitSnapshot: true,
               }).lineCogs
             } else if (legacyBaseMappings.size > 0) {
               // A mixed legacy invoice still accounts for the lines with no base mapping.
-              lineCogs = giftCardItemIds.has(cartItem.itemId) ? '0' : mulMoney(cartItem.costPrice, Math.abs(cartItem.quantity), currency)
+              lineCogs = giftCardItemIds.has(cartItem.itemId)
+                ? '0'
+                : stockImpact
+                  ? mulMoney(cartItem.costPrice, Math.abs(cartItem.quantity), currency)
+                  : '0.000'
+            } else if (!part && stockImpact && cogsMeta) {
+              lineCogs = mulMoney(cogsMeta.costPrice, Math.abs(cartItem.quantity), currency)
             }
             if (lineCogs !== null) persistedLineCogs.push(lineCogs)
 
@@ -5120,6 +5270,7 @@ export async function POST(request: NextRequest) {
                 : cartItem.unitPrice, currency, { integerDigits: 11 }),
               ...(lockedLine ? saleUnitSnapshot(lockedLine) : legacySnapshot),
               ...(lineCogs !== null ? { lineCogs } : {}),
+              ...(returnedCogs !== null ? { returnedCogs } : {}),
               discount: toDbAmount(cartItem.discount || 0, currency, { integerDigits: 11 }),
               taxRate: String(itemTaxRate), // A tax rate is a percentage, not money
               taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
@@ -5217,6 +5368,29 @@ export async function POST(request: NextRequest) {
                 },
                 freshHolds,
               })
+              if (isReturn && originalSaleRestaurantOrderId && cartItem.originalSaleItemId && !part && !returnPart) {
+                const originalSaleLine = originalSaleItems.find((line) => line.id === cartItem.originalSaleItemId)
+                if (originalSaleLine) {
+                  await restoreRecipeStockForReturn({
+                    tx,
+                    tenantId: session.user.tenantId,
+                    userId,
+                    scope: scopeOf(session),
+                    returnSaleId: newSale.id,
+                    returnInvoiceNo: newSale.invoiceNo,
+                    originalOrderId: originalSaleRestaurantOrderId,
+                    originalOrderItemIds,
+                    originalSaleLine: {
+                      id: originalSaleLine.id,
+                      itemId: originalSaleLine.itemId,
+                      restaurantOrderItemId: originalSaleLine.restaurantOrderItemId,
+                      quantity: String(originalSaleLine.quantity),
+                    },
+                    returnQuantity: String(Math.abs(cartItem.quantity)),
+                    freshHolds,
+                  })
+                }
+              }
             }
 
           // Station 5.2: the single positive service_charge line of a restaurant
@@ -6170,7 +6344,15 @@ export async function POST(request: NextRequest) {
                     if (giftCardItemIds.has(ci.itemId)) return '0'
                     if(returnPart)return restored.get(ci.originalSaleItemId!)?.cost??'0'
                     if(part)return part.lines.find(l=>l.restaurantOrderItemId===restaurant!.ordered[ci.cartIndex].fields.restaurantOrderItemId)?.allocatedCost??'0'
-                    return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
+                    // A return line with no linked original sale (manual
+                    // return) reverses the cost only when its stock really
+                    // moves: a tracked item or the ingredients of its recipe.
+                    const meta = ci.itemId ? cogsItemById.get(ci.itemId) : undefined
+                    const recipeImpact = Boolean(ci.itemId && recipeStockItemIds.has(ci.itemId.toLowerCase()))
+                    const stockImpact = Boolean(meta && !meta.isGiftCard && (meta.trackStock || recipeImpact))
+                    return stockImpact && meta
+                      ? mulMoney(meta.costPrice, Math.abs(ci.quantity), currency)
+                      : '0'
                   }), currency)
 
               // Station 3.4: a sale that is paid with several tenders is one
@@ -6438,6 +6620,7 @@ export async function POST(request: NextRequest) {
                 invoiceDiscount: toAmountText(txDiscount),
                 loyaltyRedeemed: salonLoyaltyRedeemed,
                 operationInstant: salonInstant,
+                discountPolicy: restaurant ? 'restaurant' : 'retail',
                 lines: salonPostingLines.map((line) => ({
                   lineId: line.lineId,
                   ordinal: line.ordinal,

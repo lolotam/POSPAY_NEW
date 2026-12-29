@@ -26,7 +26,7 @@
  */
 
 import crypto from 'crypto'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import {
   giftCards,
@@ -36,6 +36,10 @@ import {
   payments,
   posOpeningEntries,
   posProfiles,
+  recipeIngredients,
+  recipes,
+  saleItems,
+  sales,
   stockMovements,
   unitsOfMeasure,
   warehouseStock,
@@ -52,6 +56,7 @@ import { postSaleToGL,postLateSaleToGL } from '@/lib/accounting/auto-post'
 import { computeEffectiveReservedMills, loadFreshHeldStockReservationsMills } from '@/lib/sales/stock-reservations'
 import { uomError } from '@/lib/uom/errors'
 import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { allocateReturnEntitlement } from '@/lib/uom/money'
 import { isValidUuid } from '@/lib/uom/snapshot'
 import type { TaxBreakdownItem, TaxBreakdownJson } from '@/lib/utils/tax-template'
 import type { TenderPlan } from '@/lib/sales/tenders'
@@ -665,6 +670,222 @@ export async function finaliseSaleLineStock(input: {
     notes: input.notes ?? null,
     createdBy: input.movementCreatedBy ?? null,
   }))
+}
+
+/**
+ * The item ids whose active recipe has at least one ingredient, so completing
+ * the sale deducts ingredient stock even when the sold item itself does not
+ * track stock. The COGS of a line follows this real stock impact.
+ */
+export async function loadRecipeStockImpactItemIds(
+  tx: FinalisationTx,
+  tenantId: string,
+  itemIds: readonly string[],
+): Promise<Set<string>> {
+  if (itemIds.length === 0) return new Set()
+  const rows = await tx
+    .select({ itemId: recipes.itemId })
+    .from(recipes)
+    .innerJoin(recipeIngredients, and(
+      eq(recipeIngredients.tenantId, tenantId),
+      eq(recipeIngredients.recipeId, recipes.id),
+    ))
+    .where(and(
+      eq(recipes.tenantId, tenantId),
+      eq(recipes.isActive, true),
+      inArray(recipes.itemId, [...new Set(itemIds)]),
+    ))
+  return new Set(
+    rows
+      .map((row: { itemId: string | null }) => row.itemId)
+      .filter((itemId: string | null): itemId is string => typeof itemId === 'string')
+      .map((itemId: string) => itemId.toLowerCase()),
+  )
+}
+
+/** The readable note marker that ties an ingredient out movement to its order line. */
+export function recipeOrderItemMarker(orderItemId: string): string {
+  return `[restaurantOrderItem:${orderItemId}]`
+}
+
+function parseRecipeOrderItemMarker(notes: string | null | undefined): string | null {
+  const match = /\[restaurantOrderItem:([^\]]+)\]$/.exec((notes ?? '').trimEnd())
+  return match?.[1] ?? null
+}
+
+function recipeSourceMovementMarker(movementId: string): string {
+  return `[recipeSourceMovement:${movementId}]`
+}
+
+function absQuantityMills(value: unknown): bigint | null {
+  try {
+    const parsed = parseBaseQuantityText(String(value))
+    return parsed.mills < BigInt(0) ? -parsed.mills : parsed.mills
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Restores the recipe ingredient stock that the original restaurant order
+ * actually took out, traced through its durable `restaurant_order` stock
+ * movements and their order-line note marker. It never reads the current
+ * recipe, never creates a stock row for a missing location, and never assigns
+ * the returned plate sale item to an ingredient movement (the item identities
+ * differ). Prior partial restores are read from the source-movement marker so
+ * repeated returns allocate the original quantity exactly once.
+ */
+export async function restoreRecipeStockForReturn(input: {
+  tx: FinalisationTx
+  tenantId: string
+  userId: string | null
+  scope: BranchScope
+  returnSaleId: string
+  returnInvoiceNo?: string | null
+  originalOrderId: string
+  originalOrderItemIds: readonly string[]
+  originalSaleLine: {
+    id: string
+    itemId: string | null
+    restaurantOrderItemId: string | null
+    quantity: string
+  }
+  returnQuantity: string | number
+  freshHolds?: FreshHoldCache
+}): Promise<void> {
+  const { tx, tenantId } = input
+  const orderItemId = input.originalSaleLine.restaurantOrderItemId
+  if (!orderItemId) return
+  const originalLineMills = absQuantityMills(input.originalSaleLine.quantity)
+  const currentReturnMills = absQuantityMills(input.returnQuantity)
+  if (originalLineMills === null || originalLineMills <= BigInt(0)
+      || currentReturnMills === null || currentReturnMills <= BigInt(0)) return
+
+  const originalMovements = await tx
+    .select({
+      id: stockMovements.id,
+      itemId: stockMovements.itemId,
+      warehouseId: stockMovements.warehouseId,
+      branchId: stockMovements.branchId,
+      quantity: stockMovements.quantity,
+      notes: stockMovements.notes,
+    })
+    .from(stockMovements)
+    .where(and(
+      eq(stockMovements.tenantId, tenantId),
+      eq(stockMovements.referenceType, 'restaurant_order'),
+      eq(stockMovements.referenceId, input.originalOrderId),
+      eq(stockMovements.type, 'out'),
+    ))
+  const singleLineLegacyProof = input.originalOrderItemIds.length === 1
+    && input.originalOrderItemIds[0] === orderItemId
+  const lineMovements = (originalMovements as Array<{
+    id: string; itemId: string; warehouseId: string | null; branchId: string;
+    quantity: string; notes: string | null
+  }>).filter((movement) => {
+    const notes = movement.notes ?? ''
+    if (notes.includes('[restaurantOrderItem:')) {
+      return parseRecipeOrderItemMarker(notes) === orderItemId
+    }
+    return singleLineLegacyProof
+  })
+  if (lineMovements.length === 0) return
+
+  const priorReturnLines = await tx
+    .select({ quantity: saleItems.quantity })
+    .from(saleItems)
+    .innerJoin(sales, and(
+      eq(sales.tenantId, tenantId),
+      eq(sales.id, saleItems.saleId),
+    ))
+    .where(and(
+      eq(saleItems.tenantId, tenantId),
+      eq(saleItems.originalSaleItemId, input.originalSaleLine.id),
+      ne(saleItems.saleId, input.returnSaleId),
+      eq(sales.isReturn, true),
+      ne(sales.status, 'void'),
+    ))
+  let priorReturnedMills = BigInt(0)
+  for (const row of priorReturnLines as Array<{ quantity: string }>) {
+    const mills = absQuantityMills(row.quantity)
+    if (mills !== null) priorReturnedMills += mills
+  }
+  const cumulativeReturnedMills = priorReturnedMills + currentReturnMills > originalLineMills
+    ? originalLineMills
+    : priorReturnedMills + currentReturnMills
+
+  for (const movement of lineMovements) {
+    const originalMills = absQuantityMills(movement.quantity)
+    if (originalMills === null || originalMills <= BigInt(0)) continue
+    if (!movement.warehouseId) continue
+
+    const sourceMarker = recipeSourceMovementMarker(movement.id)
+    const priorRestores = await tx
+      .select({ quantity: stockMovements.quantity, notes: stockMovements.notes })
+      .from(stockMovements)
+      .where(and(
+        eq(stockMovements.tenantId, tenantId),
+        eq(stockMovements.type, 'in'),
+        eq(stockMovements.referenceType, 'return'),
+        sql`${stockMovements.notes} like ${`%${sourceMarker}`}`,
+      ))
+    let priorRestoredMills = BigInt(0)
+    for (const row of priorRestores as Array<{ quantity: string; notes: string | null }>) {
+      if (!(row.notes ?? '').trimEnd().endsWith(sourceMarker)) continue
+      const mills = absQuantityMills(row.quantity)
+      if (mills !== null) priorRestoredMills += mills
+    }
+    if (priorRestoredMills >= originalMills) continue
+    let deltaMills: bigint
+    try {
+      deltaMills = allocateReturnEntitlement({
+        originalMinor: originalMills,
+        originalBaseMills: originalLineMills,
+        cumulativeReturnedBaseMills: cumulativeReturnedMills,
+        previouslyAllocatedMinor: priorRestoredMills,
+      })
+    } catch {
+      continue
+    }
+    const remainingMills = originalMills - priorRestoredMills
+    if (deltaMills <= BigInt(0)) continue
+    if (deltaMills > remainingMills) deltaMills = remainingMills
+
+    const [stockRow] = await tx
+      .select({ id: warehouseStock.id })
+      .from(warehouseStock)
+      .where(and(
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.warehouseId, movement.warehouseId),
+        eq(warehouseStock.itemId, movement.itemId),
+      ))
+      .limit(1)
+    if (!stockRow) continue
+
+    await finaliseSaleLineStock({
+      tx,
+      tenantId,
+      userId: input.userId,
+      warehouseId: movement.warehouseId,
+      warehouseBranchId: movement.branchId,
+      line: {
+        itemId: movement.itemId,
+        name: movement.itemId,
+        quantity: 0,
+        // A return carries a negative signed quantity: finaliseSaleLineStock
+        // adds the magnitude back to the stock row.
+        baseMills: -deltaMills,
+        baseQuantity: formatBaseQuantity(-deltaMills),
+        trackStock: true,
+      },
+      referenceType: 'return',
+      referenceId: input.returnSaleId,
+      isReturn: true,
+      scope: input.scope,
+      freshHolds: input.freshHolds,
+      notes: `Recipe ingredient restored for return ${input.returnInvoiceNo ?? input.returnSaleId} ${sourceMarker}`,
+    })
+  }
 }
 
 /**

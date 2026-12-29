@@ -16,6 +16,7 @@
  */
 
 import { absMoney, addMoney, allocate, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountFromMinor, minorFromAmount } from '@/lib/uom/money'
 import { moneyNumber, moneyText, proratedRefundMills } from '@/lib/utils/money-values'
 import {
   parseQuantityMills,
@@ -25,7 +26,7 @@ import {
 } from '@/lib/utils/quantity-values'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { normalizePerformers, performersSignature, type PerformerShare } from '@/lib/sales/performers'
-import { storedInvoiceDiscountShares } from '@/lib/pos/gift-discount'
+import { allocateCappedMinorTotal, storedInvoiceDiscountShares, type InvoiceDiscountPolicy } from '@/lib/pos/gift-discount'
 
 /** One line of the cart of a sale, as the request carries it. */
 export interface ExpandedCartItem {
@@ -391,6 +392,10 @@ export function computeReturnAmount(input: {
    * names: a request may name a service and point at the line of a gift card.
    */
   giftCardItemIds?: ReadonlySet<string>
+  /** Sale line ids that issued gift cards, when the issuance evidence names lines. */
+  giftCardLineIds?: ReadonlySet<string>
+  /** The pricing allocation origin of the original sale; defaults to retail. */
+  discountPolicy?: InvoiceDiscountPolicy
   currency: string
 }): { ok: true; amount: ReturnAmount; allOriginalLinesReturned: boolean } | { ok: false; error: ReturnAmountError } {
   const { currency } = input
@@ -453,11 +458,11 @@ export function computeReturnAmount(input: {
   ) > 0
 
   const giftCardItemIds = input.giftCardItemIds
-  const excludedGiftLineStates = giftCardItemIds && giftCardItemIds.size > 0
-    ? lineStates.filter((state) =>
-        typeof state.item.itemId === 'string' && giftCardItemIds.has(state.item.itemId),
-      )
-    : []
+  const giftCardLineIds = input.giftCardLineIds
+  const excludedGiftLineStates = lineStates.filter((state) =>
+    (typeof state.item.itemId === 'string' && giftCardItemIds?.has(state.item.itemId) === true) ||
+    (typeof state.item.id === 'string' && giftCardLineIds?.has(state.item.id) === true),
+  )
   const excludedGiftSet = new Set(excludedGiftLineStates)
   const hasExcludedGiftLines = excludedGiftLineStates.length > 0
   const giftLineFlags = lineStates.map((state) => excludedGiftSet.has(state))
@@ -466,6 +471,7 @@ export function computeReturnAmount(input: {
     giftLineFlags,
     storedSaleDiscountText,
     currency,
+    input.discountPolicy ?? 'retail',
   )
   lineStates.forEach((state, index) => {
     state.originalInvoiceDiscount = acceptedDiscountShares[index] ?? zero
@@ -504,13 +510,14 @@ export function computeReturnAmount(input: {
         currency,
       )
     })
-    const priorAllocations = allocate(alreadyRefundedSaleDiscountText, tentative, currency)
+    const priorAllocationsMinor = allocateCappedMinorTotal(
+      minorFromAmount(alreadyRefundedSaleDiscountText, currency),
+      tentative.map((amount) => minorFromAmount(amount, currency)),
+      lineStates.map((state) => minorFromAmount(state.originalInvoiceDiscount, currency)),
+      currency,
+    )
     lineStates.forEach((state, index) => {
-      const allocated = priorAllocations[index] ?? zero
-      state.refundedLineInvoiceDiscount =
-        compareMoney(allocated, state.originalInvoiceDiscount, currency) > 0
-          ? state.originalInvoiceDiscount
-          : allocated
+      state.refundedLineInvoiceDiscount = amountFromMinor(priorAllocationsMinor[index] ?? BigInt(0), currency)
     })
   }
 
@@ -577,7 +584,11 @@ export function computeReturnAmount(input: {
     // item the request names: a request may name a service and point at the
     // line of a gift card.
     const originalItemId = matchedState.item.itemId
-    if (originalItemId && input.giftCardItemIds?.has(originalItemId)) {
+    const originalLineId = matchedState.item.id
+    if (
+      (originalItemId && input.giftCardItemIds?.has(originalItemId)) ||
+      (originalLineId && input.giftCardLineIds?.has(originalLineId))
+    ) {
       return {
         ok: false,
         error: {

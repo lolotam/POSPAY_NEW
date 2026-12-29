@@ -4518,5 +4518,73 @@ describe('US4 FR-050/FR-051/FR-052 return-preview routes (T103 backend)', () => 
         expect(res.body.code).not.toBe('UOM_SNAPSHOT_INVALID')
       }
     })
+
+    /**
+     * Sol R7 P1 — RED baseline (preview side). The issued gift card and a
+     * same-face ordinary line: moving the catalogue flag from the gift item
+     * to the ordinary item lets the ordinary line absorb the issuance
+     * evidence before the issued gift line is examined, so the preview
+     * offers a 10.000 refund of the issued card. Desired: the preview of the
+     * issued gift line refuses with GIFT_CARD_NOT_RETURNABLE.
+     */
+    it('red: previews a 10.000 refund of the issued gift card when the flag moves to the ordinary line', async () => {
+      const sku = `R7-${nextNo('S').slice(-6)}`
+      const giftItemId = await seedGiftItem(`R7-${nextNo('S').slice(-6)}`)
+      // The item's insert trigger (uom_ensure_item_base) already created the
+      // single allowed active base mapping; the UOM_BASE_INTEGRITY guard
+      // forbids deleting it or adding a second one, so reuse it as-is.
+      const [baseUnit] = (await pg.query<{ id: string; code: string }>(
+        `SELECT m.id, u.code
+           FROM item_units m
+           JOIN units_of_measure u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+          WHERE m.tenant_id = $1 AND m.item_id = $2 AND m.is_base AND m.is_active
+          LIMIT 1`,
+        [tenantA.tenantId, giftItemId],
+      )).rows
+      const giftUnitId = baseUnit.id
+      const unitCode = baseUnit.code
+      const sale = await seedR6Sale(sku, {
+        subtotal: '20.000',
+        discount: '0.000',
+        total: '20.000',
+        lines: [
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000' },
+          { itemId: giftItemId, name: 'Fixture Gift Card', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000', gift: true },
+        ],
+      })
+      await pg.query(
+        `UPDATE sale_items SET item_unit_id = $3, unit_code = $4, base_unit_code = $4,
+           conversion_factor = '1.000000000', quantity_increment = '1.0000', unit_version = 1, base_quantity = '1.000'
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantA.tenantId, sale.lineIds[1], giftUnitId, unitCode],
+      )
+
+      await pg.query('UPDATE items SET is_gift_card = false WHERE tenant_id = $1 AND id = $2',
+        [tenantA.tenantId, giftItemId])
+      await pg.query('UPDATE items SET is_gift_card = true WHERE tenant_id = $1 AND id = $2',
+        [tenantA.tenantId, legacyItemA.itemId])
+
+      try {
+        loginAs({ tenant: tenantA })
+        const res = await callSalePreview(sale.saleId, {
+          uomContractVersion: 1,
+          items: [{
+            originalSaleItemId: sale.lineIds[1],
+            itemId: giftItemId,
+            itemUnitId: giftUnitId,
+            unitVersion: 1,
+            quantity: '1',
+          }],
+        })
+        // Desired (post-fix) behavior: the issued gift line refuses.
+        expect(res.status).toBe(400)
+        expect(res.body.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+      } finally {
+        await pg.query('UPDATE items SET is_gift_card = false WHERE tenant_id = $1 AND id = $2',
+          [tenantA.tenantId, legacyItemA.itemId])
+        await pg.query('UPDATE items SET is_gift_card = true WHERE tenant_id = $1 AND id = $2',
+          [tenantA.tenantId, giftItemId])
+      }
+    })
   })
 })

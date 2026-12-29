@@ -43,7 +43,7 @@ import {
   lockBranchTableBills,
   lockTableBillWrites,
 } from '@/lib/pos/open-table-bills'
-import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, loadRecipeStockImpactItemIds, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
@@ -1545,6 +1545,11 @@ export async function PUT(
                     .for('update')
                 : []
               const costById = new Map(costRows.map((row) => [row.id, row]))
+              const recipeStockItemIds = await loadRecipeStockImpactItemIds(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                lineItemIds,
+              )
               const pricedGiftByOrderItemId = new Map(
                 settlement!.lines.map((line, index) => [line.id, settlement!.giftFlags[index] === true]),
               )
@@ -1562,7 +1567,12 @@ export async function PUT(
               }
               const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
                 const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
-                if (!row || row.isGiftCard || !row.trackStock) return '0'
+                if (!row || row.isGiftCard) return '0'
+                // COGS follows the stock that really leaves: the sold item
+                // itself when tracked, or the ingredients of its active recipe
+                // when the item is untracked.
+                const hasStockImpact = row.trackStock || recipeStockItemIds.has(row.id.toLowerCase())
+                if (!hasStockImpact) return '0'
                 return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
               }
               const cogsText = sumMoney(orderItems.map(costOfLine), currency)
@@ -1636,6 +1646,7 @@ export async function PUT(
                 const accepted = settlement!.accepted.find(line=>line.restaurantOrderItemId===orderItem.id)!
                 await tx.insert(saleItems).values({
                   tenantId:session.user.tenantId, saleId:sale.id, itemId:orderItem.itemId, ...accepted,
+                  lineCogs: toDbAmount(costOfLine(orderItem), currency, { integerDigits: 13 }),
                 })
               }
 
@@ -1818,6 +1829,7 @@ export async function PUT(
               // the stock of a branch outside the scope deducted, and without
               // the movement that explains it (fix round 2, item 4).
               if (stockError instanceof BranchScopeError) throw stockError
+              if (stockError instanceof Error && stockError.message.startsWith('INSUFFICIENT_STOCK:')) throw stockError
               logError('api/restaurant-orders/[id]', stockError)
               // Don't fail the order completion if stock deduction fails
             }

@@ -2435,4 +2435,561 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
       .where(eq(schema.restaurantOrders.id, ORDER_ID))
     expect(order.status).toBe('completed')
   })
+
+  // ── SAL-P06-GIFT AC04: the cost of a settle follows the stock that leaves ─
+
+  /**
+   * An untracked sold item whose active recipe consumes a stocked ingredient
+   * is still a real stock event: the settle takes the ingredient out of the
+   * stock of the order's branch exactly once (the movements of the order are
+   * the deduplication record), the sold item itself never enters the stock,
+   * and the voucher posts the cost of the sold item as the COGS of the line.
+   * An ordinary return of the line puts the ingredient back and reverses the
+   * cost exactly once. The control is an untracked item of the same cost with
+   * no recipe: no stock event and no cost lines at all, paid or not.
+   */
+  describe('the recipe stock and cost of a settle (SAL-P06-GIFT AC04)', () => {
+    const RECIPE_ITEM_ID = '77777777-7777-4777-8777-777777777781'
+    const INGREDIENT_OF_RECIPE_ID = '77777777-7777-4777-8777-777777777782'
+    const CONTROL_ITEM_ID = '77777777-7777-4777-8777-777777777783'
+    const OTHER_INGREDIENT_ID = '77777777-7777-4777-8777-777777777784'
+    const PLATE_RECIPE_ID = '88888888-8888-4888-8888-888888888881'
+
+    /** The untracked recipe item, its stocked ingredient and its recipe. */
+    async function seedUntrackedRecipe() {
+      await db.insert(schema.items).values([
+        {
+          id: RECIPE_ITEM_ID, tenantId: TENANT_ID, name: 'Recipe Plate', sku: 'RCP-1',
+          sellingPrice: '5.000', costPrice: '2.000', trackStock: false, trackSerialNumbers: false,
+        },
+        {
+          id: INGREDIENT_OF_RECIPE_ID, tenantId: TENANT_ID, name: 'Recipe Ingredient', sku: 'RCI-1',
+          sellingPrice: '1.000', costPrice: '0.500', trackStock: true, trackSerialNumbers: false,
+        },
+      ])
+      await db.insert(schema.warehouseStock).values({
+        tenantId: TENANT_ID, warehouseId: WAREHOUSE_ID, itemId: INGREDIENT_OF_RECIPE_ID,
+        currentStock: '100.000', minStock: '0',
+      })
+      await db.insert(schema.recipes).values({
+        id: PLATE_RECIPE_ID, tenantId: TENANT_ID, itemId: RECIPE_ITEM_ID,
+        name: 'Recipe Plate portion', isActive: true,
+      })
+      await db.insert(schema.recipeIngredients).values({
+        tenantId: TENANT_ID, recipeId: PLATE_RECIPE_ID, ingredientItemId: INGREDIENT_OF_RECIPE_ID,
+        quantity: '2.0000', unit: 'pcs',
+      })
+    }
+
+    /** The untracked item of the same cost with no recipe: the control. */
+    async function seedUntrackedControl() {
+      await db.insert(schema.items).values({
+        id: CONTROL_ITEM_ID, tenantId: TENANT_ID, name: 'Untracked Control', sku: 'UNT-1',
+        sellingPrice: '6.000', costPrice: '2.000', trackStock: false, trackSerialNumbers: false,
+      })
+    }
+
+    /** A drawer order of one item line, with the totals of its line. */
+    async function insertSingleLineOrder(input: {
+      itemId: string; itemName: string; quantity: number; unitPrice: string; total: string; orderNo: string
+    }) {
+      await db.insert(schema.restaurantOrders).values({
+        id: ORDER_ID, tenantId: TENANT_ID, orderNo: input.orderNo, branchId: BRANCH_ID,
+        orderType: 'takeaway', status: 'closed', customerId: CUSTOMER_ID,
+        subtotal: input.total, taxAmount: '0.000', tipAmount: '0.000', total: input.total,
+        createdBy: USER_ID,
+      })
+      await db.insert(schema.restaurantOrderItems).values({
+        tenantId: TENANT_ID, orderId: ORDER_ID, itemId: input.itemId, itemName: input.itemName,
+        quantity: input.quantity, unitPrice: input.unitPrice, status: 'served',
+      })
+    }
+
+    /** Everything the recipe tests wrote, so no row leaks into another test. */
+    async function cleanupRecipeFixture() {
+      await db.update(schema.sales).set({ restaurantOrderId: null }).where(eq(schema.sales.tenantId, TENANT_ID))
+      await db.update(schema.restaurantOrders).set({ saleId: null }).where(eq(schema.restaurantOrders.tenantId, TENANT_ID))
+      await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
+      await db.delete(schema.refunds).where(eq(schema.refunds.tenantId, TENANT_ID))
+      await db.delete(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
+      await db.delete(schema.stockMovements).where(eq(schema.stockMovements.tenantId, TENANT_ID))
+      await db.delete(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      // The customer-display rows the settle wrote for this order: the
+      // readiness of the kitchen display and the collections of the customer
+      // screen hold the foreign keys cd_ready_order, cd_collection_order,
+      // cd_parent and cd_line into the order and its lines.
+      await db.delete(schema.restaurantCustomerCollectionItems).where(and(
+        eq(schema.restaurantCustomerCollectionItems.tenantId, TENANT_ID),
+        eq(schema.restaurantCustomerCollectionItems.orderId, ORDER_ID),
+      ))
+      await db.delete(schema.restaurantCustomerCollections).where(and(
+        eq(schema.restaurantCustomerCollections.tenantId, TENANT_ID),
+        eq(schema.restaurantCustomerCollections.orderId, ORDER_ID),
+      ))
+      await db.delete(schema.restaurantCustomerDisplayReadiness).where(and(
+        eq(schema.restaurantCustomerDisplayReadiness.tenantId, TENANT_ID),
+        eq(schema.restaurantCustomerDisplayReadiness.orderId, ORDER_ID),
+      ))
+      await db.delete(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.tenantId, TENANT_ID))
+      await db.delete(schema.restaurantOrders).where(eq(schema.restaurantOrders.tenantId, TENANT_ID))
+      await db.delete(schema.recipeIngredients).where(eq(schema.recipeIngredients.recipeId, PLATE_RECIPE_ID))
+      await db.delete(schema.recipes).where(eq(schema.recipes.id, PLATE_RECIPE_ID))
+      await db.delete(schema.warehouseStock).where(eq(schema.warehouseStock.itemId, INGREDIENT_OF_RECIPE_ID))
+      await db.delete(schema.warehouseStock).where(eq(schema.warehouseStock.itemId, OTHER_INGREDIENT_ID))
+      await db.delete(schema.items).where(eq(schema.items.id, INGREDIENT_OF_RECIPE_ID))
+      await db.delete(schema.items).where(eq(schema.items.id, OTHER_INGREDIENT_ID))
+      await db.delete(schema.items).where(eq(schema.items.id, RECIPE_ITEM_ID))
+      await db.delete(schema.items).where(eq(schema.items.id, CONTROL_ITEM_ID))
+    }
+
+    /** The stock of the ingredient of the recipe, or null when it has none. */
+    async function ingredientStock() {
+      const [row] = await db
+        .select({ currentStock: schema.warehouseStock.currentStock })
+        .from(schema.warehouseStock)
+        .where(eq(schema.warehouseStock.itemId, INGREDIENT_OF_RECIPE_ID))
+      return row === undefined ? null : String(row.currentStock)
+    }
+
+    /** The movements of one item, oldest first, without the ids. */
+    async function movementsOf(itemId: string) {
+      return db
+        .select({
+          type: schema.stockMovements.type,
+          quantity: schema.stockMovements.quantity,
+          referenceType: schema.stockMovements.referenceType,
+          referenceId: schema.stockMovements.referenceId,
+        })
+        .from(schema.stockMovements)
+        .where(and(eq(schema.stockMovements.tenantId, TENANT_ID), eq(schema.stockMovements.itemId, itemId)))
+        .orderBy(schema.stockMovements.createdAt)
+    }
+
+    /** The COGS and stock legs of one voucher, without the ids. */
+    async function costLegsOf(voucherId: string) {
+      const legs = await db
+        .select({
+          accountId: schema.glEntries.accountId,
+          debit: schema.glEntries.debit,
+          credit: schema.glEntries.credit,
+          voucherType: schema.glEntries.voucherType,
+          remarks: schema.glEntries.remarks,
+        })
+        .from(schema.glEntries)
+        .where(and(eq(schema.glEntries.tenantId, TENANT_ID), eq(schema.glEntries.voucherId, voucherId)))
+      return legs
+        .filter((leg) => leg.accountId === ACCOUNTS.cogs || leg.accountId === ACCOUNTS.stock)
+        .sort((a, b) => ((a.remarks ?? '') < (b.remarks ?? '') ? -1 : 1))
+    }
+
+    it('takes a sold untracked recipe out of its stocked ingredient and posts its cost, and an ordinary return restores both once', async () => {
+      try {
+        await seedUntrackedRecipe()
+        await insertSingleLineOrder({
+          itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 2,
+          unitPrice: '5.000', total: '10.000', orderNo: 'RO-AC04-1',
+        })
+
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '10.000' }])
+        expect(settle.status).toBe(200)
+
+        const [sale] = await db
+          .select({ id: schema.sales.id, total: schema.sales.total })
+          .from(schema.sales)
+          .where(eq(schema.sales.restaurantOrderId, ORDER_ID))
+        expect(String(sale.total)).toBe('10.000')
+
+        // Two plates consume two portions each: the ingredient leaves the
+        // stock once, as one movement of the order. The sold untracked item
+        // itself never enters the stock.
+        expect(await ingredientStock()).toBe('96.000')
+        expect(await movementsOf(INGREDIENT_OF_RECIPE_ID)).toEqual([
+          { type: 'out', quantity: '4.000', referenceType: 'restaurant_order', referenceId: ORDER_ID },
+        ])
+        expect(await movementsOf(RECIPE_ITEM_ID)).toEqual([])
+
+        // The cost of the sold item is the cost of the voucher line: its
+        // stock impact is real through the recipe, so the COGS pair posts
+        // positive.
+        expect(await costLegsOf(sale.id)).toEqual([
+          { accountId: ACCOUNTS.cogs, debit: '4.000', credit: '0.000', voucherType: 'sale', remarks: 'Cost of goods sold' },
+          { accountId: ACCOUNTS.stock, debit: '0.000', credit: '4.000', voucherType: 'sale', remarks: 'Inventory reduction on sale' },
+        ])
+        expect((await paymentRows()).map((row) => [row.method, String(row.amount)])).toEqual([['cash', '10.000']])
+
+        // The ordinary return of one plate: permitted, the money goes back,
+        // the ingredient is restored once and the cost reverses once.
+        const [saleLine] = await db
+          .select({ id: schema.saleItems.id })
+          .from(schema.saleItems)
+          .where(and(eq(schema.saleItems.tenantId, TENANT_ID), eq(schema.saleItems.saleId, sale.id)))
+        const returnResponse = await createSale(new NextRequest('http://localhost/api/sales', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': crypto.randomUUID(), 'content-type': 'application/json' },
+          body: JSON.stringify({
+            customerId: CUSTOMER_ID,
+            warehouseId: WAREHOUSE_ID,
+            isReturn: true,
+            returnAgainst: sale.id,
+            refundMethod: 'cash',
+            refundAmount: 5,
+            subtotal: -5,
+            discount: 0,
+            tax: 0,
+            total: -5,
+            cartItems: [{
+              itemId: RECIPE_ITEM_ID, name: 'Recipe Plate', quantity: -1,
+              unitPrice: 5, discount: 0, originalSaleItemId: saleLine.id,
+            }],
+          }),
+        }))
+        expect(returnResponse.status).toBe(200)
+
+        const [returned] = await db
+          .select({ id: schema.sales.id, total: schema.sales.total, isReturn: schema.sales.isReturn })
+          .from(schema.sales)
+          .where(and(eq(schema.sales.tenantId, TENANT_ID), eq(schema.sales.returnAgainst, sale.id)))
+        // The return invoice persists its magnitude positive, tied to the
+        // original invoice (the same contract pos-returns asserts).
+        expect(returned.isReturn).toBe(true)
+        expect(String(returned.total)).toBe('5.000')
+
+        // The ingredient is back at its exact quantity, restored once.
+        expect(await ingredientStock()).toBe('98.000')
+        expect(await movementsOf(INGREDIENT_OF_RECIPE_ID)).toEqual([
+          { type: 'out', quantity: '4.000', referenceType: 'restaurant_order', referenceId: ORDER_ID },
+          { type: 'in', quantity: '2.000', referenceType: 'return', referenceId: returned.id },
+        ])
+        expect(await costLegsOf(returned.id)).toEqual([
+          { accountId: ACCOUNTS.cogs, debit: '0.000', credit: '2.000', voucherType: 'refund', remarks: 'COGS reversal on return' },
+          { accountId: ACCOUNTS.stock, debit: '2.000', credit: '0.000', voucherType: 'refund', remarks: 'Inventory restored on return' },
+        ])
+        expect((await db
+          .select({ amount: schema.refunds.amount })
+          .from(schema.refunds)
+          .where(eq(schema.refunds.originalSaleId, sale.id))).map((row) => String(row.amount))).toEqual(['5.000'])
+      } finally {
+        await cleanupRecipeFixture()
+      }
+    })
+
+    it('restocks the original movements when the recipe changed between the sale and the return', async () => {
+      try {
+        await seedUntrackedRecipe()
+        // A second stocked ingredient the mutated recipe will name, so a
+        // phantom restock is observable in its stock and in its movements.
+        await db.insert(schema.items).values({
+          id: OTHER_INGREDIENT_ID, tenantId: TENANT_ID, name: 'Other Ingredient', sku: 'OCI-1',
+          sellingPrice: '1.000', costPrice: '0.400', trackStock: true, trackSerialNumbers: false,
+        })
+        await db.insert(schema.warehouseStock).values({
+          tenantId: TENANT_ID, warehouseId: WAREHOUSE_ID, itemId: OTHER_INGREDIENT_ID,
+          currentStock: '50.000', minStock: '0',
+        })
+        await insertSingleLineOrder({
+          itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 2,
+          unitPrice: '5.000', total: '10.000', orderNo: 'RO-AC04-4',
+        })
+
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '10.000' }])
+        expect(settle.status).toBe(200)
+        const [sale] = await db
+          .select({ id: schema.sales.id })
+          .from(schema.sales)
+          .where(eq(schema.sales.restaurantOrderId, ORDER_ID))
+        expect(await ingredientStock()).toBe('96.000')
+
+        // The recipe changes AFTER the sale consumed the original ingredient
+        // and BEFORE the return: the new recipe takes another ingredient,
+        // five portions per plate.
+        await db.delete(schema.recipeIngredients).where(eq(schema.recipeIngredients.recipeId, PLATE_RECIPE_ID))
+        await db.insert(schema.recipeIngredients).values({
+          tenantId: TENANT_ID, recipeId: PLATE_RECIPE_ID, ingredientItemId: OTHER_INGREDIENT_ID,
+          quantity: '5.0000', unit: 'pcs',
+        })
+
+        const [saleLine] = await db
+          .select({ id: schema.saleItems.id })
+          .from(schema.saleItems)
+          .where(and(eq(schema.saleItems.tenantId, TENANT_ID), eq(schema.saleItems.saleId, sale.id)))
+        const returnResponse = await createSale(new NextRequest('http://localhost/api/sales', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': crypto.randomUUID(), 'content-type': 'application/json' },
+          body: JSON.stringify({
+            customerId: CUSTOMER_ID,
+            warehouseId: WAREHOUSE_ID,
+            isReturn: true,
+            returnAgainst: sale.id,
+            refundMethod: 'cash',
+            refundAmount: 5,
+            subtotal: -5,
+            discount: 0,
+            tax: 0,
+            total: -5,
+            cartItems: [{
+              itemId: RECIPE_ITEM_ID, name: 'Recipe Plate', quantity: -1,
+              unitPrice: 5, discount: 0, originalSaleItemId: saleLine.id,
+            }],
+          }),
+        }))
+        expect(returnResponse.status).toBe(200)
+
+        const [returned] = await db
+          .select({ id: schema.sales.id })
+          .from(schema.sales)
+          .where(and(eq(schema.sales.tenantId, TENANT_ID), eq(schema.sales.returnAgainst, sale.id)))
+
+        // The restock inverts what the ORIGINAL settle actually took out: the
+        // original ingredient comes back by its original quantity. The new
+        // recipe of the return neither names a new item (no item inflation)
+        // nor multiplies a quantity (no quantity inflation): the movements of
+        // the order are the record of what left, not the recipe of today.
+        expect(await ingredientStock()).toBe('98.000')
+        expect(await movementsOf(INGREDIENT_OF_RECIPE_ID)).toEqual([
+          { type: 'out', quantity: '4.000', referenceType: 'restaurant_order', referenceId: ORDER_ID },
+          { type: 'in', quantity: '2.000', referenceType: 'return', referenceId: returned.id },
+        ])
+        const [otherStock] = await db
+          .select({ currentStock: schema.warehouseStock.currentStock })
+          .from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.itemId, OTHER_INGREDIENT_ID))
+        expect(String(otherStock.currentStock)).toBe('50.000')
+        expect(await movementsOf(OTHER_INGREDIENT_ID)).toEqual([])
+
+        // The cost reversal stays the line's own: the returned plate carries
+        // back the cost the original line carried, recipe change or not.
+        expect(await costLegsOf(returned.id)).toEqual([
+          { accountId: ACCOUNTS.cogs, debit: '0.000', credit: '2.000', voucherType: 'refund', remarks: 'COGS reversal on return' },
+          { accountId: ACCOUNTS.stock, debit: '2.000', credit: '0.000', voucherType: 'refund', remarks: 'Inventory restored on return' },
+        ])
+
+        // A second partial return of the last plate: the cumulative restore
+        // of the original movements is exact — the original four portions
+        // come back exactly once across the two returns, and the changed
+        // recipe of the day still never appears.
+        const secondReturnResponse = await createSale(new NextRequest('http://localhost/api/sales', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': crypto.randomUUID(), 'content-type': 'application/json' },
+          body: JSON.stringify({
+            customerId: CUSTOMER_ID,
+            warehouseId: WAREHOUSE_ID,
+            isReturn: true,
+            returnAgainst: sale.id,
+            refundMethod: 'cash',
+            refundAmount: 5,
+            subtotal: -5,
+            discount: 0,
+            tax: 0,
+            total: -5,
+            cartItems: [{
+              itemId: RECIPE_ITEM_ID, name: 'Recipe Plate', quantity: -1,
+              unitPrice: 5, discount: 0, originalSaleItemId: saleLine.id,
+            }],
+          }),
+        }))
+        expect(secondReturnResponse.status).toBe(200)
+
+        const returnsOfSale = await db
+          .select({ id: schema.sales.id })
+          .from(schema.sales)
+          .where(and(eq(schema.sales.tenantId, TENANT_ID), eq(schema.sales.returnAgainst, sale.id)))
+        const secondReturned = returnsOfSale.find((row) => row.id !== returned.id)
+        expect(secondReturned).toBeDefined()
+
+        // The original four portions are fully back after the two partial
+        // returns: no third movement, no doubled restore.
+        expect(await ingredientStock()).toBe('100.000')
+        expect(await movementsOf(INGREDIENT_OF_RECIPE_ID)).toEqual([
+          { type: 'out', quantity: '4.000', referenceType: 'restaurant_order', referenceId: ORDER_ID },
+          { type: 'in', quantity: '2.000', referenceType: 'return', referenceId: returned.id },
+          { type: 'in', quantity: '2.000', referenceType: 'return', referenceId: secondReturned!.id },
+        ])
+
+        // The changed recipe never materialised, cumulatively either.
+        const [otherStockAfter] = await db
+          .select({ currentStock: schema.warehouseStock.currentStock })
+          .from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.itemId, OTHER_INGREDIENT_ID))
+        expect(String(otherStockAfter.currentStock)).toBe('50.000')
+        expect(await movementsOf(OTHER_INGREDIENT_ID)).toEqual([])
+      } finally {
+        await cleanupRecipeFixture()
+      }
+    })
+
+    it('keeps the ingredient deduction and the cost of a free recipe bill', async () => {
+      try {
+        await seedUntrackedRecipe()
+        await insertSingleLineOrder({
+          itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 2,
+          unitPrice: '0.000', total: '0.000', orderNo: 'RO-AC04-2',
+        })
+
+        const settle = await completeOrderInDrawer([])
+        expect(settle.status).toBe(200)
+
+        const [sale] = await db
+          .select({ id: schema.sales.id })
+          .from(schema.sales)
+          .where(eq(schema.sales.restaurantOrderId, ORDER_ID))
+
+        // The bill costs nothing and takes no money: the ingredient still
+        // leaves the stock and the cost still posts, because the stock event
+        // is real.
+        expect(await ingredientStock()).toBe('96.000')
+        expect(await movementsOf(INGREDIENT_OF_RECIPE_ID)).toEqual([
+          { type: 'out', quantity: '4.000', referenceType: 'restaurant_order', referenceId: ORDER_ID },
+        ])
+        expect(await costLegsOf(sale.id)).toEqual([
+          { accountId: ACCOUNTS.cogs, debit: '4.000', credit: '0.000', voucherType: 'sale', remarks: 'Cost of goods sold' },
+          { accountId: ACCOUNTS.stock, debit: '0.000', credit: '4.000', voucherType: 'sale', remarks: 'Inventory reduction on sale' },
+        ])
+        expect(await paymentRows()).toEqual([])
+      } finally {
+        await cleanupRecipeFixture()
+      }
+    })
+
+    it('leaves an untracked non-recipe item of the same cost with no stock event and no cost lines even when paid', async () => {
+      try {
+        await seedUntrackedControl()
+        await insertSingleLineOrder({
+          itemId: CONTROL_ITEM_ID, itemName: 'Untracked Control', quantity: 1,
+          unitPrice: '6.000', total: '6.000', orderNo: 'RO-AC04-3',
+        })
+
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '6.000' }])
+        expect(settle.status).toBe(200)
+
+        // No recipe and no stock tracking: no movement for anyone, and the
+        // paid voucher carries no cost leg at all.
+        const movements = await db
+          .select({ id: schema.stockMovements.id })
+          .from(schema.stockMovements)
+          .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+        expect(movements).toEqual([])
+        const costLegs = await db
+          .select({ id: schema.glEntries.id })
+          .from(schema.glEntries)
+          .where(and(
+            eq(schema.glEntries.tenantId, TENANT_ID),
+            eq(schema.glEntries.accountId, ACCOUNTS.cogs),
+          ))
+        expect(costLegs).toEqual([])
+        const stockLegs = await db
+          .select({ id: schema.glEntries.id })
+          .from(schema.glEntries)
+          .where(and(
+            eq(schema.glEntries.tenantId, TENANT_ID),
+            eq(schema.glEntries.accountId, ACCOUNTS.stock),
+          ))
+        expect(stockLegs).toEqual([])
+        expect((await paymentRows()).map((row) => [row.method, String(row.amount)])).toEqual([['cash', '6.000']])
+      } finally {
+        await cleanupRecipeFixture()
+      }
+    })
+
+    it('refuses a settle whose recipe needs more than is on hand with 400 INSUFFICIENT_STOCK and writes nothing', async () => {
+      try {
+        await seedUntrackedRecipe()
+        // One portion on hand: two plates require four. FR-077 / Q2 (specs
+        // 025-stock-ledger:51,303-312,1347-1363): a decrement exceeding the
+        // available stock is refused — never silently clamped — because
+        // deductOrderRecipes holds no verified allow-negative authority (W08).
+        await db.update(schema.warehouseStock)
+          .set({ currentStock: '1.000' })
+          .where(eq(schema.warehouseStock.itemId, INGREDIENT_OF_RECIPE_ID))
+        await insertSingleLineOrder({
+          itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 2,
+          unitPrice: '5.000', total: '10.000', orderNo: 'RO-AC04-5',
+        })
+
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '10.000' }])
+        expect(settle.status).toBe(400)
+        expect(await settle.json()).toMatchObject({ code: 'INSUFFICIENT_STOCK' })
+
+        // Nothing was taken, nothing was booked: the row keeps its portion,
+        // no movement exists for anyone.
+        expect(await ingredientStock()).toBe('1.000')
+        expect(await movementsOf(INGREDIENT_OF_RECIPE_ID)).toEqual([])
+        expect(await movementsOf(RECIPE_ITEM_ID)).toEqual([])
+
+        // No invoice, no payment, no ledger: the refusal wrote nothing.
+        const salesRows = await db
+          .select({ id: schema.sales.id })
+          .from(schema.sales)
+          .where(eq(schema.sales.tenantId, TENANT_ID))
+        expect(salesRows).toEqual([])
+        expect(await paymentRows()).toEqual([])
+        const glRows = await db
+          .select({ id: schema.glEntries.id })
+          .from(schema.glEntries)
+          .where(eq(schema.glEntries.tenantId, TENANT_ID))
+        expect(glRows).toEqual([])
+
+        // The order stays open, exactly as it was before the refused settle.
+        const [order] = await db
+          .select({ status: schema.restaurantOrders.status })
+          .from(schema.restaurantOrders)
+          .where(eq(schema.restaurantOrders.id, ORDER_ID))
+        expect(order.status).toBe('closed')
+      } finally {
+        await cleanupRecipeFixture()
+      }
+    })
+
+    it('refuses a settle whose recipe exceeds only the reserved-adjusted availability and rolls back untouched', async () => {
+      try {
+        await seedUntrackedRecipe()
+        // Four portions on hand, one reserved for unrelated operations:
+        // three are available and the two plates require four (FR-077 AC4 —
+        // the reservation counts against the availability).
+        await db.update(schema.warehouseStock)
+          .set({ currentStock: '4.000', reservedStock: '1.000' })
+          .where(eq(schema.warehouseStock.itemId, INGREDIENT_OF_RECIPE_ID))
+        await insertSingleLineOrder({
+          itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 2,
+          unitPrice: '5.000', total: '10.000', orderNo: 'RO-AC04-6',
+        })
+
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '10.000' }])
+        expect(settle.status).toBe(400)
+        expect(await settle.json()).toMatchObject({ code: 'INSUFFICIENT_STOCK' })
+
+        // The rollback leaves the physical stock and the unrelated
+        // reservation exactly as they were, with no movement and no booking.
+        const [stockRow] = await db
+          .select({ currentStock: schema.warehouseStock.currentStock, reservedStock: schema.warehouseStock.reservedStock })
+          .from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.itemId, INGREDIENT_OF_RECIPE_ID))
+        expect(String(stockRow.currentStock)).toBe('4.000')
+        expect(String(stockRow.reservedStock)).toBe('1.000')
+        const movements = await db
+          .select({ id: schema.stockMovements.id })
+          .from(schema.stockMovements)
+          .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+        expect(movements).toEqual([])
+        const salesRows = await db
+          .select({ id: schema.sales.id })
+          .from(schema.sales)
+          .where(eq(schema.sales.tenantId, TENANT_ID))
+        expect(salesRows).toEqual([])
+        expect(await paymentRows()).toEqual([])
+        const glRows = await db
+          .select({ id: schema.glEntries.id })
+          .from(schema.glEntries)
+          .where(eq(schema.glEntries.tenantId, TENANT_ID))
+        expect(glRows).toEqual([])
+        const [order] = await db
+          .select({ status: schema.restaurantOrders.status })
+          .from(schema.restaurantOrders)
+          .where(eq(schema.restaurantOrders.id, ORDER_ID))
+        expect(order.status).toBe('closed')
+      } finally {
+        await cleanupRecipeFixture()
+      }
+    })
+  })
 })

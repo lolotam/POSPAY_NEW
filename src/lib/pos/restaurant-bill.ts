@@ -32,7 +32,7 @@ import { assertNoDeliveryAttempt } from './payment-attempts'
 import { lockDeliveryPolicy } from './delivery/locks'
 import { lockKitchenRouting } from './kitchen-stations'
 import type { KitchenRoutingState } from './restaurant-kitchen'
-import { discountableSubtotal, invoiceDiscountShares } from './gift-discount'
+import { directDiscountShares, discountableSubtotal } from './gift-discount'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
@@ -179,10 +179,10 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
     compareMoney(discount, percentOf(eligibleSubtotal, profile.maxDiscountPercent, currency), currency) > 0)) {
     refuse('Discount not allowed', 403)
   }
-  // The restaurant pricing uses the same remaining-total share rule as the
-  // POS checkout, tax, returns and commissions: a gift-card line carries no
-  // share and no rounding remainder.
-  const shares = invoiceDiscountShares(totals, giftFlags, discount, currency)
+  // The restaurant pricing uses the approved `allocateDiscount` largest
+  // remainder over the persisted order rows in their stable id order (spec
+  // 002 line 25): gift-card lines carry no share and no rounding remainder.
+  const shares = directDiscountShares(totals, giftFlags, discount, currency)
   const tax = await recalculateDocumentTax(db, tenantId, lines.map((line, i) => ({
     itemId: line.itemId, lineTotal: subMoney(totals[i], shares[i], currency),
   })), { type: 'sales', taxExempt, result: 'exact' })

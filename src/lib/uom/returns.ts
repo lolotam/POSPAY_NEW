@@ -60,7 +60,10 @@ import {
   sumPriorServiceReversals,
   type OriginalServiceChargeEvidence,
 } from '@/lib/sales/service-charge-return'
-import { storedInvoiceDiscountShares as canonicalInvoiceDiscountShares } from '@/lib/pos/gift-discount'
+import {
+  allocateCappedMinorTotal,
+  storedInvoiceDiscountShares as canonicalInvoiceDiscountShares,
+} from '@/lib/pos/gift-discount'
 import { resolveIssuedGiftEvidence } from '@/lib/sales/gift-issuance-evidence'
 import { assertComponents, evidence, money, projectedPrice, type Components } from './cost'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
@@ -1882,7 +1885,7 @@ export async function previewSaleReturn(
     .select()
     .from(saleItems)
     .where(and(eq(saleItems.tenantId, tenantId), eq(saleItems.saleId, sale.id)))
-    .orderBy(asc(saleItems.id))
+    .orderBy(asc(saleItems.restaurantOrderItemId), asc(saleItems.id))
 
   let serviceEvidence: OriginalServiceChargeEvidence
   try {
@@ -1927,11 +1930,17 @@ export async function previewSaleReturn(
     (line.itemId ? giftEvidence.itemIds.has(line.itemId) : false) ||
     giftEvidence.lineIds.has(line.id),
   )
+  const discountPolicy = (
+    sale.restaurantOrderId !== null ||
+    sale.restaurantBillPartId !== null ||
+    merchandiseRows.some((line) => line.restaurantOrderItemId !== null)
+  ) ? 'restaurant' : 'retail'
   const acceptedInvoiceDiscountShares = canonicalInvoiceDiscountShares(
     merchandiseRows.map((line) => moneyText(line.total, currency)),
     merchandiseGiftFlags,
     moneyText(sale.discountAmount ?? '0', currency),
     currency,
+    discountPolicy,
   ).map((share) => storedMoneyMinor(share, currency))
 
   const states: OriginalLineState[] = []
@@ -2049,46 +2058,52 @@ export async function previewSaleReturn(
     for (const activeReturn of activeReturns) {
       const lines = (returnItemsBySale.get(activeReturn.id) ?? []).filter((line) => line.lineKind !== 'service_charge')
       if (lines.length === 0) continue
-      const returnLineWeights = lines.map((line) => {
-        const matchReturnedState = (): OriginalLineState | undefined => {
-          if (line.originalSaleItemId) {
-            return byOriginalId.get(line.originalSaleItemId.toLowerCase())
-          }
-          const itemId = line.itemId ? line.itemId.toLowerCase() : null
-          const priceKey = normalizeUnitPriceKey(line.unitPrice, currency)
-          const sameItem = states.filter((state) => {
-            const stateItemId = state.line.itemId ? state.line.itemId.toLowerCase() : null
-            return stateItemId === itemId
-          })
-          return sameItem.find((state) =>
-            normalizeUnitPriceKey(state.line.unitPrice, currency) === priceKey,
-          ) ?? sameItem[0]
-        }
-        const matchedState = matchReturnedState()
-        if (!matchedState || matchedState.components.invoiceDiscount <= ZERO) return ZERO
-        const returnedBase = absStoredBaseMills(line.baseQuantity ?? line.quantity)
-        return proratedRefundMinor(
-          matchedState.components.invoiceDiscount,
-          matchedState.baseMills,
-          returnedBase,
-          ZERO,
-          ZERO,
-        )
-      })
-      const returnDiscountShares = allocateMinorTotal(
-        storedMoneyMinor(activeReturn.discountAmount, currency),
-        returnLineWeights,
-      )
-      for (const [index, line] of lines.entries()) {
+      for (const line of lines) {
         attributeReturnLineToSaleStates(
           states,
           byOriginalId,
           line,
           currency,
           saleHasExclusiveTaxFallback,
-          returnDiscountShares[index] ?? ZERO,
+          ZERO,
         )
       }
+    }
+
+    // The prior returns share the accepted invoice discount in the same way
+    // the execution attributes it: one allocation over all lines those
+    // returns touched, proportional to the returned fraction of each line's
+    // accepted share, never above that share. Excess from a capped line is
+    // carried to the other returned lines that still have capacity.
+    const priorDiscountMinor = activeReturns.reduce(
+      (sum, row) => sum + storedMoneyMinor(row.discountAmount, currency),
+      ZERO,
+    )
+    if (priorDiscountMinor > ZERO) {
+      const weights = states.map((state) => {
+        if (state.returnedBaseMills <= ZERO || state.components.invoiceDiscount <= ZERO) return ZERO
+        if (state.returnedBaseMills >= state.baseMills) return state.components.invoiceDiscount
+        return proratedRefundMinor(
+          state.components.invoiceDiscount,
+          state.baseMills,
+          state.returnedBaseMills,
+          ZERO,
+          ZERO,
+        )
+      })
+      const allocations = allocateCappedMinorTotal(
+        priorDiscountMinor,
+        weights,
+        states.map((state) => state.components.invoiceDiscount),
+        currency,
+      )
+      states.forEach((state, index) => {
+        const allocated = allocations[index] ?? ZERO
+        state.allocated.invoiceDiscount = allocated
+        state.priorNetBeforeTaxAllocatedMinor = maxZero(
+          maxZero(state.allocated.gross - state.allocated.discount) - allocated,
+        )
+      })
     }
 
     const priorReturnedTotalsMinor = activeReturns.reduce(

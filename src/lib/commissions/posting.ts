@@ -103,6 +103,8 @@ export interface SalonPostingRequest {
    * When it is absent the writer samples the clock itself, after its own locks.
    */
   readonly operationInstant?: string
+  /** The pricing allocation origin of the sale; defaults to retail. */
+  readonly discountPolicy?: 'retail' | 'restaurant'
   readonly lines: readonly SalonPostingLine[]
 }
 
@@ -438,6 +440,7 @@ export async function postSalonCommission(
     currency: request.currency,
     invoiceDiscount: request.invoiceDiscount,
     loyaltyRedeemed: request.loyaltyRedeemed ?? '0',
+    discountPolicy: request.discountPolicy ?? 'retail',
     lines: request.lines.map((line) => ({
       lineId: line.lineId,
       ordinal: line.ordinal,

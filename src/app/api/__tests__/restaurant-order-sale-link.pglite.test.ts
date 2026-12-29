@@ -60,10 +60,11 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany } from '@/lib/auth'
-import { closeAllPools, db } from '@/lib/db'
+import { closeAllPools, db, withoutTenant } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { addMoney, subMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
+import { parseSaleReturnPreviewRequest, previewSaleReturn } from '@/lib/uom/returns'
 import {mulMoney} from '@/lib/money'
 import { GET as listRestaurantOrders, POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
 import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
@@ -2108,10 +2109,12 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
   /**
    * Sol R6 P2 / Neon R6 P3: the bill and the return agree on the fil for two
-   * equal ordinary lines of 0.011 under a 0.001 invoice discount. The
-   * accepted mill sits on line B alone (the same `invoiceDiscountShares`
-   * allocator the return engine reads), so the return of line A refunds
-   * 0.011 and the return of line B refunds 0.010 — in both return orders.
+   * equal ordinary lines of 0.011 under a 0.001 invoice discount. The approved
+   * allocator is `allocateDiscount` (largest remainder, the first persisted
+   * row winning ties; specs/002-order-to-kitchen-integrity spec line 25):
+   * `priceBill` presents the lines by ascending `restaurantOrderItems.id`, so
+   * the lower persisted id carries the 0.001 fil and refunds 0.010, while the
+   * higher id refunds the full 0.011 — in both return orders.
    */
   describe('the equal-weight mill of a restaurant bill (Sol R6 P2 / Neon R6 P3)', () => {
     async function seedEqualMillBill(suffix: string) {
@@ -2208,13 +2211,19 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         restaurantOrderItemId: schema.saleItems.restaurantOrderItemId,
         itemId: schema.saleItems.itemId,
         name: schema.saleItems.itemName,
+        unit: schema.saleItems.itemUnitId,
       })
         .from(schema.saleItems)
         .where(and(eq(schema.saleItems.tenantId, TENANT_A.tenantId), eq(schema.saleItems.saleId, saleId)))
     }
 
     it('refunds the two equal lines to the fil in both return orders', async () => {
-      // Order one: line A returns first, line B second.
+      // Approved share rule (allocateDiscount, first persisted row wins the
+      // tie): the 0.001 fil sits on the lower persisted order item id, so the
+      // lower id refunds 0.010 and the higher id refunds 0.011. Independent
+      // fixed numbers — never derived from the pricing code.
+
+      // Order one: the lower-id line returns first, the higher-id second.
       const first = await seedEqualMillBill('A')
       const checkoutA = await createSale(saleRequest(
         millBillBody(first.order, first.lines),
@@ -2230,16 +2239,17 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         expect(row).toBeDefined()
         return row!
       }
+      const firstById = [...first.lines].sort((a, b) => (a.id < b.id ? -1 : 1))
 
       const returnA1 = await returnMillLine(saleA, {
-        id: invoiceLine(first.lines[0].id).id,
-        itemId: TENANT_A.itemId, name: 'Burger',
-      }, '0.011', crypto.randomUUID())
-      expect(returnA1.status).toBe(200)
-      const returnB1 = await returnMillLine(saleA, {
-        id: invoiceLine(first.lines[1].id).id,
+        id: invoiceLine(firstById[0].id).id,
         itemId: TENANT_A.itemId, name: 'Burger',
       }, '0.010', crypto.randomUUID())
+      expect(returnA1.status).toBe(200)
+      const returnB1 = await returnMillLine(saleA, {
+        id: invoiceLine(firstById[1].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.011', crypto.randomUUID())
       expect(returnB1.status).toBe(200)
       expect(await refundRowsOf(saleA)).toEqual(
         expect.arrayContaining([
@@ -2248,7 +2258,8 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         ]),
       )
 
-      // Order two: line B returns first, line A second.
+      // Order two: reversed execution — the higher-id line returns first,
+      // the lower-id second.
       const second = await seedEqualMillBill('B')
       const checkoutB = await createSale(saleRequest(
         millBillBody(second.order, second.lines),
@@ -2262,16 +2273,17 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         expect(row).toBeDefined()
         return row!
       }
+      const secondById = [...second.lines].sort((a, b) => (a.id < b.id ? -1 : 1))
 
       const returnB2 = await returnMillLine(saleB, {
-        id: invoiceLineB(second.lines[1].id).id,
-        itemId: TENANT_A.itemId, name: 'Burger',
-      }, '0.010', crypto.randomUUID())
-      expect(returnB2.status).toBe(200)
-      const returnA2 = await returnMillLine(saleB, {
-        id: invoiceLineB(second.lines[0].id).id,
+        id: invoiceLineB(secondById[1].id).id,
         itemId: TENANT_A.itemId, name: 'Burger',
       }, '0.011', crypto.randomUUID())
+      expect(returnB2.status).toBe(200)
+      const returnA2 = await returnMillLine(saleB, {
+        id: invoiceLineB(secondById[0].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.010', crypto.randomUUID())
       expect(returnA2.status).toBe(200)
       expect(await refundRowsOf(saleB)).toEqual(
         expect.arrayContaining([
@@ -2280,5 +2292,90 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         ]),
       )
     })
+    /**
+   * Sol R7 P2 — RED baseline (preview vs pricing per-line identity). The
+   * bill prices its lines through the approved `allocateDiscount` over the
+   * ascending `restaurantOrderItems.id` order: for two equal 0.011 lines
+   * under a 0.001 discount the tie fil lands on the first persisted row, so
+   * the lower id refunds 0.010 and the higher id 0.011. Desired: the preview
+   * of every line matches that accepted share, for every bill. (Eight bills
+   * keep the residual chance of a coincidental all-agree run at ~0.4%.)
+   */
+  describe('the preview matches the pricing-time fil across bills (Sol R7 P2)', () => {
+    const PREVIEW_UNIT_ID = '77777777-7777-4777-8777-777777777790'
+    const PREVIEW_UNIT_BASE = '77777777-7777-4777-8777-777777777791'
+
+    async function seedMillPreviewSupport(): Promise<string> {
+      const [existingBase] = await db.select({ id: schema.itemUnits.id })
+        .from(schema.itemUnits)
+        .where(and(eq(schema.itemUnits.tenantId, TENANT_A.tenantId), eq(schema.itemUnits.itemId, TENANT_A.itemId)))
+        .limit(1)
+      if (existingBase) return existingBase.id
+      await db.insert(schema.unitsOfMeasure).values({
+        id: PREVIEW_UNIT_ID, tenantId: TENANT_A.tenantId, code: 'pcs-r7', nameEn: 'pcs', nameAr: 'pcs',
+      }).onConflictDoNothing()
+      const [unit] = await db.select({ id: schema.unitsOfMeasure.id })
+        .from(schema.unitsOfMeasure)
+        .where(eq(schema.unitsOfMeasure.code, 'pcs-r7'))
+        .limit(1)
+      const [inserted] = await db.insert(schema.itemUnits).values({
+        id: PREVIEW_UNIT_BASE, tenantId: TENANT_A.tenantId, itemId: TENANT_A.itemId,
+        unitId: unit.id, conversionFactor: '1', quantityIncrement: '1.0000',
+        isBase: true, allowPurchase: true, allowSale: true, allowConsumption: true,
+        isDefaultPurchase: false, isDefaultSale: true, isActive: true, version: 1,
+      }).returning({ id: schema.itemUnits.id })
+      return inserted.id
+    }
+
+    it('keeps the previewed fil on the line that took it at pricing time', async () => {
+      const itemUnitId = await seedMillPreviewSupport()
+      mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
+
+      for (let bill = 0; bill < 8; bill += 1) {
+        const { order, lines } = await seedEqualMillBill(`R7-${bill}`)
+        const checkout = await createSale(saleRequest(
+          millBillBody(order, lines),
+          crypto.randomUUID(),
+        ))
+        expect(checkout.status).toBe(200)
+        const { id: saleId } = await checkout.json() as { id: string }
+
+        // Pricing order: the bill prices by restaurantOrderItems.id through
+        // allocateDiscount — the first persisted row wins the tie, so the
+        // lower id carries the 0.001 fil (refund 0.010) and the higher id
+        // refunds the full 0.011.
+        const orderLineIds = lines.map((line) => line.id).sort()
+        const expected = new Map<string, string>([
+          [orderLineIds[0], '0.010'],
+          [orderLineIds[1], '0.011'],
+        ])
+
+        const saleLines = await saleLinesOf(saleId)
+        for (const orderLine of lines) {
+          const invoiceLine = saleLines.find((row) => row.restaurantOrderItemId === orderLine.id)
+          expect(invoiceLine).toBeDefined()
+          const preview = await withoutTenant(async (tx) => previewSaleReturn(tx, {
+            tenantId: TENANT_A.tenantId,
+            scope: { mode: 'scoped', branchIds: [TENANT_A.branchId] },
+            sale: (await tx.select().from(schema.sales)
+              .where(and(eq(schema.sales.tenantId, TENANT_A.tenantId), eq(schema.sales.id, saleId)))
+              .limit(1))[0]!,
+            request: parseSaleReturnPreviewRequest({
+              uomContractVersion: 1,
+              items: [{
+                originalSaleItemId: invoiceLine!.id,
+                itemId: invoiceLine!.itemId,
+                itemUnitId,
+                unitVersion: 1,
+                quantity: '1',
+              }],
+            }),
+          }))
+          const netRefund = preview.totals?.netRefund ?? null
+          expect(netRefund).toBe(expected.get(orderLine.id))
+        }
+      }
+    })
+})
   })
 })

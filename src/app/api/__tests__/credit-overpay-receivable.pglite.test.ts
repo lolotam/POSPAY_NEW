@@ -21,6 +21,8 @@ import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { storedInvoiceDiscountShares } from '@/lib/pos/gift-discount'
+import { parseSaleReturnPreviewRequest, previewSaleReturn } from '@/lib/uom/returns'
 
 type QueryConfig = string | { text: string; values?: unknown[]; rowMode?: 'array' }
 
@@ -3813,6 +3815,265 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
           .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
       }
+    })
+
+    // ─── Sol R7 P1/P2 red baseline: the three findings at head 9f3512be ───
+
+    /**
+     * Sol R7 P1 — RED baseline. The invoice carries the issued gift card and
+     * a same-face ordinary line. Moving the catalogue flag from the gift item
+     * to the ordinary item makes the ordinary line absorb the issuance
+     * evidence (step 1 of the evidence matcher marks and consumes it before
+     * the issued gift line is ever examined), so the issued card becomes
+     * refundable and its balance stays live. The desired behavior: the
+     * return of the issued gift line still refuses with
+     * GIFT_CARD_NOT_RETURNABLE, nothing is written, and the card keeps its
+     * balance.
+     */
+    it('red: refuses the issued gift card when the flag moves to the same-face ordinary line', async () => {
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+      ])
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant(async (tx) => {
+        await tx.update(schema.items).set({ isGiftCard: false })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID)))
+        await tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, KWD_ITEM_ID)))
+      })
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const response = await attemptReturn(saleId, giftLine, 10)
+        const body = await response.json()
+        const [card] = await withoutTenant((tx) => tx
+          .select({ currentBalance: schema.giftCards.currentBalance })
+          .from(schema.giftCards)
+          .where(and(eq(schema.giftCards.tenantId, KWD_TENANT_ID), eq(schema.giftCards.purchaseSaleId, saleId))))
+
+        // Desired (post-fix) behavior:
+        expect(response.status).toBe(400)
+        expect(body).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+        expect(String(card?.currentBalance ?? '')).toBe('10.000')
+      } finally {
+        await withoutTenant(async (tx) => {
+          await tx.update(schema.items).set({ isGiftCard: true })
+            .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID)))
+          await tx.update(schema.items).set({ isGiftCard: false })
+            .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, KWD_ITEM_ID)))
+        })
+      }
+    })
+
+    /**
+     * Sol R7 P2 — RED baseline (execution + preview identity). Lines A (2 x
+     * 0.006, share 0.001) and B (2 x 0.010, share 0.002) under a 0.003
+     * invoice discount, with line C left open. The executed refunds are the
+     * correct 0.005 / 0.015 / 0.009 — but the preview of B's last unit
+     * recomputes the prior attribution from zero, loses the fil the earlier
+     * return consumed on A, and previews 0.008. Desired: the preview reads
+     * the same 0.009 the execution writes (sale -> preview -> write
+     * identity).
+     */
+    async function seedReturnSequenceInvoice() {
+      const saleId = randomUUID()
+      const itemCId = randomUUID()
+      const baseMapIdFor = async (tx: TenantDb, itemId: string): Promise<string> => {
+        // The company may already keep a base mapping for the item (earlier
+        // tests of this suite create one through the routes): reuse it.
+        const [existing] = await tx.select({ id: schema.itemUnits.id })
+          .from(schema.itemUnits)
+          .where(and(eq(schema.itemUnits.tenantId, KWD_TENANT_ID), eq(schema.itemUnits.itemId, itemId)))
+          .limit(1)
+        if (existing) return existing.id
+        const code = `pcs-${itemId.slice(0, 8)}`
+        await tx.insert(schema.unitsOfMeasure).values({
+          id: randomUUID(), tenantId: KWD_TENANT_ID, code, nameEn: 'pcs', nameAr: 'pcs',
+        }).onConflictDoNothing()
+        const [unit] = await tx.select({ id: schema.unitsOfMeasure.id })
+          .from(schema.unitsOfMeasure)
+          .where(and(eq(schema.unitsOfMeasure.tenantId, KWD_TENANT_ID), eq(schema.unitsOfMeasure.code, code)))
+          .limit(1)
+        const mapId = randomUUID()
+        await tx.insert(schema.itemUnits).values({
+          id: mapId, tenantId: KWD_TENANT_ID, itemId, unitId: unit.id,
+          conversionFactor: '1', quantityIncrement: '1.0000', isBase: true, allowPurchase: true,
+          allowSale: true, allowConsumption: true, isDefaultPurchase: false, isDefaultSale: true,
+          isActive: true, version: 1,
+        })
+        return mapId
+      }
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.items).values({
+          id: itemCId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Line C item',
+          sku: `R7-C-${saleId.slice(0, 8)}`,
+          sellingPrice: '0.001',
+          costPrice: '0.000',
+          trackStock: false,
+          trackSerialNumbers: false,
+        })
+        const kwdMapId = await baseMapIdFor(tx, KWD_ITEM_ID)
+        const regMapId = await baseMapIdFor(tx, REGULAR_ITEM_ID)
+        const cMapId = await baseMapIdFor(tx, itemCId)
+        await tx.insert(schema.sales).values({
+          id: saleId,
+          tenantId: KWD_TENANT_ID,
+          branchId: KWD_BRANCH_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          invoiceNo: `INV-R7-${saleId.slice(0, 8)}`,
+          subtotal: '0.033',
+          discountAmount: '0.003',
+          taxAmount: '0.000',
+          total: '0.030',
+          paidAmount: '0.030',
+          paymentMethod: 'cash',
+          status: 'completed',
+        })
+        const lines = [
+          { itemId: KWD_ITEM_ID, name: 'Line A', unitPrice: '0.006', quantity: '2.000', total: '0.012', unitMapId: kwdMapId },
+          { itemId: REGULAR_ITEM_ID, name: 'Line B', unitPrice: '0.010', quantity: '2.000', total: '0.020', unitMapId: regMapId },
+          { itemId: itemCId, name: 'Line C', unitPrice: '0.001', quantity: '1.000', total: '0.001', unitMapId: cMapId },
+        ]
+        for (const line of lines) {
+          await tx.insert(schema.saleItems).values({
+            tenantId: KWD_TENANT_ID,
+            saleId,
+            itemId: line.itemId,
+            itemName: line.name,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            total: line.total,
+            discount: '0.000',
+            taxAmount: '0.000',
+            lineCogs: '0.000',
+            itemUnitId: line.unitMapId,
+            unitCode: 'pcs',
+            baseUnitCode: 'pcs',
+            conversionFactor: '1.000000000',
+            quantityIncrement: '1.0000',
+            unitVersion: 1,
+            baseQuantity: line.quantity,
+          })
+        }
+        await tx.insert(schema.payments).values({
+          tenantId: KWD_TENANT_ID,
+          saleId,
+          branchId: KWD_BRANCH_ID,
+          amount: '0.030',
+          appliedAmount: '0.030',
+          method: 'cash',
+          posOpeningEntryId: KWD_SHIFT_ID,
+          sortOrder: 0,
+        })
+      })
+      const lines = await withoutTenant((tx) => tx
+        .select({ id: schema.saleItems.id, name: schema.saleItems.itemName, itemUnitId: schema.saleItems.itemUnitId })
+        .from(schema.saleItems)
+        .where(and(eq(schema.saleItems.tenantId, KWD_TENANT_ID), eq(schema.saleItems.saleId, saleId)))
+        .orderBy(schema.saleItems.itemName))
+      return {
+        saleId,
+        lineA: lines.find((line) => line.name === 'Line A')!,
+        lineB: lines.find((line) => line.name === 'Line B')!,
+      }
+    }
+
+    async function executeReturn(input: {
+      saleId: string
+      lines: Array<{ id: string; itemId: string; name: string; quantity: number; unitPrice: string }>
+      refund: string
+    }) {
+      return createSale(saleRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: KWD_WAREHOUSE_ID,
+        isReturn: true,
+        returnAgainst: input.saleId,
+        refundMethod: 'cash',
+        refundAmount: Number(input.refund),
+        subtotal: -Number(input.refund),
+        discount: 0,
+        tax: 0,
+        total: -Number(input.refund),
+        cartItems: input.lines.map((line) => ({
+          itemId: line.itemId,
+          name: line.name,
+          quantity: -line.quantity,
+          unitPrice: line.unitPrice,
+          discount: 0,
+          originalSaleItemId: line.id,
+        })),
+      }, randomUUID()))
+    }
+
+    it('red: execution refunds are exact but the preview of the last unit of B loses a fil', async () => {
+      const { saleId, lineA, lineB } = await seedReturnSequenceInvoice()
+
+      // Canonical accepted shares on [A .012, B .020, C .001] with discount
+      // .003: A .001, B .002, C .000 (largest-remainder over the proportional
+      // mills [1.09, 1.82, 0.09] hands the leftover fil to B).
+      expect(storedInvoiceDiscountShares(['0.012', '0.020', '0.001'], [false, false, false], '0.003', 'KWD'))
+        .toEqual(['0.001', '0.002', '0.000'])
+
+      // Return 1: one unit of A consumes its whole 0.001 share.
+      const ret1 = await executeReturn({
+        saleId, refund: '0.005',
+        lines: [{ id: lineA.id, itemId: KWD_ITEM_ID, name: 'Line A', quantity: 1, unitPrice: '0.006' }],
+      })
+      expect(ret1.status).toBe(200)
+
+      // Return 2: the last unit of A together with the first unit of B.
+      const ret2 = await executeReturn({
+        saleId, refund: '0.015',
+        lines: [
+          { id: lineA.id, itemId: KWD_ITEM_ID, name: 'Line A', quantity: 1, unitPrice: '0.006' },
+          { id: lineB.id, itemId: REGULAR_ITEM_ID, name: 'Line B', quantity: 1, unitPrice: '0.010' },
+        ],
+      })
+      expect(ret2.status).toBe(200)
+
+      // The preview of the last unit of B: desired 0.009 (the execution's own
+      // number: gross 0.010 less the remaining 0.001 of B's share).
+      const [sale] = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.sales)
+        .where(and(eq(schema.sales.tenantId, KWD_TENANT_ID), eq(schema.sales.id, saleId))))
+      const preview = await withoutTenant((tx) => previewSaleReturn(tx, {
+        tenantId: KWD_TENANT_ID,
+        scope: { mode: 'scoped', branchIds: [KWD_BRANCH_ID] },
+        sale,
+        request: parseSaleReturnPreviewRequest({
+          uomContractVersion: 1,
+          items: [{
+            originalSaleItemId: lineB.id,
+            itemId: REGULAR_ITEM_ID,
+            itemUnitId: lineB.itemUnitId,
+            unitVersion: 1,
+            quantity: '1',
+          }],
+        }),
+      }))
+
+      // Desired (post-fix) behavior: sale -> preview -> write identity.
+      expect(preview.lines[0]?.netRefund).toBe('0.009')
+      expect(preview.totals?.netRefund).toBe('0.009')
+
+      // The execution itself writes the correct 0.009 for the last unit of B.
+      const ret3 = await executeReturn({
+        saleId, refund: '0.009',
+        lines: [{ id: lineB.id, itemId: REGULAR_ITEM_ID, name: 'Line B', quantity: 1, unitPrice: '0.010' }],
+      })
+      expect(ret3.status).toBe(200)
+      const refunds = await withoutTenant((tx) => tx
+        .select({ amount: schema.refunds.amount })
+        .from(schema.refunds)
+        .where(and(eq(schema.refunds.tenantId, KWD_TENANT_ID), eq(schema.refunds.originalSaleId, saleId)))
+        .orderBy(schema.refunds.amount))
+      expect(refunds.map((row) => row.amount)).toEqual(['0.005', '0.009', '0.015'])
     })
   })
 })

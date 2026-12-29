@@ -44,7 +44,7 @@ import {
   sumMoney,
   toMinor,
 } from '@/lib/money';
-import { invoiceDiscountShares } from '@/lib/pos/gift-discount';
+import { directDiscountShares, invoiceDiscountShares, type InvoiceDiscountPolicy } from '@/lib/pos/gift-discount';
 
 import { assertMoney } from './domain';
 import { allocateInvoiceDiscount } from './invoice-discount';
@@ -378,6 +378,8 @@ export function computeCommissionBasis(input: {
   readonly invoiceDiscount: string;
   /** The separately recorded redeemed loyalty value (E1); it changes no base. */
   readonly loyaltyRedeemed?: string;
+  /** The pricing allocation origin of the sale; defaults to retail. */
+  readonly discountPolicy?: InvoiceDiscountPolicy;
   readonly lines: readonly BasisLineInput[];
 }): CommissionBasis {
   const { currency } = input;
@@ -429,10 +431,13 @@ export function computeCommissionBasis(input: {
   }
 
   // The gross distribution is the exact per-line distribution the sale
-  // accepted (the same remaining-total allocation as the tax lines and the
-  // return engine), not a second independent rounding of the discount.
+  // accepted: restaurant/offline sales use the direct allocateDiscount rule
+  // in persisted checkout ordinal order, retail sales keep the remaining-total
+  // allocation. It is never a second independent rounding of the discount.
   const grossAllocations = new Map<string, string>();
-  const shareTexts = invoiceDiscountShares(grossTexts, giftFlags, invoiceDiscount, currency);
+  const shareTexts = input.discountPolicy === 'restaurant'
+    ? directDiscountShares(grossTexts, giftFlags, invoiceDiscount, currency)
+    : invoiceDiscountShares(grossTexts, giftFlags, invoiceDiscount, currency);
   for (const [index, line] of ordered.entries()) {
     grossAllocations.set(line.lineId, shareTexts[index] ?? roundMoney('0', currency));
   }

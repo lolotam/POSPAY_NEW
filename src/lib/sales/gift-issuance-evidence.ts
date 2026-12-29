@@ -92,60 +92,84 @@ export async function resolveIssuedGiftEvidence(
     cardCounts.set(key, (cardCounts.get(key) ?? 0) + 1)
   }
 
-  // 1. The catalogue-classified gift lines are certain. Mark them and consume
-  // their issued cards before the fallback matches lines the catalogue no
-  // longer calls a gift card.
+  // 1. A line whose catalogue item is currently a gift card is always
+  // non-returnable. It does not consume the persisted card evidence yet: the
+  // catalogue flags themselves may have been exchanged between lines, and the
+  // evidence of the cards actually issued must be able to fail closed over
+  // every same-face candidate line.
   for (const line of lines) {
     if (!line.itemId || !currentGiftItemIds.has(line.itemId)) continue
     markLine(line, itemIds, lineIds)
-    const key = moneyText(line.unitPrice ?? '0', currency)
-    const available = cardCounts.get(key) ?? 0
-    const quantity = lineQuantity(line)
-    if (available > 0 && quantity !== null) {
-      cardCounts.set(key, Math.max(0, available - quantity))
-    }
   }
 
   const candidatesByTier: Array<Array<{ line: GiftIssuanceEvidenceLine; quantity: number; key: string }>> = [
     [],
     [],
   ]
+  const discountedCandidatesByTier: Array<Array<{ line: GiftIssuanceEvidenceLine; quantity: number; key: string }>> = [
+    [],
+    [],
+  ]
   for (const line of lines) {
-    if (!line.itemId || currentGiftItemIds.has(line.itemId) || line.lineKind === 'service_charge') continue
-    if (compareMoney(line.discount ?? '0', '0', currency) > 0) continue
+    if (!line.itemId || line.lineKind === 'service_charge') continue
     const quantity = lineQuantity(line)
     if (quantity === null) continue
     const tier = isZeroCogs(line.lineCogs) ? 0 : 1
-    candidatesByTier[tier].push({
+    const candidate = {
       line,
       quantity,
       key: moneyText(line.unitPrice ?? '0', currency),
-    })
+    }
+    if (compareMoney(line.discount ?? '0', '0', currency) > 0) {
+      discountedCandidatesByTier[tier].push(candidate)
+    } else {
+      candidatesByTier[tier].push(candidate)
+    }
   }
 
-  // 2. Match the remaining persisted evidence by tier (zero-COGS first, which
-  // covers restaurant sale lines stored with line_cogs NULL) and by the exact
-  // face value. When the candidate units in one tied tier exceed the cards
-  // issued at that face, the evidence is ambiguous: mark every candidate in
-  // the tied tier as non-returnable rather than letting an ordinary same-price
-  // line absorb the evidence and leave the issued gift refundable.
-  for (const tier of candidatesByTier) {
-    const groups = new Map<string, Array<{ line: GiftIssuanceEvidenceLine; quantity: number }>>()
-    for (const candidate of tier) {
-      const group = groups.get(candidate.key) ?? []
-      group.push({ line: candidate.line, quantity: candidate.quantity })
-      groups.set(candidate.key, group)
-    }
-    for (const [key, group] of groups) {
-      const available = cardCounts.get(key) ?? 0
-      if (available <= 0) continue
-      const candidateUnits = group.reduce((sum, candidate) => sum + candidate.quantity, 0)
-      for (const candidate of group) {
-        markLine(candidate.line, itemIds, lineIds)
+  // 2. Match the persisted evidence by tier (zero-COGS first, which covers
+  // restaurant sale lines stored with line_cogs NULL) and by the exact face
+  // value. Catalogue-flagged and non-flagged lines compete in the same tier:
+  // when the candidate units in one tied tier exceed the cards issued at that
+  // face, the evidence is ambiguous and every candidate in the tied tier is
+  // non-returnable. A catalogue flag moved to a same-face ordinary line can
+  // therefore never absorb the issued gift line's card evidence.
+  const matchCandidates = (
+    tiers: Array<Array<{ line: GiftIssuanceEvidenceLine; quantity: number; key: string }>>,
+  ) => {
+    for (const tier of tiers) {
+      const groups = new Map<string, Array<{ line: GiftIssuanceEvidenceLine; quantity: number }>>()
+      for (const candidate of tier) {
+        const group = groups.get(candidate.key) ?? []
+        group.push({ line: candidate.line, quantity: candidate.quantity })
+        groups.set(candidate.key, group)
       }
-      cardCounts.set(key, candidateUnits > available ? 0 : available - candidateUnits)
+      for (const [key, group] of groups) {
+        const available = cardCounts.get(key) ?? 0
+        if (available <= 0) continue
+        const candidateUnits = group.reduce((sum, candidate) => sum + candidate.quantity, 0)
+        for (const candidate of group) {
+          // The persisted evidence names a line, not every line of the same
+          // catalogue item: marking only the line id keeps other faces of the
+          // same item (for example an ordinary 1.000 line beside a disputed
+          // 10.000 line) returnable.
+          if (candidate.line.id) {
+            lineIds.add(candidate.line.id)
+          } else if (candidate.line.itemId) {
+            itemIds.add(candidate.line.itemId)
+          }
+        }
+        cardCounts.set(key, candidateUnits > available ? 0 : available - candidateUnits)
+      }
     }
   }
+  matchCandidates(candidatesByTier)
+  // A discounted historical line is not a gift-card issuance candidate while
+  // an undiscounted line explains the persisted card. If the card evidence is
+  // still unexplained (a legacy discounted issuance), match it fail-closed
+  // against the discounted lines too instead of leaving the issued card
+  // refundable.
+  matchCandidates(discountedCandidatesByTier)
 
   return { itemIds, lineIds }
 }
