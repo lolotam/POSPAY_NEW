@@ -37,6 +37,12 @@ let mockOrderLockProbe:((pid:number)=>Promise<void>)|undefined
 // collection races a written-but-uncommitted receipt batch.
 let mockSalesUpdates=0
 let mockCommitGate:((pid:number)=>Promise<void>)|undefined
+// R5 (SAL-P13 / 06.07 review): the capture arms per test to record the SQL a
+// real handler emits with the backend pid of every statement, and the
+// sales-lock gate parks a handler right after it acquired the sale row, so a
+// race order is proven through pg_blocking_pids instead of a global count.
+let mockSqlCapture:((text:string,pid:number)=>void)|undefined
+let mockSalesLockGate:((pid:number)=>Promise<void>)|undefined
 
 jest.mock('@/lib/db/pool', () => ({
   getSharedPool: () => mockPool,
@@ -74,6 +80,13 @@ jest.mock('@/lib/db/pool', () => ({
             mockOrderLockProbe = undefined
             const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
             await probe(rows[0].pid)
+          }
+          if(mockSqlCapture)mockSqlCapture(typeof query==='string'?query:query.text,(await client.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0].pid)
+          if(mockSalesLockGate&&/from "sales"[\s\S]*for update/i.test(text)){
+            const gate=mockSalesLockGate
+            mockSalesLockGate=undefined
+            const {rows}=await client.query<{pid:number}>('SELECT pg_backend_pid() AS pid')
+            await gate(rows[0].pid)
           }
           return result
         },
@@ -321,12 +334,16 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       // 06.07: production takes the parent before the invoice —
       // restaurant_orders FOR NO KEY UPDATE first, then the sale FOR UPDATE,
       // and only after the gateway releases the sale does the settlement
-      // close the order. The gateway status UPDATE arms the deferred
-      // split_order_update_check trigger (FOR UPDATE), whose guard runs at
-      // the gateway COMMIT while the settlement already owns the parent, so
-      // PG 18.7's generated-column platform_source lock upgrade on the sales
-      // row cannot flip this ordering back into the cycle the old
-      // write-the-order-first shape reopened.
+      // close the order. Two waits at COMMIT make this order mandatory: the
+      // gateway status UPDATE arms the deferred split_order_update_check
+      // constraint trigger (0175:196, armed on void transitions) whose guard
+      // runs at that COMMIT, and the deferred foreign keys of the sale
+      // (sales_restaurant_order_id_fkey, sales_order_platform_source_fk) take
+      // a FOR KEY SHARE on the parent at the same commit — a share the
+      // settlement must not block, because PG 18.7 upgrades the lock of
+      // UPDATE restaurant_orders to FOR UPDATE while the generated
+      // platform_source column and the 0192 BEFORE UPDATE trigger are
+      // re-evaluated on the row.
       const order=await settlement.query('select id from restaurant_orders where id=$1 for no key update',[orderId])
       expect(order.rowCount).toBe(1)
       // Model the provider advancing a partial payment on the existing invoice.
@@ -364,6 +381,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       gateway.release()
     }
   },45000)
+
   it('POS and Orders compete for the last part without duplicating kitchen or stock',async()=>{
     const {a1,openings}=fixture
     await mockPool.query("update restaurant_orders set status='closed' where id=$1",[a1.order.id])
@@ -638,18 +656,21 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
   // The reconciliation race runs on its own bill so it never leans on the T7
   // sequence above: a 5.000 bill split into two 2.500 parts whose first part
   // stands as an unpaid credit invoice with 0.250 cash collected on it, so
-  // the open balance the receipts must cover is exactly 2.250.
-  async function billWithOpenCredit(){
+  // the open balance the receipts must cover is exactly 2.250. A delivery
+  // bill (no table) makes the split sale genuinely voidable: PUT
+  // /api/sales/[id] refuses SPLIT_VOID for a linked dine-in part and voids a
+  // delivery part through its replacement instead.
+  async function billWithOpenCredit(delivery=false){
     const {a,a1,openings}=fixture
     const id=randomUUID(),table=randomUUID(),line=randomUUID(),customer=randomUUID()
     await mockPool.query('update warehouse_stock set current_stock=10 where warehouse_id=$1 and item_id=$2',
       [a1.warehouseId,a1.line.itemId])
     await mockPool.query('insert into customers(id,tenant_id,name) values($1,$2,$3)',[customer,a.tenantId,'Reconcile'])
-    await mockPool.query('insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)',[table,a.tenantId,id])
+    if(!delivery)await mockPool.query('insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)',[table,a.tenantId,id])
     await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,customer_id,order_no,status,order_type,subtotal,total,updated_at)
-      values($1,$2,$3,$4,$5,$6,'open','dine_in',5.000,5.000,date_trunc('milliseconds',now()))`,
-      [id,a.tenantId,a1.branchId,table,customer,id])
-    await mockPool.query('update restaurant_tables set current_order_id=$1,status=$2 where id=$3',[id,'occupied',table])
+      values($1,$2,$3,$4,$5,$6,'open',$7,5.000,5.000,date_trunc('milliseconds',now()))`,
+      [id,a.tenantId,a1.branchId,delivery?null:table,customer,id,delivery?'delivery':'dine_in'])
+    if(!delivery)await mockPool.query('update restaurant_tables set current_order_id=$1,status=$2 where id=$3',[id,'occupied',table])
     await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
       values($1,$2,$3,$4,$5,4,1.250)`,[line,a.tenantId,id,a1.line.itemId,a1.line.itemName])
     const params=Promise.resolve({id})
@@ -658,7 +679,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     expect(preview.status).toBe(200)
     const bill=await (await allocate(request({...draft,action:'confirm',
       previewDigest:(await preview.json()).previewDigest}),{params})).json()
-    const invoice=await createSale(request({customerId:customer,restaurantOrderId:id,orderType:'dine_in',
+    const invoice=await createSale(request({customerId:customer,restaurantOrderId:id,orderType:delivery?'delivery':'dine_in',
       expectedUpdatedAt:bill.updatedAt,posOpeningEntryId:openings[0].id,warehouseId:a1.warehouseId,
       restaurantBillPartId:bill.split.parts[0].id,allocationDigest:bill.split.allocationDigest,
       paymentMethod:'credit',subtotal:'2.500',total:'2.500',amountPaid:'0.000',
@@ -668,7 +689,8 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const saleId=(await invoice.json()).id
     expect((await collect(request({method:'cash',amount:'0.250',expectedOutstanding:'2.500'}),
       {params:Promise.resolve({id:saleId})})).status).toBe(200)
-    return {orderId:id,saleId,customer,allocationDigest:bill.split.allocationDigest as string}
+    return {orderId:id,saleId,customer,allocationDigest:bill.split.allocationDigest as string,
+      partOneId:bill.split.parts[1].id as string}
   }
 
   // Real ledgers, seeded once for the tenant, so the credit invoice posts GL
@@ -911,10 +933,17 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     expect(await glSnapshot()).toEqual(before)
   },60000)
 
-  it('the provider payment and the split sale void race without a deadlock and settle exactly one outcome',async()=>{
-    const {saleId}=await billWithOpenCredit()
+  // Sol R5 P1 / Neon Nit 3: the race runs on a DELIVERY split bill, the only
+  // split sale PUT /api/sales/[id] actually voids (a linked dine-in part is
+  // refused with SPLIT_VOID). Both orders are proven separately, each with
+  // the exact pg_blocking_pids edge instead of a database-wide waiter count,
+  // and each finally drains both contenders before any cleanup.
+
+  it('Order A: the provider payment holds the sale, the delivery void waits behind it, and both settle without a deadlock',async()=>{
+    const {saleId,orderId}=await billWithOpenCredit(true)
+    const {cashier}=await ensureLedgerFixture()
     const orderRef=randomUUID()
-    const row={id:randomUUID(),tenantId:fixture.a.tenantId,createdBy:fixture.cashier,saleId,
+    const row={id:randomUUID(),tenantId:fixture.a.tenantId,createdBy:cashier,saleId,
       orderRef,provider:'tap' as const,providerRef:null,amount:'2.250',currency:'KWD',status:'pending'}
     await mockPool.query(`insert into gateway_transactions(id,tenant_id,sale_id,created_by,order_ref,owner_scope,provider,connection_id,amount,period_months)
       values($1,$2,$3,$4,$5,'tenant','tap','split-fixture',2.250,null)`,[row.id,row.tenantId,row.saleId,row.createdBy,orderRef])
@@ -926,74 +955,180 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const previous=ownerMock.getMockImplementation()
     const voidIt=()=>voidSale(new NextRequest('http://localhost/api/sales/'+saleId,
       {method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
-        body:JSON.stringify({voidReason:'Gateway race void'})}),
+        body:JSON.stringify({voidReason:'Order A void'})}),
       {params:Promise.resolve({id:saleId})})
       .then(async response=>({status:response.status,body:await response.json()}))
       .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,
         code:error.code??error.cause?.code??error.message}))
-    const blocker=await mockPool.connect()
+    // The provider starts FIRST and parks holding the sale at its gated
+    // COMMIT; only then does the void start and queue behind it.
+    let providerPid=0
+    let releaseGate!:()=>void
+    const heldGate=new Promise<void>(resolve=>{releaseGate=resolve})
+    let providerP:Promise<unknown>|undefined
+    let voidP:Promise<unknown>|undefined
+    mockCommitGate=async pid=>{providerPid=pid;mockCommitGate=undefined;await heldGate}
     try{
-      await blocker.query('begin')
-      // One sale row, one single UPDATE sales in the provider, and the void
-      // route locking the same row: both contenders must park here.
-      await blocker.query('select id from sales where id=$1 for update',[saleId])
-      ownerMock.mockImplementation(async()=>({user:{id:fixture.colleague,tenantId:fixture.a.tenantId,
-        tenantSlug:'kitchen-a',role:'owner',mode:'company',isOwner:true,businessType:'restaurant'}}))
-      const contenders=Promise.all([provider(),voidIt()])
-      const deadline=Date.now()+10000
-      let waiting=0
-      while(waiting<2&&Date.now()<deadline){
-        const blocked=await blocker.query("select count(*)::int n from pg_stat_activity where datname=current_database() and wait_event_type='Lock'")
-        waiting=blocked.rows[0].n
+      providerP=provider()
+      const pidDeadline=Date.now()+15000
+      while(providerPid===0&&Date.now()<pidDeadline)await sleep(10)
+      expect(providerPid).toBeGreaterThan(0)
+      voidP=voidIt()
+      // Exact edge: the only lock waiter of the database is the void backend,
+      // and pg_blocking_pids names the provider as its blocker.
+      const blockDeadline=Date.now()+10000
+      let voidPid=0
+      while(voidPid===0&&Date.now()<blockDeadline){
+        const waiter=(await mockPool.query(`select pid from pg_stat_activity
+          where datname=current_database() and wait_event_type='Lock'
+          and $1=any(pg_blocking_pids(pid)) limit 1`,[providerPid])).rows[0]
+        if(waiter)voidPid=waiter.pid
+        else await sleep(10)
       }
-      expect(waiting).toBeGreaterThanOrEqual(2)
-      await blocker.query('commit')
-      const [payment,voided]=await contenders
-      // Zero 40P01: the provider always returns a verdict, never a deadlock,
-      // and the void answers through its normal status contract.
-      if((payment as {kind:string}).kind==='error')
-        expect((payment as {code?:string}).code).not.toBe('40P01')
-      expect(voided.status).toBeGreaterThan(0)
-      expect(voided.status).toBeLessThan(500)
-      // The billWithOpenCredit invoice already carries a 0.250 cash tender
-      // (2.250 outstanding), so an applied provider payment adds an online
-      // tender of 2.250 on top of the cash instead of being the only live
-      // payment, and the gateway row is marked success.
+      expect(voidPid).toBeGreaterThan(0)
+      releaseGate()
+      const payment=await providerP as {kind:string;code?:string}
+      const voidResult=await voidP as {status:number;body:unknown;code?:string}
+      // Zero 40P01 and the exact provider verdict with its money.
+      if(payment.kind==='error')
+        expect(payment.code).not.toBe('40P01')
+      expect(payment).toMatchObject({kind:'applied'})
+      expect(voidResult.status).toBe(200)
+      // The paid delivery part was voided through its replacement: the void
+      // preserves the historic paid_amount for audit while voiding every
+      // tender, and the replacement part keeps the bill settleable.
       const sale=(await mockPool.query('select paid_amount::text as paid,status,voided_at from sales where id=$1',[saleId])).rows[0]
-      const pays=(await mockPool.query('select amount::text as amount,method,voided_at from payments where sale_id=$1',[saleId])).rows
-      const gate=(await mockPool.query('select status from gateway_transactions where id=$1',[row.id])).rows[0]
-      const live=pays.filter(p=>p.voided_at===null)
-      const verdict=(payment as {kind:string}).kind
-      const applied=verdict==='applied'
-      const isVoid=sale.status==='void'&&sale.voided_at!==null
-      // Exactly one side of the race may materialize on the invoice.
-      expect(applied).not.toBe(isVoid)
-      expect(['applied','needs_review']).toContain(verdict)
-      if(applied){
-        // The verdict and the money agree: 2.250 online on top of the 0.250
-        // cash, the invoice completed and intact, and the dine-in void
-        // refused.
-        expect(payment).toMatchObject({kind:'applied'})
-        expect(sale.paid).toBe('2.500')
-        expect(sale.voided_at).toBeNull()
-        expect(sale.status).toBe('completed')
-        expect(live).toHaveLength(2)
-        expect(live.some(p=>p.method==='online'&&p.amount==='2.250')).toBe(true)
-        expect(live.some(p=>p.method==='cash'&&p.amount==='0.250')).toBe(true)
-        expect(gate.status).toBe('success')
-        expect(voided.status).toBe(409)
-      }
-      if(isVoid){
-        // The void won: every tender is voided and the provider parked the
-        // row in review instead of applying money to a voided invoice.
-        expect(payment).toMatchObject({kind:'needs_review'})
-        expect(live).toEqual([])
-        expect(voided.status).toBe(200)
-      }
+      expect(sale.status).toBe('void')
+      expect(sale.voided_at).not.toBeNull()
+      expect(sale.paid).toBe('2.500')
+      expect((await mockPool.query('select count(*)::int n from payments where sale_id=$1 and voided_at is null',[saleId])).rows)
+        .toEqual([{n:0}])
+      expect((await mockPool.query('select status,payment_id from gateway_transactions where id=$1',[row.id])).rows[0].status)
+        .toBe('success')
+      const parts=(await mockPool.query('select count(*)::int n from restaurant_bill_parts where order_id=$1',[orderId])).rows[0].n
+      expect(parts).toBeGreaterThan(2)
+      expect(await glSnapshot()).toMatchObject({imbalance:'0.000'})
     }finally{
+      mockCommitGate=undefined
+      await Promise.allSettled([providerP,voidP])
       if(previous)ownerMock.mockImplementation(previous)
-      await blocker.query('rollback')
-      blocker.release()
     }
+  },60000)
+
+  it('Order B: the delivery void holds the sale, the provider waits behind it, and parks the payment in review',async()=>{
+    const {saleId}=await billWithOpenCredit(true)
+    const {cashier}=await ensureLedgerFixture()
+    const orderRef=randomUUID()
+    const row={id:randomUUID(),tenantId:fixture.a.tenantId,createdBy:cashier,saleId,
+      orderRef,provider:'tap' as const,providerRef:null,amount:'2.250',currency:'KWD',status:'pending'}
+    await mockPool.query(`insert into gateway_transactions(id,tenant_id,sale_id,created_by,order_ref,owner_scope,provider,connection_id,amount,period_months)
+      values($1,$2,$3,$4,$5,'tenant','tap','split-fixture',2.250,null)`,[row.id,row.tenantId,row.saleId,row.createdBy,orderRef])
+    const provider=()=>applyTenantSalePayment(row,null,{status:'paid',amountMinor:BigInt(2250),amount:row.amount,
+      currency:'KWD',baseCurrency:'KWD',orderRef,providerRef:'PG-'+orderRef,paidAt:new Date()})
+      .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({kind:'error',
+        code:error.code??error.cause?.code??error.message}))
+    const ownerMock=authWithCompany as jest.Mock
+    const previous=ownerMock.getMockImplementation()
+    const voidIt=()=>voidSale(new NextRequest('http://localhost/api/sales/'+saleId,
+      {method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+        body:JSON.stringify({voidReason:'Order B void'})}),
+      {params:Promise.resolve({id:saleId})})
+      .then(async response=>({status:response.status,body:await response.json()}))
+      .catch((error:{code?:string;cause?:{code?:string};message?:string})=>({status:0,
+        code:error.code??error.cause?.code??error.message}))
+    // The void starts FIRST and parks holding the sale row at its gated
+    // sales FOR UPDATE; only then does the provider start and queue behind
+    // the committed void.
+    let voidPid=0
+    let releaseVoidGate!:()=>void
+    const heldVoidGate=new Promise<void>(resolve=>{releaseVoidGate=resolve})
+    let voidP:Promise<unknown>|undefined
+    let providerP:Promise<unknown>|undefined
+    mockSalesLockGate=async pid=>{voidPid=pid;mockSalesLockGate=undefined;await heldVoidGate}
+    try{
+      voidP=voidIt()
+      const pidDeadline=Date.now()+15000
+      while(voidPid===0&&Date.now()<pidDeadline)await sleep(10)
+      expect(voidPid).toBeGreaterThan(0)
+      providerP=provider()
+      // Exact edge: the only lock waiter is the provider backend, and
+      // pg_blocking_pids names the void as its blocker.
+      const blockDeadline=Date.now()+10000
+      let providerWaiter=0
+      while(providerWaiter===0&&Date.now()<blockDeadline){
+        const waiter=(await mockPool.query(`select pid from pg_stat_activity
+          where datname=current_database() and wait_event_type='Lock'
+          and $1=any(pg_blocking_pids(pid)) limit 1`,[voidPid])).rows[0]
+        if(waiter)providerWaiter=waiter.pid
+        else await sleep(10)
+      }
+      expect(providerWaiter).toBeGreaterThan(0)
+      releaseVoidGate()
+      const payment=await providerP as {kind:string;code?:string}
+      const voidResult=await voidP as {status:number;body:unknown;code?:string}
+      // Zero 40P01: the void wins, and the provider refuses to move money
+      // onto a voided invoice — the row is parked in review instead. The
+      // historic paid_amount of the voided invoice is preserved for audit.
+      if(payment.kind==='error')
+        expect(payment.code).not.toBe('40P01')
+      expect(voidResult.status).toBe(200)
+      expect(payment).toMatchObject({kind:'needs_review'})
+      const sale=(await mockPool.query('select paid_amount::text as paid,status,voided_at from sales where id=$1',[saleId])).rows[0]
+      expect(sale.status).toBe('void')
+      expect(sale.voided_at).not.toBeNull()
+      expect(sale.paid).toBe('0.250')
+      expect((await mockPool.query('select count(*)::int n from payments where sale_id=$1 and voided_at is null',[saleId])).rows)
+        .toEqual([{n:0}])
+      expect((await mockPool.query('select payment_id from gateway_transactions where id=$1',[row.id])).rows[0].payment_id)
+        .toBeNull()
+      expect(await glSnapshot()).toMatchObject({imbalance:'0.000'})
+    }finally{
+      mockSalesLockGate=undefined
+      await Promise.allSettled([providerP,voidP])
+      if(previous)ownerMock.mockImplementation(previous)
+    }
+  },60000)
+
+  it('the order completion locks the order FOR NO KEY UPDATE, then the invoice FOR UPDATE, and writes the order last',async()=>{
+    const {a,a1}=fixture
+    const orderId=randomUUID(),saleId=randomUUID()
+    // A plain non-split closed order whose linked invoice is still unpaid:
+    // the completion pays it from the drawer and must not touch stock (the
+    // order carries no kitchen submission).
+    await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,customer_id,order_no,status,order_type,subtotal,total,updated_at,sale_id)
+      values($1,$2,$3,null,null,$4,'closed','takeaway',2.500,2.500,date_trunc('milliseconds',now()),null)`,
+      [orderId,a.tenantId,a1.branchId,'RO-R5-'+orderId.slice(0,8)])
+    await mockPool.query(`insert into sales(id,tenant_id,branch_id,invoice_no,restaurant_order_id,subtotal,total,paid_amount,status)
+      values($1,$2,$3,$4,$5,2.500,2.500,0.000,'pending')`,
+      [saleId,a.tenantId,a1.branchId,'INV-R5-'+saleId.slice(0,8),orderId])
+    await mockPool.query('update restaurant_orders set sale_id=$1 where id=$2',[saleId,orderId])
+    const expectedUpdatedAt=await orderVersion(orderId)
+    const captured:Array<string>=[]
+    mockSqlCapture=text=>{captured.push(text)}
+    let completion:Response
+    try{
+      completion=await updateOrder(new NextRequest('http://localhost/api/restaurant-orders/'+orderId,{
+        method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+        body:JSON.stringify({status:'completed',skipSaleCreation:true,saleId,expectedUpdatedAt,
+          payments:[{method:'cash',amount:'2.500'}]})}),
+        {params:Promise.resolve({id:orderId})})
+    }finally{mockSqlCapture=undefined}
+    expect(completion.status).toBe(200)
+    // The real handler emits the production order: the order row FOR NO KEY
+    // UPDATE (Slot 4) first, the linked invoice FOR UPDATE (Slot 6) next, and
+    // any UPDATE of the order strictly after the invoice lock — a revert to
+    // writing the order before the invoice fails loudly here.
+    const orderNoKeyUpdate=captured.findIndex(text =>
+      text.includes('from "restaurant_orders"') && /for no key update/i.test(text))
+    const salesForUpdate=captured.findIndex(text =>
+      text.includes('from "sales"') && /for update/i.test(text))
+    const orderWrite=captured.findIndex(text => /^update "restaurant_orders"/.test(text))
+    expect(orderNoKeyUpdate).toBeGreaterThan(-1)
+    expect(salesForUpdate).toBeGreaterThan(orderNoKeyUpdate)
+    expect(orderWrite).toBeGreaterThan(salesForUpdate)
+    expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[saleId])).rows)
+      .toEqual([{paid:'2.500',status:'completed'}])
+    expect((await mockPool.query('select status from restaurant_orders where id=$1',[orderId])).rows)
+      .toEqual([{status:'completed'}])
   },60000)
 })
