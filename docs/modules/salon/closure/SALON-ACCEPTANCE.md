@@ -1,5 +1,29 @@
 # Decision register
 
+## Phase closeout checks - 2026-12-29
+
+Use the [active contracts](SALON-TASKS.md) with the existing phase checklists. The checks below remain open until the named evidence and the phase-specific requirements agree. For each record attach the tested SHA, AC, method, disposition and evidence. Mark a dimension NOT_APPLICABLE only with an explanation. Prioritize engineering separately from external signoff. For software changes verify applicable permissions, independent tests, review and integrated main behavior. No aggregate test count closes a phase.
+
+| Phase and existing owner | Required evidence before acceptance |
+|---|---|
+| [SAL-P00-MAP](phases/00-discovery/ACCEPTANCE.md) - PM | Verify original IDs, joins and amendment dispositions against immutable source. Preserve evidence and explicit gaps. |
+| [SAL-P01-ACCESS](phases/01-foundation-setup/ACCEPTANCE.md) - Agent 2 / T2 | Verify setup, subscription states, branch selection, denials and recovery on isolated tenant in browser. |
+| [SAL-P02-CAT](phases/02-services-customers/ACCEPTANCE.md) - Agent 2 / T2 | Persist services and customer edits, search from empty, reject stale responses and verify POS linkage. |
+| [SAL-P03-FILE](phases/03-staff-management/ACCEPTANCE.md) - Agent 2 / T2 | Exercise document privacy, expiry reminders and authorized staff navigation after sibling release. |
+| [SAL-P04-CLEAN](phases/04-appointments-booking/ACCEPTANCE.md) - Agent 2 / D1 + independent T3 | Prove availability, conflict, reschedule, cancel and sale conversion in browser plus native booking races. |
+| [SAL-P05-HOLD](phases/05-waitlist-deposits/ACCEPTANCE.md) - Agent 2 / T2 | Prove waitlist promotion, deposit refusal, refund and replay. Separate provider authorization and external receipt. |
+| [SAL-P06-GIFT](phases/06-pos-sales-payments/ACCEPTANCE.md) - Agent 2 / D1 + independent T3 | Verify KWD tenders, issue liability, discount, VAT, partial returns and cancellation against native lock results. |
+| [SAL-P07-RULE](phases/07-commission-engine/ACCEPTANCE.md) - Agent 2 / T2 | Compare effective commission basis, overrides, rounding and exact reversal with sale and return entries. |
+| [SAL-P08-NET](phases/08-commission-statements/ACCEPTANCE.md) - Agent 2 / T2 | Verify statement totals, approval, carry and authorized export. Reconcile with payroll and retain operator evidence. |
+| [SAL-P09-CLOCK](phases/09-attendance-location/ACCEPTANCE.md) - Agent 2 / T2 | Verify QR, permission denial, clock races, privacy and correction. Require operator GPS and camera where applicable. |
+| [SAL-P10-RACE](phases/10-shifts-leave-overtime/ACCEPTANCE.md) - Agent 2 / D1 + independent T3 | Verify overnight roster, leave transitions and overtime barriers against native payroll protection. |
+| [SAL-P11-PAY](phases/11-payroll-advances/ACCEPTANCE.md) - Agent 2 / T2 | Verify payroll, advances and reversal, including closed periods. Hold Phase B for Phase A staging. |
+| [SAL-P12-BOOKS](phases/12-accounting-reports/ACCEPTANCE.md) - Agent 2 / T2 | Balance ledger, receipts, wallet, reports and reversals. Recheck native replay, rollback and allocation guard. |
+| [SAL-P13-VIEW](phases/13-ui-security-performance/ACCEPTANCE.md) - Agent 2 / T2 | Test AR/EN, keyboard, denied navigation, responsive views, accessibility, performance and network recovery. |
+| [SAL-P14-DAY](phases/14-integrated-testing/ACCEPTANCE.md) - Agent 2 / T2 | Use one merged main and isolated fixtures for a connected day. Tie booking, deposits, sales, staff, commission, payroll, returns and final GL. |
+| [SAL-P15-PHONE](phases/15-device-acceptance/ACCEPTANCE.md) - Agent 2 / T2 + operator | Require operator evidence on physical iPhone and Android. Emulation cannot close T100. |
+| [SAL-P16-GATE](phases/16-final-closure/ACCEPTANCE.md) - PM | Confirm migration inventory, release build, independent T117, T118, all nine packages, PM-TEST-002, Item 22, B6/B7 and G8. |
+
 ## 2026-12-29 - Delivery checkpoint
 
 The build and two privacy changes are integrated. [Delivery evidence](SALON-STATUS.md) does not sign off any phase or package. Keep 033:T033/T069/T100/T116/T117/T118, the nine package decisions, PM-TEST-002, Item 22, B6/B7 and release authorization separate. No inferred staging, provider or device approval.
