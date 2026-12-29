@@ -29,6 +29,7 @@ const BIND = '/api/mobile/drafts/bind'
 const PREVIEW = '/api/mobile/returns/preview'
 const CONFIRM = '/api/mobile/returns/confirm'
 const RETURNS = '/api/mobile/returns'
+const OPERATIONS = '/api/mobile/operations'
 const POS = '/api/mobile/pos'
 const INSTALLATION = '37000000-0000-4000-8000-0000000000e1'
 
@@ -89,6 +90,8 @@ let bindPost: Handler
 let previewPost: Handler
 let confirmPost: Handler
 let returnStatusGet: IdHandler
+let operationStatusGet: IdHandler
+let operationsGet: Handler
 let posGet: Handler
 
 interface DraftBinding {
@@ -200,6 +203,10 @@ function confirm(token: string, body: unknown) {
 
 function returnStatus(token: string, id: string) {
   return returnStatusGet(request(`${RETURNS}/${id}`, { token }), { params: Promise.resolve({ id }) })
+}
+
+function saleStatus(token: string, id: string) {
+  return operationStatusGet(request(`${OPERATIONS}/${id}`, { token }), { params: Promise.resolve({ id }) })
 }
 
 function readPos(token: string) {
@@ -384,6 +391,8 @@ beforeAll(async () => {
   previewPost = (await import('@/app/api/mobile/returns/preview/route')).POST
   confirmPost = (await import('@/app/api/mobile/returns/confirm/route')).POST
   returnStatusGet = (await import('@/app/api/mobile/returns/[id]/route')).GET
+  operationStatusGet = (await import('@/app/api/mobile/operations/[id]/route')).GET
+  operationsGet = (await import('@/app/api/mobile/operations/route')).GET
   posGet = (await import('@/app/api/mobile/pos/route')).GET
 }, 240_000)
 
@@ -782,6 +791,89 @@ describe('037-D T027 linked and partial returns', () => {
     // The same request succeeds once the shift is open and the permission is present.
     const confirmed = await confirm(token, body)
     expect(confirmed.status).toBe(200)
+    expect(await returnEffects()).toEqual({
+      ...before, demoReturns: 1, demoReturnLines: 1, demoReturnRefunds: 1, operations: 1, returnOperations: 1,
+    })
+  }, 60_000)
+
+  it('answers the committed return only on the return status endpoint; the sale status endpoint refuses it 404 without effects', async () => {
+    const { member, token, binding } = await setupManager()
+    const { invoice, returnShift } = await setupInvoice(member.userId)
+    const operationId = randomUUID()
+    const confirmed = await confirm(token, {
+      installationId: binding.installationId, binding: binding.binding, invoiceId: invoice.saleId,
+      operationId, shiftId: returnShift,
+      lines: [{ lineId: invoice.lines[0].lineId, quantity: 1 }],
+      refunds: [{ tenderId: invoice.tenders[0].tenderId, amount: '1.500' }],
+    })
+    expect(confirmed.status).toBe(200)
+    const before = await returnEffects()
+
+    // The return endpoint answers the committed return with the shared view fields.
+    const onReturn = await returnStatus(token, operationId)
+    expect(onReturn.status).toBe(200)
+    expectPrivate(onReturn)
+    expect(await onReturn.json()).toEqual({
+      operationId, kind: 'return', workRef: invoice.saleId, revision: 1, generation: 1,
+      state: 'committed', resultRef: expect.any(String), paymentAttemptId: null,
+      createdAt: expect.any(String), updatedAt: expect.any(String),
+    })
+
+    // The sale status endpoint serves sale operations only: the same id is
+    // answered exactly like an unknown id and discloses nothing.
+    const onSale = await saleStatus(token, operationId)
+    expect(onSale.status).toBe(404)
+    expectPrivate(onSale)
+    expect(await onSale.json()).toEqual({ error: 'NOT_FOUND' })
+    await expectError(await saleStatus(token, randomUUID()), 404, 'NOT_FOUND')
+
+    // Discovery is the sale flow's read after local index loss: a committed
+    // return never appears there.
+    const discovered = await operationsGet(request(OPERATIONS, { token }))
+    expect(discovered.status).toBe(200)
+    expectPrivate(discovered)
+    expect(await discovered.json()).toEqual({ operations: [] })
+
+    // Reading the status of the committed return touched nothing.
+    expect(await returnEffects()).toEqual(before)
+  }, 60_000)
+
+  it('refuses a refund leg of zero amount with 400 INVALID_REQUEST and writes nothing, even beside a valid leg', async () => {
+    const { member, token, binding } = await setupManager()
+    const { invoice, returnShift } = await setupInvoice(member.userId)
+    const base = { installationId: binding.installationId, binding: binding.binding, invoiceId: invoice.saleId, shiftId: returnShift }
+    const before = await returnEffects()
+    const stockBefore = { a: await stockOf(ITEM_A), b: await stockOf(ITEM_B) }
+
+    // A zero leg alone, beside the single valid leg that covers the value, and
+    // offered for the other tender: every zero leg is refused individually
+    // before any merging, so a zero leg can never be smuggled alongside a total.
+    const zeroIntents = [
+      [{ tenderId: invoice.tenders[0].tenderId, amount: '0.000' }],
+      [{ tenderId: invoice.tenders[0].tenderId, amount: '1.500' }, { tenderId: invoice.tenders[1].tenderId, amount: '0.000' }],
+      [{ tenderId: invoice.tenders[0].tenderId, amount: '1.500' }, { tenderId: invoice.tenders[0].tenderId, amount: '0.000' }],
+    ]
+    for (const refunds of zeroIntents) {
+      await expectError(await confirm(token, {
+        ...base, operationId: randomUUID(),
+        lines: [{ lineId: invoice.lines[0].lineId, quantity: 1 }],
+        refunds,
+      }), 400, 'INVALID_REQUEST')
+    }
+
+    // None of the refusals wrote a return or left a reserved operation behind.
+    expect(await returnEffects()).toEqual(before)
+    expect(await stockOf(ITEM_A)).toBe(stockBefore.a)
+    expect(await stockOf(ITEM_B)).toBe(stockBefore.b)
+    expect(await shiftExpectedCash(returnShift)).toBe('5.000')
+
+    // The same intent without the zero leg still commits once.
+    const ok = await confirm(token, {
+      ...base, operationId: randomUUID(),
+      lines: [{ lineId: invoice.lines[0].lineId, quantity: 1 }],
+      refunds: [{ tenderId: invoice.tenders[0].tenderId, amount: '1.500' }],
+    })
+    expect(ok.status).toBe(200)
     expect(await returnEffects()).toEqual({
       ...before, demoReturns: 1, demoReturnLines: 1, demoReturnRefunds: 1, operations: 1, returnOperations: 1,
     })
