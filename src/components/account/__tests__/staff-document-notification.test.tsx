@@ -336,16 +336,21 @@ function installBulkInbox(firstList: ListAnswer) {
   let answer = firstList
   let listReadCount = 0
   let countReadCount = 0
+  let countSeq = 0
   const listResolvers: Array<(response: unknown) => void> = []
   const putResolvers: Array<(response: unknown) => void> = []
   const putBodies: string[] = []
-  const countResolvers: Array<(response: unknown) => void> = []
+  const countResolvers = new Map<number, (response: unknown) => void>()
+  const countStaged = new Map<number, number>()
+  const countJournal: Array<{ id: number; stage: 'created' | 'delivered'; unreadCount: number | null }> = []
   const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.startsWith('/api/account/notifications/count')) {
       countReadCount += 1
+      const id = ++countSeq
+      countJournal.push({ id, stage: 'created', unreadCount: null })
       return new Promise((resolve) => {
-        countResolvers.push(resolve)
+        countResolvers.set(id, resolve)
       })
     }
     if (url.startsWith('/api/account/notifications')) {
@@ -388,12 +393,45 @@ function installBulkInbox(firstList: ListAnswer) {
     releasePut() {
       putResolvers.shift()!(jsonResponse({ success: true }))
     },
+    /** Releases the NEWEST pending write with the given outcome. */
+    releaseLatestPut(ok: boolean) {
+      const resolve = putResolvers.pop()!
+      resolve(ok ? jsonResponse({ success: true }) : jsonResponse({}, 500))
+    },
+    /** Releases the oldest pending write with a failure answer. */
+    failPut() {
+      putResolvers.shift()!(jsonResponse({}, 500))
+    },
+    /** Stages the simulated snapshot or commit value of one count read. */
+    stageCount(id: number, unreadCount: number) {
+      countStaged.set(id, unreadCount)
+    },
+    /** Delivers one count read by explicit id, with its staged value. */
+    deliverCount(id: number) {
+      const resolve = countResolvers.get(id)
+      if (!resolve) throw new Error(`fixture: unknown count read id ${id}`)
+      const value = countStaged.get(id)
+      if (value === undefined) throw new Error(`fixture: count read ${id} has no staged snapshot`)
+      countResolvers.delete(id)
+      countStaged.delete(id)
+      countJournal.push({ id, stage: 'delivered', unreadCount: value })
+      resolve(jsonResponse({ unreadCount: value }))
+    },
+    /** The ids of the count reads still waiting for their delivery. */
+    pendingCountIds: () => [...countResolvers.keys()].sort((a, b) => a - b),
+    /** The journal of created and delivered count reads. */
+    countJournal: () => [...countJournal],
     /** Releases the oldest pending count read with the given value. */
     releaseCount(unreadCount: number) {
-      countResolvers.shift()!(jsonResponse({ unreadCount }))
+      const id = [...countResolvers.keys()].sort((a, b) => a - b)[0]
+      if (id === undefined) throw new Error('fixture: releaseCount with no pending count read')
+      const resolve = countResolvers.get(id)!
+      countResolvers.delete(id)
+      countJournal.push({ id, stage: 'delivered', unreadCount })
+      resolve(jsonResponse({ unreadCount }))
     },
     /** How many count reads are still waiting for their answer. */
-    pendingCounts: () => countResolvers.length,
+    pendingCounts: () => countResolvers.size,
   }
 }
 
@@ -1730,5 +1768,326 @@ describe('the bulk read focus (station 010 R2, finding 3)', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(document.activeElement).toBe(bell)
+  })
+})
+
+describe('the accepted fresher count across overlapping writes (station 010 R7, Sol P2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it('keeps the accepted fresher count across two overlapping writes and reconciles once', async () => {
+    const server = installBulkInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe('2')
+
+    // Both writes are issued, and the fresher count of 1 (both committed,
+    // one new unread row on the server) is accepted while both are still
+    // pending.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    await waitFor(() => expect(server.putCount()).toBe(2))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+
+    // Both writes settle before the corrective GET finishes: the badge stays
+    // 1 and the bulk control remains.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(bell.textContent).toBe('1')
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(bell.textContent).toBe('1')
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+
+    // Exactly one corrective GET reconciles the same value.
+    expect(server.pendingCounts()).toBe(1)
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    expect(bell.textContent).toBe('1')
+    expect(server.putCount()).toBe(2)
+    expect(server.countCalls()).toBe(2)
+  })
+
+  it('never decrements an accepted fresher observation across equal, decreasing and increasing counts', async () => {
+    const server = installBulkInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined }),
+      ],
+      unreadCount: 2,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe('2')
+
+    // Equal: the fresher count matches the badge while a write is pending.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(2)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('2'))
+
+    // The write settles: the corrective GET of the equal count answers with
+    // the post-commit truth, and no subtraction happens.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(server.pendingCounts()).toBe(1)
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+
+    // Decreasing: the server has only row B left unread now, and the write
+    // of B is issued over that fresh count.
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    await waitFor(() => expect(server.putCount()).toBe(2))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+
+    // Failure: the write of B fails. Its corrective GET answers with the
+    // unchanged truth, and the badge keeps the accepted value.
+    await act(async () => {
+      server.failPut()
+    })
+    expect(server.pendingCounts()).toBe(1)
+    await act(async () => {
+      server.releaseCount(1)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('1'))
+
+    // Increasing: the retry of B is issued, the server commits it and new
+    // rows arrive: the fresher count of 3.
+    fireEvent.click(notificationRow(STAFF_TITLE_B))
+    await waitFor(() => expect(server.putCount()).toBe(3))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(3)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('3'))
+
+    // The retry settles: its corrective GET reconciles the post-commit truth
+    // with the different final count, and no subtraction happens.
+    await act(async () => {
+      server.releasePut()
+    })
+    expect(server.pendingCounts()).toBe(1)
+    await act(async () => {
+      server.releaseCount(2)
+    })
+    await waitFor(() => expect(bell.textContent).toBe('2'))
+    expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+
+    // Every count read was answered in order, and no write was duplicated.
+    expect(server.countCalls()).toBe(6)
+    expect(server.putCount()).toBe(3)
+  })
+})
+
+describe('the count reconciliation matrix (station 010 R7, Sol P2 + GLM 5.4)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLocale.current = 'en'
+  })
+
+  it.each([
+    ['two overlapping writes with an increasing pre-commit count settled in order',
+      { writes: 2, realtime: 3, reopen: false, reversed: false, failRetry: false, stale: false, accepted: 3, final: 1, puts: 2, counts: 2, pendingAfterWrites: 1 }],
+    ['two overlapping writes with a decreasing post-commit count settled in reverse',
+      { writes: 2, realtime: 1, reopen: false, reversed: true, failRetry: false, stale: false, accepted: 1, final: 1, puts: 2, counts: 2, pendingAfterWrites: 1 }],
+    ['two overlapping writes with an equal count, a failure, then a retry',
+      { writes: 2, realtime: 2, reopen: false, reversed: false, failRetry: true, stale: false, accepted: 0, final: 0, puts: 3, counts: 2, pendingAfterWrites: 0 }],
+    ['a stale pre-commit snapshot delivered after the write boundary',
+      { writes: 1, realtime: 1, reopen: false, reversed: false, failRetry: false, stale: true, accepted: 1, final: 0, puts: 1, counts: 3, pendingAfterWrites: 1 }],
+    ['an opened-again list showing the committed row and a new unread while the write is pending',
+      { writes: 1, realtime: 0, reopen: true, reversed: false, failRetry: false, stale: false, accepted: 1, final: 1, puts: 1, counts: 1, pendingAfterWrites: 1 }],
+  ])('reconciles %s', async (_name, row) => {
+    const server = installBulkInbox({
+      notifications: [
+        staffNotification({ id: 'notification-a', link: undefined }),
+        ...(row.writes === 2
+          ? [staffNotification({ id: 'notification-b', title: STAFF_TITLE_B, link: undefined })]
+          : []),
+      ],
+      unreadCount: row.writes,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe(String(row.writes))
+
+    // The writes are issued.
+    fireEvent.click(notificationRow(STAFF_TITLE))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    if (row.writes === 2) {
+      fireEvent.click(notificationRow(STAFF_TITLE_B))
+      await waitFor(() => expect(server.putCount()).toBe(2))
+    }
+
+    // The fresher observation lands while the writes are pending: a
+    // real-time count, or the opened-again list that already includes the
+    // committed row.
+    if (row.reopen) {
+      const user = userEvent.setup({ delay: null })
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      fireEvent.click(bell)
+      server.setListAnswer({
+        notifications: [
+          staffNotification({ id: 'notification-a', title: STAFF_TITLE, link: undefined, isRead: true }),
+          staffNotification({ id: 'notification-c', title: STAFF_TITLE_C, link: undefined }),
+        ],
+        unreadCount: row.final,
+      })
+      server.releaseList()
+      await screen.findByText(STAFF_TITLE_C)
+    } else {
+      await act(async () => {
+        mockRealtimeCallback.current?.()
+      })
+      const realtimeId = server.pendingCountIds()[0]
+      await act(async () => {
+        server.stageCount(realtimeId, row.realtime)
+      })
+      await act(async () => {
+        server.deliverCount(realtimeId)
+      })
+    }
+    await waitFor(() => expect(bell.textContent).toBe(String(row.reopen ? row.final : row.realtime)))
+
+    // A stale snapshot read is created across the write boundary when the
+    // row asks for it; its id is pinned when created and its distinguishable
+    // stale value is staged before the write completes.
+    let staleId = 0
+    if (row.stale) {
+      await act(async () => {
+        mockRealtimeCallback.current?.()
+      })
+      staleId = server.pendingCountIds()[0]
+      await act(async () => {
+        server.stageCount(staleId, 7)
+      })
+    }
+
+    // The writes complete in the row's order; a failed write is retried.
+    if (row.reversed) {
+      await act(async () => {
+        server.releaseLatestPut(true)
+      })
+      await act(async () => {
+        server.releasePut()
+      })
+    } else if (row.failRetry) {
+      await act(async () => {
+        server.failPut()
+      })
+      await act(async () => {
+        server.releasePut()
+      })
+      // Both settled: the corrective GET answers with A still unread, before
+      // the retry.
+      expect(server.pendingCounts()).toBe(1)
+      await act(async () => {
+        server.releaseCount(1)
+      })
+      await waitFor(() => expect(bell.textContent).toBe('1'))
+      expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+
+      // The retry with no overlapping count: the successful local projection
+      // means zero.
+      fireEvent.click(notificationRow(STAFF_TITLE))
+      await waitFor(() => expect(server.putCount()).toBe(row.puts))
+      await act(async () => {
+        server.releasePut()
+      })
+    } else {
+      await act(async () => {
+        server.releasePut()
+      })
+      expect(bell.textContent).toBe(String(row.accepted))
+      if (row.writes === 2) {
+        await act(async () => {
+          server.releasePut()
+        })
+        expect(bell.textContent).toBe(String(row.accepted))
+      }
+    }
+
+    // The accepted fresher observation survives every completion: the
+    // delivered real-time count for these rows, the reopened list's count,
+    // or the projected commits when the observation predates them. A zero
+    // count renders as an empty bell, never the literal text.
+    expect(bell.textContent).toBe(row.accepted === 0 ? '' : String(row.accepted))
+    if (row.accepted === 0) {
+      expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
+    } else {
+      expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+    }
+
+    // The stale snapshot read is delivered by its pinned id after the writes
+    // complete: its boundary-crossing answer must be rejected.
+    if (row.stale) {
+      expect(server.pendingCountIds()).toContain(staleId)
+      await act(async () => {
+        server.deliverCount(staleId)
+      })
+      expect(bell.textContent).toBe(row.accepted === 0 ? '' : String(row.accepted))
+    }
+
+    // The authoritative reconciliation: exactly the corrective reads the
+    // flow leaves behind, each answered with the final value.
+    expect(server.pendingCounts()).toBe(row.pendingAfterWrites)
+    for (const correctiveId of server.pendingCountIds()) {
+      await act(async () => {
+        server.stageCount(correctiveId, row.final)
+        server.deliverCount(correctiveId)
+      })
+    }
+    if (row.final === 0) {
+      await waitFor(() => expect(bell.textContent).toBe(''))
+      expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
+    } else {
+      await waitFor(() => expect(bell.textContent).toBe(String(row.final)))
+      expect(screen.getByRole('button', { name: MARK_ALL_EN })).toBeInTheDocument()
+    }
+    expect(server.putCount()).toBe(row.puts)
+    expect(server.countCalls()).toBe(row.counts)
   })
 })

@@ -113,6 +113,23 @@ export function NotificationDropdown() {
     }
   }
 
+  // A response that starts and ends within one write epoch and completion
+  // sequence is a valid snapshot, even while earlier writes are still pending.
+  // Its value stays provisional until the bounded corrective count after the
+  // pending writes settle.
+  const acceptBadgeObservation = useCallback(
+    (readOrder: number, unreadCount: number, epochAtStart: number, completionAtStart: number) => {
+      if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
+      if (readOrder <= acceptedBadgeReadOrderRef.current) return
+      acceptedBadgeReadOrderRef.current = readOrder
+      if (unreadCount <= 0 && markAllRef.current && document.activeElement === markAllRef.current) {
+        contentRef.current?.focus()
+      }
+      setUnreadCount(unreadCount)
+    },
+    []
+  )
+
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
     if (!mountedRef.current) return
@@ -129,23 +146,15 @@ export function NotificationDropdown() {
       const data = await res.json()
       if (!mountedRef.current) return
       if (requestSeq !== countRequestSeqRef.current) return
-      if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
       if (typeof data?.unreadCount !== 'number') return
-      const activeWrites = activeWritesRef.current
-      if (activeWrites > 0) refreshCountAfterWritesRef.current = true
-      if (activeWrites > 1) return
-      if (readOrder <= acceptedBadgeReadOrderRef.current) return
-      acceptedBadgeReadOrderRef.current = readOrder
-      if (data.unreadCount <= 0 && markAllRef.current && document.activeElement === markAllRef.current) {
-        contentRef.current?.focus()
-      }
-      setUnreadCount(data.unreadCount)
+      if (activeWritesRef.current > 0) refreshCountAfterWritesRef.current = true
+      acceptBadgeObservation(readOrder, data.unreadCount, epochAtStart, completionAtStart)
     } catch {
       // Silently fail
     } finally {
       countRequestsInFlightRef.current = Math.max(0, countRequestsInFlightRef.current - 1)
     }
-  }, [])
+  }, [acceptBadgeObservation])
 
   const scheduleCountRefresh = useCallback(() => {
     if (!mountedRef.current || activeWritesRef.current > 0 || !refreshCountAfterWritesRef.current || authoritativeCountInFlightRef.current) return
@@ -186,6 +195,7 @@ export function NotificationDropdown() {
     const requestId = ++requestIdRef.current
     const readOrder = ++readOrderSeqRef.current
     const epochAtStart = writeEpochRef.current
+    const completionAtStart = writeCompletionSeqRef.current
     const writesAtStart = activeWritesRef.current
     const content = contentRef.current
     const active = document.activeElement
@@ -214,19 +224,14 @@ export function NotificationDropdown() {
       const overlapped =
         writesAtStart > 0 ||
         activeWritesRef.current > 0 ||
-        epochAtStart !== writeEpochRef.current
+        epochAtStart !== writeEpochRef.current ||
+        completionAtStart !== writeCompletionSeqRef.current
       if (overlapped) {
         refreshCountAfterWritesRef.current = true
         scheduleCountRefresh()
-      } else if (
-        typeof data?.unreadCount === 'number' &&
-        readOrder > acceptedBadgeReadOrderRef.current
-      ) {
-        acceptedBadgeReadOrderRef.current = readOrder
-        if (data.unreadCount <= 0 && markAllRef.current && document.activeElement === markAllRef.current) {
-          contentRef.current?.focus()
-        }
-        setUnreadCount(data.unreadCount)
+      }
+      if (typeof data?.unreadCount === 'number') {
+        acceptBadgeObservation(readOrder, data.unreadCount, epochAtStart, completionAtStart)
       }
     } catch {
       if (requestId === requestIdRef.current) setLoadFailed(true)
@@ -236,7 +241,7 @@ export function NotificationDropdown() {
         setLoading(false)
       }
     }
-  }, [scheduleCountRefresh])
+  }, [scheduleCountRefresh, acceptBadgeObservation])
 
   useEffect(() => {
     if (!isOpen) return
@@ -466,10 +471,10 @@ export function NotificationDropdown() {
                           <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0" />
                         )}
                       </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
+                      <p className="text-xs text-gray-600! dark:text-gray-300! mt-0.5 line-clamp-2">
                         {notification.message}
                       </p>
-                      <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                      <p className="text-[11px] text-gray-600! dark:text-gray-300! mt-1">
                         {relativeTime(notification.createdAt, now)}
                       </p>
                     </div>
