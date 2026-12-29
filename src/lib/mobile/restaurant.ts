@@ -167,10 +167,10 @@ const DEMO_STATIONS: ReadonlyArray<{ name: string; nameAr: string; isGeneral?: b
   { name: 'Drinks', nameAr: 'مشروبات' },
 ]
 const DEMO_MENU: ReadonlyArray<{ name: string; price: string; station: string }> = [
-  { name: 'Burger', price: '3.500', station: 'Grill' },
-  { name: 'Salad', price: '2.000', station: 'Grill' },
-  { name: 'Tea', price: '1.250', station: 'Drinks' },
-  { name: 'Cola', price: '1.000', station: 'Drinks' },
+  { name: 'Burger', price: formatKwdMills(BigInt(3500)), station: 'Grill' },
+  { name: 'Salad', price: formatKwdMills(BigInt(2000)), station: 'Grill' },
+  { name: 'Tea', price: formatKwdMills(BigInt(1250)), station: 'Drinks' },
+  { name: 'Cola', price: formatKwdMills(BigInt(1000)), station: 'Drinks' },
 ]
 const DEMO_TABLE_NAMES = ['T1', 'T2'] as const
 
@@ -548,7 +548,7 @@ async function createRestaurantOrder(
   // caller-supplied unit price.
   const values = []
   for (const line of input.items) {
-    values.push(await acceptedLine(tx, order, { itemId: line.itemId, quantity: line.quantity, unitPrice: '0' }, profile, true))
+    values.push(await acceptedLine(tx, order, { itemId: line.itemId, quantity: line.quantity, unitPrice: amount('0', currency) }, profile, true))
   }
   await tx.insert(restaurantOrderItems).values(values)
   const { header } = await priceBill(tx, order, profile)
