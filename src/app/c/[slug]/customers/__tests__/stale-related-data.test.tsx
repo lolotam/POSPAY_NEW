@@ -251,7 +251,7 @@ describe('the related records of the customers detail panel', () => {
     estimates: 'EST-B-001',
   }
 
-  function relatedRow(endpoint: RelatedEndpoint, marker: string, letter: 'a' | 'b'): Record<string, unknown> {
+  function relatedRow(endpoint: RelatedEndpoint, marker: string, letter: 'a' | 'b' | 'old-b'): Record<string, unknown> {
     if (endpoint === 'vehicles') {
       return { id: `veh-${letter}`, make: 'Toyota', model: 'Camry', year: 2020, licensePlate: marker, vin: null, color: null }
     }
@@ -406,6 +406,192 @@ describe('the related records of the customers detail panel', () => {
           expect(screen.getByText(A_MARKERS[key])).toBeInTheDocument()
         }
         expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    },
+  )
+
+  it.each(['transport', 'JSON body', 'successful read'] as const)(
+    'keeps the current customer usable when estimates has a %s',
+    async (mode) => {
+      jest.useFakeTimers({ doNotFake: ['performance'] })
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      let releaseEstimate!: () => void
+      const estimateGate = new Promise<void>((resolve) => { releaseEstimate = resolve })
+      const startedEstimate = jest.fn()
+
+      global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        for (const key of RELATED_KEYS) {
+          if (!url.startsWith(RELATED_ENDPOINTS[key])) continue
+          if (url.includes('customerId=' + CUSTOMER_A.id)) {
+            return jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])
+          }
+          if (!url.includes('customerId=' + CUSTOMER_B.id)) break
+          const rows = [relatedRow(key, B_MARKERS[key], 'b')]
+          if (key !== 'estimates') return jsonResponse(rows)
+
+          startedEstimate()
+          if (mode !== 'JSON body') {
+            await estimateGate
+            return jsonResponse(rows)
+          }
+          return {
+            ...jsonResponse(rows),
+            json: async () => {
+              await estimateGate
+              return rows
+            },
+          }
+        }
+        return jsonResponse({ error: 'Unexpected URL: ' + url }, 404)
+      })
+
+      try {
+        renderWithIntl(
+          <CompanyContextProvider value={COMPANY}><CustomersPage /></CompanyContextProvider>,
+          { locale: 'en' },
+        )
+        const rows = within(await screen.findByRole('table')).getAllByRole('row')
+        await user.click(rows[1])
+        for (const key of RELATED_KEYS) expect(await screen.findByText(A_MARKERS[key])).toBeInTheDocument()
+
+        await user.click(rows[2])
+        const heading = screen.getByRole('heading', { name: 'Insurance Estimates' })
+        const card = heading.closest<HTMLElement>('.rounded-pp-lg')!
+        expect(startedEstimate).toHaveBeenCalledTimes(1)
+        expect(card.querySelector('.animate-spin')).toBeInTheDocument()
+
+        if (mode === 'successful read') {
+          await act(async () => { releaseEstimate() })
+          expect(within(card).getByText(B_MARKERS.estimates)).toBeInTheDocument()
+        } else {
+          // Give a stopped request time to surface recovery without switching customers.
+          await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+          expect(within(card).queryByText(B_MARKERS.estimates)).not.toBeInTheDocument()
+        }
+
+        expect(screen.getByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+        for (const key of RELATED_KEYS) {
+          expect(screen.queryByText(A_MARKERS[key])).not.toBeInTheDocument()
+          if (key !== 'estimates') expect(screen.getByText(B_MARKERS[key])).toBeInTheDocument()
+        }
+
+        const retry = within(card).queryByRole('button', { name: /retry|try again/i })
+        const stillLoading = card.querySelector('.animate-spin') !== null
+        expect(stillLoading && !retry?.matches(':enabled')).toBe(false)
+      } finally {
+        jest.useRealTimers()
+      }
+    },
+  )
+
+  it.each(['rejected fetch', 'stalled transport', 'stalled JSON body'] as const)(
+    'retries only the estimates section after a %s and keeps its fresh result',
+    async (failure) => {
+      jest.useFakeTimers({ doNotFake: ['performance'] })
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      const reads: Record<RelatedEndpoint, number> = { vehicles: 0, sales: 0, 'work orders': 0, estimates: 0 }
+      let releaseStale!: () => void
+      const staleGate = new Promise<void>((resolve) => { releaseStale = resolve })
+      let releaseRetry!: () => void
+      const retryGate = new Promise<void>((resolve) => { releaseRetry = resolve })
+      const staleBodyRead = jest.fn()
+      const staleMarker = 'OLD-B-ESTIMATE'
+      const networkError = new TypeError('Synthetic estimate rejection')
+      let firstEstimateSignal: AbortSignal | null | undefined
+
+      global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        for (const key of RELATED_KEYS) {
+          if (!url.startsWith(RELATED_ENDPOINTS[key])) continue
+          if (url.includes('customerId=' + CUSTOMER_A.id)) {
+            return jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])
+          }
+          if (!url.includes('customerId=' + CUSTOMER_B.id)) break
+
+          reads[key] += 1
+          const fresh = [relatedRow(key, B_MARKERS[key], 'b')]
+          if (key !== 'estimates') return jsonResponse(fresh)
+          if (reads.estimates > 1) {
+            await retryGate
+            return jsonResponse(fresh)
+          }
+
+          firstEstimateSignal = init?.signal
+          if (failure === 'rejected fetch') throw networkError
+          const stale = [relatedRow(key, staleMarker, 'old-b')]
+          if (failure === 'stalled transport') {
+            await staleGate
+            return jsonResponse(stale)
+          }
+          return {
+            ...jsonResponse(stale),
+            json: async () => {
+              staleBodyRead()
+              await staleGate
+              return stale
+            },
+          }
+        }
+        return jsonResponse({ error: 'Unexpected URL: ' + url }, 404)
+      })
+
+      try {
+        renderWithIntl(
+          <CompanyContextProvider value={COMPANY}><CustomersPage /></CompanyContextProvider>,
+          { locale: 'en' },
+        )
+        const rows = within(await screen.findByRole('table')).getAllByRole('row')
+        await user.click(rows[1])
+        for (const key of RELATED_KEYS) expect(await screen.findByText(A_MARKERS[key])).toBeInTheDocument()
+        await user.click(rows[2])
+
+        const card = screen.getByRole('heading', { name: 'Insurance Estimates' }).closest<HTMLElement>('.rounded-pp-lg')!
+        const estimates = within(card)
+        if (failure === 'rejected fetch') {
+          expect(errorSpy).toHaveBeenCalledWith('Error fetching related data:', networkError)
+        } else {
+          if (failure === 'stalled JSON body') expect(staleBodyRead).toHaveBeenCalledTimes(1)
+          expect(firstEstimateSignal?.aborted).toBe(false)
+          await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+          expect(firstEstimateSignal?.aborted).toBe(true)
+        }
+
+        expect(reads).toEqual({ vehicles: 1, sales: 1, 'work orders': 1, estimates: 1 })
+        const retry = await estimates.findByRole('button', { name: /retry|try again/i })
+        expect(retry).toBeEnabled()
+        expect(estimates.queryByText(B_MARKERS.estimates)).not.toBeInTheDocument()
+        await user.click(retry)
+        expect(reads).toEqual({ vehicles: 1, sales: 1, 'work orders': 1, estimates: 2 })
+        expect(screen.getByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+        for (const key of RELATED_KEYS) {
+          if (key !== 'estimates') expect(screen.getByText(B_MARKERS[key])).toBeInTheDocument()
+        }
+
+        await act(async () => { releaseRetry() })
+        expect(estimates.getByText(B_MARKERS.estimates)).toBeInTheDocument()
+        await act(async () => { releaseStale() })
+        expect(estimates.getByText(B_MARKERS.estimates)).toBeInTheDocument()
+        expect(estimates.queryByText(staleMarker)).not.toBeInTheDocument()
+        expect(estimates.queryByRole('button', { name: /retry|try again/i })).not.toBeInTheDocument()
+        for (const key of RELATED_KEYS) {
+          expect(screen.getByText(B_MARKERS[key])).toBeInTheDocument()
+          expect(screen.queryByText(A_MARKERS[key])).not.toBeInTheDocument()
+        }
       } finally {
         jest.useRealTimers()
       }

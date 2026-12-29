@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, Download, Upload } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { FINAL_ATTEMPT_TIMEOUT_MS, STALE_REQUEST_RECOVERY_MS } from '@/hooks/usePaginatedData'
 import { useFormatting } from '@/hooks/useFormatting'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { CustomerFormModal } from '@/components/modals'
@@ -109,6 +110,9 @@ interface Estimate {
 
 type RelatedSectionKey = 'vehicles' | 'sales' | 'workOrders' | 'estimates'
 
+const RELATED_SECTION_TIMEOUT_MS =
+  STALE_REQUEST_RECOVERY_MS * 2 + FINAL_ATTEMPT_TIMEOUT_MS
+
 interface RelatedData {
   customerId: string
   vehicles: Vehicle[]
@@ -116,6 +120,17 @@ interface RelatedData {
   workOrders: WorkOrder[]
   estimates: Estimate[]
   loading: Record<RelatedSectionKey, boolean>
+  failed: Record<RelatedSectionKey, boolean>
+}
+
+function relatedSectionUrl(key: RelatedSectionKey, customerId: string): string {
+  const path = {
+    vehicles: '/api/vehicles',
+    sales: '/api/sales',
+    workOrders: '/api/work-orders',
+    estimates: '/api/insurance-estimates',
+  }[key]
+  return `${path}?customerId=${customerId}&all=true`
 }
 
 // Customer type badge colors
@@ -127,6 +142,7 @@ const customerTypeColors: Record<string, 'gray' | 'blue' | 'purple'> = {
 
 export default function CustomersPage() {
   const t = useTranslations('sales')
+  const tErrors = useTranslations('errors')
   const locale = useLocale()
   const moneyLocale = useMoneyLocale()
   const company = useCompany()
@@ -199,6 +215,7 @@ export default function CustomersPage() {
   })
 
   const relatedFetchControllerRef = useRef<AbortController | null>(null)
+  const relatedRetryRef = useRef<(key: RelatedSectionKey) => void>(() => {})
 
   // Fetch related data when customer is selected
   const fetchRelatedData = useCallback(async (customerId: string) => {
@@ -217,6 +234,25 @@ export default function CustomersPage() {
       return []
     }
 
+    const sectionControllers = new Set<AbortController>()
+    const sectionTimerCleanups = new Set<() => void>()
+    const sectionAttempts: Record<RelatedSectionKey, number> = {
+      vehicles: 0,
+      sales: 0,
+      workOrders: 0,
+      estimates: 0,
+    }
+    let resolveParentAborted!: () => void
+    const parentAborted = new Promise<void>((resolve) => {
+      resolveParentAborted = resolve
+    })
+    controller.signal.addEventListener('abort', () => {
+      for (const sectionController of sectionControllers) sectionController.abort()
+      for (const cleanup of sectionTimerCleanups) cleanup()
+      sectionTimerCleanups.clear()
+      resolveParentAborted()
+    }, { once: true })
+
     const publishSection = <T,>(key: RelatedSectionKey, rows: T[]) => {
       if (!isCurrent()) return
       setRelatedData((previous) => {
@@ -225,30 +261,122 @@ export default function CustomersPage() {
           ...previous,
           [key]: rows,
           loading: { ...previous.loading, [key]: false },
+          failed: { ...previous.failed, [key]: false },
         } as RelatedData
       })
     }
 
-    // Each section owns its fetch and body read. A failure yields no rows for
-    // that section only and stays silent when it is a stale or aborted read.
-    const readSection = async <T,>(key: RelatedSectionKey, url: string): Promise<void> => {
-      let rows: T[] = []
-      try {
-        const response = await fetch(url, { signal: controller.signal })
-        if (!isCurrent()) return
-        if (response.ok) {
-          const data = await response.json()
-          if (!isCurrent()) return
-          rows = rowsFrom<T>(data)
+    const publishFailure = (key: RelatedSectionKey) => {
+      if (!isCurrent()) return
+      setRelatedData((previous) => {
+        if (!previous || previous.customerId !== customerId) return previous
+        return {
+          ...previous,
+          [key]: [],
+          loading: { ...previous.loading, [key]: false },
+          failed: { ...previous.failed, [key]: true },
+        } as RelatedData
+      })
+    }
+
+    const markSectionLoading = (key: RelatedSectionKey) => {
+      if (!isCurrent()) return
+      setRelatedData((previous) => {
+        if (!previous || previous.customerId !== customerId) return previous
+        return {
+          ...previous,
+          loading: { ...previous.loading, [key]: true },
+          failed: { ...previous.failed, [key]: false },
         }
-      } catch (error) {
-        if (
-          !isCurrent() ||
-          (error instanceof Error && error.name === 'AbortError')
-        ) return
-        console.error('Error fetching related data:', error)
+      })
+    }
+
+    // Each section owns its fetch, body read, timer and abort path. A timeout
+    // or failure yields no rows for that section and leaves healthy sections.
+    const readSection = async <T,>(key: RelatedSectionKey, url: string): Promise<void> => {
+      const attempt = ++sectionAttempts[key]
+      const sectionController = new AbortController()
+      sectionControllers.add(sectionController)
+      if (controller.signal.aborted) sectionController.abort()
+
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let timedOut = false
+      let resolveTimeout!: () => void
+      const timeoutPromise = new Promise<void>((resolve) => {
+        resolveTimeout = resolve
+      })
+      const clearTimer = () => {
+        if (timer !== null) {
+          clearTimeout(timer)
+          timer = null
+        }
       }
-      publishSection(key, rows)
+      sectionTimerCleanups.add(clearTimer)
+      timer = setTimeout(() => {
+        clearTimer()
+        timedOut = true
+        sectionController.abort()
+        resolveTimeout()
+      }, RELATED_SECTION_TIMEOUT_MS)
+
+      const current = () =>
+        isCurrent() && sectionAttempts[key] === attempt && !timedOut
+
+      const work = (async (): Promise<
+        { kind: 'rows'; rows: T[] } | { kind: 'failed'; error?: unknown } | { kind: 'stale' }
+      > => {
+        try {
+          const response = await fetch(url, { signal: sectionController.signal })
+          if (!current()) return { kind: 'stale' as const }
+          if (!response.ok) return { kind: 'failed' as const }
+          const data = await response.json()
+          if (!current()) return { kind: 'stale' as const }
+          return { kind: 'rows' as const, rows: rowsFrom<T>(data) }
+        } catch (error) {
+          if (!current()) return { kind: 'stale' as const }
+          return { kind: 'failed' as const, error }
+        }
+      })()
+
+      const result = await Promise.race([
+        work,
+        timeoutPromise.then(() => ({ kind: 'timeout' as const })),
+        parentAborted.then(() => ({ kind: 'stale' as const })),
+      ])
+      clearTimer()
+      sectionTimerCleanups.delete(clearTimer)
+      sectionControllers.delete(sectionController)
+
+      if (!isCurrent() || sectionAttempts[key] !== attempt) return
+      if (result.kind === 'timeout' || timedOut) {
+        publishFailure(key)
+        return
+      }
+      if (result.kind === 'rows') {
+        publishSection(key, result.rows)
+        return
+      }
+      if (result.kind === 'failed') {
+        if ('error' in result && result.error !== undefined) {
+          console.error('Error fetching related data:', result.error)
+        }
+        publishFailure(key)
+      }
+    }
+
+    const readSectionFor = (key: RelatedSectionKey, url: string): Promise<void> => {
+      switch (key) {
+        case 'vehicles': return readSection<Vehicle>(key, url)
+        case 'sales': return readSection<Sale>(key, url)
+        case 'workOrders': return readSection<WorkOrder>(key, url)
+        case 'estimates': return readSection<Estimate>(key, url)
+      }
+    }
+
+    relatedRetryRef.current = (key) => {
+      if (!isCurrent()) return
+      markSectionLoading(key)
+      void readSectionFor(key, relatedSectionUrl(key, customerId))
     }
 
     setRelatedData({
@@ -258,19 +386,14 @@ export default function CustomersPage() {
       workOrders: [],
       estimates: [],
       loading: { vehicles: true, sales: true, workOrders: true, estimates: true },
+      failed: { vehicles: false, sales: false, workOrders: false, estimates: false },
     })
-    try {
-      await Promise.all([
-        readSection<Vehicle>('vehicles', `/api/vehicles?customerId=${customerId}&all=true`),
-        readSection<Sale>('sales', `/api/sales?customerId=${customerId}&all=true`),
-        readSection<WorkOrder>('workOrders', `/api/work-orders?customerId=${customerId}&all=true`),
-        readSection<Estimate>('estimates', `/api/insurance-estimates?customerId=${customerId}&all=true`),
-      ])
-    } finally {
-      if (relatedFetchControllerRef.current === controller) {
-        relatedFetchControllerRef.current = null
-      }
-    }
+    await Promise.all([
+      readSectionFor('vehicles', relatedSectionUrl('vehicles', customerId)),
+      readSectionFor('sales', relatedSectionUrl('sales', customerId)),
+      readSectionFor('workOrders', relatedSectionUrl('workOrders', customerId)),
+      readSectionFor('estimates', relatedSectionUrl('estimates', customerId)),
+    ])
   }, [])
 
   useEffect(() => {
@@ -279,6 +402,7 @@ export default function CustomersPage() {
     } else {
       relatedFetchControllerRef.current?.abort()
       relatedFetchControllerRef.current = null
+      relatedRetryRef.current = () => {}
       setRelatedData(null)
     }
   }, [selectedCustomer, fetchRelatedData])
@@ -292,9 +416,23 @@ export default function CustomersPage() {
   const estimates = related?.estimates ?? []
   const sectionLoading = (key: RelatedSectionKey) =>
     selectedCustomerId !== null && (related === null || related.loading[key])
+  const sectionFailed = (key: RelatedSectionKey) =>
+    selectedCustomerId !== null && related?.failed[key] === true
   const sectionSpinner = (
     <div className="flex items-center justify-center py-8">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
+    </div>
+  )
+  const sectionFailure = (key: RelatedSectionKey) => (
+    <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-pp-fg-soft">
+      <span>{tErrors('fallback.unknown')}</span>
+      <button
+        type="button"
+        onClick={() => relatedRetryRef.current(key)}
+        className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center rounded-pp-sm border border-pp-border bg-pp-surface px-3 py-1.5 text-xs font-medium text-pp-fg hover:bg-pp-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring"
+      >
+        {tErrors('actions.retry')}
+      </button>
     </div>
   )
 
@@ -302,6 +440,7 @@ export default function CustomersPage() {
     return () => {
       relatedFetchControllerRef.current?.abort()
       relatedFetchControllerRef.current = null
+      relatedRetryRef.current = () => {}
     }
   }, [])
 
@@ -525,7 +664,7 @@ export default function CustomersPage() {
                   icon={<Car size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{vehicles.length}</span>}
                 >
-                  {sectionLoading('vehicles') ? sectionSpinner : vehicles.length === 0 ? (
+                  {sectionLoading('vehicles') ? sectionSpinner : sectionFailed('vehicles') ? sectionFailure('vehicles') : vehicles.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noVehicles')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -562,7 +701,7 @@ export default function CustomersPage() {
                   icon={<ShoppingCart size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{sales.length}</span>}
                 >
-                  {sectionLoading('sales') ? sectionSpinner : sales.length === 0 ? (
+                  {sectionLoading('sales') ? sectionSpinner : sectionFailed('sales') ? sectionFailure('sales') : sales.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noSales')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -603,7 +742,7 @@ export default function CustomersPage() {
                   icon={<Wrench size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{workOrders.length}</span>}
                 >
-                  {sectionLoading('workOrders') ? sectionSpinner : workOrders.length === 0 ? (
+                  {sectionLoading('workOrders') ? sectionSpinner : sectionFailed('workOrders') ? sectionFailure('workOrders') : workOrders.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noWorkOrders')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -647,7 +786,7 @@ export default function CustomersPage() {
                   icon={<FileText size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{estimates.length}</span>}
                 >
-                  {sectionLoading('estimates') ? sectionSpinner : estimates.length === 0 ? (
+                  {sectionLoading('estimates') ? sectionSpinner : sectionFailed('estimates') ? sectionFailure('estimates') : estimates.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noEstimates')}</p>
                   ) : (
                     <div className="space-y-2">

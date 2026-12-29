@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
 import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
@@ -15,6 +15,7 @@ import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download, XCircle, CheckCircle, AlertTriangle, Info } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { FINAL_ATTEMPT_TIMEOUT_MS, STALE_REQUEST_RECOVERY_MS } from '@/hooks/usePaginatedData'
 import { useFormatting } from '@/hooks/useFormatting'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -217,7 +218,10 @@ export default function SalesPage() {
     (businessType === 'restaurant' ? t('business.restaurant.walkInCustomer')
       : businessType === 'dealership' ? t('business.dealership.walkInCustomer')
         : t('business.retail.walkInCustomer'))
-  const paymentMethodLabels: Record<string, string> = {
+  const PAYMENT_DETAIL_TIMEOUT_MS =
+  STALE_REQUEST_RECOVERY_MS * 2 + FINAL_ATTEMPT_TIMEOUT_MS
+
+const paymentMethodLabels: Record<string, string> = {
     cash: t('paymentMethods.cash'),
     card: t('paymentMethods.card'),
     bank_transfer: t('paymentMethods.bankTransfer'),
@@ -257,6 +261,10 @@ export default function SalesPage() {
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null)
   const [voidingSaleNo, setVoidingSaleNo] = useState<string>('')
   const [paymentRefresh, setPaymentRefresh] = useState<{ saleId: string; completed: boolean } | null>(null)
+  const paymentDetailRequestIdRef = useRef(0)
+  const paymentDetailControllerRef = useRef<AbortController | null>(null)
+  const paymentDetailSaleIdRef = useRef<string | null>(null)
+  const paymentDetailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Memoize additionalParams to prevent infinite re-renders
   const additionalParams = useMemo(() => {
@@ -314,19 +322,70 @@ export default function SalesPage() {
     setPaymentRefresh(null)
   }, [paymentRefresh, salesError])
 
+  function cancelPaymentDetailRead() {
+    paymentDetailRequestIdRef.current += 1
+    paymentDetailControllerRef.current?.abort()
+    paymentDetailControllerRef.current = null
+    paymentDetailSaleIdRef.current = null
+    if (paymentDetailTimerRef.current !== null) {
+      clearTimeout(paymentDetailTimerRef.current)
+      paymentDetailTimerRef.current = null
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      paymentDetailRequestIdRef.current += 1
+      paymentDetailControllerRef.current?.abort()
+      paymentDetailControllerRef.current = null
+      paymentDetailSaleIdRef.current = null
+      if (paymentDetailTimerRef.current !== null) {
+        clearTimeout(paymentDetailTimerRef.current)
+        paymentDetailTimerRef.current = null
+      }
+    }
+  }, [])
+
   // The collection is dismissed from several places (the X, Cancel, Escape
   // and a press outside), so the state it leaves behind is written once.
   function closePaymentModal() {
+    cancelPaymentDetailRead()
+    setCustomerCredit(0)
     setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
   }
 
   async function openPaymentModal(sale: Sale) {
-    if (stalePaymentSaleId !== null) return
+    if (stalePaymentSaleId !== null || processing) return
+    if (
+      paymentDetailSaleIdRef.current === sale.id &&
+      paymentDetailControllerRef.current &&
+      !paymentDetailControllerRef.current.signal.aborted
+    ) return
+    cancelPaymentDetailRead()
+    setCustomerCredit(0)
+    const requestId = ++paymentDetailRequestIdRef.current
+    const controller = new AbortController()
+    paymentDetailControllerRef.current = controller
+    paymentDetailSaleIdRef.current = sale.id
+    const isCurrent = () =>
+      paymentDetailRequestIdRef.current === requestId && !controller.signal.aborted
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
+    timeoutId = setTimeout(() => {
+      timeoutId = null
+      if (
+        paymentDetailRequestIdRef.current !== requestId ||
+        paymentDetailControllerRef.current !== controller
+      ) return
+      cancelPaymentDetailRead()
+    }, PAYMENT_DETAIL_TIMEOUT_MS)
+    paymentDetailTimerRef.current = timeoutId
     try {
       // Fetch payments for this sale
-      const res = await fetch(`/api/sales/${sale.id}/payments`)
+      const res = await fetch(`/api/sales/${sale.id}/payments`, { signal: controller.signal })
+      if (!isCurrent()) return
       if (res.ok) {
         const data = await res.json()
+        if (!isCurrent()) return
         setPaymentModal({
           open: true,
           sale,
@@ -345,9 +404,13 @@ export default function SalesPage() {
 
         // Fetch customer credit if customer exists
         if (sale.customer?.id) {
-          const creditRes = await fetch(`/api/customers/${sale.customer.id}/credit`)
+          const creditRes = await fetch(`/api/customers/${sale.customer.id}/credit`, {
+            signal: controller.signal,
+          })
+          if (!isCurrent()) return
           if (creditRes.ok) {
             const creditData = await creditRes.json()
+            if (!isCurrent()) return
             setCustomerCredit(parseFloat(creditData.balance) || 0)
           }
         } else {
@@ -355,7 +418,20 @@ export default function SalesPage() {
         }
       }
     } catch (error) {
-      console.error('Error fetching payments:', error)
+      if (isCurrent()) console.error('Error fetching payments:', error)
+    } finally {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId)
+        if (paymentDetailTimerRef.current === timeoutId) {
+          paymentDetailTimerRef.current = null
+        }
+      }
+      if (paymentDetailControllerRef.current === controller) {
+        paymentDetailControllerRef.current = null
+        if (paymentDetailSaleIdRef.current === sale.id) {
+          paymentDetailSaleIdRef.current = null
+        }
+      }
     }
   }
 
@@ -374,6 +450,7 @@ export default function SalesPage() {
       return
     }
 
+    cancelPaymentDetailRead()
     setProcessing(true)
     try {
       const res = await fetch(`/api/sales/${paymentModal.sale.id}/payments`, {
