@@ -11,6 +11,8 @@
 import * as React from 'react'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { usePaginatedData } from '@/hooks'
+import type { RealtimeRefreshContext } from '@/hooks/useRealtimeData'
 import { renderWithIntl } from '@/test-utils/intl'
 import SalesPage from '../page'
 
@@ -48,7 +50,7 @@ const PENDING_SALE = {
 }
 
 jest.mock('@/hooks', () => ({
-  usePaginatedData: () => ({
+  usePaginatedData: jest.fn(() => ({
     data: [PENDING_SALE],
     pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     loading: false,
@@ -61,13 +63,22 @@ jest.mock('@/hooks', () => ({
     refresh: jest.fn(),
     isRealtime: false,
     isConnected: false,
-  }),
+  })),
   useDateFormat: () => ({
     fDate: (value: string) => value,
     fDateTime: (value: string) => value,
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
   }),
+}))
+
+const mockRealtimeReads = new Set<(context?: RealtimeRefreshContext) => void>()
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: (refresh: (context?: RealtimeRefreshContext) => void) => {
+    mockRealtimeReads.add(refresh)
+    return { isRealtime: false }
+  },
 }))
 
 jest.mock('@/hooks/useCurrency', () => ({
@@ -312,5 +323,236 @@ describe('the collection of a payment on the list of the sales', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText('Failed to add payment')).not.toBeInTheDocument()
+  })
+})
+
+describe('refreshing the sales list after a recorded payment', () => {
+  const originalFetch = global.fetch
+  const mockedReader = jest.mocked(usePaginatedData)
+  const regularFixture = mockedReader.getMockImplementation()!
+  let errorSpy: jest.SpyInstance
+
+  beforeEach(() => {
+    mockRealtimeReads.clear()
+    mockedReader.mockImplementation(jest.requireActual('@/hooks/usePaginatedData').usePaginatedData)
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    mockedReader.mockImplementation(regularFixture)
+    errorSpy.mockRestore()
+    global.fetch = originalFetch
+    jest.useRealTimers()
+  })
+
+  it('keeps a stale sale unavailable and retries only the list until a valid read arrives', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    const paidSale = { ...PENDING_SALE, status: 'completed', paidAmount: '12.000', balanceDue: '0.000' }
+    const listAnswer = (data: unknown[]) =>
+      answer({ data, pagination: { page: 1, pageSize: 25, total: data.length, totalPages: 1 } })
+    const salesReads: Array<{
+      signal?: AbortSignal | null
+      startedAt: number
+      release: (response: Response) => void
+    }> = []
+    let posts = 0
+    const request = jest.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        expect(url).toBe('/api/sales/sale-2/payments')
+        posts += 1
+        return answer({ success: true })
+      }
+      if (url.startsWith('/api/sales?')) {
+        if (posts === 0) return listAnswer([PENDING_SALE])
+        if (new URL(url, 'https://fixture.example.test').searchParams.get('status') === 'pending') {
+          return listAnswer([])
+        }
+        return new Promise<Response>((release) => {
+          salesReads.push({ release, signal: options?.signal, startedAt: Date.now() })
+        })
+      }
+      return readsOf(url)
+    })
+    global.fetch = request as unknown as typeof fetch
+
+    renderWithIntl(<SalesPage />)
+    const collection = await openTheCollection(user)
+    await user.click(screen.getByRole('button', { name: /^Add Payment - / }))
+    expect(posts).toBe(1)
+    expect(salesReads).toHaveLength(1)
+    const deadline = salesReads[0].startedAt + 60_000
+    await act(async () => { await jest.advanceTimersByTimeAsync(deadline - Date.now() - 1) })
+    expect(salesReads).toHaveLength(3)
+    expect(salesReads.slice(0, 2).every(({ signal }) => signal?.aborted)).toBe(true)
+    expect(collection).toBeVisible()
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(1) })
+    expect(salesReads[2].signal?.aborted).toBe(true)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const staleAction = () => screen.getByRole('button', { name: 'Add payment to sale INV-000016' })
+    const retry = () => screen.getByRole('button', { name: 'Retry list refresh' })
+    const staleNotice = () => screen.getByRole('alert')
+    expect(staleNotice()).toHaveTextContent(/payment was recorded.*sales list could not refresh/i)
+    expect(staleAction()).toBeDisabled()
+    await user.click(staleAction())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500)
+      for (const refresh of mockRealtimeReads) refresh({ source: 'poll', fresh: false })
+    })
+    expect(salesReads).toHaveLength(4)
+    expect(staleNotice()).toBeVisible()
+    expect(staleAction()).toBeDisabled()
+
+    const beforeRetry = request.mock.calls.length
+    await user.click(retry())
+    const retryRequests = request.mock.calls.slice(beforeRetry)
+    expect(retryRequests).toHaveLength(1)
+    expect(retryRequests[0][0]).toMatch(/^\/api\/sales\?/)
+    expect(retryRequests[0][1]?.method ?? 'GET').toBe('GET')
+    expect(salesReads).toHaveLength(5)
+    expect(salesReads[3].signal?.aborted).toBe(true)
+    expect(staleNotice()).toBeVisible()
+    expect(staleAction()).toBeDisabled()
+
+    await act(async () => { salesReads[4].release(answer({ unexpected: true })) })
+    expect(staleNotice()).toBeVisible()
+    expect(staleAction()).toBeDisabled()
+
+    await user.click(retry())
+    expect(salesReads).toHaveLength(6)
+    await act(async () => { salesReads[5].release(listAnswer([paidSale])) })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add payment to sale INV-000016' })).not.toBeInTheDocument()
+
+    await act(async () => { salesReads[3].release(listAnswer([PENDING_SALE])) })
+    expect(screen.queryByRole('button', { name: 'Add payment to sale INV-000016' })).not.toBeInTheDocument()
+    expect(posts).toBe(1)
+  })
+
+  it.each(['transport', 'JSON body'] as const)(
+    'lets the same sale reopen after its payment details %s stalls',
+    async (mode) => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      const sale = { ...PENDING_SALE, subtotal: '30.000', total: '30.000', balanceDue: '30.000' }
+      const stale = { payments: [], totalPaid: '0.000', balanceDue: '30.000', scope: { partial: false } }
+      const fresh = { ...stale, totalPaid: '10.000', balanceDue: '20.000' }
+      let releaseStale!: () => void
+      const staleGate = new Promise<void>((resolve) => { releaseStale = resolve })
+      const detailRead = jest.fn()
+      const staleBodyRead = jest.fn()
+
+      global.fetch = jest.fn(async (url: string, options?: RequestInit) => {
+        if (url === '/api/sales/sale-2/payments' && options?.method !== 'POST') {
+          detailRead()
+          if (detailRead.mock.calls.length > 1) return answer(fresh)
+          if (mode === 'transport') {
+            await staleGate
+            return answer(stale)
+          }
+          return {
+            ...answer(stale),
+            json: async () => {
+              staleBodyRead()
+              await staleGate
+              return stale
+            },
+          }
+        }
+        if (url.startsWith('/api/sales?')) {
+          return answer({ data: [sale], pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 } })
+        }
+        if (url === '/api/customers/cust-1/credit') return answer({ balance: '0.000' })
+        throw new Error('Unexpected fixture request: ' + url)
+      }) as unknown as typeof fetch
+
+      renderWithIntl(<SalesPage />)
+      const opener = await screen.findByRole('button', { name: 'Add payment to sale INV-000016' })
+      await user.click(opener)
+      expect(detailRead).toHaveBeenCalledTimes(1)
+      if (mode === 'JSON body') expect(staleBodyRead).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      // Bound the probe without prescribing the duration of the request timeout.
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+      await user.click(opener)
+
+      expect(detailRead).toHaveBeenCalledTimes(2)
+      expect(await screen.findByRole('dialog')).toBeVisible()
+      expect(screen.getByRole('spinbutton')).toHaveValue(20)
+      await act(async () => { releaseStale() })
+      expect(screen.getByRole('spinbutton')).toHaveValue(20)
+    },
+  )
+
+  it('does not let a late payment detail response restore submission while the paid sale is stale', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    const sale = { ...PENDING_SALE, subtotal: '30.000', total: '30.000', balanceDue: '30.000' }
+    const details = answer({ payments: [], totalPaid: '0.000', balanceDue: '30.000', scope: { partial: false } })
+    const detailReaders: Array<(response: Response) => void> = []
+    const refreshSignals: Array<AbortSignal | null | undefined> = []
+    const postedAmounts: number[] = []
+    let refreshStartedAt: number | undefined
+    global.fetch = jest.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/sales/sale-2/payments') {
+        if (options?.method === 'POST') {
+          postedAmounts.push(JSON.parse(String(options.body)).amount)
+          return answer({ success: true })
+        }
+        return new Promise<Response>((resolve) => { detailReaders.push(resolve) })
+      }
+      if (url.startsWith('/api/sales?')) {
+        const pendingOnly = new URL(url, 'https://fixture.example.test').searchParams.get('status') === 'pending'
+        if (postedAmounts.length > 0 && !pendingOnly) {
+          refreshStartedAt ??= Date.now()
+          refreshSignals.push(options?.signal)
+          return new Promise<Response>(() => {})
+        }
+        return answer({ data: [sale], pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 } })
+      }
+      if (url === '/api/customers/cust-1/credit') return answer({ balance: '0.000' })
+      throw new Error('Unexpected fixture request: ' + url)
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<SalesPage />)
+    const opener = await screen.findByRole('button', { name: 'Add payment to sale INV-000016' })
+    await user.click(opener)
+    await user.click(opener)
+    expect(detailReaders.length).toBeGreaterThanOrEqual(1)
+
+    await act(async () => { detailReaders[0](details) })
+    const amount = await screen.findByRole('spinbutton')
+    expect(amount).toHaveValue(30)
+    await user.clear(amount)
+    await user.type(amount, '10')
+    await user.click(screen.getByRole('button', { name: /^Add Payment - / }))
+    expect(postedAmounts).toEqual([10])
+    expect(refreshSignals).toHaveLength(1)
+    expect(refreshStartedAt).toBeDefined()
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(refreshStartedAt! + 60_000 - Date.now()) })
+    expect(refreshSignals).toHaveLength(3)
+    expect(refreshSignals.every((signal) => signal?.aborted)).toBe(true)
+    expect(errorSpy).toHaveBeenCalledWith('Error fetching paginated data:', expect.objectContaining({
+      message: 'Request timed out',
+    }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/payment was recorded.*sales list could not refresh/i)
+    expect(opener).toBeDisabled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // An implementation may coalesce the opens. If it does issue a second
+    // request, its old balance must not restore a usable submission action.
+    await act(async () => {
+      for (const resolve of detailReaders.slice(1)) resolve(answer({
+        payments: [], totalPaid: '0.000', balanceDue: '30.000', scope: { partial: false },
+      }))
+    })
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(postedAmounts).toEqual([10])
+    const staleSubmit = screen.queryByRole('button', { name: /^Add Payment - / })
+    expect(staleSubmit?.matches(':enabled') ?? false).toBe(false)
   })
 })

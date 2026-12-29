@@ -307,6 +307,8 @@
     "addPaymentSubmit": "Add Payment - {currency} {amount}",
     "voidSaleTitle": "Void Sale",
     "voidSaleItem": "Sale {invoiceNo}",
+    "paymentRefreshStale": "Payment was recorded, but the sales list could not refresh and may be stale. Retry the list before adding another payment.",
+    "retryListRefresh": "Retry list refresh",
     "walkInCustomer": "Walk-in Customer"
   },
   "salesInvoice": {

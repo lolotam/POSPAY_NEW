@@ -1,7 +1,7 @@
 'use client'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { cashRoundSteps, compareMoney, getCurrencySymbol, moneyInputStep, roundUpToStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -167,6 +167,7 @@ export default function SalesPage() {
   const [showVoidModal, setShowVoidModal] = useState(false)
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null)
   const [voidingSaleNo, setVoidingSaleNo] = useState<string>('')
+  const [paymentRefresh, setPaymentRefresh] = useState<{ saleId: string; completed: boolean } | null>(null)
 
   // Memoize additionalParams to prevent infinite re-renders
   const additionalParams = useMemo(() => {
@@ -180,6 +181,7 @@ export default function SalesPage() {
     data: sales,
     pagination,
     loading,
+    error: salesError,
     search,
     setSearch,
     setPage,
@@ -191,6 +193,14 @@ export default function SalesPage() {
     storageKey: 'sales-page-size',
     additionalParams,
   })
+
+  const stalePaymentSaleId =
+    paymentRefresh?.completed && salesError ? paymentRefresh.saleId : null
+
+  useEffect(() => {
+    if (!paymentRefresh?.completed || salesError) return
+    setPaymentRefresh(null)
+  }, [paymentRefresh, salesError])
 
   // Issue #101: Void sale handler
   async function handleVoidSale(reason: string) {
@@ -225,6 +235,7 @@ export default function SalesPage() {
   }
 
   async function openPaymentModal(sale: Sale) {
+    if (stalePaymentSaleId !== null) return
     try {
       // Fetch payments for this sale
       const res = await fetch(`/api/sales/${sale.id}/payments`)
@@ -292,8 +303,15 @@ export default function SalesPage() {
       })
 
       if (res.ok) {
+        const paidSaleId = paymentModal.sale.id
+        setPaymentRefresh({ saleId: paidSaleId, completed: false })
         // Refresh sales list
         await fetchSales()
+        setPaymentRefresh(current =>
+          current && current.saleId === paidSaleId && !current.completed
+            ? { ...current, completed: true }
+            : current
+        )
         setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
@@ -351,6 +369,19 @@ export default function SalesPage() {
           </Link>
         </div>
       </div>
+
+      {stalePaymentSaleId && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-900">
+          <span>Payment was recorded, but the sales list could not refresh and may be stale. Retry the list before adding another payment.</span>
+          <button
+            type="button"
+            onClick={() => { void fetchSales() }}
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center rounded border border-yellow-400 bg-white px-3 py-1.5 text-xs font-medium text-yellow-900 hover:bg-yellow-100"
+          >
+            Retry list refresh
+          </button>
+        </div>
+      )}
 
       <div className="mb-4 flex gap-4">
         <div className="flex-1">
@@ -508,8 +539,9 @@ export default function SalesPage() {
                               e.stopPropagation()
                               openPaymentModal(sale)
                             }}
+                            disabled={stalePaymentSaleId !== null}
                             aria-label={`Add payment to sale ${sale.invoiceNo}`}
-                            className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 flex items-center gap-1"
+                            className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Plus size={16} />
                             Add Payment

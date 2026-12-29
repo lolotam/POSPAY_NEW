@@ -2,11 +2,12 @@
 
 import { NoShowAttention } from '@/components/appointments/NoShowAttention'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, Download, Upload } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { FINAL_ATTEMPT_TIMEOUT_MS, STALE_REQUEST_RECOVERY_MS } from '@/hooks/usePaginatedData'
 import { useFormatting } from '@/hooks/useFormatting'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { CustomerFormModal } from '@/components/modals'
@@ -107,6 +108,31 @@ interface Estimate {
   createdAt: string
 }
 
+type RelatedSectionKey = 'vehicles' | 'sales' | 'workOrders' | 'estimates'
+
+const RELATED_SECTION_TIMEOUT_MS =
+  STALE_REQUEST_RECOVERY_MS * 2 + FINAL_ATTEMPT_TIMEOUT_MS
+
+interface RelatedData {
+  customerId: string
+  vehicles: Vehicle[]
+  sales: Sale[]
+  workOrders: WorkOrder[]
+  estimates: Estimate[]
+  loading: Record<RelatedSectionKey, boolean>
+  failed: Record<RelatedSectionKey, boolean>
+}
+
+function relatedSectionUrl(key: RelatedSectionKey, customerId: string): string {
+  const path = {
+    vehicles: '/api/vehicles',
+    sales: '/api/sales',
+    workOrders: '/api/work-orders',
+    estimates: '/api/insurance-estimates',
+  }[key]
+  return `${path}?customerId=${customerId}&all=true`
+}
+
 // Customer type badge colors
 const customerTypeColors: Record<string, 'gray' | 'blue' | 'purple'> = {
   retail: 'gray',
@@ -116,6 +142,7 @@ const customerTypeColors: Record<string, 'gray' | 'blue' | 'purple'> = {
 
 export default function CustomersPage() {
   const t = useTranslations('sales')
+  const tErrors = useTranslations('errors')
   const locale = useLocale()
   const moneyLocale = useMoneyLocale()
   const company = useCompany()
@@ -168,12 +195,9 @@ export default function CustomersPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null; name: string }>({ open: false, id: null, name: '' })
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
 
-  // Related data for selected customer
-  const [vehicles, setVehicles] = useState<Vehicle[]>([])
-  const [sales, setSales] = useState<Sale[]>([])
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
-  const [estimates, setEstimates] = useState<Estimate[]>([])
-  const [loadingRelated, setLoadingRelated] = useState(false)
+  // Related data for the selected customer, kept under the customer it was read
+  // for so rows of a previous customer are never rendered under the new one.
+  const [relatedData, setRelatedData] = useState<RelatedData | null>(null)
 
   const {
     data: customers,
@@ -190,45 +214,248 @@ export default function CustomersPage() {
     storageKey: 'customers-page-size',
   })
 
+  const relatedFetchControllerRef = useRef<AbortController | null>(null)
+  const relatedRetryRef = useRef<(key: RelatedSectionKey) => void>(() => {})
+
   // Fetch related data when customer is selected
   const fetchRelatedData = useCallback(async (customerId: string) => {
-    setLoadingRelated(true)
-    try {
-      const [vehiclesRes, salesRes, workOrdersRes, estimatesRes] = await Promise.all([
-        fetch(`/api/vehicles?customerId=${customerId}&all=true`),
-        fetch(`/api/sales?customerId=${customerId}&all=true`),
-        fetch(`/api/work-orders?customerId=${customerId}&all=true`),
-        fetch(`/api/insurance-estimates?customerId=${customerId}&all=true`),
-      ])
+    relatedFetchControllerRef.current?.abort()
+    const controller = new AbortController()
+    relatedFetchControllerRef.current = controller
 
-      if (vehiclesRes.ok) {
-        const data = await vehiclesRes.json()
-        setVehicles(Array.isArray(data) ? data : data.data || [])
+    const isCurrent = () =>
+      !controller.signal.aborted && relatedFetchControllerRef.current === controller
+
+    const rowsFrom = <T,>(data: unknown): T[] => {
+      if (Array.isArray(data)) return data as T[]
+      if (data && typeof data === 'object' && Array.isArray((data as { data?: unknown }).data)) {
+        return (data as { data: T[] }).data
       }
-      if (salesRes.ok) {
-        const data = await salesRes.json()
-        setSales(Array.isArray(data) ? data : data.data || [])
-      }
-      if (workOrdersRes.ok) {
-        const data = await workOrdersRes.json()
-        setWorkOrders(Array.isArray(data) ? data : data.data || [])
-      }
-      if (estimatesRes.ok) {
-        const data = await estimatesRes.json()
-        setEstimates(Array.isArray(data) ? data : data.data || [])
-      }
-    } catch (error) {
-      console.error('Error fetching related data:', error)
-    } finally {
-      setLoadingRelated(false)
+      return []
     }
+
+    const sectionControllers = new Set<AbortController>()
+    const sectionTimerCleanups = new Set<() => void>()
+    const sectionAttempts: Record<RelatedSectionKey, number> = {
+      vehicles: 0,
+      sales: 0,
+      workOrders: 0,
+      estimates: 0,
+    }
+    let resolveParentAborted!: () => void
+    const parentAborted = new Promise<void>((resolve) => {
+      resolveParentAborted = resolve
+    })
+    controller.signal.addEventListener('abort', () => {
+      for (const sectionController of sectionControllers) sectionController.abort()
+      for (const cleanup of sectionTimerCleanups) cleanup()
+      sectionTimerCleanups.clear()
+      resolveParentAborted()
+    }, { once: true })
+
+    const publishSection = <T,>(key: RelatedSectionKey, rows: T[]) => {
+      if (!isCurrent()) return
+      setRelatedData((previous) => {
+        if (!previous || previous.customerId !== customerId) return previous
+        return {
+          ...previous,
+          [key]: rows,
+          loading: { ...previous.loading, [key]: false },
+          failed: { ...previous.failed, [key]: false },
+        } as RelatedData
+      })
+    }
+
+    const publishFailure = (key: RelatedSectionKey) => {
+      if (!isCurrent()) return
+      setRelatedData((previous) => {
+        if (!previous || previous.customerId !== customerId) return previous
+        return {
+          ...previous,
+          [key]: [],
+          loading: { ...previous.loading, [key]: false },
+          failed: { ...previous.failed, [key]: true },
+        } as RelatedData
+      })
+    }
+
+    const markSectionLoading = (key: RelatedSectionKey) => {
+      if (!isCurrent()) return
+      setRelatedData((previous) => {
+        if (!previous || previous.customerId !== customerId) return previous
+        return {
+          ...previous,
+          loading: { ...previous.loading, [key]: true },
+          failed: { ...previous.failed, [key]: false },
+        }
+      })
+    }
+
+    // Each section owns its fetch, body read, timer and abort path. A timeout
+    // or failure yields no rows for that section and leaves healthy sections.
+    const readSection = async <T,>(key: RelatedSectionKey, url: string): Promise<void> => {
+      const attempt = ++sectionAttempts[key]
+      const sectionController = new AbortController()
+      sectionControllers.add(sectionController)
+      if (controller.signal.aborted) sectionController.abort()
+
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let timedOut = false
+      let resolveTimeout!: () => void
+      const timeoutPromise = new Promise<void>((resolve) => {
+        resolveTimeout = resolve
+      })
+      const clearTimer = () => {
+        if (timer !== null) {
+          clearTimeout(timer)
+          timer = null
+        }
+      }
+      sectionTimerCleanups.add(clearTimer)
+      timer = setTimeout(() => {
+        clearTimer()
+        timedOut = true
+        sectionController.abort()
+        resolveTimeout()
+      }, RELATED_SECTION_TIMEOUT_MS)
+
+      const current = () =>
+        isCurrent() && sectionAttempts[key] === attempt && !timedOut
+
+      const work = (async (): Promise<
+        { kind: 'rows'; rows: T[] } | { kind: 'failed'; error?: unknown } | { kind: 'stale' }
+      > => {
+        try {
+          const response = await fetch(url, { signal: sectionController.signal })
+          if (!current()) return { kind: 'stale' as const }
+          if (!response.ok) return { kind: 'failed' as const }
+          const data = await response.json()
+          if (!current()) return { kind: 'stale' as const }
+          return { kind: 'rows' as const, rows: rowsFrom<T>(data) }
+        } catch (error) {
+          if (!current()) return { kind: 'stale' as const }
+          return { kind: 'failed' as const, error }
+        }
+      })()
+
+      const result = await Promise.race([
+        work,
+        timeoutPromise.then(() => ({ kind: 'timeout' as const })),
+        parentAborted.then(() => ({ kind: 'stale' as const })),
+      ])
+      clearTimer()
+      sectionTimerCleanups.delete(clearTimer)
+      sectionControllers.delete(sectionController)
+
+      if (!isCurrent() || sectionAttempts[key] !== attempt) return
+      if (result.kind === 'timeout' || timedOut) {
+        publishFailure(key)
+        return
+      }
+      if (result.kind === 'rows') {
+        publishSection(key, result.rows)
+        return
+      }
+      if (result.kind === 'failed') {
+        if ('error' in result && result.error !== undefined) {
+          console.error('Error fetching related data:', result.error)
+        }
+        publishFailure(key)
+      }
+    }
+
+    const readSectionFor = (key: RelatedSectionKey, url: string): Promise<void> => {
+      switch (key) {
+        case 'vehicles': return readSection<Vehicle>(key, url)
+        case 'sales': return readSection<Sale>(key, url)
+        case 'workOrders': return readSection<WorkOrder>(key, url)
+        case 'estimates': return readSection<Estimate>(key, url)
+      }
+    }
+
+    relatedRetryRef.current = (key) => {
+      if (!isCurrent()) return
+      markSectionLoading(key)
+      void readSectionFor(key, relatedSectionUrl(key, customerId))
+    }
+
+    setRelatedData({
+      customerId,
+      vehicles: [],
+      sales: [],
+      workOrders: [],
+      estimates: [],
+      loading: { vehicles: true, sales: true, workOrders: true, estimates: true },
+      failed: { vehicles: false, sales: false, workOrders: false, estimates: false },
+    })
+    await Promise.all([
+      readSectionFor('vehicles', relatedSectionUrl('vehicles', customerId)),
+      readSectionFor('sales', relatedSectionUrl('sales', customerId)),
+      readSectionFor('workOrders', relatedSectionUrl('workOrders', customerId)),
+      readSectionFor('estimates', relatedSectionUrl('estimates', customerId)),
+    ])
   }, [])
 
   useEffect(() => {
     if (selectedCustomer) {
       fetchRelatedData(selectedCustomer.id)
+    } else {
+      relatedFetchControllerRef.current?.abort()
+      relatedFetchControllerRef.current = null
+      relatedRetryRef.current = () => {}
+      setRelatedData(null)
     }
   }, [selectedCustomer, fetchRelatedData])
+
+  // Only rows read for the customer on screen are rendered.
+  const selectedCustomerId = selectedCustomer?.id ?? null
+  const related = relatedData && relatedData.customerId === selectedCustomerId ? relatedData : null
+  const vehicles = related?.vehicles ?? []
+  const sales = related?.sales ?? []
+  const workOrders = related?.workOrders ?? []
+  const estimates = related?.estimates ?? []
+  const sectionLoading = (key: RelatedSectionKey) =>
+    selectedCustomerId !== null && (related === null || related.loading[key])
+  const sectionFailed = (key: RelatedSectionKey) =>
+    selectedCustomerId !== null && related?.failed[key] === true
+  const sectionSpinner = (
+    <div className="flex items-center justify-center py-8">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
+    </div>
+  )
+  const sectionTitle = (key: RelatedSectionKey) => {
+    switch (key) {
+      case 'vehicles': return t('customers.vehicles')
+      case 'sales': return t('customers.posSales')
+      case 'workOrders': return t('customers.workOrders')
+      case 'estimates': return t('customers.insuranceEstimates')
+    }
+  }
+  const sectionFailure = (key: RelatedSectionKey) => (
+    <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-pp-fg-soft">
+      <div role="alert">
+        <span className="sr-only">{sectionTitle(key)}: </span>
+        <span>{tErrors('fallback.unknown')}</span>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => relatedRetryRef.current(key)}
+        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+      >
+        {tErrors('actions.retry')}
+      </Button>
+    </div>
+  )
+
+  useEffect(() => {
+    return () => {
+      relatedFetchControllerRef.current?.abort()
+      relatedFetchControllerRef.current = null
+      relatedRetryRef.current = () => {}
+    }
+  }, [])
 
   async function handleDelete() {
     if (!deleteConfirm.id) return
@@ -430,14 +657,9 @@ export default function CustomersPage() {
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {loadingRelated ? (
-              <div className="flex items-center justify-center py-8">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
-              </div>
-            ) : (
-              <>
+            <>
                 {/* Customer Info */}
-                <SectionCard title={t('customers.contactInformation')} icon={<Car size={16} />} collapsible defaultCollapsed>
+                <SectionCard key={`contact-${selectedCustomer.id}`} title={t('customers.contactInformation')} icon={<Car size={16} />} collapsible defaultCollapsed>
                   <FieldGrid columns={2}>
                     <Field label={t('customers.emailLabel')} value={selectedCustomer.email} copyable valueDir="ltr" />
                     <Field label={t('customers.phoneLabel')} value={selectedCustomer.phone} copyable valueDir="ltr" />
@@ -450,11 +672,12 @@ export default function CustomersPage() {
 
                 {/* Vehicles */}
                 <SectionCard
+                  key={`vehicles-${selectedCustomer.id}`}
                   title={t('customers.vehicles')}
                   icon={<Car size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{vehicles.length}</span>}
                 >
-                  {vehicles.length === 0 ? (
+                  {sectionLoading('vehicles') ? sectionSpinner : sectionFailed('vehicles') ? sectionFailure('vehicles') : vehicles.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noVehicles')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -486,11 +709,12 @@ export default function CustomersPage() {
 
                 {/* POS Sales */}
                 <SectionCard
+                  key={`sales-${selectedCustomer.id}`}
                   title={t('customers.posSales')}
                   icon={<ShoppingCart size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{sales.length}</span>}
                 >
-                  {sales.length === 0 ? (
+                  {sectionLoading('sales') ? sectionSpinner : sectionFailed('sales') ? sectionFailure('sales') : sales.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noSales')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -526,11 +750,12 @@ export default function CustomersPage() {
 
                 {/* Work Orders */}
                 <SectionCard
+                  key={`work-orders-${selectedCustomer.id}`}
                   title={t('customers.workOrders')}
                   icon={<Wrench size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{workOrders.length}</span>}
                 >
-                  {workOrders.length === 0 ? (
+                  {sectionLoading('workOrders') ? sectionSpinner : sectionFailed('workOrders') ? sectionFailure('workOrders') : workOrders.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noWorkOrders')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -569,11 +794,12 @@ export default function CustomersPage() {
 
                 {/* Insurance Estimates */}
                 <SectionCard
+                  key={`estimates-${selectedCustomer.id}`}
                   title={t('customers.insuranceEstimates')}
                   icon={<FileText size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{estimates.length}</span>}
                 >
-                  {estimates.length === 0 ? (
+                  {sectionLoading('estimates') ? sectionSpinner : sectionFailed('estimates') ? sectionFailure('estimates') : estimates.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-2">{t('customers.noEstimates')}</p>
                   ) : (
                     <div className="space-y-2">
@@ -606,8 +832,7 @@ export default function CustomersPage() {
                     </div>
                   )}
                 </SectionCard>
-              </>
-            )}
+            </>
           </div>
         </div>
       )}
