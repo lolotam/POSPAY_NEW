@@ -9,11 +9,14 @@ import {
   purchases,
   suppliers,
 } from '@/lib/db/schema'
-import { and, asc, eq, gt, ilike, inArray, ne, or, sum } from 'drizzle-orm'
+import { and, asc, eq, gt, ilike, inArray, ne, or, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
+import { compareMoney, subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 
 /**
  * GET /api/accounting/payment-reconciliation/supplier-options — the supplier
@@ -47,6 +50,7 @@ export async function GET(request: NextRequest) {
       if (permError) return permError
 
       const tenantId = session.user.tenantId
+      const currency = await getTenantCurrency(db, tenantId)
       const search = new URL(request.url).searchParams.get('search')?.trim() || ''
       const partyIds = new Set<string>()
 
@@ -103,7 +107,13 @@ export async function GET(request: NextRequest) {
           credit: journalEntryItems.credit,
         })
         .from(journalEntryItems)
-        .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+        .innerJoin(
+          journalEntries,
+          and(
+            eq(journalEntryItems.journalEntryId, journalEntries.id),
+            eq(journalEntries.tenantId, tenantId),
+          ),
+        )
         .where(
           and(
             eq(journalEntryItems.tenantId, tenantId),
@@ -114,16 +124,16 @@ export async function GET(request: NextRequest) {
         )
 
       if (jeItems.length > 0) {
-        // What the payment entries already allocated to those items.
+        // What the active payment entries already allocated to those items.
         const allocatedToInvoice = await db
           .select({
             referenceId: paymentEntryReferences.referenceId,
-            total: sum(paymentEntryReferences.allocatedAmount),
+            total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
           })
           .from(paymentEntryReferences)
           .where(
             and(
-              eq(paymentEntryReferences.tenantId, tenantId),
+              activeAllocationReferenceCondition(tenantId),
               eq(paymentEntryReferences.referenceType, 'journal_entry')
             )
           )
@@ -132,27 +142,30 @@ export async function GET(request: NextRequest) {
         const allocatedToPayment = await db
           .select({
             sourceJeItemId: paymentEntryReferences.sourceJeItemId,
-            total: sum(paymentEntryReferences.allocatedAmount),
+            total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
           })
           .from(paymentEntryReferences)
-          .where(eq(paymentEntryReferences.tenantId, tenantId))
+          .where(activeAllocationReferenceCondition(tenantId))
           .groupBy(paymentEntryReferences.sourceJeItemId)
 
         const invoiceAllocated = new Map(
-          allocatedToInvoice.map((row) => [row.referenceId, Number(row.total ?? 0)])
+          allocatedToInvoice.map((row) => [row.referenceId.toLowerCase(), row.total || '0'] as const)
         )
         const paymentAllocated = new Map(
-          allocatedToPayment.map((row) => [row.sourceJeItemId, Number(row.total ?? 0)])
+          allocatedToPayment.flatMap((row) => row.sourceJeItemId
+            ? [[row.sourceJeItemId.toLowerCase(), row.total || '0'] as const]
+            : [])
         )
 
         for (const item of jeItems) {
           if (!item.partyId) continue
-          const credit = Number(item.credit)
-          const debit = Number(item.debit)
-          if (credit > 0 && credit - (invoiceAllocated.get(item.id) ?? 0) > 0) {
+          const itemKey = item.id.toLowerCase()
+          const creditRemaining = subMoney(item.credit, invoiceAllocated.get(itemKey) ?? '0', currency)
+          if (compareMoney(item.credit, '0', currency) > 0 && compareMoney(creditRemaining, '0', currency) > 0) {
             partyIds.add(item.partyId)
           }
-          if (debit > 0 && debit - (paymentAllocated.get(item.id) ?? 0) > 0) {
+          const debitRemaining = subMoney(item.debit, paymentAllocated.get(itemKey) ?? '0', currency)
+          if (compareMoney(item.debit, '0', currency) > 0 && compareMoney(debitRemaining, '0', currency) > 0) {
             partyIds.add(item.partyId)
           }
         }

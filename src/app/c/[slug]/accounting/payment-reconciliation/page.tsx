@@ -137,6 +137,33 @@ const REQUEST_TIMEOUT_MS = 30_000
 const IDEMPOTENCY_REPLAY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 const REPLAY_SAFE_WINDOW_MS = IDEMPOTENCY_REPLAY_WINDOW_MS - REQUEST_TIMEOUT_MS
 const INVALID_IDEMPOTENCY_HEADER_ERROR = 'Invalid Idempotency-Key header'
+const IDEMPOTENCY_KEY_REUSED_ERROR = 'Idempotency-Key reused with a different request'
+const AUTHORITATIVE_CONFLICT_CODES = new Set(['PAYMENT_VERIFICATION_PENDING'])
+const AUTHORITATIVE_BAD_REQUEST_CODES = new Set([
+  'PURCHASE_NOT_PAYABLE',
+  'SALE_NOT_PAYABLE',
+  'AMOUNT_OVER_OUTSTANDING',
+])
+const PRE_LOOKUP_VALIDATION_MESSAGES = new Set([
+  'Validation failed',
+  'Invalid JSON in request body',
+  'Unsupported allocation target type',
+])
+const AUTHORITATIVE_BAD_REQUEST_MESSAGES = new Set([
+  'Invalid allocation line',
+  'Journal entry target is not posted',
+  'Journal entry source is not posted',
+  'Payment entry source is not posted',
+  'Payment entry source has no identified party',
+  'Journal entry source has no identified party',
+  'Journal entry source side is not eligible for this party',
+  'Allocation source has no identified party',
+  'Sale does not belong to the selected customer',
+  'Purchase does not belong to the selected supplier',
+  'Journal entry target does not belong to the selected party',
+  'Journal entry target side is not eligible for this party',
+  'The allocated amount must have at most the decimals of the currency',
+])
 
 function partyKeyOf(partyType: PartyType, partyId: string): string {
   return `${partyType}:${partyId}`
@@ -308,6 +335,40 @@ function isPreReservationInvalidKeyError(body: { parsed: boolean; data: unknown 
   if (!body.parsed || !body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return false
   const value = body.data as Record<string, unknown>
   return value.error === INVALID_IDEMPOTENCY_HEADER_ERROR
+}
+
+function errorBodyObject(data: unknown): Record<string, unknown> | null {
+  return data && typeof data === 'object' && !Array.isArray(data)
+    ? data as Record<string, unknown>
+    : null
+}
+
+function isAuthoritativeConflictResponse(status: number, data: unknown): boolean {
+  if (status !== 409) return false
+  const code = errorBodyObject(data)?.code
+  return typeof code === 'string' && AUTHORITATIVE_CONFLICT_CODES.has(code)
+}
+
+function isPreLookupValidationResponse(message: string): boolean {
+  return PRE_LOOKUP_VALIDATION_MESSAGES.has(message)
+}
+
+function isStructuredValidationFailure(data: unknown, message: string): boolean {
+  if (message !== 'Validation failed') return false
+  const details = errorBodyObject(data)?.details
+  return Array.isArray(details) && details.length > 0
+}
+
+function isAuthoritativeBadRequestResponse(data: unknown, message: string): boolean {
+  const value = errorBodyObject(data)
+  if (!value) return false
+  const code = value.code
+  if (typeof code === 'string' && AUTHORITATIVE_BAD_REQUEST_CODES.has(code)) return true
+  if (AUTHORITATIVE_BAD_REQUEST_MESSAGES.has(message)) return true
+  return message.startsWith('Allocated amount (') && (
+    message.includes(') exceeds what remains on the payment source (') ||
+    message.includes(') exceeds what is still due on the journal entry (')
+  )
 }
 
 function isValidReconcileSuccess(data: unknown): data is { success: true; reconciled: number } {
@@ -892,7 +953,11 @@ function PaymentReconciliationPageInner() {
         )
         return
       }
-      if ((res.status === 409 || res.status === 422) && validErrorBody) {
+      const authoritativeConflict = validErrorBody && (
+        (res.status === 422 && parsedMessage === IDEMPOTENCY_KEY_REUSED_ERROR) ||
+        isAuthoritativeConflictResponse(res.status, responseBody.data)
+      )
+      if (authoritativeConflict) {
         setFrozenAttempt(partyKey, null)
         setReplayWarningKey((prev) => prev === partyKey ? null : prev)
         if (samePartyView) {
@@ -902,7 +967,15 @@ function PaymentReconciliationPageInner() {
         }
         return
       }
-      if (res.status === 400 && validErrorBody && !isPreReservationInvalidKeyError(responseBody)) {
+      const preLookupValidation = isPreLookupValidationResponse(parsedMessage)
+      const authoritativeBadRequest =
+        res.status === 400 &&
+        validErrorBody &&
+        !isPreReservationInvalidKeyError(responseBody) &&
+        (preLookupValidation
+          ? !isRetry && isStructuredValidationFailure(responseBody.data, parsedMessage)
+          : isAuthoritativeBadRequestResponse(responseBody.data, parsedMessage))
+      if (authoritativeBadRequest) {
         setFrozenAttempt(partyKey, null)
         setReplayWarningKey((prev) => prev === partyKey ? null : prev)
         if (samePartyView) {

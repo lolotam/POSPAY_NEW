@@ -90,10 +90,12 @@ function setup(options: {
   firstReconcileBody?: () => Promise<void>
   openingAmounts?: { source: number; target: number }
   paymentLabel?: (supplier: Supplier) => string
+  customer?: Supplier
 } = {}) {
   // Model a server that records the allocation before replying and replays exact keys.
   const posts: { key: string; body: string; allocations: Allocation[] }[] = []
   const opening = options.openingAmounts ?? { source: 10, target: 12 }
+  const parties = options.customer ? [...suppliers, options.customer] : suppliers
   const servedBalances: { source: string; target: string }[] = []
   const committed: Allocation[] = []
   const entriesReads: { supplier: string; status: number }[] = []
@@ -103,6 +105,8 @@ function setup(options: {
     entries: false,
     nextReply: false,
     nextProxyFailure: false,
+    nextProxyLossAfterCommit: false,
+    nextReconcileInterception: null as Response | null,
     nextPreReservationDenial: null as 401 | 403 | null,
     nextInvalidKeyHeader: false,
     nextInvalidProxyDenial: null as 403 | 422 | null,
@@ -119,10 +123,11 @@ function setup(options: {
   jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'https://reconciliation.example.test')
     if (url.pathname === endpoint + '/supplier-options') return Response.json(suppliers)
+    if (url.pathname === '/api/customers' && options.customer) return Response.json([options.customer])
 
     if (url.pathname === endpoint) {
       const partyId = url.searchParams.get('partyId')
-      const supplier = suppliers.find(({ id }) => id === partyId)
+      const supplier = parties.find(({ id }) => id === partyId)
       if (!supplier) throw new Error('Unexpected entries request: ' + url)
       const problem = faults.entriesProblem
       const status = faults.entries ? 500 : problem === 'entries transport failure' ? 0 : 200
@@ -144,7 +149,8 @@ function setup(options: {
           postingDate, paidAmount: opening.source.toFixed(3), unallocatedAmount: source, referenceNo: null,
         }],
         invoices: [{
-          referenceId: supplier.invoice, referenceNumber: supplier.invoice, referenceType: 'purchase',
+          referenceId: supplier.invoice, referenceNumber: supplier.invoice,
+          referenceType: supplier === options.customer ? 'sale' : 'purchase',
           postingDate, totalAmount: opening.target, outstandingAmount: target,
         }],
       }), holdBody)
@@ -177,6 +183,11 @@ function setup(options: {
       const body = String(init.body)
       const { allocations } = JSON.parse(body) as { allocations: Allocation[] }
       posts.push({ key, body, allocations })
+      const interception = faults.nextReconcileInterception
+      if (interception) {
+        faults.nextReconcileInterception = null
+        return interception
+      }
       const proxyDenial = faults.nextInvalidProxyDenial
       if (proxyDenial) {
         faults.nextInvalidProxyDenial = null
@@ -208,13 +219,17 @@ function setup(options: {
       }
       if (previous === undefined) {
         const [allocation] = allocations
-        const supplier = suppliers.find(({ payment }) => payment === allocation?.paymentEntryId)
+        const supplier = parties.find(({ payment }) => payment === allocation?.paymentEntryId)
         if (allocations.length !== 1 || !supplier || allocation.referenceId !== supplier.invoice ||
           allocation.allocatedAmount > opening.source - committedFor(supplier)) {
           return Response.json({ error: 'Invalid fixture allocation' }, { status: 400 })
         }
         replies.set(key, body)
         committed.push(allocation)
+      }
+      if (faults.nextProxyLossAfterCommit) {
+        faults.nextProxyLossAfterCommit = false
+        return Response.json({ error: 'Bad Gateway' }, { status: 502 })
       }
       const postNumber = posts.length
       const replyDelay = options.reconcileReply?.(postNumber)
@@ -523,6 +538,66 @@ it.each(['malformed reply JSON', 'JSON null reply'] as const)(
       sent: posts,
       committed: committed.map(({ allocatedAmount }) => allocatedAmount),
     }).toEqual({ sent: [posts[0], posts[0]], committed: [4] })
+  },
+)
+
+it.each([
+  ...[422, 409, 400].map((status) => ({
+    scenario: `generic JSON ${status}`,
+    status,
+    responseBody: { error: 'Request could not be processed' },
+  })),
+  {
+    scenario: 'idempotency scope-unknown 409',
+    status: 409,
+    responseBody: {
+      error: 'This idempotency key carries no branch, so it cannot be replayed by a scoped user.',
+      reason: 'IDEMPOTENCY_SCOPE_UNKNOWN',
+    },
+  },
+])(
+  'keeps exact replay after a hidden committed write and a $scenario retry response',
+  async ({ status, responseBody }) => {
+    const { user, posts, committed, servedBalances, faults } = await startWithAlpha()
+    expect(entryRow('Entry #', alpha.payment)).toHaveTextContent('10.000')
+    expect(entryRow('Invoice #', alpha.invoice)).toHaveTextContent('12.000')
+    await prepareAllocation(user, alpha, '4')
+    expect(reconcile()).toBeEnabled()
+
+    faults.nextProxyLossAfterCommit = true
+    await clickAndSettle(reconcile()!)
+    expect(toast.error).toHaveBeenLastCalledWith('Bad Gateway')
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+    faults.nextReconcileInterception = Response.json(responseBody, { status })
+    expect(reconcile()).toBeEnabled()
+    await clickAndSettle(reconcile()!)
+    expect(toast.error).toHaveBeenLastCalledWith(responseBody.error)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+    expect(getEntries()).toBeEnabled()
+    await clickAndSettle(getEntries())
+    expect(servedBalances.at(-1)).toEqual({ source: '6.000', target: '8.000' })
+    const editableRowsAfterReload = Boolean(entryRow('Entry #', alpha.payment) || entryRow('Invoice #', alpha.invoice))
+    await tryDuplicate(user, alpha)
+    expect({
+      editableRowsAfterReload,
+      transmissions: posts.map(({ key, body }) => ({
+        sameKey: key === posts[0].key,
+        sameBody: body === posts[0].body,
+      })),
+      committedAmounts: committed.map(({ allocatedAmount }) => allocatedAmount),
+    }).toEqual({
+      editableRowsAfterReload: false,
+      transmissions: [
+        { sameKey: true, sameBody: true },
+        { sameKey: true, sameBody: true },
+        { sameKey: true, sameBody: true },
+      ],
+      committedAmounts: [4],
+    })
   },
 )
 
@@ -1327,3 +1402,217 @@ it.each(['wall', 'monotonic', 'both'] as const)(
     }
   },
 )
+
+const customer = { id: 'customer-a', name: 'Alpha Customer', payment: 'PE-CUSTOMER', invoice: 'SI-CUSTOMER' }
+
+const ordinaryValidationDetails = [
+  { field: 'allocations.0.allocatedAmount', message: 'Amount must be greater than zero' },
+]
+
+async function startWithCustomer() {
+  const session = setup({ customer })
+  await session.user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'customer')
+  await loadSupplier(session.user, customer)
+  return session
+}
+
+it.each([
+  { scenario: 'generic 400', responseBody: { error: 'Request could not be processed' } },
+  { scenario: 'bare validation 400', responseBody: { error: 'Validation failed' } },
+  {
+    scenario: 'validation 400 with ordinary details',
+    responseBody: { error: 'Validation failed', details: ordinaryValidationDetails },
+  },
+])(
+  'preserves a committed customer settlement after a pre-reservation $scenario',
+  async ({ responseBody }) => {
+    const { user, posts, committed, faults, servedBalances } = await startWithCustomer()
+    expect(servedBalances.at(-1)).toEqual({ source: '10.000', target: '12.000' })
+    await prepareAllocation(user, customer, '4')
+
+    faults.nextProxyLossAfterCommit = true
+    await clickAndSettle(reconcile()!)
+    expect(toast.error).toHaveBeenLastCalledWith('Bad Gateway')
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(posts).toHaveLength(1)
+    expect(posts[0].allocations).toEqual([expect.objectContaining({
+      paymentEntryId: customer.payment,
+      referenceId: customer.invoice,
+      referenceType: 'sale',
+      allocatedAmount: 4,
+    })])
+
+    faults.nextReconcileInterception = Response.json(responseBody, { status: 400 })
+    await clickAndSettle(reconcile()!)
+    expect(toast.error).toHaveBeenLastCalledWith(responseBody.error)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    const frozenAfterRefusal = Boolean(
+      screen.queryByText(retryInstruction) &&
+      entryRow('Payment Entry', customer.payment)?.textContent?.includes('4.000'),
+    )
+
+    await clickAndSettle(getEntries())
+    const refreshedBalances = servedBalances.at(-1)
+    const frozenAfterRefresh = Boolean(
+      screen.queryByText(retryInstruction) &&
+      entryRow('Payment Entry', customer.payment)?.textContent?.includes('4.000'),
+    )
+    const editableRowsAfterRefresh = Boolean(
+      entryRow('Entry #', customer.payment) || entryRow('Invoice #', customer.invoice),
+    )
+    await tryDuplicate(user, customer)
+
+    expect({
+      frozenAfterRefusal,
+      frozenAfterRefresh,
+      editableRowsAfterRefresh,
+      refreshedBalances,
+      transmissions: posts.map(({ key, body }) => ({
+        sameKey: key === posts[0].key,
+        sameBody: body === posts[0].body,
+      })),
+      committedAmounts: committed.map(({ allocatedAmount }) => allocatedAmount),
+    }).toEqual({
+      frozenAfterRefusal: true,
+      frozenAfterRefresh: true,
+      editableRowsAfterRefresh: false,
+      refreshedBalances: { source: '6.000', target: '8.000' },
+      transmissions: [
+        { sameKey: true, sameBody: true },
+        { sameKey: true, sameBody: true },
+        { sameKey: true, sameBody: true },
+      ],
+      committedAmounts: [4],
+    })
+  },
+)
+
+it('keeps initial customer form validation correctable before any settlement commits', async () => {
+  const { user, posts, committed, faults, servedBalances } = await startWithCustomer()
+  await prepareAllocation(user, customer, '4')
+
+  faults.nextReconcileInterception = Response.json({
+    error: 'Validation failed',
+    details: ordinaryValidationDetails,
+  }, { status: 400 })
+  await clickAndSettle(reconcile()!)
+  expect(toast.error).toHaveBeenLastCalledWith('Validation failed')
+  expect(screen.queryByText(retryInstruction)).not.toBeInTheDocument()
+  expect(entryRow('Entry #', customer.payment)).toHaveTextContent('10.000')
+  expect(entryRow('Invoice #', customer.invoice)).toHaveTextContent('12.000')
+  expect(entryRow('Payment Entry', customer.payment)).toHaveTextContent('4.000')
+  expect(posts).toHaveLength(1)
+  expect(committed).toEqual([])
+
+  await user.click(screen.getByRole('button', { name: 'Clear All' }))
+  await prepareAllocation(user, customer, '2')
+  expect(entryRow('Payment Entry', customer.payment)).toHaveTextContent('2.000')
+  expect(reconcile()).toBeEnabled()
+  expect(servedBalances).toEqual([{ source: '10.000', target: '12.000' }])
+  expect(posts).toHaveLength(1)
+  expect(committed).toEqual([])
+})
+
+
+it.each([
+  {
+    scenario: 'canonical idempotency 422',
+    status: 422,
+    responseBody: { error: 'Idempotency-Key reused with a different request' },
+    partyType: 'supplier',
+  },
+  {
+    scenario: 'sale business conflict 409',
+    status: 409,
+    responseBody: {
+      error: 'Payment verification is pending for a split part of this invoice',
+      code: 'PAYMENT_VERIFICATION_PENDING',
+      saleId: customer.invoice,
+    },
+    partyType: 'customer',
+  },
+  {
+    scenario: 'purchase business refusal 400',
+    status: 400,
+    responseBody: { error: 'Purchase is not payable', code: 'PURCHASE_NOT_PAYABLE' },
+    partyType: 'supplier',
+  },
+] as const)(
+  'requires fresh entries after a $scenario following a 502',
+  async ({ status, responseBody, partyType }) => {
+    const party = partyType === 'customer' ? customer : alpha
+    const { user, posts, committed, faults, servedBalances } = setup({
+      customer: partyType === 'customer' ? customer : undefined,
+    })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), partyType)
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await user.click(await screen.findByRole('option', { name: party.name }))
+    await clickAndSettle(getEntries())
+    expect(entryRow('Entry #', party.payment)).toHaveTextContent('10.000')
+    expect(entryRow('Invoice #', party.invoice)).toHaveTextContent('12.000')
+    await prepareAllocation(user, party, '4')
+    expect(reconcile()).toBeEnabled()
+
+    faults.nextProxyFailure = true
+    await clickAndSettle(reconcile()!)
+    expect(toast.error).toHaveBeenLastCalledWith('Synthetic proxy failure before upstream')
+    expect(posts).toHaveLength(1)
+    expect(posts[0].allocations).toEqual([expect.objectContaining({
+      referenceId: party.invoice,
+      referenceType: partyType === 'customer' ? 'sale' : 'purchase',
+      allocatedAmount: 4,
+    })])
+    expect(committed).toEqual([])
+
+    faults.nextReconcileInterception = Response.json(responseBody, { status })
+    expect(reconcile()).toBeEnabled()
+    await clickAndSettle(reconcile()!)
+    expect(toast.error).toHaveBeenLastCalledWith(responseBody.error)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(committed).toEqual([])
+    if (status !== 400) expect(screen.getByRole('alert')).toHaveTextContent('Reload the entries and try again')
+    expect(entryRow('Entry #', party.payment)).not.toBeInTheDocument()
+    expect(entryRow('Invoice #', party.invoice)).not.toBeInTheDocument()
+    expect(entryRow('Payment Entry', party.payment)).not.toBeInTheDocument()
+    expect(reconcile()).not.toBeInTheDocument()
+
+    await clickAndSettle(getEntries())
+    expect(servedBalances.at(-1)).toEqual({ source: '10.000', target: '12.000' })
+    await prepareAllocation(user, party, '2')
+    expect(reconcile()).toBeEnabled()
+    await clickAndSettle(reconcile()!)
+    expect(posts).toHaveLength(3)
+    expect(posts[2].key).not.toBe(posts[0].key)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([2])
+  },
+)
+
+it('keeps exact replay on the canonical idempotency in-progress 503 following a 502', async () => {
+  const { user, posts, committed, servedBalances, faults } = await startWithAlpha()
+  await prepareAllocation(user, alpha, '4')
+  expect(reconcile()).toBeEnabled()
+  faults.nextReconcileInterception = Response.json({ error: 'Bad Gateway' }, { status: 502 })
+  await clickAndSettle(reconcile()!)
+  expect(toast.error).toHaveBeenLastCalledWith('Bad Gateway')
+  expect(posts).toHaveLength(1)
+
+  faults.nextReconcileInterception = Response.json({ error: 'Request in progress, retry' }, { status: 503 })
+  expect(reconcile()).toBeEnabled()
+  await clickAndSettle(reconcile()!)
+  expect(toast.error).toHaveBeenLastCalledWith('Request in progress, retry')
+  expect(posts).toEqual([posts[0], posts[0]])
+  expect(committed).toEqual([])
+  expect(screen.getByRole('status')).toHaveTextContent(retryInstruction)
+
+  await clickAndSettle(getEntries())
+  expect(servedBalances.at(-1)).toEqual({ source: '10.000', target: '12.000' })
+  expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+  expect(entryRow('Invoice #', alpha.invoice)).not.toBeInTheDocument()
+  expect(entryRow('Payment Entry', alpha.payment)).toHaveTextContent('4.000')
+  expect(reconcile()).toBeEnabled()
+  await clickAndSettle(reconcile()!)
+  expect(posts).toEqual([posts[0], posts[0], posts[0]])
+  expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+  expect(servedBalances.at(-1)).toEqual({ source: '6.000', target: '8.000' })
+})

@@ -13,6 +13,7 @@ import { paymentReconciliationQuerySchema } from '@/lib/validation/schemas/accou
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
+import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 
 // GET: Fetch unreconciled data for a party
 export async function GET(request: NextRequest) {
@@ -89,22 +90,22 @@ export async function GET(request: NextRequest) {
 
       for (const jeItem of jePaymentItems) {
         const amount = partyType === 'customer' ? jeItem.credit : jeItem.debit
-        if (Number(amount) <= 0) continue
+        if (compareMoney(amount, '0', currency) <= 0) continue
 
-        // Sum already-allocated amounts for this JE payment item
+        // Sum already-allocated active amounts for this JE payment item
         const [allocated] = await db.select({
           total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
         })
           .from(paymentEntryReferences)
           .where(and(
-            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            activeAllocationReferenceCondition(session.user.tenantId),
             eq(paymentEntryReferences.sourceJeItemId, jeItem.id),
           ))
 
         const allocatedAmount = allocated?.total || '0'
         const unallocated = subMoney(amount, allocatedAmount, currency)
 
-        if (Number(unallocated) > 0) {
+        if (compareMoney(unallocated, '0', currency) > 0) {
           unallocatedPayments.push({
             id: jeItem.id,
             sourceType: 'journal_entry_item',
@@ -280,15 +281,15 @@ export async function GET(request: NextRequest) {
       // For each JE item, calculate already-allocated amount from paymentEntryReferences
       for (const jeItem of jeItems) {
         const amount = partyType === 'customer' ? jeItem.debit : jeItem.credit
-        if (Number(amount) <= 0) continue
+        if (compareMoney(amount, '0', currency) <= 0) continue
 
-        // Sum already-allocated amounts for this JE item
+        // Sum already-allocated active amounts for this JE item
         const [allocated] = await db.select({
           total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
         })
           .from(paymentEntryReferences)
           .where(and(
-            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            activeAllocationReferenceCondition(session.user.tenantId),
             eq(paymentEntryReferences.referenceType, 'journal_entry'),
             eq(paymentEntryReferences.referenceId, jeItem.id),
           ))
@@ -296,7 +297,7 @@ export async function GET(request: NextRequest) {
         const allocatedAmount = allocated?.total || '0'
         const outstanding = subMoney(amount, allocatedAmount, currency)
 
-        if (Number(outstanding) > 0) {
+        if (compareMoney(outstanding, '0', currency) > 0) {
           invoices.push({
             referenceType: 'journal_entry',
             referenceId: jeItem.id,

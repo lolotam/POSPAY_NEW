@@ -18,6 +18,7 @@ import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/a
 import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 
 const RECONCILE_SCOPE = 'accounting.payment-reconciliation.reconcile'
 const RECONCILE_OPERATION = 'POST /api/accounting/payment-reconciliation/reconcile'
@@ -270,6 +271,7 @@ export async function POST(request: NextRequest) {
         .filter(sourceKey => exactSourceReplay(priorPeBySource, requestPeBySource, sourceKey)))
       const replayJeSources = new Set([...requestJeBySource.keys()]
         .filter(sourceKey => exactSourceReplay(priorJeBySource, requestJeBySource, sourceKey)))
+      const hasReplaySources = replayPeSources.size > 0 || replayJeSources.size > 0
 
       type LockedSaleForBatch = {
         id: string
@@ -395,6 +397,71 @@ export async function POST(request: NextRequest) {
         )
       }
 
+      // Journal target capacity is read once under the journal parent locks,
+      // before any write. Duplicate target ids are canonicalized and summed
+      // with the money helpers, and only active positive references funded by
+      // a submitted payment entry or journal entry consume the target due.
+      const journalRequestedByTarget = new Map<string, string>()
+      for (const allocation of allocations) {
+        if (
+          allocation.referenceType !== 'journal_entry' ||
+          !allocation.referenceId ||
+          !allocation.allocatedAmount
+        ) continue
+        const amount = readMoneyAmount(allocation.allocatedAmount, currency)
+        if (amount === null) continue
+        const key = allocation.referenceId.toLowerCase()
+        const previous = journalRequestedByTarget.get(key)
+        journalRequestedByTarget.set(
+          key,
+          previous === undefined ? amount : addMoney(previous, amount, currency),
+        )
+      }
+      const journalLiveDueByTarget = new Map<string, string>()
+      if (journalRequestedByTarget.size > 0) {
+        const targetIds = [...journalRequestedByTarget.keys()]
+        const targetRows = await tx
+          .select({
+            id: journalEntryItems.id,
+            debit: journalEntryItems.debit,
+            credit: journalEntryItems.credit,
+            partyType: journalEntryItems.partyType,
+          })
+          .from(journalEntryItems)
+          .where(and(
+            eq(journalEntryItems.tenantId, tenantId),
+            inArray(journalEntryItems.id, targetIds),
+          ))
+        const allocatedRows = await tx
+          .select({
+            referenceId: paymentEntryReferences.referenceId,
+            total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+          })
+          .from(paymentEntryReferences)
+          .where(and(
+            activeAllocationReferenceCondition(tenantId),
+            eq(paymentEntryReferences.referenceType, 'journal_entry'),
+            inArray(paymentEntryReferences.referenceId, targetIds),
+          ))
+          .groupBy(paymentEntryReferences.referenceId)
+        const allocatedByTarget = new Map(
+          allocatedRows.map((row) => [row.referenceId.toLowerCase(), row.total || '0'] as const),
+        )
+        for (const row of targetRows) {
+          const key = row.id.toLowerCase()
+          if (!journalRequestedByTarget.has(key)) continue
+          const amount = row.partyType === 'customer'
+            ? row.debit
+            : row.partyType === 'supplier'
+              ? row.credit
+              : '0'
+          journalLiveDueByTarget.set(
+            key,
+            subMoney(amount, allocatedByTarget.get(key) ?? '0', currency),
+          )
+        }
+      }
+
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
@@ -420,6 +487,7 @@ export async function POST(request: NextRequest) {
         let targetJournalItem: {
           id: string; debit: string; credit: string; partyType: string | null; partyId: string | null
         } | undefined
+        let cancelledTargetNoop = false
         if (referenceType === 'sale') {
           const [row] = await tx
             .select({
@@ -453,9 +521,10 @@ export async function POST(request: NextRequest) {
           const targetJournalStatus = journals.get(referenceId.toLowerCase())?.status
           // The existing standalone cancelled-target retry stays a no-op.
           // Only an explicitly cancelled parent qualifies: a missing or draft
-          // target and any mixed batch remain refused.
-          if (targetJournalStatus === 'cancelled' && allocations.length === 1) continue
-          if (targetJournalStatus !== 'submitted') {
+          // target and any mixed batch remain refused. The opposite source,
+          // party, direction and excess are still validated before the skip.
+          cancelledTargetNoop = targetJournalStatus === 'cancelled' && allocations.length === 1
+          if (!cancelledTargetNoop && targetJournalStatus !== 'submitted') {
             throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
           }
           const [jeTarget] = await tx
@@ -485,6 +554,7 @@ export async function POST(request: NextRequest) {
           id: string; debit: string; credit: string; partyType: string | null; partyId: string | null;
           accountId: string; jeStatus: string; jePostingDate: string; journalEntryId: string
         } | null = null
+        let cancelledSourceNoop = false
 
         if (paymentEntryId) {
           const [pe] = await tx
@@ -503,16 +573,10 @@ export async function POST(request: NextRequest) {
           sourcePaymentEntry = pe
         } else if (sourceJeItemId) {
           const sourceJournalStatus = journals.get(sourceLookupKey)?.status
-          // The existing single-line cancelled journal no-op is kept, but a
-          // purchase over-request is still refused before that early exit.
-          if (sourceJournalStatus === 'cancelled' && allocations.length === 1) {
-            if (referenceType === 'purchase') {
-              const excess = purchaseOverpayment(targetPurchase!, allocatedText, currency)
-              if (excess) throw NextResponse.json(excess, { status: 400 })
-            }
-            continue
-          }
-          if (sourceJournalStatus !== 'submitted') {
+          // The existing single-line cancelled journal no-op is kept, but the
+          // source item and the opposite target are validated before it skips.
+          cancelledSourceNoop = sourceJournalStatus === 'cancelled' && allocations.length === 1
+          if (!cancelledSourceNoop && sourceJournalStatus !== 'submitted') {
             throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
           }
           const [jeItem] = await tx
@@ -534,7 +598,7 @@ export async function POST(request: NextRequest) {
             ))
             .where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, sourceJeItemId)))
             .limit(1)
-          if (!jeItem || jeItem.jeStatus !== 'submitted') {
+          if (!jeItem || (cancelledSourceNoop ? jeItem.jeStatus !== 'cancelled' : jeItem.jeStatus !== 'submitted')) {
             throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
           }
           if ((jeItem.partyType !== 'customer' && jeItem.partyType !== 'supplier') || !jeItem.partyId) {
@@ -579,6 +643,16 @@ export async function POST(request: NextRequest) {
           const targetSideAmount = partyType === 'customer' ? targetJournalItem.debit : targetJournalItem.credit
           if (compareMoney(targetSideAmount, '0', currency) <= 0) {
             throw NextResponse.json({ error: 'Journal entry target side is not eligible for this party' }, { status: 400 })
+          }
+          const targetKey = referenceId.toLowerCase()
+          const liveDue = journalLiveDueByTarget.get(targetKey)
+          const requestedTotal = journalRequestedByTarget.get(targetKey) ?? allocatedText
+          if (
+            liveDue !== undefined &&
+            (!hasReplaySources || cancelledTargetNoop || cancelledSourceNoop) &&
+            compareMoney(requestedTotal, liveDue, currency) > 0
+          ) {
+            refuseJournalTargetOverconsumption(requestedTotal, liveDue)
           }
         }
 
@@ -627,6 +701,7 @@ export async function POST(request: NextRequest) {
           if (sourceInsufficient) {
             refuseSaleSourceOverconsumption(allocatedText, moneyText(pe.unallocatedAmount, currency))
           }
+          if (cancelledSourceNoop || cancelledTargetNoop) continue
 
           // Get invoice total for reference
           let totalAmount = '0'
@@ -651,7 +726,7 @@ export async function POST(request: NextRequest) {
             })
               .from(paymentEntryReferences)
               .where(and(
-                eq(paymentEntryReferences.tenantId, tenantId),
+                activeAllocationReferenceCondition(tenantId),
                 eq(paymentEntryReferences.referenceType, 'journal_entry'),
                 eq(paymentEntryReferences.referenceId, referenceId),
               ))
@@ -695,12 +770,15 @@ export async function POST(request: NextRequest) {
           // Payment amount: credit for customers, debit for suppliers
           const jePaymentAmount = partyType === 'customer' ? jeItem.credit : jeItem.debit
 
-          // Check already-allocated from existing references
+          // Check already-allocated from active existing references
           const [allocatedRow] = await tx.select({
             total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
           })
             .from(paymentEntryReferences)
-            .where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.sourceJeItemId, sourceJeItemId)))
+            .where(and(
+              activeAllocationReferenceCondition(tenantId),
+              eq(paymentEntryReferences.sourceJeItemId, sourceJeItemId),
+            ))
 
           const alreadyAllocated = allocatedRow?.total || '0'
           const remaining = subMoney(jePaymentAmount, alreadyAllocated, currency)
@@ -730,6 +808,7 @@ export async function POST(request: NextRequest) {
           if (sourceInsufficient) {
             refuseSaleSourceOverconsumption(allocatedText, moneyText(remaining, currency))
           }
+          if (cancelledSourceNoop || cancelledTargetNoop) continue
 
           // Get invoice total for reference
           let totalAmount = '0'
@@ -751,7 +830,7 @@ export async function POST(request: NextRequest) {
             })
               .from(paymentEntryReferences)
               .where(and(
-                eq(paymentEntryReferences.tenantId, tenantId),
+                activeAllocationReferenceCondition(tenantId),
                 eq(paymentEntryReferences.referenceType, 'journal_entry'),
                 eq(paymentEntryReferences.referenceId, referenceId),
               ))

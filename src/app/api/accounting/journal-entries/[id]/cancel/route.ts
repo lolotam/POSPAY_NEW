@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { journalEntries, journalEntryItems, paymentEntries, paymentEntryReferences, tenants } from '@/lib/db/schema'
-import { eq, and, or, sql, exists } from 'drizzle-orm'
+import { journalEntries, journalEntryItems, paymentEntryReferences, tenants } from '@/lib/db/schema'
+import { eq, and, or, exists } from 'drizzle-orm'
+import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -71,8 +72,7 @@ export async function POST(
           .select({ id: paymentEntryReferences.id })
           .from(paymentEntryReferences)
           .where(and(
-            eq(paymentEntryReferences.tenantId, tenantId),
-            sql`CAST(${paymentEntryReferences.allocatedAmount} AS numeric) > 0`,
+            activeAllocationReferenceCondition(tenantId),
             or(
               exists(
                 tx
@@ -96,35 +96,6 @@ export async function POST(
                       eq(journalEntryItems.id, paymentEntryReferences.referenceId),
                     )),
                 ),
-              ),
-            ),
-            or(
-              exists(
-                tx
-                  .select({ id: paymentEntries.id })
-                  .from(paymentEntries)
-                  .where(and(
-                    eq(paymentEntries.tenantId, tenantId),
-                    eq(paymentEntries.id, paymentEntryReferences.paymentEntryId),
-                    eq(paymentEntries.status, 'submitted'),
-                  )),
-              ),
-              exists(
-                tx
-                  .select({ id: journalEntryItems.id })
-                  .from(journalEntryItems)
-                  .innerJoin(
-                    journalEntries,
-                    and(
-                      eq(journalEntries.tenantId, tenantId),
-                      eq(journalEntries.id, journalEntryItems.journalEntryId),
-                    ),
-                  )
-                  .where(and(
-                    eq(journalEntryItems.tenantId, tenantId),
-                    eq(journalEntryItems.id, paymentEntryReferences.sourceJeItemId),
-                    eq(journalEntries.status, 'submitted'),
-                  )),
               ),
             ),
           ))

@@ -171,11 +171,16 @@ export async function POST(request: NextRequest) {
       // Get the reference
       const [ref] = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.id, refId)))
       if (!ref) continue
-      // A purchase allocation is reversed only while its payment entry is
-      // still submitted: the cancellation of the entry already reversed its
-      // allocations (including the paidAmount of the purchase), so reversing
-      // it again here would take the paidAmount down a second time.
-      if (ref.referenceType === 'purchase' && ref.paymentEntryId && !submitted.has(ref.paymentEntryId)) continue
+      // Only a submitted funding source is active. A historical cancelled
+      // payment reference or a draft entry must stay untouched, with no
+      // reversal of its target.
+      if (ref.paymentEntryId) {
+        if (!submitted.has(ref.paymentEntryId)) continue
+      } else if (ref.sourceJeItemId) {
+        if (journals.get(ref.sourceJeItemId)?.status !== 'submitted') continue
+      } else {
+        continue
+      }
       const source = ref.sourceJeItemId ? journals.get(ref.sourceJeItemId) : undefined
       if (ref.sourceJeItemId && !source) continue
       if (ref.referenceType === 'journal_entry' && !journals.has(ref.referenceId)) continue

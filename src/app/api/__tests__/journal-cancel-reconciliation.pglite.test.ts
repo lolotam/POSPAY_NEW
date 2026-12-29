@@ -8,6 +8,9 @@ import { authWithCompany } from '@/lib/auth'
 import { POST as submitJournal } from '@/app/api/accounting/journal-entries/[id]/submit/route'
 import { POST as cancelJournal } from '@/app/api/accounting/journal-entries/[id]/cancel/route'
 import { POST as reconcile } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
+import { GET as getReconciliation } from '@/app/api/accounting/payment-reconciliation/route'
+import { GET as getOutstandingInvoices } from '@/app/api/accounting/payment-entries/outstanding-invoices/route'
+import { GET as getSupplierOptions } from '@/app/api/accounting/payment-reconciliation/supplier-options/route'
 import { POST as unreconcile } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
 import { POST as createPayment } from '@/app/api/accounting/payment-entries/route'
 import { POST as submitPayment } from '@/app/api/accounting/payment-entries/[id]/submit/route'
@@ -230,7 +233,7 @@ async function expectBalancedCancellation(fixture: Fixture, journal: Awaited<Ret
   expect(await glFor(fixture, journal.id)).toEqual(reversed)
 }
 
-async function makePaymentDraft(fixture: Fixture, party: Party, journal?: Awaited<ReturnType<typeof postJournal>>) {
+async function makePaymentDraft(fixture: Fixture, party: Party, journal?: Awaited<ReturnType<typeof postJournal>>, amount = '10.000', allocations = [amount]) {
   const tenantId = fixture.f.a.tenantId
   const [bank] = await fixture.db.insert(schema.chartOfAccounts).values({
     tenantId, currency: 'KWD', name: 'W02-J bank', accountNumber: 'W02J-' + randomUUID().slice(0, 8),
@@ -244,11 +247,11 @@ async function makePaymentDraft(fixture: Fixture, party: Party, journal?: Awaite
     paymentType: customer ? 'receive' : 'pay', postingDate, partyType: party.type, partyId: party.id,
     paidFromAccountId: customer ? party.account : bank.id, paidToAccountId: customer ? bank.id : party.account,
     modeOfPaymentId: mode.id,
-    paidAmount: '10.000',
-    references: journal ? [{
+    paidAmount: amount,
+    references: journal ? allocations.map(allocatedAmount => ({
       referenceType: 'journal_entry', referenceId: journal.itemId, referenceNumber: journal.entryNumber,
-      totalAmount: '10.000', outstandingAmount: '10.000', allocatedAmount: '10.000',
-    }] : [],
+      totalAmount: '10.000', outstandingAmount: '10.000', allocatedAmount,
+    })) : [],
   }))
   const body = await response.json()
   expect({ status: response.status, body }).toMatchObject({
@@ -464,3 +467,607 @@ it('enforces permission and tenant boundaries on a journal with active allocatio
     expect(events()).toBe(quiet)
   }
 }, 120000)
+
+
+type R12SourceKind = 'bank payment' | 'journal item'
+
+async function r12SubmitPayment(paymentId: string) {
+  const response = await submitPayment(request('/payment-entries/' + paymentId + '/submit'), params(paymentId))
+  expect({ status: response.status, body: await response.json() }).toMatchObject({
+    status: 200, body: { id: paymentId, status: 'submitted' },
+  })
+}
+
+async function r12Replacement(fixture: Fixture, party: Party, kind: R12SourceKind) {
+  if (kind === 'bank payment') {
+    const paymentId = await makePaymentDraft(fixture, party)
+    await r12SubmitPayment(paymentId)
+    return { input: { paymentEntryId: paymentId }, itemId: paymentId, voucherId: paymentId, voucherType: 'payment_entry' }
+  }
+  const journal = await postJournal(fixture, party, 'source')
+  return { input: { sourceJeItemId: journal.itemId }, itemId: journal.itemId, voucherId: journal.id, voucherType: 'journal_entry' }
+}
+
+async function r12Offer(party: Party, targetId: string, sourceId?: string) {
+  const url = new URL(base + '/payment-reconciliation')
+  url.searchParams.set('partyType', party.type)
+  url.searchParams.set('partyId', party.id)
+  const response = await getReconciliation(new NextRequest(url))
+  expect(response.status).toBe(200)
+  const { invoices, payments } = await response.json() as {
+    invoices: Array<{ referenceId: string; referenceType: string; outstandingAmount: number }>
+    payments: Array<{ id: string; unallocatedAmount: string }>
+  }
+  return {
+    due: invoices.find(row => row.referenceType === 'journal_entry' && row.referenceId === targetId)?.outstandingAmount ?? null,
+    available: payments.find(row => row.id === sourceId)?.unallocatedAmount ?? null,
+  }
+}
+
+async function r12TargetState({ f, rows }: Fixture, targetId: string) {
+  const args = [f.a.tenantId, targetId]
+  return {
+    refs: await rows(
+      'select id, payment_entry_id, source_je_item_id, allocated_amount::text as amount, outstanding_amount::text as outstanding' +
+      " from payment_entry_references where tenant_id=$1 and reference_id=$2 and reference_type='journal_entry' order by id", args,
+    ),
+    ledger: await rows(
+      'select id, account_id, party_id, voucher_type, voucher_id, against_voucher_id, amount::text' +
+      " from payment_ledger where tenant_id=$1 and against_voucher_id=$2 and against_voucher_type='journal_entry' order by id", args,
+    ),
+  }
+}
+
+async function r12Apply(input: { paymentEntryId?: string; sourceJeItemId?: string }, targetId: string, allocatedAmount: string) {
+  const response = await reconcile(request('/payment-reconciliation/reconcile', {
+    allocations: [{ ...input, referenceType: 'journal_entry', referenceId: targetId, allocatedAmount }],
+  }))
+  return { status: response.status, body: await response.json() }
+}
+
+describe('W02-J-R12 journal availability after incoming payment cancellation', () => {
+  it.each([
+    { partyType: 'customer', kind: 'bank payment' },
+    { partyType: 'customer', kind: 'journal item' },
+    { partyType: 'supplier', kind: 'bank payment' },
+    { partyType: 'supplier', kind: 'journal item' },
+  ] as const)('reopens 10.000 for a $partyType with a $kind replacement and retains history', async ({ partyType, kind }) => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, partyType)
+    const target = await postJournal(fixture, party, 'target')
+    const beforeGL = await glFor(fixture, target.id)
+    expectOriginalGL(beforeGL, fixture, target, party, 'target')
+    expect(await r12Offer(party, target.itemId)).toMatchObject({ due: 10 })
+
+    const previousId = await makePaymentDraft(fixture, party, target)
+    await r12SubmitPayment(previousId)
+    const live = await r12TargetState(fixture, target.itemId)
+    expect(live.refs).toEqual([expect.objectContaining({
+      payment_entry_id: previousId, source_je_item_id: null, amount: '10.000', outstanding: '10.000',
+    })])
+    expect(live.ledger).toEqual([expect.objectContaining({
+      account_id: party.account, party_id: party.id, against_voucher_id: target.itemId,
+      voucher_type: 'payment_entry', voucher_id: previousId, amount: '-10.000',
+    })])
+    expect((await r12Offer(party, target.itemId)).due).toBeNull()
+    const submitted = await incomingPaymentRows(fixture, previousId)
+    expect(submitted.gl).toHaveLength(2)
+    const cancellation = await cancelPayment(request('/payment-entries/' + previousId + '/cancel', {
+      cancellationReason: 'R12 reversed bank payment',
+    }), params(previousId))
+    expect({ status: cancellation.status, body: await cancellation.json() }).toMatchObject({
+      status: 200, body: { status: 'cancelled' },
+    })
+    const history = await incomingPaymentRows(fixture, previousId)
+    expect(history).toMatchObject({ payment: { status: 'cancelled' }, refs: submitted.refs, ledger: [] })
+    expect(history.gl).toHaveLength(4)
+    for (const row of submitted.gl) {
+      expect(history.gl).toContainEqual(row)
+      expect(history.gl).toContainEqual(expect.objectContaining({
+        account_id: row.account_id, debit: row.credit, credit: row.debit, voucher_number: 'REV-' + String(row.voucher_number),
+      }))
+    }
+    expect(await r12TargetState(fixture, target.itemId)).toEqual({ refs: live.refs, ledger: [] })
+    expect(await glFor(fixture, target.id)).toEqual(beforeGL)
+    const source = await r12Replacement(fixture, party, kind)
+    const offer = await r12Offer(party, target.itemId, source.itemId)
+    const attempt = await r12Apply(source.input, target.itemId, '10.000')
+    const after = await r12TargetState(fixture, target.itemId)
+    expect({
+      offer,
+      execution: attempt,
+      references: after.refs.map(ref => ref.amount).sort(),
+      allocationLedger: after.ledger.map(entry => entry.amount),
+      sourceRemaining: (await r12Offer(party, target.itemId, source.itemId)).available,
+    }).toEqual({
+      offer: { due: 10, available: '10.000' },
+      execution: { status: 200, body: { success: true, reconciled: 1 } },
+      references: ['10.000', '10.000'],
+      allocationLedger: ['-10.000'],
+      sourceRemaining: null,
+    })
+    expect(after.refs).toContainEqual(live.refs[0])
+    expect(after.refs).toContainEqual(expect.objectContaining({
+      payment_entry_id: source.voucherType === 'payment_entry' ? source.voucherId : null,
+      source_je_item_id: source.voucherType === 'journal_entry' ? source.itemId : null,
+      amount: '10.000', outstanding: '10.000',
+    }))
+    expect(after.ledger).toEqual([expect.objectContaining({
+      account_id: party.account, party_id: party.id, voucher_type: source.voucherType, voucher_id: source.voucherId,
+      against_voucher_id: target.itemId, amount: '-10.000',
+    })])
+    expect(await r12Apply(source.input, target.itemId, '10.000')).toEqual({
+      status: 200, body: { success: true, reconciled: 0 },
+    })
+    expect(await r12TargetState(fixture, target.itemId)).toEqual(after)
+    expect(await incomingPaymentRows(fixture, previousId)).toEqual(history)
+    expect(await glFor(fixture, target.id)).toEqual(beforeGL)
+  }, 120000)
+
+  it.each(['customer', 'supplier'] as const)('deducts the remaining live 6.000 for a $partyType after a partial release', async partyType => {
+    const scenario = await allocatedJournal(partyType, 'target')
+    const targetId = scenario.target.referenceId
+    expect((await r12Offer(scenario.party, targetId)).due).toBeNull()
+    await scenario.release('4.000')
+    const opening = await r12TargetState(scenario.fixture, targetId)
+    expect(opening.refs).toEqual([expect.objectContaining({ amount: '6.000' })])
+    expect(opening.ledger).toEqual([expect.objectContaining({ amount: '-6.000' })])
+    await expectActiveRefusal(scenario)
+    const replacement = await r12Replacement(scenario.fixture, scenario.party, 'bank payment')
+    expect(await r12Offer(scenario.party, targetId, replacement.itemId)).toEqual({ due: 4, available: '10.000' })
+    expect(await r12Apply(replacement.input, targetId, '4.001')).toMatchObject({
+      status: 400, body: { code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '4.000' },
+    })
+    expect(await r12TargetState(scenario.fixture, targetId)).toEqual(opening)
+    expect(await r12Apply(replacement.input, targetId, '4.000')).toEqual({
+      status: 200, body: { success: true, reconciled: 1 },
+    })
+    const after = await r12TargetState(scenario.fixture, targetId)
+    expect(after.refs).toHaveLength(2)
+    expect(after.refs).toContainEqual(opening.refs[0])
+    expect(after.ledger).toEqual(expect.arrayContaining([
+      opening.ledger[0], expect.objectContaining({ voucher_id: replacement.voucherId, amount: '-4.000' }),
+    ]))
+    expect(after.ledger).toHaveLength(2)
+    expect(await r12Offer(scenario.party, targetId, replacement.itemId)).toEqual({ due: null, available: '6.000' })
+  }, 120000)
+
+  it.each([
+    { partyType: 'customer', kind: 'journal item' },
+    { partyType: 'supplier', kind: 'bank payment' },
+  ] as const)('W02-J-R12-SUBMIT AC5 keeps a $partyType draft non-reserving and refuses stale submit after the $kind wins',
+    async ({ partyType, kind }) => {
+      const fixture = await freshSplitScenario()
+      const party = await makeParty(fixture, partyType)
+      const target = await postJournal(fixture, party, 'target')
+      expect((await r12Offer(party, target.itemId)).due).toBe(10)
+      const draftId = await makePaymentDraft(fixture, party, target)
+      const draft = await incomingPaymentRows(fixture, draftId)
+      expect(draft).toMatchObject({ payment: { status: 'draft' }, ledger: [], gl: [] })
+      const source = await r12Replacement(fixture, party, kind)
+      const offer = await r12Offer(party, target.itemId, source.itemId)
+      const before = await r12TargetState(fixture, target.itemId)
+      expect(before.refs).toHaveLength(1)
+      expect(before.ledger).toEqual([])
+      const allocation = await r12Apply(source.input, target.itemId, '10.000')
+      const winning = await r12TargetState(fixture, target.itemId)
+      expect({
+        offer, allocation, referenceCount: winning.refs.length, ledger: winning.ledger.map(row => row.amount),
+      }).toEqual({
+        offer: { due: 10, available: '10.000' },
+        allocation: { status: 200, body: { success: true, reconciled: 1 } },
+        referenceCount: 2, ledger: ['-10.000'],
+      })
+      expect(winning.refs).toContainEqual(before.refs[0])
+      expect(winning.ledger).toEqual([expect.objectContaining({
+        voucher_type: source.voucherType, voucher_id: source.voucherId, against_voucher_id: target.itemId, amount: '-10.000',
+      })])
+      const gl = await glFor(fixture, target.id)
+      const quiet = events()
+      const stale = await r12SubmitResult(draftId)
+      expect(stale).toEqual(r12ClientRefusal())
+      expect(await r12TargetState(fixture, target.itemId)).toEqual(winning)
+      expect(await incomingPaymentRows(fixture, draftId)).toEqual(draft)
+      expect(await glFor(fixture, target.id)).toEqual(gl)
+      expect(events()).toBe(quiet)
+      expect(await r12Offer(party, target.itemId, source.itemId)).toEqual({ due: null, available: null })
+    }, 120000,
+  )
+})
+
+
+
+describe('W02-J-R12 AC5 validation before the cancelled journal no-op', () => {
+  it('refuses an excess from a cancelled journal source but keeps the exact sale no-op', async () => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, 'customer')
+    const source = await postJournal(fixture, party, 'source')
+    await expectBalancedCancellation(fixture, source)
+    const tenantId = fixture.f.a.tenantId
+    const [sale] = await fixture.db.insert(schema.sales).values({
+      tenantId, branchId: fixture.f.a1.branchId, customerId: party.id,
+      invoiceNo: 'W02J-R12-' + randomUUID().slice(0, 8),
+      subtotal: '0.001', total: '0.001', paidAmount: '0.000', status: 'pending',
+    }).returning()
+    const snapshot = async () => ({
+      sale: await fixture.rows('select total::text, paid_amount::text, status from sales where tenant_id=$1 and id=$2',
+        [tenantId, sale.id]),
+      journal: await fixture.rows('select status from journal_entries where tenant_id=$1 and id=$2', [tenantId, source.id]),
+      gl: await glFor(fixture, source.id),
+      refs: await fixture.rows('select * from payment_entry_references where tenant_id=$1 and source_je_item_id=$2',
+        [tenantId, source.itemId]),
+      ledger: await fixture.rows('select * from payment_ledger where tenant_id=$1 and voucher_id=$2', [tenantId, source.id]),
+    })
+    const before = await snapshot()
+    expect(before.sale).toEqual([{ total: '0.001', paid_amount: '0.000', status: 'pending' }])
+    expect(before.journal).toEqual([{ status: 'cancelled' }])
+    expect(before.refs).toEqual([])
+    expect(before.ledger).toEqual([])
+    const quiet = events()
+    const execute = async (allocatedAmount: string) => {
+      const response = await reconcile(request('/payment-reconciliation/reconcile', { allocations: [{
+        sourceJeItemId: source.itemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount,
+      }] }))
+      const body = await response.json()
+      expect(await snapshot()).toEqual(before)
+      expect(events()).toBe(quiet)
+      return { status: response.status, body }
+    }
+    const exact = await execute('0.001')
+    const excess = await execute('0.002')
+    expect({ exact, excess }).toEqual({
+      exact: { status: 200, body: { success: true, reconciled: 0 } },
+      excess: { status: 400, body: expect.objectContaining({ code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '0.001' }) },
+    })
+  }, 120000)
+
+  it('refuses missing and draft payment sources before a cancelled journal target no-op', async () => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, 'customer')
+    const target = await postJournal(fixture, party, 'target')
+    await expectBalancedCancellation(fixture, target)
+    const draftId = await makePaymentDraft(fixture, party)
+    const submittedId = await makePaymentDraft(fixture, party)
+    await r12SubmitPayment(submittedId)
+    const snapshot = async () => ({
+      target: await r12TargetState(fixture, target.itemId),
+      gl: await glFor(fixture, target.id),
+      draft: await incomingPaymentRows(fixture, draftId),
+      submitted: await incomingPaymentRows(fixture, submittedId),
+    })
+    const before = await snapshot()
+    expect(before.draft.payment).toMatchObject({ status: 'draft', available: '10.000' })
+    expect(before.submitted.payment).toMatchObject({ status: 'submitted', available: '10.000' })
+    expect(before.target).toEqual({ refs: [], ledger: [] })
+    const quiet = events()
+    const execute = async (paymentEntryId: string) => {
+      const response = await r12Apply({ paymentEntryId }, target.itemId, '1.000')
+      expect(await snapshot()).toEqual(before)
+      expect(events()).toBe(quiet)
+      return response
+    }
+    const submitted = await execute(submittedId)
+    const missing = await execute(randomUUID())
+    const draft = await execute(draftId)
+    const clientRefusal = { status: expect.stringMatching(/^4\d\d$/), body: expect.objectContaining({ error: expect.any(String) }) }
+    expect({ submitted, missing: { ...missing, status: String(missing.status) }, draft: { ...draft, status: String(draft.status) } }).toEqual({
+      submitted: { status: 200, body: { success: true, reconciled: 0 } },
+      missing: clientRefusal,
+      draft: clientRefusal,
+    })
+  }, 120000)
+})
+
+
+
+it.each(['customer', 'supplier'] as const)(
+  'W02-J-R12 AC2 offers only 4.000 for a %s when a 4.000 bank payment is cancelled and 6.000 stays active',
+  async partyType => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, partyType)
+    const target = await postJournal(fixture, party, 'target')
+    const cancelledId = await makePaymentDraft(fixture, party, target, '4.000')
+    const activeId = await makePaymentDraft(fixture, party, target, '6.000')
+    await r12SubmitPayment(cancelledId)
+    await r12SubmitPayment(activeId)
+    const live = await r12TargetState(fixture, target.itemId)
+    expect(live.refs).toHaveLength(2)
+    expect(live.ledger).toEqual(expect.arrayContaining([
+      expect.objectContaining({ voucher_id: cancelledId, amount: '-4.000' }),
+      expect.objectContaining({ voucher_id: activeId, amount: '-6.000' }),
+    ]))
+    expect(live.ledger).toHaveLength(2)
+    expect((await r12Offer(party, target.itemId)).due).toBeNull()
+
+    const response = await cancelPayment(request('/payment-entries/' + cancelledId + '/cancel', {
+      cancellationReason: 'R12 partial target cancellation',
+    }), params(cancelledId))
+    expect({ status: response.status, body: await response.json() }).toMatchObject({
+      status: 200, body: { status: 'cancelled' },
+    })
+    const cancelled = await incomingPaymentRows(fixture, cancelledId)
+    expect(cancelled.gl).toHaveLength(4)
+    expect(cancelled.ledger).toEqual([])
+    const before = await r12TargetState(fixture, target.itemId)
+    expect(before.refs).toEqual(live.refs)
+    expect(before.ledger).toEqual([live.ledger.find(row => row.voucher_id === activeId)])
+
+    const replacement = await r12Replacement(fixture, party, 'journal item')
+    const offer = await r12Offer(party, target.itemId, replacement.itemId)
+    const excess = await r12Apply(replacement.input, target.itemId, '4.001')
+    expect(await r12TargetState(fixture, target.itemId)).toEqual(before)
+    const accepted = await r12Apply(replacement.input, target.itemId, '4.000')
+    const after = await r12TargetState(fixture, target.itemId)
+    expect({ offer, excess, accepted, refs: after.refs.length, ledger: after.ledger.map(row => row.amount).sort() }).toEqual({
+      offer: { due: 4, available: '10.000' },
+      excess: { status: 400, body: expect.objectContaining({ code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '4.000' }) },
+      accepted: { status: 200, body: { success: true, reconciled: 1 } },
+      refs: 3,
+      ledger: ['-4.000', '-6.000'],
+    })
+    expect(after.refs).toEqual(expect.arrayContaining(before.refs))
+    expect(after.ledger).toContainEqual(before.ledger[0])
+    expect(await incomingPaymentRows(fixture, cancelledId)).toEqual(cancelled)
+    expect(await r12Offer(party, target.itemId, replacement.itemId)).toEqual({ due: null, available: '6.000' })
+  }, 120000,
+)
+
+
+async function r12SubmitResult(paymentId: string) {
+  const response = await submitPayment(request('/payment-entries/' + paymentId + '/submit'), params(paymentId))
+  return { status: String(response.status), body: await response.json() }
+}
+
+function r12ClientRefusal() {
+  return { status: expect.stringMatching(/^4\d\d$/), body: expect.objectContaining({ error: expect.any(String) }) }
+}
+
+it.each(['customer', 'supplier'] as const)(
+  'W02-J-R12-SUBMIT AC1 refuses a second %s bank draft for the full 10.000 after the first posts',
+  async partyType => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, partyType)
+    const target = await postJournal(fixture, party, 'target')
+    const first = await makePaymentDraft(fixture, party, target)
+    const second = await makePaymentDraft(fixture, party, target)
+    const opening = await r12TargetState(fixture, target.itemId)
+    expect(opening.refs).toHaveLength(2)
+    expect(opening.ledger).toEqual([])
+    await r12SubmitPayment(first)
+    const snapshot = async () => ({
+      target: await r12TargetState(fixture, target.itemId),
+      targetGL: await glFor(fixture, target.id),
+      first: await incomingPaymentRows(fixture, first),
+      second: await incomingPaymentRows(fixture, second),
+    })
+    const before = await snapshot()
+    expect(before.target.refs).toEqual(opening.refs)
+    expect(before.target.ledger).toEqual([expect.objectContaining({
+      account_id: party.account, party_id: party.id, voucher_id: first, amount: '-10.000',
+    })])
+    expect(before.first.gl).toHaveLength(2)
+    expect(before.second).toMatchObject({
+      payment: { status: 'draft' }, refs: [{ reference_id: target.itemId, amount: '10.000' }], ledger: [], gl: [],
+    })
+
+    const quiet = events()
+    const result = await r12SubmitResult(second)
+    const after = await snapshot()
+    expect({
+      result,
+      draftStatus: after.second.payment.status,
+      ledgerAmounts: after.target.ledger.map(row => row.amount),
+      addedDraftGL: after.second.gl.length,
+      broadcasts: events() - quiet,
+    }).toEqual({
+      result: r12ClientRefusal(), draftStatus: 'draft', ledgerAmounts: ['-10.000'], addedDraftGL: 0, broadcasts: 0,
+    })
+    expect(after).toEqual(before)
+  }, 120000,
+)
+
+
+
+describe('W02-J-R12-SUBMIT AC2 validates the complete draft against the journal item', () => {
+  it.each([
+    { partyType: 'customer', amount: '10.001', last: '6.001' },
+    { partyType: 'supplier', amount: '10.001', last: '6.001' },
+    { partyType: 'customer', amount: '10.000', last: '6.000' },
+    { partyType: 'supplier', amount: '10.000', last: '6.000' },
+  ] as const)('checks duplicate lines totaling $amount for a $partyType', async ({ partyType, amount, last }) => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, partyType)
+    const target = await postJournal(fixture, party, 'target')
+    const draft = await makePaymentDraft(fixture, party, target, amount, ['4.000', last])
+    const snapshot = async () => ({
+      payment: await incomingPaymentRows(fixture, draft),
+      target: await r12TargetState(fixture, target.itemId),
+      gl: await glFor(fixture, target.id),
+    })
+    const before = await snapshot()
+    expect(before.target.refs).toHaveLength(2)
+    expect(before.target.ledger).toEqual([])
+    const quiet = events()
+    const result = await r12SubmitResult(draft)
+    const after = await snapshot()
+    if (amount === '10.001') {
+      expect({
+        result, status: after.payment.payment.status, ledger: after.target.ledger.map(row => row.amount),
+        glLines: after.payment.gl.length, broadcasts: events() - quiet,
+      }).toEqual({ result: r12ClientRefusal(), status: 'draft', ledger: [], glLines: 0, broadcasts: 0 })
+      expect(after).toEqual(before)
+    } else {
+      expect(result).toMatchObject({ status: '200', body: { status: 'submitted' } })
+      expect(after.target.refs).toEqual(before.target.refs)
+      expect(after.target.ledger.map(row => row.amount).sort()).toEqual(['-4.000', '-6.000'])
+      expect(after.target.ledger).toEqual(expect.arrayContaining([
+        expect.objectContaining({ voucher_id: draft, against_voucher_id: target.itemId, amount: '-4.000' }),
+        expect.objectContaining({ voucher_id: draft, against_voucher_id: target.itemId, amount: '-6.000' }),
+      ]))
+      expect(after.gl).toEqual(before.gl)
+      expect(after.payment.gl).toHaveLength(3)
+      expect(await r12SubmitResult(draft)).toMatchObject({ status: '400' })
+      expect(await snapshot()).toEqual(after)
+    }
+  }, 120000)
+
+  it.each([
+    { partyType: 'customer', invalid: 'wrong party' },
+    { partyType: 'supplier', invalid: 'wrong party' },
+    { partyType: 'customer', invalid: 'wrong direction' },
+    { partyType: 'supplier', invalid: 'wrong direction' },
+  ] as const)('refuses $invalid on a $partyType bank draft', async ({ partyType, invalid }) => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, partyType)
+    let targetParty = party
+    if (invalid === 'wrong party') {
+      if (partyType === 'supplier') {
+        targetParty = await makeParty(fixture, 'supplier')
+      } else {
+        const [other] = await fixture.db.insert(schema.customers).values({
+          tenantId: fixture.f.a.tenantId, name: 'Different R12 customer ' + randomUUID().slice(0, 8),
+        }).returning()
+        targetParty = { ...party, id: other.id }
+      }
+      expect(targetParty.id).not.toBe(party.id)
+    }
+    const target = await postJournal(fixture, targetParty, invalid === 'wrong party' ? 'target' : 'source')
+    const draft = await makePaymentDraft(fixture, party, target, '4.000')
+    const snapshot = async () => ({
+      payment: await incomingPaymentRows(fixture, draft),
+      target: await r12TargetState(fixture, target.itemId),
+      gl: await glFor(fixture, target.id),
+    })
+    const before = await snapshot()
+    const quiet = events()
+    const result = await r12SubmitResult(draft)
+    const after = await snapshot()
+    expect({
+      result, status: after.payment.payment.status, ledger: after.target.ledger.map(row => row.amount),
+      glLines: after.payment.gl.length, broadcasts: events() - quiet,
+    }).toEqual({ result: r12ClientRefusal(), status: 'draft', ledger: [], glLines: 0, broadcasts: 0 })
+    expect(after).toEqual(before)
+  }, 120000)
+})
+
+it.each(['customer', 'supplier'] as const)(
+  'W02-J-R12-SUBMIT AC3 preserves cancelled %s history and the unrelated live allocation on unreconcile',
+  async partyType => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, partyType)
+    const target = await postJournal(fixture, party, 'target')
+    const cancelledId = await makePaymentDraft(fixture, party, target, '4.000')
+    const liveId = await makePaymentDraft(fixture, party, target, '6.000')
+    await r12SubmitPayment(cancelledId)
+    await r12SubmitPayment(liveId)
+    const cancelResponse = await cancelPayment(request('/payment-entries/' + cancelledId + '/cancel', {
+      cancellationReason: 'R12 submit historical ref',
+    }), params(cancelledId))
+    expect({ status: cancelResponse.status, body: await cancelResponse.json() }).toMatchObject({
+      status: 200, body: { status: 'cancelled' },
+    })
+    const snapshot = async () => ({
+      history: await incomingPaymentRows(fixture, cancelledId),
+      live: await incomingPaymentRows(fixture, liveId),
+      target: await r12TargetState(fixture, target.itemId),
+      targetGL: await glFor(fixture, target.id),
+    })
+    const before = await snapshot()
+    const historyRef = before.target.refs.find(ref => ref.payment_entry_id === cancelledId)
+    expect(typeof historyRef?.id).toBe('string')
+    expect(before.history.payment).toMatchObject({ status: 'cancelled' })
+    expect(before.history.gl).toHaveLength(4)
+    expect(before.history.ledger).toEqual([])
+    expect(before.target.ledger).toEqual([expect.objectContaining({ voucher_id: liveId, amount: '-6.000' })])
+    const quiet = events()
+    const response = await unreconcile(request('/payment-reconciliation/unreconcile', {
+      paymentEntryReferenceIds: [historyRef?.id],
+    }))
+    const body = await response.json()
+    const after = await snapshot()
+    expect({
+      status: String(response.status),
+      released: response.ok ? body.unreconciled : 0,
+      sameHistory: JSON.stringify(after.history) === JSON.stringify(before.history),
+      sameTarget: JSON.stringify(after.target) === JSON.stringify(before.target),
+      sameLive: JSON.stringify(after.live) === JSON.stringify(before.live),
+      broadcasts: events() - quiet,
+    }).toEqual({
+      status: expect.stringMatching(/^(200|4\d\d)$/), released: 0,
+      sameHistory: true, sameTarget: true, sameLive: true, broadcasts: 0,
+    })
+    expect(after).toEqual(before)
+  }, 120000,
+)
+
+describe('W02-J-R12-SUBMIT AC4 related readers and cancelled no-op controls', () => {
+  it.each(['customer', 'supplier'] as const)(
+    'reports a reopened %s journal in outstanding invoices and in the supplier picker where applicable',
+    async partyType => {
+      const fixture = await freshSplitScenario()
+      const party = await makeParty(fixture, partyType)
+      const target = await postJournal(fixture, party, 'target')
+      const snapshot = async () => {
+        const url = new URL(base + '/payment-entries/outstanding-invoices')
+        url.searchParams.set('partyType', party.type)
+        url.searchParams.set('partyId', party.id)
+        const invoicesResponse = await getOutstandingInvoices(new NextRequest(url))
+        expect(invoicesResponse.status).toBe(200)
+        const invoices = await invoicesResponse.json() as Array<{
+          referenceId: string; referenceType: string; outstandingAmount: number; paidAmount: number
+        }>
+        const row = invoices.find(invoice => invoice.referenceType === 'journal_entry' && invoice.referenceId === target.itemId)
+        let selectable: boolean | null = null
+        if (party.type === 'supplier') {
+          const response = await getSupplierOptions(new NextRequest(base + '/payment-reconciliation/supplier-options'))
+          expect(response.status).toBe(200)
+          const options = await response.json() as Array<{ id: string }>
+          selectable = options.some(option => option.id === party.id)
+        }
+        return { due: row?.outstandingAmount ?? null, paid: row?.paidAmount ?? null, selectable }
+      }
+      const open = { due: 10, paid: 0, selectable: partyType === 'supplier' ? true : null }
+      expect(await snapshot()).toEqual(open)
+      const paymentId = await makePaymentDraft(fixture, party, target)
+      await r12SubmitPayment(paymentId)
+      expect(await snapshot()).toEqual({ due: null, paid: null, selectable: partyType === 'supplier' ? false : null })
+      const response = await cancelPayment(request('/payment-entries/' + paymentId + '/cancel', {
+        cancellationReason: 'R12 restore the reader balance',
+      }), params(paymentId))
+      expect(response.status).toBe(200)
+      expect((await incomingPaymentRows(fixture, paymentId)).payment.status).toBe('cancelled')
+      expect((await r12TargetState(fixture, target.itemId)).ledger).toEqual([])
+      expect(await snapshot()).toEqual(open)
+    }, 120000,
+  )
+
+  it('checks the source party and the one-fils excess before the cancelled-target no-op', async () => {
+    const fixture = await freshSplitScenario()
+    const party = await makeParty(fixture, 'supplier')
+    const other = await makeParty(fixture, 'supplier')
+    const target = await postJournal(fixture, party, 'target')
+    await expectBalancedCancellation(fixture, target)
+    const wrong = await makePaymentDraft(fixture, other, undefined, '11.000')
+    const valid = await makePaymentDraft(fixture, party, undefined, '11.000')
+    await r12SubmitPayment(wrong)
+    await r12SubmitPayment(valid)
+    const snapshot = async () => ({
+      target: await r12TargetState(fixture, target.itemId),
+      targetGL: await glFor(fixture, target.id),
+      valid: await incomingPaymentRows(fixture, valid),
+      wrong: await incomingPaymentRows(fixture, wrong),
+    })
+    const before = await snapshot()
+    const quiet = events()
+    const exact = await r12Apply({ paymentEntryId: valid }, target.itemId, '10.000')
+    const excess = await r12Apply({ paymentEntryId: valid }, target.itemId, '10.001')
+    const wrongParty = await r12Apply({ paymentEntryId: wrong }, target.itemId, '1.000')
+    expect(await snapshot()).toEqual(before)
+    expect(events()).toBe(quiet)
+    expect({ exact, excess, wrongParty: { ...wrongParty, status: String(wrongParty.status) } }).toEqual({
+      exact: { status: 200, body: { success: true, reconciled: 0 } },
+      excess: { status: 400, body: expect.objectContaining({ code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '10.000' }) },
+      wrongParty: r12ClientRefusal(),
+    })
+  }, 120000)
+})

@@ -2,10 +2,10 @@ import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales, tenants } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales, tenants, journalEntryItems } from '@/lib/db/schema'
 import { purchaseOverpayment } from '@/lib/purchases/balance'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { addMoney, compareMoney, hasExcessPrecision, roundMoney } from '@/lib/money'
+import { addMoney, compareMoney, hasExcessPrecision, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -17,6 +17,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { glRefusal } from '@/lib/accounting/gl-refusal'
+import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -98,16 +99,102 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       )
     }
 
-    // Journal targets must still be submitted under the journal parent lock.
+    // Journal targets must still be submitted under the journal parent lock,
+    // belong to the entry's tenant party in the payment direction, and have
+    // enough live submitted-only due for the aggregated references.
     const lockedJournals = await lockReconciliationJournals(tx, tenantId, references)
-    for (const reference of references) {
-      if (reference.referenceType !== 'journal_entry') continue
-      const target = lockedJournals.get(reference.referenceId)
-      if (!target || target.status !== 'submitted') {
-        return NextResponse.json(
-          { error: 'Journal entry target is not submitted', code: 'JOURNAL_TARGET_NOT_SUBMITTED' },
-          { status: 400 },
-        )
+    const journalReferences = references.filter((reference) => reference.referenceType === 'journal_entry')
+    if (journalReferences.length > 0) {
+      const journalTargetKeys = [...new Set(journalReferences.map((reference) => reference.referenceId.toLowerCase()))]
+      const journalTargetRows = await tx
+        .select({
+          id: journalEntryItems.id,
+          journalEntryId: journalEntryItems.journalEntryId,
+          debit: journalEntryItems.debit,
+          credit: journalEntryItems.credit,
+          partyType: journalEntryItems.partyType,
+          partyId: journalEntryItems.partyId,
+        })
+        .from(journalEntryItems)
+        .where(and(
+          eq(journalEntryItems.tenantId, tenantId),
+          inArray(journalEntryItems.id, journalTargetKeys),
+        ))
+      const journalTargets = new Map(journalTargetRows.map((row) => [row.id.toLowerCase(), row] as const))
+      const requestedByTarget = new Map<string, string>()
+      for (const reference of journalReferences) {
+        const key = reference.referenceId.toLowerCase()
+        const amount = moneyText(reference.allocatedAmount, currency)
+        const previous = requestedByTarget.get(key)
+        requestedByTarget.set(key, previous === undefined ? amount : addMoney(previous, amount, currency))
+      }
+      const requestedTargetIds = [...requestedByTarget.keys()]
+      const allocatedRows = await tx
+        .select({
+          referenceId: paymentEntryReferences.referenceId,
+          total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+        })
+        .from(paymentEntryReferences)
+        .where(and(
+          activeAllocationReferenceCondition(tenantId),
+          eq(paymentEntryReferences.referenceType, 'journal_entry'),
+          inArray(paymentEntryReferences.referenceId, requestedTargetIds),
+        ))
+        .groupBy(paymentEntryReferences.referenceId)
+      const allocatedByTarget = new Map(
+        allocatedRows.map((row) => [row.referenceId.toLowerCase(), row.total || '0'] as const),
+      )
+      const expectedPartyType = entry.paymentType === 'receive'
+        ? 'customer'
+        : entry.paymentType === 'pay'
+          ? 'supplier'
+          : null
+      for (const targetKey of requestedTargetIds) {
+        const parent = lockedJournals.get(targetKey)
+        const target = journalTargets.get(targetKey)
+        if (
+          !parent ||
+          parent.status !== 'submitted' ||
+          !target ||
+          parent.id.toLowerCase() !== target.journalEntryId.toLowerCase()
+        ) {
+          return NextResponse.json(
+            { error: 'Journal entry target is not submitted', code: 'JOURNAL_TARGET_NOT_SUBMITTED' },
+            { status: 400 },
+          )
+        }
+        if (
+          !expectedPartyType ||
+          entry.partyType !== expectedPartyType ||
+          !entry.partyId ||
+          target.partyType !== expectedPartyType ||
+          !target.partyId ||
+          target.partyId.toLowerCase() !== entry.partyId.toLowerCase()
+        ) {
+          return NextResponse.json(
+            { error: 'Journal entry target does not belong to the payment party' },
+            { status: 400 },
+          )
+        }
+        const targetAmount = expectedPartyType === 'customer' ? target.debit : target.credit
+        if (compareMoney(targetAmount, '0', currency) <= 0) {
+          return NextResponse.json(
+            { error: 'Journal entry target side is not eligible for this payment direction' },
+            { status: 400 },
+          )
+        }
+        const liveDue = subMoney(targetAmount, allocatedByTarget.get(targetKey) ?? '0', currency)
+        const requested = requestedByTarget.get(targetKey) ?? roundMoney('0', currency)
+        if (compareMoney(requested, liveDue, currency) > 0) {
+          return NextResponse.json(
+            {
+              error: `Allocated amount (${requested}) exceeds what is still due on the journal entry (${moneyText(liveDue, currency)})`,
+              code: 'AMOUNT_OVER_OUTSTANDING',
+              outstanding: moneyText(liveDue, currency),
+            },
+            { status: 400 },
+          )
+        }
       }
     }
 
