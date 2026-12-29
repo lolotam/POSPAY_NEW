@@ -1,5 +1,9 @@
 # SAL-P12-BOOKS · STATUS
 
+## 2026-12-29 - Main 3d4c1239
+
+Purchase no-op validation passed 53/53 on 0c1b4b77. The ordered projection 9bc07be5 differs from the earlier tested financial tree only in staff navigation and tests. New review of the reconciliation head is required. See [delivery evidence](../../WORK-LOG.md).
+
 ## 2026-12-29 - Main 6b789bd3
 
 Purchase replay follow-up published at 6bbe384f. Independent checks and CI passed. R7 does not cover the new head. Financial integration is on hold. See the [current delivery status](../../SALON-STATUS.md).

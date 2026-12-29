@@ -1,5 +1,9 @@
 # SAL-P13-VIEW · STATUS
 
+## 2026-12-29 - Main 3d4c1239
+
+Dashboard refresh focus passed in both locales. Independent customer alerts passed 26/26. Production, physical devices and integrated acceptance remain separate. See [delivery evidence](../../WORK-LOG.md).
+
 ## 2026-12-29 - Dashboard read lifecycle
 
 Main at capture was `cf8ed59b`. [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573) at `ee7e109e` fixes obsolete widget reads and keeps keyboard focus visible during refresh. Independent focused tests passed. Local Windows build and [full CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52486933458) passed. Component browser evidence uses synthetic data. Dual independent review remains open. Integrated account journeys remain open. No release approval, main integration or phase acceptance is implied. [Test evidence](TESTING.md).

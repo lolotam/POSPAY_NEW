@@ -1,5 +1,9 @@
 # SAL-P01-ACCESS · STATUS
 
+## 2026-12-29 - Main 3d4c1239
+
+Dashboard refresh held focus on ee7e109e in both locales. Both R1 reviews approved. Deployment requires G8. See [delivery evidence](../../WORK-LOG.md).
+
 ## 2026-12-29 - Main 6b789bd3
 
 Request recovery correction published at 93dd8a3c. See the [current delivery status](../../SALON-STATUS.md).

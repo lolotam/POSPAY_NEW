@@ -1,5 +1,16 @@
 # QA ledger
 
+## 2026-12-29 - Main 3d4c1239
+
+See [connected QA](WORK-LOG.md#connected-qa-on-disposable-fixtures) for fixture boundaries, revisions and failed controls. Results overlap and must not be added.
+
+| Tested tree or head | Evidence | Limit |
+|---|---|---|
+| 3d4c1239 | Staff navigation post-merge. Build 481/481, 543/543, 148/148, AR destination and EN other-company refusal. | Sibling receipt. Separate operator acceptance remains open. |
+| a28b5de3 and projection d252a779 | 26/26 customers, AR/EN keyboard retry and localized alert. Full application login, search and partial failure recovery. | Intentional sales 500. Rapid navigation diagnostics remain recorded. |
+| ee7e109e | Both real application dashboard refresh runs retained focus with six successful workspace reads each. | Different shell in negative control. Component matrix and real device checks remain distinct. |
+| 0c1b4b77 and projection 9db9007d | 53/53 includes the cancelled journal correction. 274/274 adjacent and 48/48 PostgreSQL 18.7 on the previous main projection. | New main only changed unrelated staff navigation and tests. Refresh before integration. |
+
 ## 2026-12-29 - Main 6b789bd3
 
 The first local recipe correction passed 45/45 in Orders and Split Kitchen. Two additional return cases then exposed over-restoration. A single 0.005 kg outbound movement was applied twice on a full return (100.005 instead of 100.000 kg) and fully consumed on a single-line return. On 49e5c059 the full return restored one 0.005 kg movement to the original warehouse. Replay added none. A single returned line could no longer claim the full group. The independent rerun passed 47/47. A separate six selected B9 controls passed, with 53 outside that filter. On projection 00a442132e68afa915e34272776749d80c8bf335 with the financial chain, the native PostgreSQL 18.7 split suite passed 24/24. These results overlap earlier checks. Equal-face gift identity and the discount remainder still block acceptance.

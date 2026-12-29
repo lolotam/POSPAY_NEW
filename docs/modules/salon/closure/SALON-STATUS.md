@@ -1,5 +1,21 @@
 # Status at evidence capture
 
+## 2026-12-29 - Main 3d4c1239
+
+The [connected checks](WORK-LOG.md#connected-qa-on-disposable-fixtures) supersede the earlier candidate statuses below. No phase or package acceptance changed.
+
+| Scope | Revision | Disposition |
+|---|---|---|
+| [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) | 08a0eb89 to 3d4c1239 | Merged under separate G8. Sibling verified deployment, main CI, build and bounded post-merge browser flows. |
+| [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) | a28b5de3 | R8 consumed on 93dd8a3c. Subsequent payment and customer corrections published. CI and connected customer retests passed. R9 decision pending. |
+| [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) | 0c1b4b77 | R8 consumed on 6bbe384f. Purchase guard verified and published. CI passed. R9 decision pending. |
+| [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) and [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) | ed0a663a then 38d5bd13 | Preserve R8 and R3 dual approvals respectively. Integrate only after 0c1b4b77, with fresh checks before each step. |
+| [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573) | ee7e109e | Dashboard refresh verified with isolated tenant login. Sol and Neon approved R1. Hold for G8 and a fresh migration check. |
+| [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) | d23c3d33 | External hold for Phase A staging. |
+| [PR #576 (SAL-P06-GIFT / 06.01)](https://github.com/lolotam/POSPAY_NEW/pull/576) | 1863c9a5 | Both lists retain invoices without a creator. Independent regression 40/40. R1 dual approval. Combined payment checks passed locally in both languages. See [defect evidence](SALON-DEFECTS.md). |
+
+All remaining production-triggering merges require their own G8.
+
 ## 2026-12-29 - Main 6b789bd3
 
 This checkpoint supersedes earlier delivery snapshots only. No phase or package was accepted.

@@ -1,5 +1,13 @@
 # Finding register
 
+## 2026-12-29 - Missing sale creator in both lists
+
+SAL-P06-GIFT / 06.01, defect `sale-creator-null` (P1, inherited, not a change to payment policy). A synthetic pending invoice with a null created_by is permitted by the sales schema. The API includes the nullable user relation. Both sales pages read sale.user.fullName without a presence check. On projected tree d252a779 the real list API returned 200, a client error followed and users could not access collection in either language. The same expression exists on main 3d4c1239. External independent controls at a28b5de3 failed on both lists with user null and passed on both lists with the cashier present and payment method null. Expected behavior is to retain the invoice and permitted action without fabricating a cashier. Keep historical records intact.
+
+On the same projection, adding the creator alone restored the dialog. Without an open shift the server returned OPEN_SHIFT_REQUIRED and recorded no payment. With a synthetic open shift on PostgreSQL 18.7, each language used a separate 30.000 invoice. A single cash collection of 10.000 succeeded. After an injected list GET 500 the submit path stayed blocked until refresh, then showed 20.000 outstanding. SQL verified one payment row per invoice totaling 10.000. Both runs reported an injected resource error and one unclassified console entry. No live payment or financial acceptance.
+
+[PR #576 (SAL-P06-GIFT / 06.01)](https://github.com/lolotam/POSPAY_NEW/pull/576) fixes rendering only. At 3d4c1239 the permanent regression failed both missing-creator cases and passed both controls. DeepSeek made the relation nullable on both pages and renders the separator with the name only when present. Sol independently verified the unchanged test at 1863c9a5. Both R1 reviewers approved. See [joint verification](WORK-LOG.md#sales-list-and-collection-recovery). No merge or phase acceptance inferred.
+
 ## 2026-12-29 - Main 6b789bd3
 
 SAL-P06-GIFT follow-up on 49e5c059. The two aggregate recipe restoration failures are corrected in independent local regression. The two independent gift return cases remain red on 4b7290bc. Do not treat the stock change as gift acceptance.

@@ -1,5 +1,9 @@
 # SAL-P02-CAT · STATUS
 
+## 2026-12-29 - Main 3d4c1239
+
+Customer recovery passed in both locales with synthetic data at tree d252a779. R8 concerned the prior head. The replacement a28b5de3 requires new review. See [delivery evidence](../../WORK-LOG.md).
+
 ## 2026-12-29 - Main 6b789bd3
 
 Customer section recovery independently checked at 93dd8a3c. See the [current delivery status](../../SALON-STATUS.md).

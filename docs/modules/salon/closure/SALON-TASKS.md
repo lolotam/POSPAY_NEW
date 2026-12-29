@@ -1,5 +1,9 @@
 # Execution queue
 
+## 2026-12-29 - Main 3d4c1239
+
+010:T077 is integrated. Keep the sales list display fix separate from payment refresh. Preserve the ordered accounting chain and Phase A staging hold. See the [current queue](SALON-STATUS.md).
+
 ## 2026-12-29 - Main 6b789bd3
 
 [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) fixture correction and post-merge checks passed. Continue request recovery and gift fixes in parallel. Preserve order [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564), [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563), then [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565). Do not transfer earlier approvals to changed files.

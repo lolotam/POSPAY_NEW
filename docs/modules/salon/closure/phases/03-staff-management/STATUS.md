@@ -1,5 +1,9 @@
 # SAL-P03-FILE · STATUS
 
+## 2026-12-29 - Main 3d4c1239
+
+010:T077 merged at 3d4c1239. The sibling verified deployment, build and bounded notification navigation. Operator acceptance remains separate. See [delivery evidence](../../WORK-LOG.md).
+
 ## 2026-12-29 - Main 6b789bd3
 
 The sibling published 010:T077 at 08a0eb89 after R8. [CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52498486430) passed, including all 16 Jest shards. Await the sibling review decision and deployment authority.
