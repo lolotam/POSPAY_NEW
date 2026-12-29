@@ -2,7 +2,7 @@ import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales, tenants, journalEntryItems } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales, tenants, journalEntryItems, restaurantBillParts } from '@/lib/db/schema'
 import { purchaseOverpayment } from '@/lib/purchases/balance'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { addMoney, compareMoney, hasExcessPrecision, roundMoney, subMoney } from '@/lib/money'
@@ -19,6 +19,7 @@ import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } f
 import { glRefusal } from '@/lib/accounting/gl-refusal'
 import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { flushEffects, withDeferredEffects, type DeferredEffect } from '@/lib/effects/scope'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const paramsParsed = validateParams(await params, idParamSchema)
@@ -35,8 +36,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (quotaError) return quotaError
 
   let result
+  let effects: DeferredEffect[] = []
   try {
-  result = await withAuthTenantTransaction(async (session, tx) => {
+  const deferred = await withDeferredEffects(() => withAuthTenantTransaction(async (session, tx) => {
     // Station 1.9b: a screen with no branch dimension is a company screen:
     // a scoped person is refused before any read (B7, OD-3).
     requireCompanyScreen(scopeOf(session))
@@ -264,7 +266,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const lockedSales = new Map<string, string>()
       for (const saleId of saleReferenceIds) {
         const [lockedSale] = await tx
-          .select({ id: sales.id, total: sales.total, status: sales.status, isReturn: sales.isReturn, branchId: sales.branchId })
+          .select({
+            id: sales.id,
+            total: sales.total,
+            status: sales.status,
+            isReturn: sales.isReturn,
+            branchId: sales.branchId,
+            restaurantOrderId: sales.restaurantOrderId,
+            restaurantBillPartId: sales.restaurantBillPartId,
+          })
           .from(sales)
           .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
           .for('update')
@@ -277,6 +287,35 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             { error: 'This invoice cannot receive a payment', code: 'SALE_NOT_PAYABLE', saleId },
             { status: 400 },
           )
+        }
+        if (lockedSale.restaurantBillPartId) {
+          const saleBranchId = lockedSale.branchId
+          const saleOrderId = lockedSale.restaurantOrderId
+          const salePartId = lockedSale.restaurantBillPartId
+          if (!saleBranchId || !saleOrderId) {
+            return NextResponse.json(
+              { error: 'Payment verification is pending for a split part of this invoice', code: 'PAYMENT_VERIFICATION_PENDING', saleId: lockedSale.id },
+              { status: 409 },
+            )
+          }
+          // A plain read: the parent order and part were not locked in this
+          // order, so no late parent lock is taken under the locked sale.
+          const [splitPart] = await tx
+            .select({ id: restaurantBillParts.id, pendingAttemptKey: restaurantBillParts.pendingAttemptKey })
+            .from(restaurantBillParts)
+            .where(and(
+              eq(restaurantBillParts.tenantId, tenantId),
+              eq(restaurantBillParts.branchId, saleBranchId),
+              eq(restaurantBillParts.orderId, saleOrderId),
+              eq(restaurantBillParts.id, salePartId),
+            ))
+            .limit(1)
+          if (!splitPart || splitPart.pendingAttemptKey !== null) {
+            return NextResponse.json(
+              { error: 'Payment verification is pending for a split part of this invoice', code: 'PAYMENT_VERIFICATION_PENDING', saleId: lockedSale.id },
+              { status: 409 },
+            )
+          }
         }
         lockedSales.set(lockedSale.id, moneyText(lockedSale.total, currency))
       }
@@ -424,7 +463,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     return NextResponse.json(updated)
-  })
+  }))
+  result = deferred.value
+  effects = deferred.effects
   } catch (error) {
     const postingRefusal = glRefusal(error)
     if (postingRefusal) return NextResponse.json(postingRefusal.body, { status: postingRefusal.status })
@@ -439,5 +480,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (result.status >= 200 && result.status < 300) {
+    flushEffects(effects)
+  }
   return result
 }

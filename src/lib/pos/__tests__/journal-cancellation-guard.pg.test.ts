@@ -919,3 +919,387 @@ describeIf('R13 legacy release follow-ups', () => {
     }
   }, 60000)
 })
+
+type PendingSaleFixture = Awaited<ReturnType<typeof accountingFixture>>
+type DraftSaleLine = { sale: string; amount: string }
+
+async function r14Reply(response: Response) {
+  return { status: response.status, body: await response.json() as object }
+}
+
+async function r14SplitSale(f: PendingSaleFixture) {
+  const { POST: splitOrder } = await import('@/app/api/restaurant-orders/[id]/split/route')
+  const { POST: issueSale } = await import('@/app/api/sales/route')
+  const { a, a1, openings } = fixture
+  const { customer, postingDate } = f.accounting
+  const [order, table, item] = Array.from({ length: 3 }, randomUUID)
+  const tenant = a.tenantId
+  await mockPool.query('update items set track_stock=false where tenant_id=$1 and id=$2', [tenant, a1.line.itemId])
+  await mockPool.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,'R14 split')", [table, tenant])
+  await mockPool.query(
+    'insert into restaurant_orders(id,tenant_id,branch_id,table_id,customer_id,order_no,status,order_type,subtotal,total,updated_at) ' +
+    "values($1,$2,$3,$4,$5,'R14 split','open','dine_in',20,20,date_trunc('milliseconds',now()))",
+    [order, tenant, a1.branchId, table, customer],
+  )
+  await mockPool.query("update restaurant_tables set current_order_id=$1,status='occupied' where id=$2", [order, table])
+  await mockPool.query(
+    'insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price) values($1,$2,$3,$4,$5,4,5)',
+    [item, tenant, order, a1.line.itemId, a1.line.itemName],
+  )
+  const { rows: [version] } = await mockPool.query<{ value: string }>(
+    'select updated_at as value from restaurant_orders where tenant_id=$1 and id=$2', [tenant, order],
+  )
+  const request = (path: string, body: object) => new NextRequest(origin + '/api/' + path, {
+    method: 'POST',
+    headers: post('payment-entries').headers,
+    body: JSON.stringify(body),
+  })
+  const split = (body: object) => splitOrder(request('restaurant-orders/' + order + '/split', body), params(order))
+  const terms = { mode: 'equal', partCount: 2, expectedUpdatedAt: new Date(version.value).toISOString() }
+  const preview = await split({ ...terms, action: 'preview' })
+  const previewBody = await preview.json() as { previewDigest: string }
+  expect({ status: preview.status, body: previewBody }).toMatchObject({
+    status: 200, body: { previewDigest: expect.stringMatching(/^[a-f0-9]{64}$/) },
+  })
+  const bill = await split({ ...terms, action: 'confirm', previewDigest: previewBody.previewDigest })
+  const billBody = await bill.json() as { updatedAt: string; split: { allocationDigest: string; parts: { id: string }[] } }
+  expect({ status: bill.status, body: billBody }).toMatchObject({ status: 200, body: {
+    updatedAt: expect.any(String), split: { allocationDigest: expect.any(String), parts: expect.any(Array) },
+  } })
+  const { allocationDigest, parts: [part] } = billBody.split
+  const invoice = await issueSale(request('sales', {
+    customerId: customer, restaurantOrderId: order, orderType: 'dine_in', expectedUpdatedAt: billBody.updatedAt,
+    posOpeningEntryId: openings[0].id, warehouseId: a1.warehouseId, restaurantBillPartId: part.id,
+    allocationDigest, paymentMethod: 'credit', subtotal: '10.000', total: '10.000', amountPaid: '0.000',
+    cartItems: [{
+      restaurantOrderItemId: item, itemId: a1.line.itemId, name: a1.line.itemName,
+      quantityShare: { numerator: '2', denominator: '1' }, unitPrice: '5.000', total: '10.000',
+    }],
+  }))
+  const issued = await invoice.json() as { id: string }
+  expect({ status: invoice.status, body: issued }).toMatchObject({ status: 200, body: { id: expect.any(String) } })
+  const sale = issued.id
+  const key = randomUUID()
+  const terminal = { terminalId: 'R14-fixture-terminal', businessDate: postingDate }
+  return {
+    sale, order, part: part.id, key,
+    protect: () => split({
+      action: 'protect_payment', operation: 'later_collection', attemptKey: key, saleId: sale,
+      currency: 'KWD', allocationDigest, expectedOutstanding: '10.000', total: '4.000',
+      posOpeningEntryId: openings[0].id, payments: [{ method: 'card', ...terminal, amount: '4.000' }],
+    }),
+    decline: () => split({
+      action: 'record_terminal_evidence', attemptKey: key, expectedAttemptRevision: 1,
+      legIndex: 0, ...terminal, reference: 'R14-no-charge', capturedAt: new Date().toISOString(),
+      actualAmount: '0.000', outcome: 'declined', currency: 'KWD',
+    }),
+  }
+}
+
+async function r14Draft(f: PendingSaleFixture, lines: DraftSaleLine[]) {
+  const { customer, receivable, bank, cardMode, postingDate } = f.accounting
+  const amount = lines.length === 1 ? '4.000' : '8.000'
+  const response = await createPayment(post('payment-entries', {
+    paymentType: 'receive', partyType: 'customer', partyId: customer, postingDate,
+    paidFromAccountId: receivable, paidToAccountId: bank, modeOfPaymentId: cardMode,
+    paidAmount: amount, receivedAmount: amount,
+    references: lines.map(({ sale, amount }) => ({
+      referenceType: 'sale', referenceId: sale, totalAmount: '10.000', outstandingAmount: '10.000', allocatedAmount: amount,
+    })),
+  }))
+  const body = await response.json() as { id: string; status: string }
+  expect({ status: response.status, body }).toMatchObject({
+    status: 201, body: { id: expect.any(String), status: 'draft' },
+  })
+  return body.id
+}
+
+function r14PublishedEvents() {
+  const processor = globalThis.__broadcastProcessor
+  if (!processor || !jest.isMockFunction(processor)) throw new Error('Missing local broadcast processor')
+  return jest.mocked(processor).mock.calls.map(([event]) => event)
+}
+
+async function r14FinancialSnapshot(f: PendingSaleFixture) {
+  const tenant = fixture.a.tenantId
+  const account = await f.state()
+  const { rows: sales } = await mockPool.query(
+    'select id,branch_id,restaurant_bill_part_id,status,paid_amount::text,(total-paid_amount)::numeric(14,3)::text as due ' +
+    'from sales where tenant_id=$1 order by id', [tenant],
+  )
+  const { rows: payments } = await mockPool.query('select * from payments where tenant_id=$1 order by id', [tenant])
+  const { rows: documentFields } = await mockPool.query(
+    'select id,status,submitted_at,submitted_by,paid_from_account_id,paid_to_account_id,paid_amount::text ' +
+    'from payment_entries where tenant_id=$1 order by id', [tenant],
+  )
+  const { rows: referenceFields } = await mockPool.query(
+    'select * from payment_entry_references where tenant_id=$1 order by id', [tenant],
+  )
+  const { rows: ledgerIds } = await mockPool.query(
+    'select id,voucher_id,against_voucher_id from payment_ledger where tenant_id=$1 order by id', [tenant],
+  )
+  const { rows: glIds } = await mockPool.query(
+    'select id,voucher_id from gl_entries where tenant_id=$1 order by id', [tenant],
+  )
+  const events = r14PublishedEvents()
+    .filter(event => event.tenantId === tenant && ['payment-entry', 'sale', 'payment', 'gl-entry'].includes(event.entityType))
+    .map(({ tenantId, entityType, action, id, branchIds }) => ({ tenantId, entityType, action, id, branchIds }))
+  return { ...account, sales, payments, documentFields, referenceFields, ledgerIds, glIds, events }
+}
+
+type R14Snapshot = Awaited<ReturnType<typeof r14FinancialSnapshot>>
+type R14Split = Awaited<ReturnType<typeof r14SplitSale>>
+
+async function r14Attempt(split: R14Split) {
+  const { rows: [state] } = await mockPool.query(
+    'select pending_attempt_key,pending_attempt from restaurant_bill_parts where tenant_id=$1 and id=$2',
+    [fixture.a.tenantId, split.part],
+  )
+  return state as { pending_attempt_key: string | null; pending_attempt: object | null }
+}
+
+async function r14ProtectionAudit(split: R14Split) {
+  const { rows } = await mockPool.query<{ metadata: { attempt: object } }>(
+    "select metadata from activity_logs where tenant_id=$1 and entity_id=$2 and metadata->>'attemptKey'=$3 " +
+    'and metadata ? \'attempt\' order by id', [fixture.a.tenantId, split.order, split.key],
+  )
+  expect(rows).toHaveLength(1)
+  return rows[0].metadata.attempt
+}
+
+function r14ExpectPending(split: R14Split, reply: Awaited<ReturnType<typeof r14Reply>>, attempt: Awaited<ReturnType<typeof r14Attempt>>) {
+  expect(reply).toMatchObject({ status: 200, body: {
+    attemptKey: split.key, attemptRevision: 1, state: 'pending', intentDigest: expect.any(String),
+  } })
+  expect(attempt).toMatchObject({
+    pending_attempt_key: split.key, pending_attempt: {
+      revision: 1, state: 'pending', results: {}, terms: {
+        saleId: split.sale, expectedOutstanding: '10.000', total: '4.000', currency: 'KWD',
+      },
+    },
+  })
+}
+
+function r14ExpectDraft(snapshot: R14Snapshot, id: string, sales: string[]) {
+  expect(snapshot.documentFields).toEqual([expect.objectContaining({
+    id, status: 'draft', submitted_at: null, submitted_by: null,
+  })])
+  expect(snapshot.referenceFields).toHaveLength(sales.length)
+  for (const sale of sales) {
+    expect(snapshot.sales).toContainEqual(expect.objectContaining({ id: sale, due: '10.000', paid_amount: '0.000' }))
+    expect(snapshot.referenceFields).toContainEqual(expect.objectContaining({
+      payment_entry_id: id, reference_id: sale, allocated_amount: '4.000',
+    }))
+  }
+}
+
+function r14ExpectRefused(
+  reply: Awaited<ReturnType<typeof r14Reply>>, before: R14Snapshot, after: R14Snapshot,
+  pendingBefore: Awaited<ReturnType<typeof r14Attempt>>, pendingAfter: Awaited<ReturnType<typeof r14Attempt>>,
+  detail?: object,
+) {
+  try {
+    expect(reply).toMatchObject({ status: 409, body: { code: 'PAYMENT_VERIFICATION_PENDING' } })
+    expect(after).toEqual(before)
+    expect(pendingAfter).toEqual(pendingBefore)
+  } catch (error) {
+    const expected = { status: 409, code: 'PAYMENT_VERIFICATION_PENDING' }
+    throw new Error('R14 pending verification submit oracle failed:\n' + JSON.stringify({
+      expected, reply, pendingBefore, pendingAfter, before, after, detail,
+    }, null, 2), { cause: error })
+  }
+}
+
+async function r14SubmitSaleLockRace(split: R14Split, id: string) {
+  const { Pool } = await import('pg')
+  const { localhostUrl } = await import('@/lib/db/test-support/offline-bootstrap')
+  const { rows: [db] } = await mockPool.query<{ name: string }>('select current_database() as name')
+  const url = localhostUrl(process.env.DATABASE_URL_TEST!)
+  url.pathname = '/' + db.name
+  const observer = new Pool({ connectionString: url.toString(), max: 1, statement_timeout: 5000 })
+  const protectionWrite = /update "restaurant_bill_parts"/i
+  const saleLock = /from "sales"[\s\S]*for (?:no key )?update\b/i
+  const parentLock = /from "(?:restaurant_orders|restaurant_bill_parts|pos_opening_entries)"[\s\S]*for (?:no key |key )?(?:update|share)\b/i
+  let leader: { pid: number; xid: string } | undefined
+  let followerPid: number | undefined
+  const executed: string[] = []
+  try {
+    const [protectedReply, submitCase] = await race(protectionWrite, split.protect, () => submitJournalPayment(id), {
+      waiting: saleLock,
+      verify: async () => {
+        const { rows } = await observer.query<{ pid: number; xid: string; query: string }>(
+          "select pid,backend_xid::text as xid,query from pg_stat_activity where datname=current_database() and state='idle in transaction'",
+        )
+        const holders = rows.filter(row => protectionWrite.test(row.query))
+        expect(holders).toHaveLength(1)
+        leader = holders[0]
+        expect(leader.xid).toEqual(expect.any(String))
+        await expect(observer.query('select id from sales where tenant_id=$1 and id=$2 for update nowait',
+          [fixture.a.tenantId, split.sale])).rejects.toMatchObject({ code: '55P03' })
+      },
+      observeFollower: (sql, pid) => {
+        if (saleLock.test(sql)) followerPid ??= pid
+        executed.push(sql)
+      },
+    })
+    expect(followerPid).toEqual(expect.any(Number))
+    expect(followerPid).not.toBe(leader?.pid)
+    const { rows: transactions } = await observer.query(
+      'select pid,xact_start,backend_xid::text as xid,state from pg_stat_activity where datname=current_database() and pid=any($1::int[])',
+      [[leader?.pid, followerPid]],
+    )
+    expect(transactions).toHaveLength(2)
+    for (const backend of transactions) expect(backend).toMatchObject({ xact_start: null, xid: null, state: 'idle' })
+    const lockedAt = executed.findIndex(sql => saleLock.test(sql))
+    expect(lockedAt).toBeGreaterThanOrEqual(0)
+    expect(executed.slice(lockedAt + 1).filter(sql => parentLock.test(sql))).toEqual([])
+    return {
+      protectedReply: await r14Reply(protectedReply), submitReply: await r14Reply(submitCase),
+      lock: { sale: split.sale, leader: { pid: leader?.pid, xid: leader?.xid }, followerPid, transactions },
+    }
+  } finally {
+    await observer.end()
+  }
+}
+
+async function r14ExpectPostedOnce(f: PendingSaleFixture, sale: string, id: string, before: R14Snapshot) {
+  const reply = await r14Reply(await submitJournalPayment(id))
+  expect(reply).toMatchObject({ status: 200, body: { id, status: 'submitted' } })
+  const after = await r14FinancialSnapshot(f)
+  expect(after.sales).toContainEqual(expect.objectContaining({
+    id: sale, paid_amount: '4.000', due: '6.000',
+  }))
+  expect(after.payments).toEqual(before.payments)
+  expect(after.references).toEqual(before.references)
+  expect(after.referenceFields).toEqual(before.referenceFields)
+  expect(after.ledgerIds.filter(row => row.voucher_id !== id)).toEqual(before.ledgerIds)
+  expect(after.ledger.filter(row => row.voucher_id === id)).toEqual([{
+    account_id: f.accounting.receivable, party_id: f.accounting.customer, voucher_type: 'payment_entry',
+    voucher_id: id, against_voucher_type: 'sale', against_voucher_id: sale, amount: '-4.000',
+  }])
+  expect(after.glIds.filter(row => row.voucher_id !== id)).toEqual(before.glIds)
+  const gl = after.gl.filter(row => row.voucher_id === id)
+  expect(gl).toHaveLength(2)
+  expect(gl).toEqual(expect.arrayContaining([
+    expect.objectContaining({ account_id: f.accounting.bank, debit: '4.000', credit: '0.000' }),
+    expect.objectContaining({ account_id: f.accounting.receivable, debit: '0.000', credit: '4.000', against_voucher_id: sale }),
+  ]))
+  const postedEvents = after.events.slice(before.events.length)
+  expect(postedEvents).toEqual(expect.arrayContaining([
+    expect.objectContaining({ entityType: 'payment-entry', action: 'updated', id }),
+    expect.objectContaining({ entityType: 'sale', action: 'updated', id: sale, branchIds: [fixture.a1.branchId] }),
+  ]))
+  expect(postedEvents.filter(event => event.entityType === 'gl-entry')).toEqual([
+    expect.objectContaining({ entityType: 'gl-entry', action: 'created', id }),
+  ])
+  const published = r14PublishedEvents()
+  expect(await r14Reply(await submitJournalPayment(id))).toMatchObject({ status: 400, body: {
+    error: 'Only draft entries can be submitted',
+  } })
+  expect(await r14FinancialSnapshot(f)).toEqual(after)
+  expect(r14PublishedEvents()).toEqual(published)
+}
+
+describeIf('R14 payment entry submit against split terminal protection', () => {
+  let restoreObservation: (() => void) | undefined
+
+  beforeEach(() => {
+    r14PublishedEvents()
+    const actual = jest.requireActual<typeof import('@/lib/websocket/broadcast')>('@/lib/websocket/broadcast')
+    const { logAndBroadcast, broadcastChange } = jest.requireMock<jest.Mocked<
+      Pick<typeof actual, 'logAndBroadcast' | 'broadcastChange'>
+    >>('@/lib/websocket/broadcast')
+    const activity = jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log')
+    const logActivity = jest.spyOn(activity, 'logActivity').mockResolvedValue(undefined)
+    const previousLogAndBroadcast = logAndBroadcast.getMockImplementation()
+    const previousBroadcastChange = broadcastChange.getMockImplementation()
+    restoreObservation = () => {
+      if (previousLogAndBroadcast) logAndBroadcast.mockImplementation(previousLogAndBroadcast)
+      else logAndBroadcast.mockReset()
+      if (previousBroadcastChange) broadcastChange.mockImplementation(previousBroadcastChange)
+      else broadcastChange.mockReset()
+      logActivity.mockRestore()
+    }
+    logAndBroadcast.mockImplementation(actual.logAndBroadcast)
+    broadcastChange.mockImplementation(actual.broadcastChange)
+  })
+
+  afterEach(async () => {
+    // Let fire-and-forget activity imports reach the stub before restoring it.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    restoreObservation?.()
+    restoreObservation = undefined
+  })
+
+  it.each([false, true])('refuses existing protection with sibling %s and rolls back the whole entry', async sibling => {
+    const f = await accountingFixture()
+    const split = await r14SplitSale(f)
+    const other = sibling ? await f.sale('10.000') : undefined
+    const sales = other ? [other, split.sale] : [split.sale]
+    const id = await r14Draft(f, sales.map(sale => ({ sale, amount: '4.000' })))
+    expect(await r14Attempt(split)).toEqual({ pending_attempt_key: null, pending_attempt: null })
+    const protection = await r14Reply(await split.protect())
+    const pending = await r14Attempt(split)
+    r14ExpectPending(split, protection, pending)
+    const before = await r14FinancialSnapshot(f)
+    r14ExpectDraft(before, id, sales)
+    const reply = await r14Reply(await submitJournalPayment(id))
+    r14ExpectRefused(reply, before, await r14FinancialSnapshot(f), pending, await r14Attempt(split), {
+      case: 'protection committed before submit', id, sale: split.sale, sibling: other,
+    })
+    if (!sibling) {
+      expect(await r14Reply(await split.decline())).toMatchObject({ status: 200, body: { state: 'declined' } })
+      expect(await r14Attempt(split)).toEqual({ pending_attempt_key: null, pending_attempt: null })
+      await r14ExpectPostedOnce(f, split.sale, id, await r14FinancialSnapshot(f))
+    }
+  }, 60000)
+
+  it('refuses protection committed while submit waits on the sale lock', async () => {
+    const f = await accountingFixture()
+    const split = await r14SplitSale(f)
+    const id = await r14Draft(f, [{ sale: split.sale, amount: '4.000' }])
+    expect(await r14Attempt(split)).toEqual({ pending_attempt_key: null, pending_attempt: null })
+    const before = await r14FinancialSnapshot(f)
+    r14ExpectDraft(before, id, [split.sale])
+    const outcome = await r14SubmitSaleLockRace(split, id)
+    const pendingAfter = await r14Attempt(split)
+    r14ExpectPending(split, outcome.protectedReply, pendingAfter)
+    const committed = { pending_attempt_key: split.key, pending_attempt: await r14ProtectionAudit(split) }
+    r14ExpectRefused(outcome.submitReply, before, await r14FinancialSnapshot(f), committed, pendingAfter, outcome.lock)
+  }, 60000)
+
+  it('submits one four-dinar receipt after real no-charge terminal evidence clears protection', async () => {
+    const f = await accountingFixture()
+    const split = await r14SplitSale(f)
+    const id = await r14Draft(f, [{ sale: split.sale, amount: '4.000' }])
+    const protection = await r14Reply(await split.protect())
+    r14ExpectPending(split, protection, await r14Attempt(split))
+    expect(await r14Reply(await split.decline())).toMatchObject({ status: 200, body: { state: 'declined' } })
+    expect(await r14Attempt(split)).toEqual({ pending_attempt_key: null, pending_attempt: null })
+    const before = await r14FinancialSnapshot(f)
+    r14ExpectDraft(before, id, [split.sale])
+    await r14ExpectPostedOnce(f, split.sale, id, before)
+  }, 60000)
+
+  it('rolls back a later ledger failure on an ordinary sale then submits once', async () => {
+    const f = await accountingFixture()
+    const sale = await f.sale('10.000')
+    const id = await r14Draft(f, [{ sale, amount: '4.000' }])
+    const before = await r14FinancialSnapshot(f)
+    const published = r14PublishedEvents()
+    r14ExpectDraft(before, id, [sale])
+    await mockPool.query("create function r14_fail_payment_ledger() returns trigger language plpgsql " +
+      "as $$ begin raise exception 'R14 injected post-mutation ledger rollback' using errcode='P0001'; end; $$")
+    try {
+      await mockPool.query('create trigger r14_fail_payment_ledger after insert on payment_ledger ' +
+        "for each row when (new.voucher_id = '" + id + "'::uuid) execute function r14_fail_payment_ledger()")
+      await expect(submitJournalPayment(id)).rejects.toMatchObject({ cause: { code: 'P0001' } })
+      expect(await r14FinancialSnapshot(f)).toEqual(before)
+      expect(r14PublishedEvents()).toEqual(published)
+    } finally {
+      await mockPool.query('drop trigger if exists r14_fail_payment_ledger on payment_ledger')
+      await mockPool.query('drop function r14_fail_payment_ledger()')
+    }
+    await r14ExpectPostedOnce(f, sale, id, before)
+  }, 60000)
+})

@@ -1514,3 +1514,401 @@ describe('W02-J-R13 party credit readers', () => {
     }).toEqual({ listedTransfer: null, reportAdvance: null, reportPartyTotal: before.partyRow.total })
   }, 120000)
 })
+
+
+type R14AccountType = 'receivable' | 'payable'
+type R14Side = 'from' | 'to'
+type R14Accounts = { paidFromAccountId: string; paidToAccountId: string }
+
+const r14ArApCases = [
+  { accountType: 'receivable', side: 'to', tags: 'tagged' },
+  { accountType: 'receivable', side: 'from', tags: 'tagged' },
+  { accountType: 'payable', side: 'to', tags: 'tagged' },
+  { accountType: 'payable', side: 'from', tags: 'tagged' },
+  { accountType: 'receivable', side: 'to', tags: 'untagged' },
+  { accountType: 'receivable', side: 'from', tags: 'untagged' },
+  { accountType: 'payable', side: 'to', tags: 'untagged' },
+  { accountType: 'payable', side: 'from', tags: 'untagged' },
+] as const
+
+async function r14Setup(fixture: Fixture, accountType: R14AccountType, secondary = false) {
+  const party = await makeParty(fixture, accountType === 'receivable' ? 'customer' : 'supplier')
+  const invoice = await makeInvoice(fixture, party)
+  const tenantId = fixture.f.a.tenantId
+  const controlId = secondary ? (await fixture.db.insert(schema.chartOfAccounts).values({
+    tenantId, currency: 'KWD', name: 'R14 secondary ' + accountType, accountNumber: 'R14-' + randomUUID().slice(0, 8),
+    rootType: accountType === 'receivable' ? 'asset' : 'liability', accountType,
+  }).returning())[0].id : party.account
+  const [row] = await fixture.rows(
+    'select tenant_id, account_type, is_active, is_group from chart_of_accounts where id=$1', [controlId])
+  expect(row).toEqual({ tenant_id: tenantId, account_type: accountType, is_active: true, is_group: false })
+  if (secondary) expect(controlId).not.toBe(party.account)
+  return { party, invoice, controlId, cash: fixture.f.accounts.accounts.cash, marker: 'R14-' + randomUUID() }
+}
+
+async function r14Bank({ db, f }: Fixture) {
+  const [bank] = await db.insert(schema.chartOfAccounts).values({
+    tenantId: f.a.tenantId, currency: 'KWD', name: 'R14 bank', accountNumber: 'R14-' + randomUUID().slice(0, 8),
+    rootType: 'asset', accountType: 'bank',
+  }).returning()
+  return bank.id
+}
+
+function r14Accounts(cash: string, controlId: string, side: R14Side): R14Accounts {
+  return side === 'from'
+    ? { paidFromAccountId: controlId, paidToAccountId: cash }
+    : { paidFromAccountId: cash, paidToAccountId: controlId }
+}
+
+async function r14Create(marker: string, accounts: R14Accounts, party?: Party, deductionAccount?: string) {
+  const response = await createPayment(request('/payment-entries', {
+    paymentType: 'internal_transfer', postingDate, ...accounts, referenceNo: marker, paidAmount: '4.000', references: [],
+    ...(party ? { partyType: party.type, partyId: party.id } : {}),
+    ...(deductionAccount ? { receivedAmount: '3.000', deductions: [{ accountId: deductionAccount, amount: '1.000' }] } : {}),
+  }))
+  return { status: String(response.status), body: await response.json() }
+}
+
+async function r14Snapshot(fixture: Fixture, invoice: R13Invoice, marker: string) {
+  const { rows, f } = fixture
+  const tenantId = f.a.tenantId
+  const [header] = await rows('select id, payment_type, status, party_type, party_id, paid_from_account_id, paid_to_account_id,' +
+    ' paid_amount::text, received_amount::text, unallocated_amount::text, total_allocated_amount::text, write_off_amount::text,' +
+    ' remarks, updated_at from payment_entries where tenant_id=$1 and reference_no=$2', [tenantId, marker])
+  const voucher = header?.id as string | undefined
+  const args = [tenantId, voucher ?? null]
+  const financial = {
+    gl: await rows('select a.account_type, g.debit::text, g.credit::text, g.party_type, g.party_id' +
+      ' from gl_entries g join chart_of_accounts a on a.tenant_id=g.tenant_id and a.id=g.account_id' +
+      " where g.tenant_id=$1 and g.voucher_id=$2 and g.voucher_type='payment_entry' order by a.account_type, g.id", args),
+    counts: (await rows('select (select count(*)::int from gl_entries where tenant_id=$1) as gl,' +
+      ' (select count(*)::int from payment_ledger where tenant_id=$1) as ledger,' +
+      ' (select count(*)::int from payment_entry_references where tenant_id=$1) as refs', [tenantId]))[0],
+    target: await r13InvoiceState(fixture, invoice),
+  }
+  return {
+    header: header ?? null,
+    financial,
+    deductions: await rows('select account_id, amount::text from payment_entry_deductions where tenant_id=$1' +
+      ' and payment_entry_id=$2 order by id', args),
+  }
+}
+
+const r14Refusal = () => expect.stringMatching(/^4\d\d$/)
+
+async function r14ExpectBlockedTransfer(
+  fixture: Fixture,
+  invoice: R13Invoice,
+  marker: string,
+  accounts: R14Accounts,
+  party?: Party,
+  deductionAccount?: string,
+) {
+  const before = await r14Snapshot(fixture, invoice, marker)
+  expect(before).toMatchObject({
+    header: null, financial: { target: { invoice: { paid: '0.000', status: 'pending' }, refs: [], ledger: [] }, gl: [] },
+  })
+  const openingEvents = events()
+  const draft = await r14Create(marker, accounts, party, deductionAccount)
+  if (draft.status !== '201') {
+    expect(draft).toMatchObject({ status: r14Refusal(), body: { error: expect.any(String) } })
+    expect(await r14Snapshot(fixture, invoice, marker)).toEqual(before)
+    expect(events()).toBe(openingEvents)
+    return
+  }
+
+  expect(draft.body).toMatchObject({ id: expect.any(String), status: 'draft', ...accounts, partyId: party?.id ?? null })
+  const paymentId = draft.body.id as string
+  const saved = await r14Snapshot(fixture, invoice, marker)
+  expect(saved.financial).toEqual(before.financial)
+  expect(saved.deductions).toEqual(deductionAccount ? [{ account_id: deductionAccount, amount: '1.000' }] : [])
+  const eventCount = events()
+  const response = await r12SubmitResult(paymentId)
+  const after = await r14Snapshot(fixture, invoice, marker)
+  expect({
+    status: response.status, draftStatus: after.header?.status, gl: after.financial.gl,
+    ledgerDelta: Number(after.financial.counts.ledger) - Number(saved.financial.counts.ledger),
+    referenceDelta: Number(after.financial.counts.refs) - Number(saved.financial.counts.refs),
+    invoicePaid: after.financial.target.invoice.paid,
+    broadcasts: events() - eventCount,
+    unchanged: isDeepStrictEqual(after, saved),
+  }).toEqual({
+    status: r14Refusal(), draftStatus: 'draft', gl: [], ledgerDelta: 0, referenceDelta: 0,
+    invoicePaid: '0.000', broadcasts: 0, unchanged: true,
+  })
+}
+
+describe('W02-J-R14 internal transfer account roles', () => {
+  it.each(r14ArApCases)('refuses create or submit with $accountType on $side ($tags)', async ({ accountType, side, tags }) => {
+    const fixture = await freshSplitScenario()
+    const { cash, controlId, party, invoice, marker } = await r14Setup(fixture, accountType, tags === 'untagged')
+    await r14ExpectBlockedTransfer(fixture, invoice, marker, r14Accounts(cash, controlId, side), tags === 'tagged' ? party : undefined)
+  }, 120000)
+})
+
+
+async function r14LegacyDraft(fixture: Fixture, marker: string, cash: string, party?: Party) {
+  const bank = await r14Bank(fixture)
+  const draft = await r14Create(marker, { paidFromAccountId: cash, paidToAccountId: bank }, party)
+  expect(draft).toMatchObject({ status: '201', body: { id: expect.any(String), status: 'draft' } })
+  return { id: draft.body.id as string, bank }
+}
+
+async function r14ChangeLegacyEndpoint(fixture: Fixture, id: string, side: R14Side, control: string) {
+  const [updated] = await fixture.db.update(schema.paymentEntries)
+    .set(side === 'from' ? { paidFromAccountId: control } : { paidToAccountId: control })
+    .where(and(eq(schema.paymentEntries.tenantId, fixture.f.a.tenantId), eq(schema.paymentEntries.id, id),
+      eq(schema.paymentEntries.status, 'draft')))
+    .returning()
+  expect(updated).toMatchObject(side === 'from' ? { paidFromAccountId: control } : { paidToAccountId: control })
+}
+
+async function r14ExpectLegacySubmitRefused(fixture: Fixture, invoice: R13Invoice, marker: string, id: string) {
+  const before = await r14Snapshot(fixture, invoice, marker)
+  expect(before).toMatchObject({
+    header: { status: 'draft' }, financial: { gl: [], target: { invoice: { paid: '0.000', status: 'pending' }, refs: [], ledger: [] } },
+  })
+  const eventCount = events()
+  const response = await r12SubmitResult(id)
+  const after = await r14Snapshot(fixture, invoice, marker)
+  expect({
+    status: response.status, draftStatus: after.header?.status, gl: after.financial.gl,
+    broadcasts: events() - eventCount, unchanged: isDeepStrictEqual(after, before),
+  }).toEqual({ status: r14Refusal(), draftStatus: 'draft', gl: [], broadcasts: 0, unchanged: true })
+}
+
+async function r14ExpectUpdateRefused(fixture: Fixture, invoice: R13Invoice, marker: string, id: string, data: object) {
+  const before = await r14Snapshot(fixture, invoice, marker)
+  const eventCount = events()
+  const response = await r13Edit(id, data)
+  const after = await r14Snapshot(fixture, invoice, marker)
+  expect({
+    status: String(response.status), paymentType: after.header?.payment_type, remarks: after.header?.remarks,
+    draftStatus: after.header?.status, unchanged: isDeepStrictEqual(after, before), broadcasts: events() - eventCount,
+  }).toEqual({
+    status: r14Refusal(), paymentType: before.header?.payment_type, remarks: before.header?.remarks,
+    draftStatus: 'draft', unchanged: true, broadcasts: 0,
+  })
+}
+
+async function r14OrdinaryDraft(fixture: Fixture, marker: string, party: Party) {
+  const bank = await r14Bank(fixture)
+  const [mode] = await fixture.db.insert(schema.modesOfPayment).values({
+    tenantId: fixture.f.a.tenantId, name: 'R14 bank payment', type: 'bank', defaultAccountId: bank,
+  }).returning()
+  const receive = party.type === 'customer'
+  const response = await createPayment(request('/payment-entries', {
+    paymentType: receive ? 'receive' : 'pay', postingDate, partyType: party.type, partyId: party.id,
+    paidFromAccountId: receive ? party.account : bank, paidToAccountId: receive ? bank : party.account,
+    referenceNo: marker, modeOfPaymentId: mode.id, paidAmount: '4.000', references: [],
+  }))
+  const body = await response.json()
+  expect({ status: response.status, body }).toMatchObject({ status: 201, body: { status: 'draft', id: expect.any(String) } })
+  return body.id as string
+}
+
+describe('W02-J-R14 historical drafts and account edits', () => {
+  it.each(r14ArApCases)('refuses a historical draft with $accountType on $side ($tags)', async ({ accountType, side, tags }) => {
+    const fixture = await freshSplitScenario()
+    const { cash, controlId, invoice, party, marker } = await r14Setup(fixture, accountType, tags === 'untagged')
+    const { id } = await r14LegacyDraft(fixture, marker, cash, tags === 'tagged' ? party : undefined)
+    await r14ChangeLegacyEndpoint(fixture, id, side, controlId)
+    await r14ExpectLegacySubmitRefused(fixture, invoice, marker, id)
+  }, 120000)
+
+  it.each(['receivable', 'payable'] as const)('refuses conversion of an ordinary %s draft with implicit retained accounts', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { party, invoice, marker } = await r14Setup(fixture, accountType)
+    const id = await r14OrdinaryDraft(fixture, marker, party)
+    await r14ExpectUpdateRefused(fixture, invoice, marker, id, { paymentType: 'internal_transfer' })
+  }, 120000)
+
+  it.each(['receivable', 'payable'] as const)('refuses a transfer edit that retains an omitted %s account', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { cash, controlId, invoice, marker } = await r14Setup(fixture, accountType)
+    const { id } = await r14LegacyDraft(fixture, marker, cash)
+    await r14ChangeLegacyEndpoint(fixture, id, accountType === 'receivable' ? 'from' : 'to', controlId)
+    await r14ExpectUpdateRefused(fixture, invoice, marker, id, { remarks: 'R14 omit account endpoints' })
+  }, 120000)
+})
+
+describe('W02-J-R14 control account deductions', () => {
+  it.each(['receivable', 'payable'] as const)('refuses a %s deduction even with valid cash and bank endpoints', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { cash, controlId, party, invoice, marker } = await r14Setup(fixture, accountType, true)
+    const bank = await r14Bank(fixture)
+    await r14ExpectBlockedTransfer(
+      fixture, invoice, marker, { paidFromAccountId: cash, paidToAccountId: bank }, party, controlId,
+    )
+  }, 120000)
+
+  it.each(['receivable', 'payable'] as const)('refuses submit with a historical %s deduction', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { cash, controlId, invoice, marker } = await r14Setup(fixture, accountType, true)
+    const { id } = await r14LegacyDraft(fixture, marker, cash)
+    const tenantId = fixture.f.a.tenantId
+    await fixture.db.transaction(async tx => {
+      await tx.insert(schema.paymentEntryDeductions).values({ tenantId, paymentEntryId: id, accountId: controlId, amount: '1.000' })
+      await tx.update(schema.paymentEntries).set({ receivedAmount: '3.000', writeOffAmount: '1.000' })
+        .where(and(eq(schema.paymentEntries.tenantId, tenantId), eq(schema.paymentEntries.id, id)))
+    })
+    await r14ExpectLegacySubmitRefused(fixture, invoice, marker, id)
+  }, 120000)
+})
+
+describe('W02-J-R14 eligible posting controls', () => {
+  it('posts an ordinary untagged cash to bank transfer for 4.000 with no party ledger', async () => {
+    const fixture = await freshSplitScenario()
+    const { cash, invoice, marker } = await r14Setup(fixture, 'receivable')
+    const { id, bank } = await r14LegacyDraft(fixture, marker, cash)
+    await r12SubmitPayment(id)
+    const after = await incomingPaymentRows(fixture, id)
+    expect(after).toMatchObject({ payment: { status: 'submitted' }, ledger: [], refs: [] })
+    expect(after.gl).toHaveLength(2)
+    expect(after.gl).toEqual(expect.arrayContaining([
+      expect.objectContaining({ account_id: cash, debit: '0.000', credit: '4.000' }),
+      expect.objectContaining({ account_id: bank, debit: '4.000', credit: '0.000' }),
+    ]))
+    expect((await r13InvoiceState(fixture, invoice)).invoice).toMatchObject({ paid: '0.000', status: 'pending' })
+  }, 120000)
+
+  it.each(['receivable', 'payable'] as const)('posts an ordinary bank payment through the actual %s control account', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { party, marker } = await r14Setup(fixture, accountType)
+    const id = await r14OrdinaryDraft(fixture, marker, party)
+    await r12SubmitPayment(id)
+    const after = await incomingPaymentRows(fixture, id)
+    expect(after).toMatchObject({
+      payment: { status: 'submitted', available: '4.000' }, refs: [],
+      ledger: [{ account_id: party.account, party_id: party.id, amount: '-4.000', against_voucher_id: null }],
+    })
+    const receive = accountType === 'receivable'
+    expect(after.gl).toHaveLength(2)
+    expect(after.gl).toContainEqual(expect.objectContaining({
+      account_id: party.account, debit: receive ? '0.000' : '4.000', credit: receive ? '4.000' : '0.000',
+    }))
+  }, 120000)
+})
+
+
+async function r14bExpense({ db, f }: Fixture) {
+  const [expense] = await db.insert(schema.chartOfAccounts).values({
+    tenantId: f.a.tenantId, currency: 'KWD', accountNumber: 'R14B-' + randomUUID().slice(0, 8),
+    name: 'R14B bank fee expense', rootType: 'expense', accountType: 'expense_account',
+  }).returning()
+  return expense.id
+}
+
+async function r14bFeeDraft(fixture: Fixture, accountType: R14AccountType) {
+  const { cash, controlId, invoice, marker } = await r14Setup(fixture, accountType, true)
+  const bank = await r14Bank(fixture)
+  const expense = await r14bExpense(fixture)
+  const draft = await r14Create(marker, { paidFromAccountId: cash, paidToAccountId: bank }, undefined, expense)
+  expect(draft).toMatchObject({
+    status: '201', body: { id: expect.any(String), status: 'draft', paidAmount: '4.000', receivedAmount: '3.000' },
+  })
+  return { id: draft.body.id as string, cash, bank, expense, controlId, invoice, marker }
+}
+
+async function r14bStoreHistoricalDeduction(fixture: Fixture, id: string, expense: string, controlId: string) {
+  // Only the deduction is stale. The posted amount and both draft endpoints remain valid.
+  const [updated] = await fixture.db.update(schema.paymentEntryDeductions).set({ accountId: controlId })
+    .where(and(eq(schema.paymentEntryDeductions.tenantId, fixture.f.a.tenantId),
+      eq(schema.paymentEntryDeductions.paymentEntryId, id), eq(schema.paymentEntryDeductions.accountId, expense)))
+    .returning()
+  expect(updated).toMatchObject({ paymentEntryId: id, accountId: controlId, amount: '1.000' })
+}
+
+async function r14bExpectExpensePosting(fixture: Fixture, setup: Awaited<ReturnType<typeof r14bFeeDraft>>) {
+  const { id, bank, cash, expense, invoice } = setup
+  const before = await r13InvoiceState(fixture, invoice)
+  await r12SubmitPayment(id)
+  const after = await incomingPaymentRows(fixture, id)
+  expect(after).toMatchObject({ payment: { status: 'submitted' }, ledger: [], refs: [] })
+  expect(after.gl).toHaveLength(3)
+  expect(after.gl).toEqual(expect.arrayContaining([
+    expect.objectContaining({ account_id: cash, credit: '4.000', debit: '0.000' }),
+    expect.objectContaining({ account_id: bank, credit: '0.000', debit: '3.000' }),
+    expect.objectContaining({ account_id: expense, credit: '0.000', debit: '1.000' }),
+  ]))
+  expect(await r13InvoiceState(fixture, invoice)).toEqual(before)
+}
+
+describe('W02-J-R14b effective internal transfer deductions', () => {
+  it.each(['receivable', 'payable'] as const)('refuses PUT that retains an omitted historical %s deduction', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { id, cash, bank, expense, controlId, invoice, marker } = await r14bFeeDraft(fixture, accountType)
+    await r14bStoreHistoricalDeduction(fixture, id, expense, controlId)
+    expect(await r14Snapshot(fixture, invoice, marker)).toMatchObject({
+      header: { status: 'draft', paid_from_account_id: cash, paid_to_account_id: bank },
+      deductions: [{ account_id: controlId, amount: '1.000' }],
+    })
+    await r14ExpectUpdateRefused(fixture, invoice, marker, id, { remarks: 'R14B omit existing deductions' })
+  }, 120000)
+
+  it.each(['receivable', 'payable'] as const)('allows replacing a historical %s deduction with a legitimate expense', async accountType => {
+    const fixture = await freshSplitScenario()
+    const setup = await r14bFeeDraft(fixture, accountType)
+    const { id, cash, bank, expense, controlId, invoice, marker } = setup
+    await r14bStoreHistoricalDeduction(fixture, id, expense, controlId)
+    const before = await r14Snapshot(fixture, invoice, marker)
+    const response = await r13Edit(id, { deductions: [{ accountId: expense, amount: '1.000' }] })
+    expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 200, body: { id, status: 'draft' } })
+    const edited = await r14Snapshot(fixture, invoice, marker)
+    expect(edited).toMatchObject({
+      header: { status: 'draft', paid_from_account_id: cash, paid_to_account_id: bank, write_off_amount: '1.000' },
+      deductions: [{ account_id: expense, amount: '1.000' }],
+    })
+    expect(edited.financial).toEqual(before.financial)
+    await r14bExpectExpensePosting(fixture, setup)
+  }, 120000)
+
+  it('posts the allowed 4.000 cash to bank transfer with a 1.000 expense deduction', async () => {
+    const fixture = await freshSplitScenario()
+    const setup = await r14bFeeDraft(fixture, 'receivable')
+    await r14bExpectExpensePosting(fixture, setup)
+  }, 120000)
+})
+
+describe('W02-J-R14b current account type and optional draft accounts', () => {
+  it.each(['receivable', 'payable'] as const)('refuses submit after a real account edit reclassifies a valid endpoint to %s', async accountType => {
+    const fixture = await freshSplitScenario()
+    const { cash, invoice, marker } = await r14Setup(fixture, accountType)
+    const { id, bank } = await r14LegacyDraft(fixture, marker, cash)
+    const accountSnapshot = async () => (await fixture.rows('select id, tenant_id, account_type, is_system_account, is_active,' +
+      ' balance::text from chart_of_accounts where tenant_id=$1 and id=$2', [fixture.f.a.tenantId, bank]))[0]
+    expect(await accountSnapshot()).toMatchObject({
+      id: bank, tenant_id: fixture.f.a.tenantId, account_type: 'bank', is_system_account: false, is_active: true, balance: '0.000',
+    })
+
+    const { PUT: editAccount } = await import('@/app/api/accounting/accounts/[id]/route')
+    const reclassify = await editAccount(new NextRequest(base + '/accounts/' + bank, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountType, rootType: accountType === 'receivable' ? 'asset' : 'liability' }),
+    }), params(bank))
+    expect({ status: reclassify.status, body: await reclassify.json() }).toMatchObject({
+      status: 200, body: { id: bank, tenantId: fixture.f.a.tenantId, accountType },
+    })
+    expect(await accountSnapshot()).toMatchObject({ account_type: accountType, balance: '0.000' })
+    await r14ExpectLegacySubmitRefused(fixture, invoice, marker, id)
+    expect(await accountSnapshot()).toMatchObject({ account_type: accountType, balance: '0.000' })
+  }, 120000)
+
+  it('allows creating and editing a transfer draft with both optional accounts omitted', async () => {
+    const fixture = await freshSplitScenario()
+    const { invoice, marker } = await r14Setup(fixture, 'receivable')
+    const before = await r14Snapshot(fixture, invoice, marker)
+    const response = await createPayment(request('/payment-entries', {
+      paymentType: 'internal_transfer', postingDate, referenceNo: marker, paidAmount: '4.000',
+    }))
+    const body = await response.json()
+    expect({ status: response.status, body }).toMatchObject({
+      status: 201, body: { id: expect.any(String), status: 'draft', paidFromAccountId: null, paidToAccountId: null },
+    })
+    const update = await r13Edit(body.id as string, { remarks: 'R14B incomplete draft' })
+    expect({ status: update.status, body: await update.json() }).toMatchObject({
+      status: 200, body: { status: 'draft', paidFromAccountId: null, paidToAccountId: null, remarks: 'R14B incomplete draft' },
+    })
+    expect((await r14Snapshot(fixture, invoice, marker)).financial).toEqual(before.financial)
+  }, 120000)
+})
