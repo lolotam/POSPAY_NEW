@@ -133,10 +133,12 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 
 type Handler = (request: NextRequest) => Promise<Response>
+type IdHandler = (request: NextRequest, context: { params: Promise<{ id: string }> }) => Promise<Response>
 let sessionPost: Handler
 let contextGet: Handler
 let contextPost: Handler
 let managementPost: Handler
+let statementGet: IdHandler
 
 function request(
   url: string,
@@ -182,6 +184,12 @@ async function bind(token: string, selection?: { tenantId: string; branchId?: st
 
 function action(token: string, name: string, input: unknown = {}) {
   return managementPost(request(MANAGEMENT, { method: 'POST', token, body: { action: name, input } }))
+}
+
+function getStatement(token: string, customerId: string) {
+  return statementGet(request(`/api/mobile/customers/${customerId}/statement`, { token }), {
+    params: Promise.resolve({ id: customerId }),
+  })
 }
 
 async function ok<T = Record<string, unknown>>(response: Response): Promise<T> {
@@ -343,6 +351,25 @@ async function seedOpenShift(options: {
     [openingEntryId, options.tenantId, `POS-OPEN-${openingEntryId.slice(0, 8)}`, profileId, options.userId,
       options.warehouseId, options.branchId])
   return openingEntryId
+}
+
+/** An open demo POS drawer (mobile_demo.demo_shifts) of the collector at the branch. */
+async function seedDemoOpenShift(options: {
+  tenantId: string; branchId: string; userId: string; openingCash: string; expectedCash: string
+}): Promise<string> {
+  const id = randomUUID()
+  await database.query(
+    `INSERT INTO mobile_demo.demo_shifts (id, tenant_id, branch_id, user_id, opening_cash, expected_cash, status)
+     VALUES ($1, $2, $3, $4, $5, $6, 'open')`,
+    [id, options.tenantId, options.branchId, options.userId, options.openingCash, options.expectedCash])
+  return id
+}
+
+async function demoExpectedCash(tenantId: string, shiftId: string): Promise<string> {
+  const result = await database.query<{ expected_cash: string }>(
+    'SELECT expected_cash::text AS expected_cash FROM mobile_demo.demo_shifts WHERE tenant_id = $1 AND id = $2',
+    [tenantId, shiftId])
+  return result.rows[0].expected_cash
 }
 
 async function seedManagementTenant(): Promise<TenantFixture> {
@@ -558,6 +585,7 @@ beforeAll(async () => {
   contextGet = (await import('@/app/api/mobile/context/route')).GET
   contextPost = (await import('@/app/api/mobile/context/route')).POST
   managementPost = (await import('@/app/api/mobile/management/route')).POST
+  statementGet = (await import('@/app/api/mobile/customers/[id]/statement/route')).GET
 }, 240_000)
 
 beforeEach(async () => {
@@ -1006,6 +1034,13 @@ describe('037-F T037 stock: two-sided warehouse scope, count, adjustment and tra
         itemId: fixture.teaId, itemName: 'Green Tea', countedQuantity: 12, currentQuantity: 12,
       },
     })
+    // A repeat of the matching reservation answers the same frozen terms and
+    // writes no second operation or evidence row.
+    const reservedAgain = await ok<OperationEnvelope>(await action(ownerToken, 'stockCount', input))
+    expect(reservedAgain).toEqual(reserved)
+    expect((await database.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM mobile_operations WHERE tenant_id = $1 AND id = $2',
+      [fixture.tenantId, operationId])).rows[0].count).toBe(1)
 
     // A confirmation of a different revision or of an unreserved operation is stale.
     await expectError(await action(ownerToken, 'stockCount', { ...input, reviewedRevision: 2 }), 409, 'REVIEW_STALE')
@@ -1306,6 +1341,14 @@ describe('037-F T037 customers, statements and collection', () => {
       }],
     })
 
+    // The direct GET /api/mobile/customers/[id]/statement endpoint answers the
+    // same scoped projection for the branch-limited member and the owner, and
+    // the same refusals for a missing permission and an unknown customer.
+    expect(await ok(await getStatement(managerToken, fixture.nouraId))).toEqual(managerView)
+    expect(await ok(await getStatement(ownerToken, fixture.nouraId))).toEqual(ownerView)
+    await expectError(await getStatement(stockToken, fixture.nouraId), 403, 'FORBIDDEN')
+    await expectError(await getStatement(ownerToken, randomUUID()), 404, 'NOT_FOUND')
+
     await expectError(await action(ownerToken, 'statement', { customerId: randomUUID() }), 404, 'NOT_FOUND')
     await expectError(await action(stockToken, 'statement', { customerId: fixture.nouraId }), 403, 'FORBIDDEN')
   })
@@ -1313,7 +1356,7 @@ describe('037-F T037 customers, statements and collection', () => {
   it('collects a debt once: applies the due, sends the excess to Customer Advances and replays the one receipt', async () => {
     const fixture = await seedManagementTenant()
     const ownerToken = await signIn(fixture, fixture.owner, true)
-    await seedOpenShift({
+    const canonicalShiftId = await seedOpenShift({
       tenantId: fixture.tenantId, branchId: fixture.mainBranchId, warehouseId: fixture.mainStoreId,
       userId: fixture.owner.userId, name: 'Owner Register',
     })
@@ -1349,14 +1392,15 @@ describe('037-F T037 customers, statements and collection', () => {
     // invoice settled, the excess as the customer's advance (store credit).
     // Ordered by amount so the seeded rows and the collection row sort
     // deterministically whatever their statement timestamps.
-    const payments = await database.query<{ amount: string; applied_amount: string; method: string; branch_id: string }>(
-      `SELECT amount::text AS amount, applied_amount::text AS applied_amount, method::text AS method, branch_id
+    const payments = await database.query<{ amount: string; applied_amount: string; method: string; branch_id: string; pos_opening_entry_id: string | null }>(
+      `SELECT amount::text AS amount, applied_amount::text AS applied_amount, method::text AS method, branch_id,
+              pos_opening_entry_id
          FROM payments WHERE tenant_id = $1 AND sale_id = $2 ORDER BY amount, id`,
       [fixture.tenantId, fixture.mainNouraSaleId])
     expect(payments.rows).toEqual([
-      { amount: '1.000', applied_amount: '1.000', method: 'cash', branch_id: fixture.mainBranchId },
-      { amount: '1.000', applied_amount: '1.000', method: 'cash', branch_id: fixture.mainBranchId },
-      { amount: '5.000', applied_amount: '3.000', method: 'cash', branch_id: fixture.mainBranchId },
+      { amount: '1.000', applied_amount: '1.000', method: 'cash', branch_id: fixture.mainBranchId, pos_opening_entry_id: null },
+      { amount: '1.000', applied_amount: '1.000', method: 'cash', branch_id: fixture.mainBranchId, pos_opening_entry_id: null },
+      { amount: '5.000', applied_amount: '3.000', method: 'cash', branch_id: fixture.mainBranchId, pos_opening_entry_id: canonicalShiftId },
     ])
     const sale = await database.query<{ paid_amount: string; status: string; total: string }>(
       'SELECT paid_amount::text AS paid_amount, status::text AS status, total::text AS total FROM sales WHERE id = $1',
@@ -1450,5 +1494,65 @@ describe('037-F T037 customers, statements and collection', () => {
       [fixture.tenantId, fixture.mainNouraSaleId])).rows[0].count).toBe(3)
     expect((await database.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM customer_credit_transactions WHERE tenant_id = $1', [fixture.tenantId])).rows[0].count).toBe(0)
+  })
+
+  it('refuses a cash collection without an open drawer and attributes the open demo drawer once on replay', async () => {
+    const fixture = await seedManagementTenant()
+    const ownerToken = await signIn(fixture, fixture.owner, true)
+
+    // FR-011: no open shift anywhere — a cash collection is refused before any
+    // write, while a non-cash receipt touches no drawer and succeeds.
+    const cashInput = {
+      operationId: randomUUID(), customerId: fixture.nouraId, invoiceId: fixture.mainNouraSaleId, amount: '1.000', method: 'cash',
+    }
+    await expectError(await action(ownerToken, 'collect', cashInput), 409, 'SHIFT_NOT_OPEN')
+    expect((await database.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM payments WHERE tenant_id = $1 AND sale_id = $2',
+      [fixture.tenantId, fixture.mainNouraSaleId])).rows[0].count).toBe(2)
+
+    const knet = await ok<OperationEnvelope>(await action(ownerToken, 'collect', {
+      operationId: randomUUID(), customerId: fixture.nouraId, invoiceId: fixture.mainNouraSaleId, amount: '1.000', method: 'knet',
+    }))
+    expect(knet).toMatchObject({ state: 'reserved', terms: { method: 'knet', remaining: '3.000' } })
+    const knetCommitted = await ok<OperationEnvelope>(await action(ownerToken, 'collect', {
+      operationId: knet.operationId, customerId: fixture.nouraId, invoiceId: fixture.mainNouraSaleId,
+      amount: '1.000', method: 'knet', reviewedRevision: 1,
+    }))
+    expect(knetCommitted).toMatchObject({ state: 'committed', result: { amount: '1.000', appliedAmount: '1.000' } })
+
+    // An open demo drawer and an open canonical shift both exist: the demo
+    // drawer is preferred and only its expected cash is raised, by the full
+    // amount, once — the canonical shift is not linked to the payment row.
+    const demoShiftId = await seedDemoOpenShift({
+      tenantId: fixture.tenantId, branchId: fixture.mainBranchId, userId: fixture.owner.userId,
+      openingCash: '10.000', expectedCash: '20.000',
+    })
+    const canonicalShiftId = await seedOpenShift({
+      tenantId: fixture.tenantId, branchId: fixture.mainBranchId, warehouseId: fixture.mainStoreId,
+      userId: fixture.owner.userId, name: 'Owner Register',
+    })
+    const demoInput = {
+      operationId: randomUUID(), customerId: fixture.nouraId, invoiceId: fixture.mainNouraSaleId, amount: '2.000', method: 'cash',
+    }
+    const reserved = await ok<OperationEnvelope>(await action(ownerToken, 'collect', demoInput))
+    expect(reserved).toMatchObject({ state: 'reserved', terms: { remaining: '2.000', amount: '2.000', method: 'cash' } })
+    const committed = await ok<OperationEnvelope>(await action(ownerToken, 'collect', { ...demoInput, reviewedRevision: 1 }))
+    expect(committed).toMatchObject({
+      operationId: demoInput.operationId, state: 'committed',
+      result: { amount: '2.000', appliedAmount: '2.000', advancesAmount: '0.000', method: 'cash' },
+    })
+    expect(await demoExpectedCash(fixture.tenantId, demoShiftId)).toBe('22.000')
+
+    // Replaying the committed confirmation raises nothing again.
+    const replay = await ok<OperationEnvelope>(await action(ownerToken, 'collect', { ...demoInput, reviewedRevision: 1 }))
+    expect(replay).toEqual(committed)
+    expect(await demoExpectedCash(fixture.tenantId, demoShiftId)).toBe('22.000')
+
+    const payment = await database.query<{ pos_opening_entry_id: string | null; amount: string }>(
+      `SELECT pos_opening_entry_id, amount::text AS amount FROM payments
+        WHERE tenant_id = $1 AND sale_id = $2 AND method = 'cash' ORDER BY sort_order DESC, id LIMIT 1`,
+      [fixture.tenantId, fixture.mainNouraSaleId])
+    expect(payment.rows[0]).toEqual({ pos_opening_entry_id: null, amount: '2.000' })
+    expect(canonicalShiftId).not.toBe(demoShiftId)
   })
 })
