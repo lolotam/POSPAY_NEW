@@ -335,6 +335,7 @@ function installRaceInbox(listAnswer: Record<string, unknown>) {
 function installBulkInbox(firstList: ListAnswer) {
   let answer = firstList
   let listReadCount = 0
+  let countReadCount = 0
   const listResolvers: Array<(response: unknown) => void> = []
   const putResolvers: Array<(response: unknown) => void> = []
   const putBodies: string[] = []
@@ -342,6 +343,7 @@ function installBulkInbox(firstList: ListAnswer) {
   const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.startsWith('/api/account/notifications/count')) {
+      countReadCount += 1
       return new Promise((resolve) => {
         countResolvers.push(resolve)
       })
@@ -368,6 +370,8 @@ function installBulkInbox(firstList: ListAnswer) {
     },
     /** How many list reads the stand-in has received. */
     listCalls: () => listReadCount,
+    /** How many count reads the stand-in has received. */
+    countCalls: () => countReadCount,
     /** Releases the oldest pending list read with the current answer. */
     releaseList() {
       listResolvers.shift()!(answer === 'fail' ? jsonResponse({}, 500) : jsonResponse(answer))
@@ -1456,6 +1460,77 @@ describe('a newer count surviving the writes (station 010 R6, Sol P2)', () => {
       server.releaseLatestList()
     })
     expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+  })
+
+  it('keeps the keyboard focus inside the dialog when the bulk control goes away without a local write', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-a', link: undefined })],
+      unreadCount: 1,
+    })
+    render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(bell.textContent).toBe('1')
+
+    // The person holds the bulk control focused while the popup is open.
+    const markAll = screen.getByRole('button', { name: MARK_ALL_EN })
+    markAll.focus()
+    expect(markAll).toHaveFocus()
+
+    // Another device reads everything: the real-time count of 0 lands
+    // without any local click.
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    await act(async () => {
+      server.releaseCount(0)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: MARK_ALL_EN })).not.toBeInTheDocument()
+    })
+
+    // The keyboard focus must stay inside the dialog, and nothing was sent.
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    expect(server.putCount()).toBe(0)
+  })
+
+  it('stops the count machinery once the component is gone with a bulk write outstanding', async () => {
+    const server = installBulkInbox({
+      notifications: [staffNotification({ id: 'notification-a', link: undefined })],
+      unreadCount: 1,
+    })
+    const view = render(<NotificationDropdown />)
+    const bell = screen.getByRole('button', { name: BELL_EN })
+    fireEvent.click(bell)
+    server.releaseList()
+    await screen.findByText(STAFF_TITLE)
+    expect(server.listCalls()).toBe(1)
+
+    // The bulk write is in flight, and a count read is triggered during it.
+    fireEvent.click(screen.getByRole('button', { name: MARK_ALL_EN }))
+    await waitFor(() => expect(server.putCount()).toBe(1))
+    await act(async () => {
+      mockRealtimeCallback.current?.()
+    })
+    expect(server.countCalls()).toBe(1)
+
+    // The count answer lands, and the component is actually gone before the
+    // write response is allowed through.
+    await act(async () => {
+      server.releaseCount(0)
+    })
+    view.unmount()
+    await act(async () => {
+      server.releasePut()
+    })
+
+    // Nothing may run after the unmount: no further count, no list refresh,
+    // and no duplicate write.
+    expect(server.countCalls()).toBe(1)
+    expect(server.listCalls()).toBe(1)
+    expect(server.putCount()).toBe(1)
   })
 })
 

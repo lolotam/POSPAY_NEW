@@ -86,6 +86,14 @@ export function NotificationDropdown() {
   const selectionSeqRef = useRef(0)
   const contentRef = useRef<HTMLDivElement>(null)
   const markAllRef = useRef<HTMLButtonElement>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     notificationsRef.current = notifications
@@ -107,6 +115,7 @@ export function NotificationDropdown() {
 
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
+    if (!mountedRef.current) return
     const requestSeq = ++countRequestSeqRef.current
     const readOrder = ++readOrderSeqRef.current
     const epochAtStart = writeEpochRef.current
@@ -116,8 +125,9 @@ export function NotificationDropdown() {
     countRequestsInFlightRef.current += 1
     try {
       const res = await fetch('/api/account/notifications/count')
-      if (!res.ok) return
+      if (!mountedRef.current || !res.ok) return
       const data = await res.json()
+      if (!mountedRef.current) return
       if (requestSeq !== countRequestSeqRef.current) return
       if (writeEpochRef.current !== epochAtStart || writeCompletionSeqRef.current !== completionAtStart) return
       if (typeof data?.unreadCount !== 'number') return
@@ -126,6 +136,9 @@ export function NotificationDropdown() {
       if (activeWrites > 1) return
       if (readOrder <= acceptedBadgeReadOrderRef.current) return
       acceptedBadgeReadOrderRef.current = readOrder
+      if (data.unreadCount <= 0 && markAllRef.current && document.activeElement === markAllRef.current) {
+        contentRef.current?.focus()
+      }
       setUnreadCount(data.unreadCount)
     } catch {
       // Silently fail
@@ -135,11 +148,11 @@ export function NotificationDropdown() {
   }, [])
 
   const scheduleCountRefresh = useCallback(() => {
-    if (activeWritesRef.current > 0 || !refreshCountAfterWritesRef.current || authoritativeCountInFlightRef.current) return
+    if (!mountedRef.current || activeWritesRef.current > 0 || !refreshCountAfterWritesRef.current || authoritativeCountInFlightRef.current) return
     authoritativeCountInFlightRef.current = true
     const run = async () => {
       try {
-        while (activeWritesRef.current === 0 && refreshCountAfterWritesRef.current) {
+        while (mountedRef.current && activeWritesRef.current === 0 && refreshCountAfterWritesRef.current) {
           refreshCountAfterWritesRef.current = false
           await fetchUnreadCount()
         }
@@ -210,6 +223,9 @@ export function NotificationDropdown() {
         readOrder > acceptedBadgeReadOrderRef.current
       ) {
         acceptedBadgeReadOrderRef.current = readOrder
+        if (data.unreadCount <= 0 && markAllRef.current && document.activeElement === markAllRef.current) {
+          contentRef.current?.focus()
+        }
         setUnreadCount(data.unreadCount)
       }
     } catch {
