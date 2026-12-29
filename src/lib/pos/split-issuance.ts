@@ -3,16 +3,18 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import {allocateSerials} from '@/lib/inventory/serial-numbers'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { itemSerialNumbers, serialNumberMovements, items, recipes, restaurantBillPartLines, restaurantOrderItems, saleItems, stockMovements, warehouses, warehouseStock } from '@/lib/db/schema'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { resolveBranch, type ResolvedWarehouseBranch } from '@/lib/branches/operations'
 import { type Bill, type BillLine, refuse, releaseTable } from './restaurant-bill'
 import type {Restored} from '@/lib/sales/split-return'
-import { recipeOrderItemMarker, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
-import { parseQuantity, reduceRatio, requireInventoryQuantity, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
-import { pow10 } from '@/lib/uom/decimal'
+import { encodeRecipeStockMovementEvidence, recipeOrderItemMarker, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { calculateConsumptionBaseRatio, planIngredientConsumption, type IngredientConsumptionContribution } from '@/lib/uom/consumption'
+import { parseQuantity, formatBaseQuantity, parseBaseQuantityText, reduceRatio, requireInventoryQuantity, sumExactQuantities } from '@/lib/uom/quantity'
+import { parseExactDecimal, pow10 } from '@/lib/uom/decimal'
+import type { ExactRatio } from '@/lib/uom/types'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { errorResponse } from '@/lib/errors/response'
 import { AbortWrite } from '@/lib/idempotency'
@@ -31,17 +33,6 @@ function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:s
       .where(and(eq(warehouses.tenantId,tenantId),eq(warehouses.branchId,branchId)))))
 }
 
-/** Exact recipe quantity in storage mills, without floating-point arithmetic. */
-function exactDeductMills(ingredientQuantity: unknown, lineQuantity: unknown): bigint {
-  const ingredient = parseQuantity(String(ingredientQuantity), { allowZero: true })
-  const line = parseQuantity(String(lineQuantity), { allowZero: true })
-  const ratio = reduceRatio(
-    ingredient.coefficient * line.coefficient,
-    pow10(ingredient.scale + line.scale),
-  )
-  return requireInventoryQuantity(ratio, { allowNegative: false }).mills
-}
-
 export function splitReturnFields(lines:(typeof saleItems.$inferSelect)[], id:string|null|undefined, restored:Map<string,Restored>){
   const source=lines.find(l=>l.id===id)
   if(!source?.restaurantBillPartLineId)refuse('SPLIT_RETURN_SOURCE',409)
@@ -50,6 +41,26 @@ export function splitReturnFields(lines:(typeof saleItems.$inferSelect)[], id:st
     restaurantOrderItemId:source.restaurantOrderItemId,restaurantOrderId:source.restaurantOrderId,
     restaurantBranchId:source.restaurantBranchId,restaurantReturnQuantityNumerator:share.numerator,
     restaurantReturnQuantityDenominator:share.denominator}
+}
+
+function recipeContributionBaseRatio(contribution: IngredientConsumptionContribution): ExactRatio {
+  const orderedPortions = contribution.orderedPortions == null ? '1' : String(contribution.orderedPortions)
+  if (contribution.baseQuantity != null) {
+    const base = parseExactDecimal(contribution.baseQuantity, {
+      allowNegative: false, allowZero: false, maxIntegerDigits: 19, maxScale: 13,
+    })
+    const portions = parseExactDecimal(orderedPortions, {
+      allowNegative: false, allowZero: true, maxIntegerDigits: 12, maxScale: 6,
+    })
+    return reduceRatio(base.coefficient * portions.coefficient, pow10(base.scale + portions.scale))
+  }
+  return calculateConsumptionBaseRatio({
+    quantity: contribution.quantity,
+    conversionFactor: String(contribution.conversionFactor ?? ''),
+    orderedPortions: contribution.orderedPortions,
+    recipeYield: contribution.recipeYield,
+    wastePercentage: contribution.wastePercentage,
+  })
 }
 
 export async function deductOrderRecipes(tx: TenantDb, scope: BranchScope, order: Bill, orderItems: BillLine[], userId: string) {
@@ -80,26 +91,26 @@ export async function deductOrderRecipes(tx: TenantDb, scope: BranchScope, order
   // were already deducted are not deducted again.
   const orderItemsToDeduct = ingredientDeductions.length > 0 ? [] : orderItems
 
-  type PlannedDeduction = {
-    orderItem: BillLine
-    ingredientItemId: string
-    recipeName: string
-    deductMills: bigint
+  type StockMeta = {
     stockRecord: typeof warehouseStock.$inferSelect
     warehouseBranchId: string
+    recipeName: string
+    orderItemIds: Set<string>
   }
-  const planned: PlannedDeduction[] = []
-  const reservationsByWarehouse = new Map<string, Map<string, bigint>>()
-  const currentMillsByStockId = new Map<string, bigint>()
-  const availableMillsByStockId = new Map<string, bigint>()
-  const demandedMillsByStockId = new Map<string, bigint>()
+  const stockKey = (itemId: string, warehouseId: string) =>
+    `${itemId.toLowerCase()}|${warehouseId.toLowerCase()}`
+  const stockByPair = new Map<string, StockMeta>()
+  const contributions: IngredientConsumptionContribution[] = []
+  const contributionRecords: Array<{
+    contribution: IngredientConsumptionContribution
+    orderItemId: string
+    recipeName: string
+  }> = []
 
-  // Phase 1: lock every ingredient stock row and verify the whole recipe
-  // against its real available stock before any movement is written. The
-  // contract of loadSaleStockReservations: snapshotMills already counts live
-  // work orders, estimates and holds once, while reservedStock is the
-  // materialised persistent reservation (approved outbound transfers among
-  // others), so the two sets are distinct and never double-counted.
+  // Phase 1: lock every ingredient stock row, resolve its exact consumption
+  // ratio and verify the whole recipe against its real available stock before
+  // any movement is written. Exact ratios are aggregated per component and
+  // warehouse before the single representability check in the planner.
   for (const orderItem of orderItemsToDeduct) {
     if (!orderItem.itemId) continue
 
@@ -116,8 +127,9 @@ export async function deductOrderRecipes(tx: TenantDb, scope: BranchScope, order
     if (!recipe || !recipe.ingredients || recipe.ingredients.length === 0) continue
 
     for (const ingredient of recipe.ingredients) {
-      const deductMills = exactDeductMills(ingredient.quantity, orderItem.quantity)
-      if (deductMills <= BigInt(0)) continue
+      const ingredientQuantity = parseQuantity(String(ingredient.quantity), { allowZero: true })
+      const orderQuantity = parseQuantity(String(orderItem.quantity), { allowZero: true })
+      if (ingredientQuantity.coefficient === BigInt(0) || orderQuantity.coefficient === BigInt(0)) continue
 
       // Station 1.8: the stock row of the ingredient is FILTERED
       // by the branch of the order BEFORE a row is chosen, so the
@@ -138,6 +150,7 @@ export async function deductOrderRecipes(tx: TenantDb, scope: BranchScope, order
           eq(warehouses.tenantId, tenantId),
           eq(warehouses.branchId, orderBranchId),
         ))
+        .orderBy(asc(warehouseStock.id))
         .for('update', { of: warehouseStock })
 
       if (!stockRow) {
@@ -157,72 +170,159 @@ export async function deductOrderRecipes(tx: TenantDb, scope: BranchScope, order
       // (station 1.9, fix round 2, item 4).
       requireBranchAccess(scope, stockRow.warehouseBranchId)
 
-      let reservationSnapshot = reservationsByWarehouse.get(stockRecord.warehouseId)
-      if (!reservationSnapshot) {
-        const snapshot = await loadSaleStockReservations(tx as unknown as TenantDb, {
-          tenantId,
-          warehouseId: stockRecord.warehouseId,
+      const key = stockKey(ingredient.ingredientItemId, stockRecord.warehouseId)
+      const existing = stockByPair.get(key)
+      if (existing) {
+        existing.orderItemIds.add(orderItem.id)
+      } else {
+        stockByPair.set(key, {
+          stockRecord,
+          warehouseBranchId: stockRow.warehouseBranchId,
+          recipeName: recipe.name,
+          orderItemIds: new Set([orderItem.id]),
         })
-        reservationSnapshot = snapshot.snapshotMills
-        reservationsByWarehouse.set(stockRecord.warehouseId, reservationSnapshot)
       }
 
-      const currentMills = parseBaseQuantityText(String(stockRecord.currentStock), { allowNegative: true }).mills
-      const reservedMills = parseBaseQuantityText(String(stockRecord.reservedStock), { allowNegative: false }).mills
-      const committedMills = reservationSnapshot.get(ingredient.ingredientItemId.toLowerCase()) ?? BigInt(0)
-      const availableMills = currentMills - reservedMills - committedMills
-      if (!availableMillsByStockId.has(stockRecord.id)) {
-        currentMillsByStockId.set(stockRecord.id, currentMills)
-        availableMillsByStockId.set(stockRecord.id, availableMills)
+      const contribution: IngredientConsumptionContribution = {
+        itemId: ingredient.ingredientItemId,
+        warehouseId: stockRecord.warehouseId,
+        direction: 'deduct',
+        quantity: String(ingredient.quantity),
+        orderedPortions: String(orderItem.quantity),
+        ...(ingredient.baseQuantity != null
+          ? { baseQuantity: String(ingredient.baseQuantity) }
+          : ingredient.conversionFactor != null
+            ? { conversionFactor: String(ingredient.conversionFactor) }
+            : ingredient.itemUnitId != null
+              ? { itemUnitId: ingredient.itemUnitId }
+              : { conversionFactor: '1' }),
       }
-      const demandedMills = (demandedMillsByStockId.get(stockRecord.id) ?? BigInt(0)) + deductMills
-      demandedMillsByStockId.set(stockRecord.id, demandedMills)
-      const stockAvailableMills = availableMillsByStockId.get(stockRecord.id) ?? BigInt(0)
-      if (demandedMills > stockAvailableMills) {
-        throw new Error(
-          `INSUFFICIENT_STOCK:${ingredient.ingredientItemId} (need: ${formatBaseQuantity(demandedMills)}, have: ${formatBaseQuantity(stockAvailableMills)})`,
-        )
-      }
-
-      planned.push({
-        orderItem,
-        ingredientItemId: ingredient.ingredientItemId,
-        recipeName: recipe.name,
-        deductMills,
-        stockRecord,
-        warehouseBranchId: stockRow.warehouseBranchId,
-      })
+      contributions.push(contribution)
+      contributionRecords.push({ contribution, orderItemId: orderItem.id, recipeName: recipe.name })
     }
   }
 
+  if (contributions.length === 0) return
+  // One exact grouped plan per component and warehouse; a grouped quantity
+  // that cannot be stored at the inventory precision refuses as a whole before
+  // any write (no rounding, no swallowed error).
+  const consumptionPlan = planIngredientConsumption(contributions)
+
+  const reservationsByWarehouse = new Map<string, Map<string, bigint>>()
+  const currentMillsByStockId = new Map<string, bigint>()
+  const writePlan: Array<{
+    group: (typeof consumptionPlan.groups)[number]
+    meta: StockMeta
+  }> = []
+
+  for (const group of consumptionPlan.groups) {
+    const meta = stockByPair.get(stockKey(group.itemId, group.warehouseId))
+    if (!meta) continue
+    const stockRecord = meta.stockRecord
+    let reservationSnapshot = reservationsByWarehouse.get(stockRecord.warehouseId)
+    if (!reservationSnapshot) {
+      const snapshot = await loadSaleStockReservations(tx as unknown as TenantDb, {
+        tenantId,
+        warehouseId: stockRecord.warehouseId,
+      })
+      reservationSnapshot = snapshot.snapshotMills
+      reservationsByWarehouse.set(stockRecord.warehouseId, reservationSnapshot)
+    }
+    const currentMills = parseBaseQuantityText(String(stockRecord.currentStock), { allowNegative: true }).mills
+    const reservedMills = parseBaseQuantityText(String(stockRecord.reservedStock), { allowNegative: false }).mills
+    const committedMills = reservationSnapshot.get(group.itemId.toLowerCase()) ?? BigInt(0)
+    const availableMills = currentMills - reservedMills - committedMills
+    if (!currentMillsByStockId.has(stockRecord.id)) currentMillsByStockId.set(stockRecord.id, currentMills)
+    if (group.baseQuantityMills > availableMills) {
+      throw new Error(
+        `INSUFFICIENT_STOCK:${group.itemId} (need: ${formatBaseQuantity(group.baseQuantityMills)}, have: ${formatBaseQuantity(availableMills)})`,
+      )
+    }
+    writePlan.push({ group, meta })
+  }
+
   // Phase 2: every check passed, write the exact out movements.
-  for (const item of planned) {
-    const runningMills = currentMillsByStockId.get(item.stockRecord.id) ?? BigInt(0)
-    const newStockMills = runningMills - item.deductMills
-    currentMillsByStockId.set(item.stockRecord.id, newStockMills)
+  for (const { group, meta } of writePlan) {
+    const stockRecord = meta.stockRecord
+    const runningMills = currentMillsByStockId.get(stockRecord.id) ?? BigInt(0)
+    const newStockMills = runningMills - group.baseQuantityMills
+    currentMillsByStockId.set(stockRecord.id, newStockMills)
     await tx.update(warehouseStock)
       .set({ currentStock: formatBaseQuantity(newStockMills), updatedAt: new Date() })
       .where(and(
-        stockInBranch(tx, tenantId, item.warehouseBranchId, item.stockRecord.warehouseId),
-        eq(warehouseStock.id, item.stockRecord.id),
+        stockInBranch(tx, tenantId, meta.warehouseBranchId, stockRecord.warehouseId),
+        eq(warehouseStock.id, stockRecord.id),
         eq(warehouseStock.tenantId, tenantId),
       ))
 
-    await tx.insert(stockMovements).values(stockMovementInsert({
-      tenantId,
-      warehouseId: item.stockRecord.warehouseId,
-      // The stock query restricts the ingredient to the order branch.
-      branchId: orderBranchId,
-      itemId: item.ingredientItemId,
-      type: 'out',
-      quantity: formatBaseQuantity(item.deductMills),
-      referenceType: 'restaurant_order',
-      referenceId: id,
-      notes: `Auto-deducted for order ${order.orderNo} (recipe: ${item.recipeName}) ${recipeOrderItemMarker(item.orderItem.id)}`,
-      createdBy: userId,
-    }))
+    const groupRecords = contributionRecords
+      .filter((record) =>
+        record.contribution.itemId.toLowerCase() === group.itemId
+        && record.contribution.warehouseId.toLowerCase() === group.warehouseId)
+      .sort((left, right) => left.orderItemId < right.orderItemId ? -1
+        : left.orderItemId > right.orderItemId ? 1 : 0)
+    const recordRatios = groupRecords.map((record) => recipeContributionBaseRatio(record.contribution))
+    const perContribution = recordRatios.map((ratio) => {
+      try {
+        return requireInventoryQuantity(ratio, { allowNegative: false }).mills
+      } catch {
+        return null
+      }
+    })
+    const movementPlans = perContribution.every((mills): mills is bigint => mills !== null)
+      ? groupRecords.map((record, index) => ({
+          orderItemIds: [record.orderItemId],
+          recipeName: record.recipeName,
+          quantity: perContribution[index] as bigint,
+          shares: [{
+            orderItemId: record.orderItemId,
+            numerator: recordRatios[index].numerator,
+            denominator: recordRatios[index].denominator,
+          }],
+        }))
+      : (() => {
+          const sharesByOrderItem = new Map<string, ExactRatio[]>()
+          for (const [index, record] of groupRecords.entries()) {
+            const list = sharesByOrderItem.get(record.orderItemId) ?? []
+            list.push(recordRatios[index])
+            sharesByOrderItem.set(record.orderItemId, list)
+          }
+          const shares = [...sharesByOrderItem.entries()]
+            .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+            .map(([orderItemId, ratios]) => ({
+              orderItemId,
+              ...sumExactQuantities(ratios),
+            }))
+          return [{
+            orderItemIds: [...new Set(groupRecords.map((record) => record.orderItemId))].sort(),
+            recipeName: meta.recipeName,
+            quantity: group.baseQuantityMills,
+            shares,
+          }]
+        })()
+    for (const movement of movementPlans) {
+      const markers = movement.orderItemIds.map(recipeOrderItemMarker).join(' ')
+      const evidence = encodeRecipeStockMovementEvidence({
+        itemId: group.itemId,
+        warehouseId: stockRecord.warehouseId,
+        shares: movement.shares,
+      })
+      await tx.insert(stockMovements).values(stockMovementInsert({
+        tenantId,
+        warehouseId: stockRecord.warehouseId,
+        // The stock query restricts the ingredient to the order branch.
+        branchId: orderBranchId,
+        itemId: group.itemId,
+        type: 'out',
+        quantity: formatBaseQuantity(movement.quantity),
+        referenceType: 'restaurant_order',
+        referenceId: id,
+        notes: `Auto-deducted for order ${order.orderNo} (recipe: ${movement.recipeName}) ${markers} ${evidence}`,
+        createdBy: userId,
+      }))
+    }
 
-    logAndBroadcast(tenantId, 'item', 'updated', item.ingredientItemId, { branchIds: [orderBranchId] })
+    logAndBroadcast(tenantId, 'item', 'updated', group.itemId, { branchIds: [orderBranchId] })
   }
 }
 

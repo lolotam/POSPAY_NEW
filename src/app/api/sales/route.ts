@@ -105,7 +105,7 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
-import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, loadRecipeStockImpactItemIds, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, restoreRecipeStockForReturn, type SaleStockPrelock } from '@/lib/sales/sale-finalisation'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, loadRecipeStockImpactItemIds, postSaleVoucherToGL, prepareRecipeReturnRestores, recordSaleTenders, resolveSaleCostCenter, restoreRecipeStockForReturn, saleStockPairKey, type LockedSaleItemRow, type LockedSaleStockRow, type SaleStockPrelock } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
@@ -4644,12 +4644,47 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            // Recipe returns discover the immutable original outbound movements
+            // and warehouses before any stock prelock or tracked write. The
+            // invoice (and the split order, when there is one) is already held
+            // by the caller, so this read runs under that protection.
+            const recipeReturnRestoreRequests = isReturn && returnAgainst
+              && originalSaleRestaurantOrderId && !part && !returnPart
+              ? txCartItems.flatMap((line, cartIndex) => {
+                  if (!line.originalSaleItemId) return []
+                  const originalSaleLine = originalSaleItems.find((candidate) => candidate.id === line.originalSaleItemId)
+                  if (!originalSaleLine) return []
+                  return [{
+                    cartIndex,
+                    originalSaleLine: {
+                      id: originalSaleLine.id,
+                      itemId: originalSaleLine.itemId,
+                      restaurantOrderItemId: originalSaleLine.restaurantOrderItemId,
+                      quantity: String(originalSaleLine.quantity),
+                    },
+                    returnQuantity: String(Math.abs(line.quantity)),
+                  }]
+                })
+              : []
+            const recipeReturnRestorePlan = recipeReturnRestoreRequests.length > 0
+              ? await prepareRecipeReturnRestores({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  originalOrderId: originalSaleRestaurantOrderId!,
+                  originalOrderItemIds: [...new Set(originalSaleItems
+                    .map((line) => line.restaurantOrderItemId)
+                    .filter((id): id is string => typeof id === 'string' && id.length > 0))],
+                  lines: recipeReturnRestoreRequests,
+                })
+              : null
+
             // Follow docs/pospay/LOCK_ORDER.md: reserve the document number before locking inventory.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
             const lockedItemIds = [...new Set(txCartItems.flatMap(line => line.itemId ? [line.itemId] : []))].sort()
             const saleTenantId = session.user.tenantId
             let lockedUomPlan: LockedSalePlan | null = null
             let uomSalePrelock: SaleStockPrelock | undefined
+            let recipeReturnRestorePrelock: SaleStockPrelock | undefined
             let lockedGiftCardItemIds: Set<string> | null = null
             const legacyBaseMappings = new Map<string, {
               itemUnitId: string; unitCode: string; quantityIncrement: string; unitVersion: number
@@ -4695,11 +4730,14 @@ export async function POST(request: NextRequest) {
                 itemsById: new Map(itemRows.map((row) => [row.id.toLowerCase(), row])),
                 stockByItemId: new Map(stockRows.map((row) => [row.itemId.toLowerCase(), row])),
               }
-            } else if (lockedItemIds.length) {
+            } else if (lockedItemIds.length || (recipeReturnRestorePlan?.itemIds.length ?? 0) > 0) {
+              const recipeRestoreItemIds = recipeReturnRestorePlan?.itemIds ?? []
+              const itemIdsToLock = [...new Set([...lockedItemIds, ...recipeRestoreItemIds])].sort()
               const lockedItems = await tx.select({
-                id: items.id, costPrice: items.costPrice, trackStock: items.trackStock, isGiftCard: items.isGiftCard,
+                id: items.id, name: items.name, costPrice: items.costPrice, trackStock: items.trackStock,
+                trackSerialNumbers: items.trackSerialNumbers, isGiftCard: items.isGiftCard,
               }).from(items).where(and(eq(items.tenantId, saleTenantId),
-                inArray(items.id, lockedItemIds))).orderBy(items.id).for('update')
+                inArray(items.id, itemIdsToLock))).orderBy(items.id).for('update')
               lockedGiftCardItemIds = new Set(lockedItems.filter((item) => item.isGiftCard).map((item) => item.id))
               if (!isReturn && !part && !restaurant) {
                 for (const item of lockedItems) legacyLockedCosts.set(item.id, item)
@@ -4725,9 +4763,48 @@ export async function POST(request: NextRequest) {
                   }
                 }
               }
-              await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(
-                eq(warehouseStock.tenantId, saleTenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
-                inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
+              if (recipeRestoreItemIds.length > 0) {
+                const pairMap = new Map<string, { itemId: string; warehouseId: string }>()
+                for (const itemId of lockedItemIds) {
+                  const pair = { itemId: itemId.toLowerCase(), warehouseId: saleWarehouse.warehouseId.toLowerCase() }
+                  pairMap.set(`${pair.itemId}|${pair.warehouseId}`, pair)
+                }
+                for (const pair of recipeReturnRestorePlan?.stockPairs ?? []) {
+                  const normalized = { itemId: pair.itemId.toLowerCase(), warehouseId: pair.warehouseId.toLowerCase() }
+                  pairMap.set(`${normalized.itemId}|${normalized.warehouseId}`, normalized)
+                }
+                const sortedPairs = [...pairMap.values()].sort((left, right) =>
+                  left.itemId < right.itemId ? -1 : left.itemId > right.itemId ? 1
+                    : left.warehouseId < right.warehouseId ? -1 : left.warehouseId > right.warehouseId ? 1 : 0)
+                const lockedStockByPair = new Map<string, LockedSaleStockRow>()
+                for (const pair of sortedPairs) {
+                  const [stockRow] = await tx.select({
+                    id: warehouseStock.id, itemId: warehouseStock.itemId, warehouseId: warehouseStock.warehouseId,
+                    currentStock: warehouseStock.currentStock, reservedStock: warehouseStock.reservedStock,
+                  }).from(warehouseStock).where(and(
+                    eq(warehouseStock.tenantId, saleTenantId),
+                    eq(warehouseStock.itemId, pair.itemId),
+                    eq(warehouseStock.warehouseId, pair.warehouseId),
+                  )).for('update')
+                  if (stockRow) lockedStockByPair.set(saleStockPairKey(stockRow.itemId, stockRow.warehouseId), stockRow)
+                }
+                const stockByItemId = new Map<string, LockedSaleStockRow>()
+                for (const stockRow of lockedStockByPair.values()) {
+                  stockByItemId.set(stockRow.itemId.toLowerCase(), stockRow)
+                }
+                const itemsById = new Map<string, LockedSaleItemRow>()
+                for (const item of lockedItems) {
+                  itemsById.set(item.id.toLowerCase(), {
+                    id: item.id, name: item.name, trackStock: item.trackStock,
+                    trackSerialNumbers: item.trackSerialNumbers,
+                  })
+                }
+                recipeReturnRestorePrelock = { itemsById, stockByItemId, stockByPair: lockedStockByPair }
+              } else {
+                await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(
+                  eq(warehouseStock.tenantId, saleTenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
+                  inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
+              }
             }
 
             // The catalogue row is locked with the inventory of the sale. If an
@@ -5063,13 +5140,8 @@ export async function POST(request: NextRequest) {
               session.user.tenantId,
               lockedItemIds,
             )
-            const originalOrderItemIds = isReturn && originalSaleRestaurantOrderId
-              ? [...new Set(originalSaleItems
-                  .map((line) => line.restaurantOrderItemId)
-                  .filter((id): id is string => typeof id === 'string' && id.length > 0))]
-              : []
             const persistedLineCogs: string[] = []
-            for (const cartItem of txCartItems) {
+            for (const [cartItemIndex, cartItem] of txCartItems.entries()) {
 
             // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
             const clientCartItem = cartItems[cartItem.cartIndex]
@@ -5355,7 +5427,7 @@ export async function POST(request: NextRequest) {
                   serialNumberIds: cartItem.serialNumberIds ?? null,
                   ...(!isReturn && !part && !restaurant ? { saleItemId: insertedSaleItem.id } : {}),
                 },
-                prelock: uomSalePrelock,
+                prelock: recipeReturnRestorePrelock ?? uomSalePrelock,
                 referenceType: isReturn ? 'return' : 'sale',
                 referenceId: newSale.id,
                 isReturn,
@@ -5369,8 +5441,8 @@ export async function POST(request: NextRequest) {
                 freshHolds,
               })
               if (isReturn && originalSaleRestaurantOrderId && cartItem.originalSaleItemId && !part && !returnPart) {
-                const originalSaleLine = originalSaleItems.find((line) => line.id === cartItem.originalSaleItemId)
-                if (originalSaleLine) {
+                const restoreOperations = recipeReturnRestorePlan?.byCartIndex.get(cartItemIndex) ?? []
+                if (restoreOperations.length > 0 && recipeReturnRestorePrelock) {
                   await restoreRecipeStockForReturn({
                     tx,
                     tenantId: session.user.tenantId,
@@ -5378,15 +5450,8 @@ export async function POST(request: NextRequest) {
                     scope: scopeOf(session),
                     returnSaleId: newSale.id,
                     returnInvoiceNo: newSale.invoiceNo,
-                    originalOrderId: originalSaleRestaurantOrderId,
-                    originalOrderItemIds,
-                    originalSaleLine: {
-                      id: originalSaleLine.id,
-                      itemId: originalSaleLine.itemId,
-                      restaurantOrderItemId: originalSaleLine.restaurantOrderItemId,
-                      quantity: String(originalSaleLine.quantity),
-                    },
-                    returnQuantity: String(Math.abs(cartItem.quantity)),
+                    operations: restoreOperations,
+                    prelock: recipeReturnRestorePrelock,
                     freshHolds,
                   })
                 }

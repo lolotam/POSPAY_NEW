@@ -26,7 +26,7 @@
  */
 
 import crypto from 'crypto'
-import { and, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import {
   giftCards,
@@ -55,9 +55,10 @@ import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { postSaleToGL,postLateSaleToGL } from '@/lib/accounting/auto-post'
 import { computeEffectiveReservedMills, loadFreshHeldStockReservationsMills } from '@/lib/sales/stock-reservations'
 import { uomError } from '@/lib/uom/errors'
-import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText, reduceRatio, requireInventoryQuantity, sumExactQuantities } from '@/lib/uom/quantity'
 import { allocateReturnEntitlement } from '@/lib/uom/money'
 import { isValidUuid } from '@/lib/uom/snapshot'
+import type { ExactRatio } from '@/lib/uom/types'
 import type { TaxBreakdownItem, TaxBreakdownJson } from '@/lib/utils/tax-template'
 import type { TenderPlan } from '@/lib/sales/tenders'
 
@@ -165,6 +166,28 @@ export type LockedSaleStockRow = Pick<
 export interface SaleStockPrelock {
   itemsById: Map<string, LockedSaleItemRow>
   stockByItemId: Map<string, LockedSaleStockRow>
+  /** Exact stock rows locked for each item and warehouse pair, when a prelock spans locations. */
+  stockByPair?: Map<string, LockedSaleStockRow>
+}
+
+/** The identifier of one item in one stock location. */
+export function saleStockPairKey(itemId: string, warehouseId: string): string {
+  return `${itemId.toLowerCase()}|${warehouseId.toLowerCase()}`
+}
+
+function lockedStockFor(
+  locks: SaleStockPrelock,
+  itemId: string,
+  warehouseId: string,
+): LockedSaleStockRow | undefined {
+  return locks.stockByPair
+    ? locks.stockByPair.get(saleStockPairKey(itemId, warehouseId))
+    : locks.stockByItemId.get(itemId.toLowerCase())
+}
+
+function recordLockedStock(locks: SaleStockPrelock, row: LockedSaleStockRow): void {
+  locks.stockByPair?.set(saleStockPairKey(row.itemId, row.warehouseId), row)
+  locks.stockByItemId.set(row.itemId.toLowerCase(), row)
 }
 
 /** Code-unit order: the order of the deterministic readers of a sale. */
@@ -285,9 +308,10 @@ export async function prelockSaleStock(input: {
   const { tenantId } = input
   const itemsById = new Map<string, LockedSaleItemRow>()
   const stockByItemId = new Map<string, LockedSaleStockRow>()
+  const stockByPair = new Map<string, LockedSaleStockRow>()
 
   const inventoryLines = input.lines.filter((line) => touchesInventory(line, saleLineBaseMills(line)))
-  if (inventoryLines.length === 0) return { itemsById, stockByItemId }
+  if (inventoryLines.length === 0) return { itemsById, stockByItemId, stockByPair }
 
   const itemIds = sortedUniqueIds(inventoryLines.map((line) => line.itemId))
 
@@ -325,7 +349,10 @@ export async function prelockSaleStock(input: {
       ))
       .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
       .for('update')
-    for (const row of lockedStock) stockByItemId.set(row.itemId.toLowerCase(), row)
+    for (const row of lockedStock) {
+      stockByItemId.set(row.itemId.toLowerCase(), row)
+      stockByPair.set(saleStockPairKey(row.itemId, row.warehouseId), row)
+    }
   }
 
   // 11d: the serial numbers the serialised lines name.
@@ -344,7 +371,7 @@ export async function prelockSaleStock(input: {
       .for('update')
   }
 
-  return { itemsById, stockByItemId }
+  return { itemsById, stockByItemId, stockByPair }
 }
 
 /** The reservations of one item that count against a sale, in exact thousandths. */
@@ -461,7 +488,7 @@ export async function finaliseSaleStock(input: {
       if (!item) continue
       const availableMills = availableSaleStockMills(
         item,
-        prelock.stockByItemId.get(key),
+        lockedStockFor(prelock, item.id, input.warehouseId),
         reservedOfLine(input, item, freshHeldMills),
       )
       if (availableMills < demand.mills) {
@@ -549,6 +576,7 @@ export async function finaliseSaleLineStock(input: {
   const lockedItem = locks.itemsById.get(key)
   if (!lockedItem) return
   const movesStock = touchesStock(line, signedMills) && lockedItem.trackStock
+  const lockedStock = lockedStockFor(locks, key, input.warehouseId)
 
   // The signed quantity of the line: positive for the goods a sale takes out,
   // negative for the goods a return puts back.
@@ -562,7 +590,7 @@ export async function finaliseSaleLineStock(input: {
     const freshHeldMills = await readFreshHolds(input)
     const availableMills = availableSaleStockMills(
       lockedItem,
-      locks.stockByItemId.get(key),
+      lockedStock,
       reservedOfLine(input, lockedItem, freshHeldMills),
     )
     if (availableMills < signedMills) {
@@ -614,7 +642,6 @@ export async function finaliseSaleLineStock(input: {
 
   if (!movesStock) return
 
-  const lockedStock = locks.stockByItemId.get(key)
   if (lockedStock) {
     // Update existing warehouse stock, at the exact resulting quantity: a sale
     // takes the line out of the stock and a return (a negative signed
@@ -631,7 +658,7 @@ export async function finaliseSaleLineStock(input: {
       })
       .where(and(eq(warehouseStock.tenantId, input.tenantId), eq(warehouseStock.id, lockedStock.id)))
     // The reading of the lock stays current for the next line of the same item.
-    locks.stockByItemId.set(key, { ...lockedStock, currentStock })
+    recordLockedStock(locks, { ...lockedStock, currentStock })
   } else {
     // Create warehouse stock record (for returns adding new stock)
     // Negative of negative = positive for returns
@@ -650,7 +677,7 @@ export async function finaliseSaleLineStock(input: {
         currentStock: warehouseStock.currentStock,
         reservedStock: warehouseStock.reservedStock,
       })
-    if (created) locks.stockByItemId.set(key, created)
+    if (created) recordLockedStock(locks, created)
   }
 
   // Create stock movement
@@ -708,9 +735,157 @@ export function recipeOrderItemMarker(orderItemId: string): string {
   return `[restaurantOrderItem:${orderItemId}]`
 }
 
-function parseRecipeOrderItemMarker(notes: string | null | undefined): string | null {
-  const match = /\[restaurantOrderItem:([^\]]+)\]$/.exec((notes ?? '').trimEnd())
-  return match?.[1] ?? null
+function failRecipeEvidence(): never {
+  throw uomError('UOM_SNAPSHOT_INVALID', 'The recipe stock movement evidence is invalid')
+}
+
+function pureDigits(value: unknown): value is string {
+  return typeof value === 'string' && /^\d+$/.test(value)
+}
+
+function parseEvidenceShares(raw: unknown): Map<string, ExactRatio> {
+  if (!Array.isArray(raw) || raw.length === 0) failRecipeEvidence()
+  const shares = new Map<string, ExactRatio>()
+  for (const entry of raw) {
+    if (!Array.isArray(entry) || entry.length !== 3) failRecipeEvidence()
+    const [id, numeratorText, denominatorText] = entry
+    if (typeof id !== 'string' || id.length === 0 || shares.has(id)) failRecipeEvidence()
+    if (!pureDigits(numeratorText) || !pureDigits(denominatorText)) failRecipeEvidence()
+    const numerator = BigInt(numeratorText)
+    const denominator = BigInt(denominatorText)
+    if (numerator <= BigInt(0) || denominator <= BigInt(0)) failRecipeEvidence()
+    shares.set(id, reduceRatio(numerator, denominator))
+  }
+  return shares
+}
+
+function decodeRecipeEvidence(
+  notes: string | null | undefined,
+  marker: 'recipeStockEvidence' | 'recipeRestoreEvidence',
+): unknown | null {
+  const text = notes ?? ''
+  const pattern = marker === 'recipeStockEvidence'
+    ? /\s*\[recipeStockEvidence:v1:([A-Za-z0-9_-]+)\]\s*$/
+    : /\s*\[recipeRestoreEvidence:v1:([A-Za-z0-9_-]+)\]\s*$/
+  const match = pattern.exec(text)
+  if (!match) {
+    const markerText = `[${marker}:`
+    const markerIndex = text.lastIndexOf(markerText)
+    if (markerIndex >= 0 && markerIndex > text.lastIndexOf(')')) failRecipeEvidence()
+    return null
+  }
+  try {
+    return JSON.parse(Buffer.from(match[1], 'base64url').toString('utf8'))
+  } catch {
+    return failRecipeEvidence()
+  }
+}
+
+/** The exact shares a combined recipe movement carries for its order lines. */
+export function encodeRecipeStockMovementEvidence(input: {
+  itemId: string
+  warehouseId: string
+  shares: ReadonlyArray<{ orderItemId: string; numerator: bigint; denominator: bigint }>
+}): string {
+  const payload = {
+    v: 1,
+    itemId: input.itemId.toLowerCase(),
+    warehouseId: input.warehouseId.toLowerCase(),
+    shares: [...input.shares]
+      .sort((left, right) => compareText(left.orderItemId, right.orderItemId))
+      .map((share) => [share.orderItemId, share.numerator.toString(), share.denominator.toString()]),
+  }
+  return `[recipeStockEvidence:v1:${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')}]`
+}
+
+interface ParsedMovementEvidence {
+  itemId: string
+  warehouseId: string
+  shares: Map<string, ExactRatio>
+}
+
+function parseRecipeStockMovementEvidence(notes: string | null | undefined): ParsedMovementEvidence | null {
+  const payload = decodeRecipeEvidence(notes, 'recipeStockEvidence')
+  if (payload === null) return null
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) failRecipeEvidence()
+  const record = payload as Record<string, unknown>
+  if (record.v !== 1 || typeof record.itemId !== 'string' || typeof record.warehouseId !== 'string') {
+    failRecipeEvidence()
+  }
+  if (record.itemId.length === 0 || record.warehouseId.length === 0) failRecipeEvidence()
+  return {
+    itemId: record.itemId.toLowerCase(),
+    warehouseId: record.warehouseId.toLowerCase(),
+    shares: parseEvidenceShares(record.shares),
+  }
+}
+
+function encodeRecipeRestoreEvidence(input: {
+  sourceMovementId: string
+  itemId: string
+  warehouseId: string
+  lines: ReadonlyArray<{ originalSaleLineId: string; numerator: bigint; denominator: bigint }>
+}): string {
+  const payload = {
+    v: 1,
+    sourceMovementId: input.sourceMovementId.toLowerCase(),
+    itemId: input.itemId.toLowerCase(),
+    warehouseId: input.warehouseId.toLowerCase(),
+    lines: [...input.lines]
+      .sort((left, right) => compareText(left.originalSaleLineId, right.originalSaleLineId))
+      .map((line) => [line.originalSaleLineId, line.numerator.toString(), line.denominator.toString()]),
+  }
+  return `[recipeRestoreEvidence:v1:${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')}]`
+}
+
+interface ParsedRestoreEvidence {
+  sourceMovementId: string
+  itemId: string
+  warehouseId: string
+  lines: Map<string, ExactRatio>
+}
+
+function parseRecipeRestoreEvidence(notes: string | null | undefined): ParsedRestoreEvidence | null {
+  const payload = decodeRecipeEvidence(notes, 'recipeRestoreEvidence')
+  if (payload === null) return null
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) failRecipeEvidence()
+  const record = payload as Record<string, unknown>
+  if (record.v !== 1 || typeof record.sourceMovementId !== 'string'
+      || typeof record.itemId !== 'string' || typeof record.warehouseId !== 'string') {
+    failRecipeEvidence()
+  }
+  if (record.sourceMovementId.length === 0 || record.itemId.length === 0 || record.warehouseId.length === 0) {
+    failRecipeEvidence()
+  }
+  return {
+    sourceMovementId: record.sourceMovementId.toLowerCase(),
+    itemId: record.itemId.toLowerCase(),
+    warehouseId: record.warehouseId.toLowerCase(),
+    lines: parseEvidenceShares(record.lines),
+  }
+}
+
+function sameRatio(left: ExactRatio, right: ExactRatio): boolean {
+  const first = reduceRatio(left.numerator, left.denominator)
+  const second = reduceRatio(right.numerator, right.denominator)
+  return first.numerator === second.numerator && first.denominator === second.denominator
+}
+
+function storedBaseRatio(value: unknown): ExactRatio {
+  const parsed = parseBaseQuantityText(value, { allowNegative: false })
+  return reduceRatio(parsed.mills, THOUSAND_MILLS)
+}
+
+function parseLegacyRecipeOrderItemMarkers(notes: string | null | undefined): string[] {
+  const match = /((?:\s*\[restaurantOrderItem:[^\]]+\])+)\s*$/.exec((notes ?? '').trimEnd())
+  if (!match) return []
+  const ids: string[] = []
+  const markerPattern = /\[restaurantOrderItem:([^\]]+)\]/g
+  let marker: RegExpExecArray | null
+  while ((marker = markerPattern.exec(match[1])) !== null) {
+    if (!ids.includes(marker[1])) ids.push(marker[1])
+  }
+  return ids
 }
 
 function recipeSourceMovementMarker(movementId: string): string {
@@ -726,24 +901,9 @@ function absQuantityMills(value: unknown): bigint | null {
   }
 }
 
-/**
- * Restores the recipe ingredient stock that the original restaurant order
- * actually took out, traced through its durable `restaurant_order` stock
- * movements and their order-line note marker. It never reads the current
- * recipe, never creates a stock row for a missing location, and never assigns
- * the returned plate sale item to an ingredient movement (the item identities
- * differ). Prior partial restores are read from the source-movement marker so
- * repeated returns allocate the original quantity exactly once.
- */
-export async function restoreRecipeStockForReturn(input: {
-  tx: FinalisationTx
-  tenantId: string
-  userId: string | null
-  scope: BranchScope
-  returnSaleId: string
-  returnInvoiceNo?: string | null
-  originalOrderId: string
-  originalOrderItemIds: readonly string[]
+/** One return line whose recipe stock has to be restored. */
+export interface RecipeReturnRestoreRequestLine {
+  cartIndex: number
   originalSaleLine: {
     id: string
     itemId: string | null
@@ -751,16 +911,47 @@ export async function restoreRecipeStockForReturn(input: {
     quantity: string
   }
   returnQuantity: string | number
-  freshHolds?: FreshHoldCache
-}): Promise<void> {
-  const { tx, tenantId } = input
-  const orderItemId = input.originalSaleLine.restaurantOrderItemId
-  if (!orderItemId) return
-  const originalLineMills = absQuantityMills(input.originalSaleLine.quantity)
-  const currentReturnMills = absQuantityMills(input.returnQuantity)
-  if (originalLineMills === null || originalLineMills <= BigInt(0)
-      || currentReturnMills === null || currentReturnMills <= BigInt(0)) return
+}
 
+/** One planned restore of an immutable original outbound recipe movement. */
+export interface RecipeReturnRestoreOperation {
+  sourceMovementId: string
+  itemId: string
+  warehouseId: string
+  branchId: string
+  quantityMills: bigint
+  restoreLines?: ReadonlyArray<{ originalSaleLineId: string; numerator: bigint; denominator: bigint }>
+}
+
+/** The read-only discovery of the recipe restores a return owes. */
+export interface RecipeReturnRestorePlan {
+  byCartIndex: Map<number, RecipeReturnRestoreOperation[]>
+  itemIds: string[]
+  stockPairs: Array<{ itemId: string; warehouseId: string }>
+}
+
+/**
+ * Discovers the immutable original outbound recipe movements and warehouses
+ * that a return restores, before the request takes its stock prelocks or
+ * writes a tracked row. The caller runs this under the invoice/order lock it
+ * already holds, then includes the returned item ids and exact stock pairs in
+ * its 11a/11c prelock pass.
+ *
+ * It never reads the current recipe, never creates a stock row for a missing
+ * location, and never assigns the returned plate sale item to an ingredient
+ * movement (the item identities differ). Combined movements carry their exact
+ * per-order-line shares in an encoded trailing suffix; each return line plans
+ * against its own share and the plan aggregates every current line per
+ * original outbound movement before the single representability check.
+ */
+export async function prepareRecipeReturnRestores(input: {
+  tx: FinalisationTx
+  tenantId: string
+  originalOrderId: string
+  originalOrderItemIds: readonly string[]
+  lines: readonly RecipeReturnRestoreRequestLine[]
+}): Promise<RecipeReturnRestorePlan> {
+  const { tx, tenantId } = input
   const originalMovements = await tx
     .select({
       id: stockMovements.id,
@@ -777,105 +968,285 @@ export async function restoreRecipeStockForReturn(input: {
       eq(stockMovements.referenceId, input.originalOrderId),
       eq(stockMovements.type, 'out'),
     ))
-  const singleLineLegacyProof = input.originalOrderItemIds.length === 1
-    && input.originalOrderItemIds[0] === orderItemId
-  const lineMovements = (originalMovements as Array<{
-    id: string; itemId: string; warehouseId: string | null; branchId: string;
-    quantity: string; notes: string | null
-  }>).filter((movement) => {
-    const notes = movement.notes ?? ''
-    if (notes.includes('[restaurantOrderItem:')) {
-      return parseRecipeOrderItemMarker(notes) === orderItemId
-    }
-    return singleLineLegacyProof
-  })
-  if (lineMovements.length === 0) return
+    .orderBy(asc(stockMovements.itemId), asc(stockMovements.warehouseId), asc(stockMovements.id))
 
-  const priorReturnLines = await tx
-    .select({ quantity: saleItems.quantity })
-    .from(saleItems)
-    .innerJoin(sales, and(
-      eq(sales.tenantId, tenantId),
-      eq(sales.id, saleItems.saleId),
-    ))
-    .where(and(
-      eq(saleItems.tenantId, tenantId),
-      eq(saleItems.originalSaleItemId, input.originalSaleLine.id),
-      ne(saleItems.saleId, input.returnSaleId),
-      eq(sales.isReturn, true),
-      ne(sales.status, 'void'),
-    ))
-  let priorReturnedMills = BigInt(0)
-  for (const row of priorReturnLines as Array<{ quantity: string }>) {
-    const mills = absQuantityMills(row.quantity)
-    if (mills !== null) priorReturnedMills += mills
+  interface CurrentReturnGroup {
+    originalSaleLineId: string
+    orderItemId: string
+    originalLineMills: bigint
+    currentReturnMills: bigint
+    cartIndexes: number[]
   }
-  const cumulativeReturnedMills = priorReturnedMills + currentReturnMills > originalLineMills
-    ? originalLineMills
-    : priorReturnedMills + currentReturnMills
-
-  for (const movement of lineMovements) {
-    const originalMills = absQuantityMills(movement.quantity)
-    if (originalMills === null || originalMills <= BigInt(0)) continue
-    if (!movement.warehouseId) continue
-
-    const sourceMarker = recipeSourceMovementMarker(movement.id)
-    const priorRestores = await tx
-      .select({ quantity: stockMovements.quantity, notes: stockMovements.notes })
-      .from(stockMovements)
-      .where(and(
-        eq(stockMovements.tenantId, tenantId),
-        eq(stockMovements.type, 'in'),
-        eq(stockMovements.referenceType, 'return'),
-        sql`${stockMovements.notes} like ${`%${sourceMarker}`}`,
-      ))
-    let priorRestoredMills = BigInt(0)
-    for (const row of priorRestores as Array<{ quantity: string; notes: string | null }>) {
-      if (!(row.notes ?? '').trimEnd().endsWith(sourceMarker)) continue
-      const mills = absQuantityMills(row.quantity)
-      if (mills !== null) priorRestoredMills += mills
-    }
-    if (priorRestoredMills >= originalMills) continue
-    let deltaMills: bigint
-    try {
-      deltaMills = allocateReturnEntitlement({
-        originalMinor: originalMills,
-        originalBaseMills: originalLineMills,
-        cumulativeReturnedBaseMills: cumulativeReturnedMills,
-        previouslyAllocatedMinor: priorRestoredMills,
+  const groups = new Map<string, CurrentReturnGroup>()
+  const orderItemToLine = new Map<string, string>()
+  for (const line of input.lines) {
+    const orderItemId = line.originalSaleLine.restaurantOrderItemId
+    if (!orderItemId) continue
+    const originalLineMills = absQuantityMills(line.originalSaleLine.quantity)
+    const returnMills = absQuantityMills(line.returnQuantity)
+    if (originalLineMills === null || originalLineMills <= BigInt(0)
+        || returnMills === null || returnMills <= BigInt(0)) continue
+    const existing = groups.get(line.originalSaleLine.id)
+    if (existing) {
+      if (existing.orderItemId !== orderItemId || existing.originalLineMills !== originalLineMills) {
+        failRecipeEvidence()
+      }
+      existing.currentReturnMills += returnMills
+      existing.cartIndexes.push(line.cartIndex)
+    } else {
+      const priorLine = orderItemToLine.get(orderItemId)
+      if (priorLine && priorLine !== line.originalSaleLine.id) failRecipeEvidence()
+      orderItemToLine.set(orderItemId, line.originalSaleLine.id)
+      groups.set(line.originalSaleLine.id, {
+        originalSaleLineId: line.originalSaleLine.id,
+        orderItemId,
+        originalLineMills,
+        currentReturnMills: returnMills,
+        cartIndexes: [line.cartIndex],
       })
-    } catch {
-      continue
     }
-    const remainingMills = originalMills - priorRestoredMills
-    if (deltaMills <= BigInt(0)) continue
-    if (deltaMills > remainingMills) deltaMills = remainingMills
+  }
 
-    const [stockRow] = await tx
-      .select({ id: warehouseStock.id })
-      .from(warehouseStock)
-      .where(and(
-        eq(warehouseStock.tenantId, tenantId),
-        eq(warehouseStock.warehouseId, movement.warehouseId),
-        eq(warehouseStock.itemId, movement.itemId),
-      ))
-      .limit(1)
+  const byCartIndex = new Map<number, RecipeReturnRestoreOperation[]>()
+  const allOperations: RecipeReturnRestoreOperation[] = []
+  const addOperation = (cartIndex: number, operation: RecipeReturnRestoreOperation) => {
+    const current = byCartIndex.get(cartIndex) ?? []
+    current.push(operation)
+    byCartIndex.set(cartIndex, current)
+    allOperations.push(operation)
+  }
+
+  if (groups.size > 0) {
+    const priorReturnedByLine = new Map<string, bigint>()
+    for (const group of groups.values()) {
+      const priorReturnLines = await tx
+        .select({ quantity: saleItems.quantity })
+        .from(saleItems)
+        .innerJoin(sales, and(
+          eq(sales.tenantId, tenantId),
+          eq(sales.id, saleItems.saleId),
+        ))
+        .where(and(
+          eq(saleItems.tenantId, tenantId),
+          eq(saleItems.originalSaleItemId, group.originalSaleLineId),
+          eq(sales.isReturn, true),
+          ne(sales.status, 'void'),
+        ))
+      let priorReturnedMills = BigInt(0)
+      for (const row of priorReturnLines as Array<{ quantity: string }>) {
+        const mills = absQuantityMills(row.quantity)
+        if (mills !== null) priorReturnedMills += mills
+      }
+      priorReturnedByLine.set(group.originalSaleLineId, priorReturnedMills)
+    }
+
+    for (const movement of originalMovements as Array<{
+      id: string; itemId: string; warehouseId: string | null; branchId: string;
+      quantity: string; notes: string | null
+    }>) {
+      if (!movement.warehouseId) continue
+      const originalMills = absQuantityMills(movement.quantity)
+      if (originalMills === null || originalMills <= BigInt(0)) continue
+      const evidence = parseRecipeStockMovementEvidence(movement.notes)
+      if (evidence) {
+        const movementItemId = movement.itemId.toLowerCase()
+        const movementWarehouseId = movement.warehouseId.toLowerCase()
+        if (evidence.itemId !== movementItemId || evidence.warehouseId !== movementWarehouseId) {
+          failRecipeEvidence()
+        }
+        const shareTotal = sumExactQuantities(Array.from(evidence.shares.values()))
+        if (!sameRatio(shareTotal, storedBaseRatio(movement.quantity))) failRecipeEvidence()
+
+        const priorRestoredByLine = new Map<string, ExactRatio[]>()
+        const sourceMarker = recipeSourceMovementMarker(movement.id)
+        const priorRestores = await tx
+          .select({ quantity: stockMovements.quantity, notes: stockMovements.notes })
+          .from(stockMovements)
+          .where(and(
+            eq(stockMovements.tenantId, tenantId),
+            eq(stockMovements.type, 'in'),
+            eq(stockMovements.referenceType, 'return'),
+            sql`${stockMovements.notes} like ${`%${sourceMarker}%`}`,
+          ))
+        for (const row of priorRestores as Array<{ quantity: string; notes: string | null }>) {
+          const parsed = parseRecipeRestoreEvidence(row.notes)
+          if (!parsed) failRecipeEvidence()
+          if (parsed.sourceMovementId !== movement.id.toLowerCase()
+              || parsed.itemId !== movementItemId || parsed.warehouseId !== movementWarehouseId) {
+            failRecipeEvidence()
+          }
+          const lineTotal = sumExactQuantities(Array.from(parsed.lines.values()))
+          if (!sameRatio(lineTotal, storedBaseRatio(row.quantity))) failRecipeEvidence()
+          for (const [lineId, ratio] of parsed.lines) {
+            const list = priorRestoredByLine.get(lineId) ?? []
+            list.push(ratio)
+            priorRestoredByLine.set(lineId, list)
+          }
+        }
+
+        const entries: Array<{ group: CurrentReturnGroup; delta: ExactRatio }> = []
+        for (const group of groups.values()) {
+          const share = evidence.shares.get(group.orderItemId)
+          if (!share) continue
+          const priorReturnedMills = priorReturnedByLine.get(group.originalSaleLineId) ?? BigInt(0)
+          const cumulativeReturnedMills = priorReturnedMills + group.currentReturnMills > group.originalLineMills
+            ? group.originalLineMills
+            : priorReturnedMills + group.currentReturnMills
+          const target = reduceRatio(
+            share.numerator * cumulativeReturnedMills,
+            share.denominator * group.originalLineMills,
+          )
+          const priorRatios = priorRestoredByLine.get(group.originalSaleLineId) ?? []
+          const prior = priorRatios.length > 0
+            ? sumExactQuantities(priorRatios)
+            : { numerator: BigInt(0), denominator: BigInt(1) }
+          const delta = sumExactQuantities([
+            target,
+            { numerator: -prior.numerator, denominator: prior.denominator },
+          ])
+          if (delta.numerator <= BigInt(0)) continue
+          entries.push({ group, delta })
+        }
+        if (entries.length === 0) continue
+        const totalDelta = sumExactQuantities(entries.map((entry) => entry.delta))
+        const quantityMills = requireInventoryQuantity(totalDelta, { allowNegative: false }).mills
+        if (quantityMills <= BigInt(0)) continue
+        const cartIndex = Math.min(...entries.flatMap((entry) => entry.group.cartIndexes))
+        addOperation(cartIndex, {
+          sourceMovementId: movement.id,
+          itemId: movementItemId,
+          warehouseId: movementWarehouseId,
+          branchId: movement.branchId,
+          quantityMills,
+          restoreLines: entries
+            .map((entry) => ({
+              originalSaleLineId: entry.group.originalSaleLineId,
+              numerator: entry.delta.numerator,
+              denominator: entry.delta.denominator,
+            }))
+            .sort((left, right) => compareText(left.originalSaleLineId, right.originalSaleLineId)),
+        })
+        continue
+      }
+
+      const markers = parseLegacyRecipeOrderItemMarkers(movement.notes)
+      const singleLineLegacyProof = input.originalOrderItemIds.length === 1
+        && input.originalOrderItemIds[0] != null
+      const coveredOrderItemIds = markers.length > 0
+        ? markers
+        : singleLineLegacyProof
+          ? [input.originalOrderItemIds[0]]
+          : []
+      if (markers.length > 1) failRecipeEvidence()
+      if (coveredOrderItemIds.length === 0) continue
+      const matchedGroups = Array.from(groups.values()).filter((group) =>
+        coveredOrderItemIds.includes(group.orderItemId))
+      if (matchedGroups.length === 0) continue
+      if (matchedGroups.length > 1) failRecipeEvidence()
+      const group = matchedGroups[0]
+      const priorReturnedMills = priorReturnedByLine.get(group.originalSaleLineId) ?? BigInt(0)
+      const cumulativeReturnedMills = priorReturnedMills + group.currentReturnMills > group.originalLineMills
+        ? group.originalLineMills
+        : priorReturnedMills + group.currentReturnMills
+      const sourceMarker = recipeSourceMovementMarker(movement.id)
+      const priorRestores = await tx
+        .select({ quantity: stockMovements.quantity, notes: stockMovements.notes })
+        .from(stockMovements)
+        .where(and(
+          eq(stockMovements.tenantId, tenantId),
+          eq(stockMovements.type, 'in'),
+          eq(stockMovements.referenceType, 'return'),
+          sql`${stockMovements.notes} like ${`%${sourceMarker}`}`,
+        ))
+      let priorRestoredMills = BigInt(0)
+      for (const row of priorRestores as Array<{ quantity: string; notes: string | null }>) {
+        if (!(row.notes ?? '').trimEnd().endsWith(sourceMarker)) continue
+        const mills = absQuantityMills(row.quantity)
+        if (mills !== null) priorRestoredMills += mills
+      }
+      if (priorRestoredMills >= originalMills) continue
+      let deltaMills: bigint
+      try {
+        deltaMills = allocateReturnEntitlement({
+          originalMinor: originalMills,
+          originalBaseMills: group.originalLineMills,
+          cumulativeReturnedBaseMills: cumulativeReturnedMills,
+          previouslyAllocatedMinor: priorRestoredMills,
+        })
+      } catch {
+        continue
+      }
+      const remainingMills = originalMills - priorRestoredMills
+      if (deltaMills <= BigInt(0)) continue
+      if (deltaMills > remainingMills) deltaMills = remainingMills
+      addOperation(Math.min(...group.cartIndexes), {
+        sourceMovementId: movement.id,
+        itemId: movement.itemId.toLowerCase(),
+        warehouseId: movement.warehouseId.toLowerCase(),
+        branchId: movement.branchId,
+        quantityMills: deltaMills,
+      })
+    }
+  }
+
+  const itemIds = Array.from(new Set(allOperations.map((operation) => operation.itemId))).sort(compareText)
+  const pairMap = new Map<string, { itemId: string; warehouseId: string }>()
+  for (const operation of allOperations) {
+    pairMap.set(`${operation.itemId}|${operation.warehouseId}`, {
+      itemId: operation.itemId,
+      warehouseId: operation.warehouseId,
+    })
+  }
+  const stockPairs = Array.from(pairMap.values()).sort((left, right) =>
+    compareText(left.itemId, right.itemId) || compareText(left.warehouseId, right.warehouseId))
+  return { byCartIndex, itemIds, stockPairs }
+}
+
+/**
+ * Applies a prepared recipe restore using the stock prelock the caller took
+ * before its first tracked write. Every operation reuses that prelock, so the
+ * recipe ingredients never take a late item or warehouse-stock lock after the
+ * return invoice is inserted.
+ */
+export async function restoreRecipeStockForReturn(input: {
+  tx: FinalisationTx
+  tenantId: string
+  userId: string | null
+  scope: BranchScope
+  returnSaleId: string
+  returnInvoiceNo?: string | null
+  operations: readonly RecipeReturnRestoreOperation[]
+  prelock: SaleStockPrelock
+  freshHolds?: FreshHoldCache
+}): Promise<void> {
+  const { tx, tenantId, prelock } = input
+  for (const operation of input.operations) {
+    if (operation.quantityMills <= BigInt(0)) continue
+    const stockRow = lockedStockFor(prelock, operation.itemId, operation.warehouseId)
     if (!stockRow) continue
-
+    const sourceMarker = recipeSourceMovementMarker(operation.sourceMovementId)
+    const restoreEvidence = operation.restoreLines && operation.restoreLines.length > 0
+      ? ` ${encodeRecipeRestoreEvidence({
+          sourceMovementId: operation.sourceMovementId,
+          itemId: operation.itemId,
+          warehouseId: operation.warehouseId,
+          lines: operation.restoreLines,
+        })}`
+      : ''
     await finaliseSaleLineStock({
       tx,
       tenantId,
       userId: input.userId,
-      warehouseId: movement.warehouseId,
-      warehouseBranchId: movement.branchId,
+      warehouseId: operation.warehouseId,
+      warehouseBranchId: operation.branchId,
       line: {
-        itemId: movement.itemId,
-        name: movement.itemId,
+        itemId: operation.itemId,
+        name: operation.itemId,
         quantity: 0,
         // A return carries a negative signed quantity: finaliseSaleLineStock
         // adds the magnitude back to the stock row.
-        baseMills: -deltaMills,
-        baseQuantity: formatBaseQuantity(-deltaMills),
+        baseMills: -operation.quantityMills,
+        baseQuantity: formatBaseQuantity(-operation.quantityMills),
         trackStock: true,
       },
       referenceType: 'return',
@@ -883,7 +1254,8 @@ export async function restoreRecipeStockForReturn(input: {
       isReturn: true,
       scope: input.scope,
       freshHolds: input.freshHolds,
-      notes: `Recipe ingredient restored for return ${input.returnInvoiceNo ?? input.returnSaleId} ${sourceMarker}`,
+      prelock,
+      notes: `Recipe ingredient restored for return ${input.returnInvoiceNo ?? input.returnSaleId} ${sourceMarker}${restoreEvidence}`,
     })
   }
 }

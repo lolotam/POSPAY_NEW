@@ -1,19 +1,32 @@
 /** @jest-environment node */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { isDeepStrictEqual } from 'node:util'
 import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
+type TracedQuery = { text: string; values: unknown[] }
+let tracedQueries: TracedQuery[] | undefined
 
 jest.mock('@/lib/db/pool', () => {
   const makePool = () => {
     const pool = pgliteAsPool(pglite)
+    const connect = async () => {
+      const client = await pool.connect()
+      const query: typeof client.query = (q, values) => {
+        tracedQueries?.push(typeof q === 'string'
+          ? { text: q, values: values ?? [] }
+          : { text: q.text, values: values ?? q.values ?? [] })
+        return client.query(q, values)
+      }
+      return { ...client, query }
+    }
     return {
-      ...pool,
+      connect,
       query: async (q: string | { text: string; values?: unknown[]; rowMode?: 'array' }, v?: unknown[]) =>
-        (await pool.connect()).query(q, v),
+        (await connect()).query(q, v),
     }
   }
   return {
@@ -64,6 +77,7 @@ import { closeAllPools, db, withoutTenant } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { addMoney, subMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { parseSaleReturnPreviewRequest, previewSaleReturn } from '@/lib/uom/returns'
 import {mulMoney} from '@/lib/money'
 import { GET as listRestaurantOrders, POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
@@ -917,6 +931,287 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(rejected.status).toBe(400)
     return versionedOrder(id,{status:'completed'})
   }
+
+  async function seedRecipePortions(
+    quantities: number[],
+    ingredient: { quantity: string; baseQuantity?: string },
+  ) {
+    const order = await seedOrder(TENANT_A)
+    const [table] = await db.insert(schema.restaurantTables).values({
+      tenantId: TENANT_A.tenantId, name: 'Recipe table', status: 'occupied', currentOrderId: order.id,
+    }).returning()
+    const total = mulMoney('5.000', String(quantities.reduce((sum, quantity) => sum + quantity, 0)), 'KWD')
+    await db.update(schema.restaurantOrders).set({ subtotal: total, total, orderType: 'dine_in', tableId: table.id })
+      .where(eq(schema.restaurantOrders.id, order.id))
+    await db.delete(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.orderId, order.id))
+    await db.insert(schema.restaurantOrderItems).values(quantities.map((quantity) => ({
+      tenantId: TENANT_A.tenantId, orderId: order.id, itemId: TENANT_A.itemId,
+      itemName: 'Burger', quantity, unitPrice: '5.000',
+    })))
+    const [recipe] = await db.insert(schema.recipes).values({
+      tenantId: TENANT_A.tenantId, itemId: TENANT_A.itemId, name: 'R8 recipe',
+    }).returning()
+    const { quantity, baseQuantity } = ingredient
+    let ingredientId = TENANT_A.ingredientItemId
+    if (baseQuantity !== undefined) {
+      const [flour] = await db.insert(schema.items).values({
+        tenantId: TENANT_A.tenantId, name: 'Recipe flour', unit: 'kg', trackStock: true, costPrice: '1.200',
+      }).returning()
+      ingredientId = flour.id
+      await db.insert(schema.warehouseStock).values({
+        tenantId: TENANT_A.tenantId, itemId: ingredientId, warehouseId: TENANT_A.warehouseId, currentStock: '100.000',
+      })
+    }
+    const [recipeIngredient] = await db.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_A.tenantId, ingredientItemId: ingredientId, recipeId: recipe.id, quantity,
+      ...(baseQuantity === undefined ? { unit: 'kg' } : {
+        unit: 'g', itemUnitId: await recipeGramMapping(ingredientId), conversionFactor: '0.001',
+        baseQuantity, baseUnitCode: 'kg', unitVersion: 1, quantityIncrement: '0.0001',
+      }),
+    }).returning()
+    return { order, table, recipe, recipeIngredient }
+  }
+
+  async function recipeGramMapping(ingredientItemId: string) {
+    const { tenantId } = TENANT_A
+    await db.insert(schema.unitsOfMeasure)
+      .values({ tenantId, code: 'g', nameEn: 'Gram', nameAr: 'غرام' }).onConflictDoNothing()
+    const [unit] = await db.select({ id: schema.unitsOfMeasure.id }).from(schema.unitsOfMeasure)
+      .where(and(eq(schema.unitsOfMeasure.tenantId, tenantId), eq(schema.unitsOfMeasure.code, 'g')))
+    const [gram] = await db.insert(schema.itemUnits).values({
+      tenantId, itemId: ingredientItemId, unitId: unit.id, conversionFactor: '0.001',
+      quantityIncrement: '0.0001', allowPurchase: true, allowSale: false, allowConsumption: true,
+    }).returning()
+    return gram.id
+  }
+
+  async function recipeStockState(orderId: string, ingredientId = TENANT_A.ingredientItemId) {
+    const [stock] = await db.select({ balance: schema.warehouseStock.currentStock }).from(schema.warehouseStock)
+      .where(and(eq(schema.warehouseStock.warehouseId, TENANT_A.warehouseId), eq(schema.warehouseStock.itemId, ingredientId)))
+    const movements = await db.select({ quantity: schema.stockMovements.quantity }).from(schema.stockMovements)
+      .where(and(eq(schema.stockMovements.referenceType, 'restaurant_order'),
+        eq(schema.stockMovements.referenceId, orderId), eq(schema.stockMovements.itemId, ingredientId)))
+    return { balance: stock.balance, movements }
+  }
+
+  it.each([
+    { scenario: 'legacy base quantity', portions: [1], quantity: '0.2500', baseQuantity: undefined, expected: '0.250' },
+    { scenario: '250 g snapshot', portions: [1], quantity: '250.0000', baseQuantity: '0.250', expected: '0.250' },
+    { scenario: 'two 2.5 g lines', portions: [1, 1], quantity: '2.5000', baseQuantity: '0.0025', expected: '0.005' },
+  ])('R8 settles $scenario at the combined base precision in Orders', async ({ portions, quantity, baseQuantity, expected }) => {
+    const { order, recipeIngredient } = await seedRecipePortions(portions, { quantity, baseQuantity })
+    const ingredientId = recipeIngredient.ingredientItemId
+    await db.update(schema.warehouseStock).set({ currentStock: '300.000' })
+      .where(eq(schema.warehouseStock.itemId, ingredientId))
+    const request = await versionedOrder(order.id, { status: 'completed' })
+    const params = Promise.resolve({ id: order.id })
+    const response = await updateRestaurantOrder(new NextRequest(request.clone()), { params })
+    expect({ status: response.status, body: await response.json() }).toMatchObject({
+      status: 200, body: { status: 'completed', saleId: expect.any(String) },
+    })
+    const posted = await recipeStockState(order.id, ingredientId)
+    expect(posted.movements.length).toBeGreaterThan(0)
+    expect({
+      balance: posted.balance,
+      posted: posted.movements.reduce((sum, movement) => addMoney(sum, movement.quantity, 'KWD'), '0.000'),
+    }).toEqual({ balance: subMoney('300.000', expected, 'KWD'), posted: expected })
+
+    const replay = await updateRestaurantOrder(request, { params })
+    expect(replay.status).toBe(200)
+    expect(await recipeStockState(order.id, ingredientId)).toEqual(posted)
+  })
+
+  it.each([
+    { scenario: 'legacy base', quantity: '0.0025', baseQuantity: undefined },
+    { scenario: 'gram snapshot', quantity: '2.5000', baseQuantity: '0.0025' },
+  ])('R8 rolls back an unrepresentable $scenario recipe in Orders', async ({ quantity, baseQuantity }) => {
+    const { order, table, recipeIngredient } = await seedRecipePortions([1], { quantity, baseQuantity })
+    const params = Promise.resolve({ id: order.id })
+    const state = async () => ({
+      counter: await db.select().from(schema.documentCounters),
+      sales: await db.select().from(schema.sales),
+      lines: await db.select().from(schema.saleItems),
+      payments: await db.select().from(schema.payments),
+      stock: await db.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
+      movements: await db.select().from(schema.stockMovements),
+      gl: await db.select().from(schema.glEntries),
+      idempotency: await db.select().from(schema.idempotencyKeys),
+      order: await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id, order.id)),
+      table: await db.select().from(schema.restaurantTables).where(eq(schema.restaurantTables.id, table.id)),
+    })
+    const before = await state()
+    const request = await versionedOrder(order.id, { status: 'completed' })
+    const response = await updateRestaurantOrder(new NextRequest(request.clone()), { params })
+    const body = await response.json()
+    const after = await state()
+    expect({
+      status: response.status, code: body.code,
+      unchanged: (Object.keys(before) as Array<keyof typeof before>)
+        .filter((key) => isDeepStrictEqual(before[key], after[key])),
+      ingredient: await recipeStockState(order.id, recipeIngredient.ingredientItemId),
+    }).toEqual({
+      status: 400, code: 'UOM_QTY_NOT_REPRESENTABLE', unchanged: Object.keys(before),
+      ingredient: { balance: '100.000', movements: [] },
+    })
+    await db.update(schema.recipeIngredients)
+      .set(baseQuantity === undefined ? { quantity: '0.0050' } : { quantity: '5.0000', baseQuantity: '0.005' })
+      .where(eq(schema.recipeIngredients.id, recipeIngredient.id))
+    const retry = await updateRestaurantOrder(request, { params })
+    expect(retry.status).toBe(200)
+    expect(await recipeStockState(order.id, recipeIngredient.ingredientItemId))
+      .toEqual({ balance: '99.995', movements: [{ quantity: '0.005' }] })
+  })
+
+  it('R8 locks both returned recipe ingredients before the return invoice takes tenant usage', async () => {
+    const { order, recipe } = await seedRecipePortions([1], { quantity: '0.2500' })
+    const [secondIngredient] = await db.insert(schema.items).values({
+      tenantId: TENANT_A.tenantId, name: 'Second recipe ingredient', sku: 'R8-RETURN-INGREDIENT', trackStock: true,
+    }).returning()
+    await db.insert(schema.warehouseStock).values({
+      tenantId: TENANT_A.tenantId, warehouseId: TENANT_A.warehouseId,
+      itemId: secondIngredient.id, currentStock: '100.000',
+    })
+    await db.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_A.tenantId, ingredientItemId: secondIngredient.id, recipeId: recipe.id, quantity: '0.5000',
+    })
+    const completed = await updateRestaurantOrder(await versionedOrder(order.id, { status: 'completed' }),
+      { params: Promise.resolve({ id: order.id }) })
+    const result = await completed.json()
+    expect({ status: completed.status, body: result }).toMatchObject({ status: 200 })
+    expect(await recipeStockState(order.id)).toEqual({ balance: '99.750', movements: [{ quantity: '0.250' }] })
+    expect(await recipeStockState(order.id, secondIngredient.id))
+      .toEqual({ balance: '99.500', movements: [{ quantity: '0.500' }] })
+    const [line] = await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, result.saleId))
+    expect(line.restaurantOrderItemId).toEqual(expect.any(String))
+
+    const captured: TracedQuery[] = []
+    const returned = await (async () => {
+      tracedQueries = captured
+      try {
+        return await createSale(saleRequest(validSaleBody(TENANT_A, {
+          isReturn: true, returnAgainst: result.saleId, refundMethod: 'cash', refundAmount: 5,
+          subtotal: -5, total: -5, amountPaid: 0,
+          cartItems: [{
+            itemId: TENANT_A.itemId, name: line.itemName, quantity: -1,
+            unitPrice: 5, total: -5, originalSaleItemId: line.id,
+          }],
+        }), crypto.randomUUID()))
+      } finally {
+        tracedQueries = undefined
+      }
+    })()
+    const refund = await returned.json()
+    expect({ status: returned.status, body: refund }).toMatchObject({ status: 200 })
+    const restores = await db.select({ itemId: schema.stockMovements.itemId, quantity: schema.stockMovements.quantity })
+      .from(schema.stockMovements).where(and(eq(schema.stockMovements.referenceType, 'return'),
+        eq(schema.stockMovements.referenceId, refund.id), eq(schema.stockMovements.type, 'in')))
+    expect(restores).toEqual(expect.arrayContaining([
+      { itemId: TENANT_A.ingredientItemId, quantity: '0.250' },
+      { itemId: secondIngredient.id, quantity: '0.500' },
+    ]))
+
+    const ingredientIds = [TENANT_A.ingredientItemId, secondIngredient.id]
+    const locks = captured.flatMap(({ text, values }, index) => {
+      const table = text.match(/\bfrom\s+"(items|warehouse_stock)"/i)?.[1]
+      if (!table || !/\bfor\s+(no key update|key share|update|share)\b/i.test(text)) return []
+      return ingredientIds.filter((id) => values.includes(id))
+        .map((id) => ({ table, ingredient: ingredientIds.indexOf(id) + 1, index }))
+    })
+    // The sales INSERT fires track_storage, which acquires tenant_usage (lock order 12).
+    const saleInsert = captured.findIndex(({ text }) => /^insert into "sales"/i.test(text.trim()))
+    expect(saleInsert).toBeGreaterThanOrEqual(0)
+    expect(locks).toEqual(expect.arrayContaining(
+      ingredientIds.flatMap((_, index) => ['items', 'warehouse_stock']
+        .map((table) => expect.objectContaining({ table, ingredient: index + 1 }))),
+    ))
+    expect({ saleInsert, lateLocks: locks.filter((lock) => lock.index >= saleInsert) })
+      .toEqual({ saleInsert, lateLocks: [] })
+  })
+
+  it.each([
+    { scenario: 'a full two-line return', returnLineCount: 2 },
+    { scenario: 'a single-line return', returnLineCount: 1 },
+  ])('R8 conserves the original aggregate recipe movement on $scenario', async ({ returnLineCount }) => {
+    const { order, recipeIngredient } = await seedRecipePortions([1, 1], { quantity: '2.5000', baseQuantity: '0.0025' })
+    const ingredientId = recipeIngredient.ingredientItemId
+    const balances = () => db.select({
+      warehouseId: schema.warehouseStock.warehouseId, quantity: schema.warehouseStock.currentStock,
+    }).from(schema.warehouseStock).where(eq(schema.warehouseStock.itemId, ingredientId))
+    const movements = () => db.select({
+      warehouseId: schema.stockMovements.warehouseId, quantity: schema.stockMovements.quantity,
+      type: schema.stockMovements.type, referenceType: schema.stockMovements.referenceType,
+      referenceId: schema.stockMovements.referenceId,
+    }).from(schema.stockMovements).where(eq(schema.stockMovements.itemId, ingredientId))
+      .orderBy(schema.stockMovements.type, schema.stockMovements.referenceId, schema.stockMovements.id)
+    expect(await balances()).toEqual([{ warehouseId: TENANT_A.warehouseId, quantity: '100.000' }])
+
+    const completed = await updateRestaurantOrder(await versionedOrder(order.id, { status: 'completed' }),
+      { params: Promise.resolve({ id: order.id }) })
+    const original = await completed.json()
+    expect({ status: completed.status, body: original }).toMatchObject({
+      status: 200, body: { status: 'completed', saleId: expect.any(String) },
+    })
+    const outbound = {
+      warehouseId: TENANT_A.warehouseId, quantity: '0.005', type: 'out',
+      referenceType: 'restaurant_order', referenceId: order.id,
+    }
+    expect(await movements()).toEqual([outbound])
+    expect(await balances()).toEqual([{ warehouseId: TENANT_A.warehouseId, quantity: '99.995' }])
+    const lines = await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, original.saleId))
+      .orderBy(schema.saleItems.id)
+    expect(lines).toHaveLength(2)
+    expect(new Set(lines.map((line) => line.restaurantOrderItemId)).size).toBe(2)
+    const amount = returnLineCount * 5
+    const key = crypto.randomUUID()
+    const payload = validSaleBody(TENANT_A, {
+      isReturn: true, returnAgainst: original.saleId, refundMethod: 'cash', refundAmount: amount,
+      subtotal: -amount, total: -amount, amountPaid: 0,
+      cartItems: lines.slice(0, returnLineCount).map((line) => ({
+        itemId: line.itemId, name: line.itemName, quantity: -1, unitPrice: 5,
+        total: -5, originalSaleItemId: line.id,
+      })),
+    })
+    const returned = await createSale(saleRequest(payload, key))
+    const refund = await returned.json()
+    const after = { balances: await balances(), movements: await movements() }
+    const inbound = after.movements.filter((movement) => movement.type === 'in')
+    expect(after.movements.filter((movement) => movement.type !== 'in')).toEqual([outbound])
+    if (returnLineCount === 2) {
+      expect({ status: returned.status, body: refund }).toMatchObject({
+        status: 200, body: { id: expect.any(String) },
+      })
+      expect({ balances: after.balances, inbound }).toEqual({
+        balances: [{ warehouseId: TENANT_A.warehouseId, quantity: '100.000' }],
+        inbound: [{
+          warehouseId: TENANT_A.warehouseId, quantity: '0.005', type: 'in',
+          referenceType: 'return', referenceId: refund.id,
+        }],
+      })
+      const replay = await createSale(saleRequest(payload, key))
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toMatchObject({ id: refund.id })
+      expect({ balances: await balances(), movements: await movements() }).toEqual(after)
+    } else {
+      // A return of one dish cannot consume the combined ingredient entitlement of both dishes.
+      if (returned.status !== 200) {
+        expect({ status: returned.status, body: refund }).toMatchObject({
+          status: 400, body: { code: 'UOM_QTY_NOT_REPRESENTABLE' },
+        })
+        expect(inbound).toEqual([])
+      }
+      const restored = inbound.reduce((sum, movement) => sum + parseBaseQuantityText(movement.quantity).mills, BigInt(0))
+      expect(after.balances).toEqual([
+        { warehouseId: TENANT_A.warehouseId, quantity: formatBaseQuantity(parseBaseQuantityText('99.995').mills + restored) },
+      ])
+      for (const movement of inbound) {
+        expect(movement).toMatchObject({
+          warehouseId: TENANT_A.warehouseId, referenceType: 'return', referenceId: refund.id,
+        })
+      }
+      expect(restored).toBeLessThan(parseBaseQuantityText('0.005').mills)
+    }
+  })
+
   it('links restaurant_orders.sale_id in the sale transaction and rejects a second key with 409', async () => {
     const order = await seedOrder(TENANT_A)
 

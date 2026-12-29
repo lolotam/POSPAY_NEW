@@ -34,8 +34,8 @@ import { POST as issueSale } from '@/app/api/sales/route'
 import { issuePartSchema, updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { uomErrorResponse } from '@/lib/uom/http'
 import { assertRowFoundInScope, requireCompanyScreen, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
-import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { salesInsert } from '@/lib/branches/inserts'
 import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import {
@@ -1817,22 +1817,11 @@ export async function PUT(
             // Set table back to available (WSR-012)
             await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-            try {
-              await deductOrderRecipes(tx as unknown as TenantDb, scopeOf(session), currentOrder, orderItems, userId)
-            } catch (stockError) {
-              // Station 1.8: a site conflict is not a soft failure. The whole
-              // completion rolls back, so the order is never completed against
-              // a stock location of another branch.
-              if (stockError instanceof HierarchyConflictError) throw stockError
-              // Station 1.9: a refusal of the branch scope is not a soft
-              // failure either. Swallowing it would complete the order with
-              // the stock of a branch outside the scope deducted, and without
-              // the movement that explains it (fix round 2, item 4).
-              if (stockError instanceof BranchScopeError) throw stockError
-              if (stockError instanceof Error && stockError.message.startsWith('INSUFFICIENT_STOCK:')) throw stockError
-              logError('api/restaurant-orders/[id]', stockError)
-              // Don't fail the order completion if stock deduction fails
-            }
+            // A recipe stock refusal (wrong branch, out-of-scope location,
+            // insufficient availability or an unrepresentable quantity) is
+            // never swallowed: the whole completion rolls back, invoice,
+            // settlement and ledger included.
+            await deductOrderRecipes(tx as unknown as TenantDb, scopeOf(session), currentOrder, orderItems, userId)
 
             // B9 P1: the voucher of the invoice in the general ledger, posted
             // AFTER every stock write of the settle: the stock of the lines
@@ -1931,6 +1920,9 @@ export async function PUT(
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (error instanceof AbortWrite) return error.response
+
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     // Station R36: the ledger refused the posting of the money of the bill
     // (a KNET amount needs a bank account of the company, and a mode of

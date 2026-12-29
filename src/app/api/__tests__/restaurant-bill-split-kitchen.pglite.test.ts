@@ -215,3 +215,51 @@ it('keeps KNET approval on recipe stock refusal and settles with the same approv
   expect(await replay.json()).toMatchObject({id:settled.id})
   expect(await readSettlementState(scenario,attemptKey)).toEqual(after)
 },120000)
+
+it('R8 split POS settles a saved 250 g recipe as 0.250 kg once',async()=>{
+  const {f,t7,rows,singleProduct,confirm,sale,partBody}=await freshSplitScenario()
+  await singleProduct(f.shared)
+  const [ingredient]=await rows('select * from recipe_ingredients where recipe_id=$1',[f.recipe.id])
+  const [gram]=await rows(`insert into units_of_measure (tenant_id,code,name_en,name_ar)
+    values ($1,'g','Gram','غرام') returning id`,[f.a.tenantId])
+  const [flour]=await rows(`insert into items (tenant_id,name,unit,track_stock,cost_price)
+    values ($1,'Recipe flour','kg',true,1.200) returning id`,[f.a.tenantId])
+  const [mapping]=await rows(`insert into item_units (tenant_id,item_id,unit_id,conversion_factor,
+    quantity_increment,allow_purchase,allow_sale,allow_consumption)
+    values ($1,$2,$3,0.001,0.0001,true,false,true) returning id`,
+  [f.a.tenantId,flour.id,gram.id])
+  await rows(`update recipe_ingredients set quantity=250,unit='g',item_unit_id=$1,conversion_factor=0.001,
+    base_quantity=0.250,base_unit_code='kg',unit_version=1,quantity_increment=0.0001,ingredient_item_id=$2 where id=$3`,
+  [mapping.id,flour.id,ingredient.id])
+  const stockKey=[f.a1.warehouseId,flour.id]
+  await rows(`insert into warehouse_stock (tenant_id,warehouse_id,item_id,current_stock)
+    values ($1,$2,$3,300)`,[f.a.tenantId,...stockKey])
+  const stock=()=>rows('select current_stock from warehouse_stock where warehouse_id=$1 and item_id=$2',stockKey)
+  const movements=()=>rows(`select quantity from stock_movements
+    where reference_type='restaurant_order' and reference_id=$1 and item_id=$2`,[t7.order.id,flour.id])
+  try {
+    const {saved,body}=await confirm(undefined,2)
+    const first=await sale(body)
+    expect(first.status).toBe(200)
+    expect(await stock()).toEqual([{current_stock:'300.000'}])
+    expect(await movements()).toEqual([])
+    const payload=partBody(saved.split.parts[1],(await first.json()).updatedAt,body.allocationDigest)
+    const key=crypto.randomUUID()
+    const final=await sale(payload,key)
+    expect(final.status).toBe(200)
+    const receipt=await final.json()
+    expect({stock:await stock(),movements:await movements()}).toEqual({
+      stock:[{current_stock:'299.750'}],movements:[{quantity:'0.250'}],
+    })
+    const replay=await sale(payload,key)
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toMatchObject({id:receipt.id})
+    expect(await movements()).toEqual([{quantity:'0.250'}])
+  } finally {
+    await rows(`update recipe_ingredients set quantity=$1,unit=$2,item_unit_id=$3,conversion_factor=$4,
+      base_quantity=$5,base_unit_code=$6,unit_version=$7,quantity_increment=$8,ingredient_item_id=$9 where id=$10`,
+    [ingredient.quantity,ingredient.unit,ingredient.item_unit_id,ingredient.conversion_factor,
+      ingredient.base_quantity,ingredient.base_unit_code,ingredient.unit_version,ingredient.quantity_increment,
+      ingredient.ingredient_item_id,ingredient.id])
+  }
+},120000)
