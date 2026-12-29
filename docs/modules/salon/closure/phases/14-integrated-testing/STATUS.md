@@ -1,5 +1,9 @@
 # SAL-P14-DAY · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+The financial and fixture test trees are intermediate. The connected operating day still requires the integrated release candidate. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

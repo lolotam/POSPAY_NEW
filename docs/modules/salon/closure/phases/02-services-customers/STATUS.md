@@ -1,5 +1,9 @@
 # SAL-P02-CAT · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+The new SALON-CUST-002 regression passed with the guarded four-case run on 666ec242. The empty-list heading and zero rows are required before each positive query. The remaining request errors require separate verification on the corrected application. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

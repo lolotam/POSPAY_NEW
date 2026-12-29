@@ -1,5 +1,9 @@
 # SAL-P12-BOOKS · REVIEW
 
+## 2026-12-29 - Delivery checkpoint
+
+Reconciliation aa258691 has R5 findings around journal eligibility and partial replay. Cancellation 38d5bd13 keeps R3 approvals subject to dependency and exact-base checks. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 ## 2026-12-29 - PR #565 R3 dual approval and frozen candidates
 
 - **[PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at `38d5bd13`:** **R3/3 DUAL APPROVED** (Sol APPROVED + Neon APPROVED, 0 P0/P1/P2 findings), CI **22/22 passed**, 46/46 local (incl. `draft` PE, 2-decimal SAR `0.001`/`0.000`, `SALE_HAS_ACTIVE_RETURN`/`SALE_ALREADY_VOIDED` precedence, and `app_user` RLS). Merge held behind `#564 -> #563 -> #565` order and scoped G8.

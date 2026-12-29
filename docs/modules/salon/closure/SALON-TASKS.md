@@ -1,5 +1,9 @@
 # Execution queue
 
+## 2026-12-29 - Delivery checkpoint
+
+Prioritize the [current review queue](SALON-STATUS.md). Resolve stale replacement waits and customer identity isolation. Verify journal validity, partial-source retries and delivery lock evidence before sequential settlement and cancellation delivery. Retain the separate T077 owner and payroll hold.
+
 ## 2026-12-28 - Financial corrections after main 340ab11a
 
 [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.

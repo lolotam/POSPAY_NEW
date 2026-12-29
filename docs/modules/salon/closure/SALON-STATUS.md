@@ -1,5 +1,23 @@
 # Status at evidence capture
 
+## 2026-12-29 - Delivery checkpoint
+
+Captured against [main cf8ed59b](https://github.com/lolotam/POSPAY_NEW/commit/cf8ed59b98a5696f79953ce8cdaced8584232e2b). This dated snapshot supersedes earlier queue descriptions. Historical results below remain bound to their original revisions. See the [test ledger](SALON-TESTING.md) for composition and reruns.
+
+| Scope | Tested or observed revision | Disposition |
+|---|---|---|
+| [#560](https://github.com/lolotam/POSPAY_NEW/pull/560) build, [#566](https://github.com/lolotam/POSPAY_NEW/pull/566) redirect, [#568](https://github.com/lolotam/POSPAY_NEW/pull/568) localization | 340ab11a, 2ae29ee8, cf8ed59b on main | Merged and deployed under separate approvals. Redirect 68/68. Consent owner reported 376/376, 18/18 and 12/12 separately and [main CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52411992921). |
+| [#552](https://github.com/lolotam/POSPAY_NEW/pull/552) fixtures and closure | 5b3162df + customer regression delta | R6 requested UI proof and status corrections. R7 authorized once. Replacement head needs its own CI and review. |
+| [#567](https://github.com/lolotam/POSPAY_NEW/pull/567) requests | f5ae9b71 | 4a0120be failed types and gate. Later recovery correction passed 24/24 and 22 CI checks. R5 requested changes on awaited recovery and stale customer data. |
+| [#562](https://github.com/lolotam/POSPAY_NEW/pull/562) staff | 502da9e0 (supersedes the R4 repair at 8f5a6951 with 22/22 CI checks) | Sibling owns delivery. CI passed on this head. R7 assigned to that session only. |
+| [#553](https://github.com/lolotam/POSPAY_NEW/pull/553) gift issuance | 9f3512be | R6 corrections published. R7 requested changes on ambiguous issuance evidence, line ordering and partial-return discount history. Reproduction pending. Previous CI belongs to 64df9d69. |
+| [#564](https://github.com/lolotam/POSPAY_NEW/pull/564) accounting | aa258691 | 22 CI checks passed. R5 challenged invalid journal handling and source replay. Hold. |
+| [#563](https://github.com/lolotam/POSPAY_NEW/pull/563) split payments | 9c08c64d | 22 CI checks passed. R6 requested stronger delivery guard, cleanup and payment assertions. Depends on #564. |
+| [#565](https://github.com/lolotam/POSPAY_NEW/pull/565) cancellation | 38d5bd13 | Dual R3 and 22 CI checks passed. Depends on #564 then #563. Keep active allocations until accountant release. |
+| [#555](https://github.com/lolotam/POSPAY_NEW/pull/555) payroll | d23c3d33 | Dual approval and green CI retained. Mandatory Phase A staging unavailable. |
+
+No open row has deployment authority. Review decisions are not G8 approval. No production migration or setting change is part of this checkpoint.
+
 ## 2026-12-29 - Consolidated candidate readiness and joint financial verification
 
 Main remains at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). No new merge or deployment occurred. Zero of 17 phases, 0/68 acceptance entries and 0/9 packages are signed off. All production-triggering merges remain blocked behind explicit scoped G8 authorization.

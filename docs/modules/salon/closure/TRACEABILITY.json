@@ -2805,6 +2805,7 @@
 
   ],
   "checkpoint": {
+    "deliverySnapshot": {"date": "2026-12-29","main": "cf8ed59b98a5696f79953ce8cdaced8584232e2b","headsBeforeClosureUpdate": {"552": "5b3162dfd5437fba4f106d3a5dbad6c987207c8b","553": "9f3512bef3a1b90e4db98bf9605bcedf45a3779a","555": "d23c3d3324655ddad4bc3692b13b60a6056d7bd2","562": "502da9e08825e56f10f606ebdce214ff4e505796","563": "9c08c64d5b94c60ae14689f112dfc99f7b96cd7f","564": "aa25869187224bfd48b3a9887f3d7dd33ba46630","565": "38d5bd13a387c90e631d3dddba29745772b7247e","567": "f5ae9b71dcca7fceab3e121619536eb5f8b80f0c"},"stateSource": "SALON-STATUS.md","testSource": "SALON-TESTING.md","verificationTrees": {"financial": "ed6ff98dc89c38fdc23f3bb2008d81547db3437e","fixtures": "151d5a3dd882ad45c66d6f644c6cfe7890bb2944"},"replacesEarlierDeliveryStatusOnly": true},
     "date": "2026-12-28",
     "main": "4a701e2c2acf4fe57953a9cdb2b7e7fad9e70672",
     "deliveries": {

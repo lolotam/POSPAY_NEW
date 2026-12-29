@@ -1,5 +1,9 @@
 # SAL-P06-GIFT · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+Gift R7 on 9f3512be. Split R6 on 9c08c64d requested test changes despite 23/23 standalone and joint PostgreSQL results. No activation of cancellation before reconciliation and split integration. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 ## 2026-12-29 - PG 18.7 40P01 resolved and joint financial check green
 
 - [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at `ab3cd164` resolved the PG 18.7 `40P01` deadlock without modifying applied migration `0192`: standalone real PostgreSQL 18.7 passed **21/21 (exit 0, zero `40P01`)**, CI **22/22 passed**. Frozen awaiting owner R5 authorization.

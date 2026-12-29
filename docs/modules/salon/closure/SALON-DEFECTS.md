@@ -1,5 +1,9 @@
 # Finding register
 
+## 2026-12-29 - Delivery checkpoint
+
+[Candidate dispositions](SALON-STATUS.md) supersede prior readiness labels. R7 gift findings to reproduce on 9f3512be: conflicting issuance markers for equal-value lines, restaurant rounding order, and multi-line partial-return preview drift. R5 accounting P1 findings concern unposted or missing journals, amount mismatches and repeated partial-source requests. R5 request findings concern early resolution and previous-customer data on partial failure. R6 split findings concern test coverage. The transient English announcer in the Arabic test is not a confirmed product regression. See [retests](SALON-TESTING.md).
+
 ## 2026-12-29 - Resolved defect candidates and remaining holds
 
 - **SAL-P13-VIEW (tenant `/privacy` 404):** fixed on [PR #566](https://github.com/lolotam/POSPAY_NEW/pull/566) (`f6c58b8b`), R2/3 dual approved (Sol + Neon), 68/68 local, CI 22/22 passed; awaits scoped G8. Separate selected-language `AnalyticsConsent` href follow-up stays with the UI owner.

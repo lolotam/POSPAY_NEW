@@ -1,5 +1,9 @@
 # SAL-P06-GIFT · REVIEW
 
+## 2026-12-29 - Delivery checkpoint
+
+Gift R7 on 9f3512be. Split R6 on 9c08c64d requested test changes despite 23/23 standalone and joint PostgreSQL results. No activation of cancellation before reconciliation and split integration. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 ## 2026-12-28 - Gift R5 and lock-order evidence
 
 [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) at 1aefc42f enters R3 after correction of duplicate-source overage, credit selection and snapshot consistency. Pair with [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) at 6f1acb37, then validate [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) at 38ffde28. R1 for cancellation requested a translated work-order refusal and more independent boundary coverage. No finance integration until the joint check, reviews, CI and scoped G8.

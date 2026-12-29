@@ -1,5 +1,9 @@
 # SAL-P01-ACCESS · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+The hosted login inspection was read-only. No hosted mutations or inferred authenticated journey. Request recovery R5 has open findings. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

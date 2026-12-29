@@ -1,5 +1,9 @@
 # SAL-P04-CLEAN · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+29 booking cleanup failures on the financial baseline. With fixture corrections 27/29, both original hook timeouts passed on a focused rerun without changing the limit. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

@@ -1,5 +1,9 @@
 # SAL-P09-CLOCK · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+Native PostgreSQL on ed6ff98d: clock 14/14, past correction 8/8 and roster 4/4. Synthetic browser or SQL checks cannot close T100. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

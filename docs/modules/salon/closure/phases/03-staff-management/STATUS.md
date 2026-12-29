@@ -1,5 +1,9 @@
 # SAL-P03-FILE · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+010:T077 now at 502da9e0 under the sibling owner. 153/153 focused, 529/529 on tree 3ee92933, 148/148 and 110/110 Chromium plus 2/2 delayed retry, build 481/481. R6 findings addressed, CI passed. R7 belongs to that owner. No G8. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 ## 2026-12-28 - T077 remains with implementation owner
 
 R2 requested changes at efb32952. Staff document and subscription reads succeeded in one authorized session. This does not certify the candidate on that host.

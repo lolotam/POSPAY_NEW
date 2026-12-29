@@ -1,5 +1,9 @@
 # Salon execution and acceptance plan
 
+## 2026-12-29 - Delivery checkpoint
+
+Use the [current queue](SALON-STATUS.md) by dependency. Customer and gift delivery can advance separately from the accounting chain. Keep one integration owner and verify each resulting main before the next deployment.
+
 ## 2026-12-28 - Build gate resolved, delivery holds retained
 
 Only [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) reached main at 340ab11a. Scope was one route signature. [Main regression](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) and health passed. Its one-use G8 does not cover another merge. Earlier status entries are historical. No package, phase or operator acceptance changed. Read [current status](SALON-STATUS.md) and [financial retest](phases/12-accounting-reports/TESTING.md) before integration.

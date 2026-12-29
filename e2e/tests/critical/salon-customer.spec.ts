@@ -64,6 +64,16 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
   const editedPhone = `55${String(Date.now()).slice(-8)}`
   let customerId = ''
 
+  // The localized empty-list indicator asserted after every absent search:
+  // the sales.customers.noMatch template with the salon term "Clients"
+  // lowercased for the en locale (src/lib/terminology.ts salon.customers and
+  // customersLabel in the customers page). The EmptyState <h3> only renders
+  // for a settled empty list: the loading spinner replaces the whole table
+  // (no tbody heading), and the unfiltered first-run variant reads
+  // "No clients yet", so the exact title proves empty-and-loaded, not a
+  // spinner or a stale row.
+  const EMPTY_SEARCH_TITLE = 'No clients match your search'
+
   /**
    * Opens the salon clients page in English. The pp_locale cookie must be set
    * before navigation: without it the page renders in Arabic (RTL) and none of
@@ -165,6 +175,28 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
       }
     }
 
+    // Sol R6 invariant: every positive filter below must start from a
+    // demonstrably empty UI. The unfiltered initial list already contains the
+    // client created in SALON-CUST-001, so a row found after a positive
+    // filter is only evidence of that filter if the list was confirmed empty
+    // immediately before it. Single factored helper: run the absent search,
+    // require an empty API payload, the localized no-match EmptyState heading
+    // (never a spinner, which renders no heading), and zero client rows.
+    const absentTerm = `${fullName} absent`
+    async function expectEmptyList(term: string) {
+      const payload = await searchClients(term)
+      expect(payload.data).toEqual([])
+      expect(payload.pagination.total).toBe(0)
+      await expect(
+        page.getByRole('heading', { level: 3, name: EMPTY_SEARCH_TITLE }),
+      ).toBeVisible()
+      await expect(clientRow(page)).toHaveCount(0)
+    }
+
+    // Empty before the name search: proves the positive filter produced the
+    // row instead of inheriting it from the unfiltered initial list.
+    await expectEmptyList(absentTerm)
+
     // Exact name search: await the debounced GET, validate the payload, then
     // assert the visible row hydrated from that matching response.
     const byName = await searchClients(fullName)
@@ -177,6 +209,10 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
     await expect(clientRow(page)).toContainText(fullName)
     await expect(clientRow(page)).toContainText(phone)
 
+    // Empty before the phone search: the phone assertion cannot pass on the
+    // stale name-search row.
+    await expectEmptyList(absentTerm)
+
     // Phone search is an independent debounced GET with the same contract.
     const byPhone = await searchClients(phone)
     expect(byPhone.data).toEqual([
@@ -188,12 +224,9 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
     await expect(clientRow(page)).toContainText(fullName)
     await expect(clientRow(page)).toContainText(phone)
 
-    // A term that matches nothing clears the list only after its own response.
-    const absentTerm = `${fullName} absent`
-    const absent = await searchClients(absentTerm)
-    expect(absent.data).toEqual([])
-    expect(absent.pagination.total).toBe(0)
-    await expect(clientRow(page)).toHaveCount(0)
+    // Regression negative: a term that matches nothing clears the list again,
+    // through the same confirmed empty-state path.
+    await expectEmptyList(absentTerm)
   })
 
   test('SALON-CUST-003 opens the details panel with the persisted client', async ({
@@ -212,7 +245,9 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
     // phone in its header (the Contact Information card itself is collapsed).
     const detailPane = clientDetailPane(page)
     await expect(detailPane.getByRole('heading', { level: 2, name: fullName })).toBeVisible()
-    await expect(detailPane.locator('div.mt-1')).toContainText(phone)
+    const detailPhone = detailPane.locator('div.mt-1')
+    await expect(detailPhone).toBeVisible()
+    await expect(detailPhone).toContainText(phone)
   })
 
   test('SALON-CUST-004 edits the phone safely and reads the change back', async ({

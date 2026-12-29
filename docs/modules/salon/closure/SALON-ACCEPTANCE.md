@@ -1,5 +1,9 @@
 # Decision register
 
+## 2026-12-29 - Delivery checkpoint
+
+The build and two privacy changes are integrated. [Delivery evidence](SALON-STATUS.md) does not sign off any phase or package. Keep 033:T033/T069/T100/T116/T117/T118, the nine package decisions, PM-TEST-002, Item 22, B6/B7 and release authorization separate. No inferred staging, provider or device approval.
+
 ## 2026-12-28 - Integration boundary
 
 Only [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) reached main at 340ab11a. Scope was one route signature. [Main regression](https://github.com/lolotam/POSPAY_NEW/actions/runs/52379384241) and health passed. Its one-use G8 does not cover another merge. Earlier status entries are historical. No package, phase or operator acceptance changed. T069 still needs Phase A staging. T100 requires physical devices. T116, T117, T118, the nine acceptance units, PM-TEST-002, Item 22 and B6/B7 still require their own evidence.

@@ -1,5 +1,9 @@
 # SAL-P10-RACE · STATUS
 
+## 2026-12-29 - Delivery checkpoint
+
+Seven barrier failures without fixture fixes. Real PostgreSQL 18.7 on 151d5a3d passed all 83 leave and overtime cases. Grant checks 2/2 on ed6ff98d remain separate. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

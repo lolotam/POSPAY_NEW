@@ -1,5 +1,15 @@
 # QA ledger
 
+## 2026-12-29 - Delivery checkpoint
+
+**Browser.** R6 customer test SHA-256 d74a10e8d2894dea74e07b3f9a336a60de172ed6f8959746eb184f220a5842f3 on isolated 666ec2423073cf659b2d7f60d7c437a90522ea71, Chromium and PostgreSQL 18.7, outbound access denied. First attempt rejected unequal DB targets. Next attempt returned 42501 with the wrong test login. Existing tenant fixture configuration restored, no new privileges. All four tests passed in 55.1 s. Synthetic records 3 to 4. Name and phone each follow a confirmed empty result and visible localized heading. Detail phone must be visible. Resource evidence: 1147 HTTP 200, 18 HTTP 304, 200 aborted requests, eight warnings, 15 Failed to fetch errors. No HTTP 4xx/5xx on the successful run. This build predates #567 and does not certify that correction.
+
+**Combined PostgreSQL 18.7.** Financial tree ed6ff98dc89c38fdc23f3bb2008d81547db3437e is main cf8ed59b plus #564 aa258691, #563 9c08c64d and #565 38d5bd13 in order. 23/23 split checks on it and 23/23 on the standalone split candidate overlap. Joint five-suite Jest result 75/76, including 25/25 receipt batch and 17/17 void guard. The Arabic refusal test also found the previous English live announcement under load. On unchanged source the pair passed 2/2 alone and 19/19 with toast coverage. Track the intermittent result, not a clean combined run.
+
+**Fixture comparison.** On the same financial tree, booking 8 passed, 29 FK cleanup failures. Workforce 104/111 with seven barrier failures. Tree 151d5a3dd882ad45c66d6f644c6cfe7890bb2944 adds source, messages and E2E paths from 5b3162df and f5ae9b71. Leave and overtime 83/83. Calendar and work-order 27/29, with two 5 s hook timeouts, then both affected tests passed under the unchanged limits (26 filtered). No assertion removed. Coverage overlaps earlier runs.
+
+**Gifts.** The restored 9f3512be file set covers eight suites across batches (65 + 57 + 53 + 32 + 36 + 15 + 16 + 5 = 279). Two suites completed before interruption. The drawer setup timed out under load and passed 53/53 separately. The rejection assertion previously returned before checking GIFT_CARD_NOT_RETURNABLE. Corrected narrowing, 15/15 on the corrected suite, scoped lint and full TypeScript passed. D2 gift usage race 1/1 after isolated local migration replay on PostgreSQL 18.7. These runs do not establish a single integrated regression.
+
 ## 2026-12-29 - Candidate verification, joint PG 18.7 check and baseline audits
 
 Each entry below is a distinct run; do not sum overlapping suites or transfer results across revisions.

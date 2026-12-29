@@ -1,5 +1,13 @@
 # Salon checkpoint • 2026-12-29
 
+## 2026-12-29 - Resumption after provider interruption
+
+- Remote main verified at `cf8ed59b98a5696f79953ce8cdaced8584232e2b`. The transport interruption and provider exit 3221226505 interrupted local checks. Neither is a reproduced application defect.
+- [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) published at `9c08c64d5b94c60ae14689f112dfc99f7b96cd7f`. Independent local PostgreSQL 18.7 on ab3cd164 plus the final test file (SHA-256 `a5f9f5b1ed7b28d76d3c209f1f460a2b069b498837172c9e8fc0ca5cbb7a9355`): 23/23, no skips. The 22/23 run sent an unsupported posOpeningEntryId to the completion PUT. Removing it exercised the actual handler without relaxing order, balance, or delivery cancellation assertions. The tested file matches the published content. Review R5 consumed. No merge.
+- Workforce verification on 5b3162df: 31/31 isolated checks in five temporary suites after correcting test assumptions (leave cursors, QR clock, roster, location, overtime). No physical or browser credit.
+- Login inspection on the production-backed test hostname: Arabic RTL at 390 and 1280 CSS px, HTTP 200, required email and password controls, no horizontal overflow or HTTP 4xx/5xx in the recorded resource timing entries. No credentials submitted, no signed-in acceptance, no deployed revision inferred.
+- Previous PR review counters remain in effect. No G8 approval carries forward. The implementation team retains 010:T077.
+
 ## 2026-12-29 - Candidate freezes, dual approvals and joint PG 18.7 proof
 
 - Completed independent baseline QA audits on `340ab11a` for Phases 01/02 (400 tests, 0 correctness blockers; console/abort hygiene split to PR #567) and Phases 09/10 (682 + 21 + 7 + 2 Kuwait TZ boundary tests, 0 defects).
