@@ -1,5 +1,13 @@
 # Decision register
 
+## 2026-12-29 - Main 6b789bd3
+
+The one-time production decision was consumed for cbb2e87d only. No other production authority, Phase A staging, device, operator, integrated-day or package acceptance follows. Acceptance remains 0/17 phases and 0/9 packages.
+
+## 2026-12-29 - Dashboard read lifecycle
+
+No change to the nine package decisions. The [setup replay and dashboard checks](SALON-TESTING.md) do not establish the role matrix, a connected operating day, physical devices, staging, production or 033:T110 acceptance.
+
 ## Phase closeout checks - 2026-12-29
 
 Use the [active contracts](SALON-TASKS.md) with the existing phase checklists. The checks below remain open until the named evidence and the phase-specific requirements agree. For each record attach the tested SHA, AC, method, disposition and evidence. Mark a dimension NOT_APPLICABLE only with an explanation. Prioritize engineering separately from external signoff. For software changes verify applicable permissions, independent tests, review and integrated main behavior. No aggregate test count closes a phase.

@@ -1,5 +1,9 @@
 # SAL-P10-RACE · STATUS
 
+## 2026-12-29 - Main 6b789bd3
+
+Leave fixture correction integrated. See the [current delivery status](../../SALON-STATUS.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 Seven barrier failures without fixture fixes. Real PostgreSQL 18.7 on 151d5a3d passed all 83 leave and overtime cases. Grant checks 2/2 on ed6ff98d remain separate. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).

@@ -1,5 +1,9 @@
 # SAL-P01-ACCESS · TASKS
 
+## 2026-12-29 - Dashboard read lifecycle
+
+01.01 and 01.03. Setup replay and role API controls have partial evidence on different revisions. Complete isolated authenticated browser coverage for owner, receptionist, cashier and branch manager, then disabled-branch, entitlement and cross-company acceptance. Keep the prior records below as historical context.
+
 [Plan](../../SALON-MASTER-PLAN.md) · [Scope](README.md) · [Status](STATUS.md) · [Tasks](TASKS.md) · [Tests](TESTING.md) · [Review](REVIEW.md) · [Acceptance](ACCEPTANCE.md) · [Trace](../../TRACEABILITY.json)
 
 ## 2026-12-28 · Isolated candidate

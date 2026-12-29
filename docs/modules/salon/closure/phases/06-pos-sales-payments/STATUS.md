@@ -1,5 +1,13 @@
 # SAL-P06-GIFT · STATUS
 
+## 2026-12-29 - Main 3d4c1239
+
+[PR #576 (SAL-P06-GIFT / 06.01)](https://github.com/lolotam/POSPAY_NEW/pull/576) addresses missing creator display on both sales lists. No change to money or collection eligibility. The 06.07 settlement sequence remains separate. See [delivery evidence](../../WORK-LOG.md).
+
+## 2026-12-29 - Main 6b789bd3
+
+Recipe stock checks passed on 49e5c059. Gift returns remain blocked after R8. See the [current delivery status](../../SALON-STATUS.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 Gift R7 on 9f3512be. Split R6 on 9c08c64d requested test changes despite 23/23 standalone and joint PostgreSQL results. No activation of cancellation before reconciliation and split integration. [Queue](../../SALON-STATUS.md) and [evidence](../../SALON-TESTING.md).

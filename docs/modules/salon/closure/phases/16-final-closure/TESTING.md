@@ -1,5 +1,9 @@
 # SAL-P16-GATE · TESTING
 
+## 2026-12-29 - Main 6b789bd3
+
+[PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) was squash-merged from cbb2e87d after Sol and Neon approved R9 and the owner authorized this revision only. The [main commit](https://github.com/lolotam/POSPAY_NEW/commit/6b789bd377d80794aaa8927023858b2922ab8f4c) has parent cf8ed59b and tree 7c8037282992569ccef135bf87883305a73d676a, identical to the pre-merge projection. The [main run](https://github.com/lolotam/POSPAY_NEW/actions/runs/52495700852) passed typecheck, lint, 16/16 Jest shards and ci-gate. Related selection was skipped on the full path. See the [test ledger](../../SALON-TESTING.md).
+
 ## 2026-12-28 - SAL-P16-GATE integrated and deployed
 
 [PR #560 (SAL-P16-GATE)](https://github.com/lolotam/POSPAY_NEW/pull/560) merged into main at [340ab11a](https://github.com/lolotam/POSPAY_NEW/commit/340ab11a8a5635df28823e0a9534cee92e0c7e15). Only the GET handler signature changed. The tree `7c6783f295bcae336b26e692e0c0d0e3722d8365` equals reviewed `fd93ba175a1d633478fc03a0caef1010cd160340` (two approvals, 481/481 build routes). Scoped G8 consumed for this PR only. Read-only migration comparison before and after found 193/193 matching timestamps and hashes through 0192 with no pending entries. Normal Dokploy finished at 20:38:59 UTC, app health returned HTTP 200. No operator migration or settings change.

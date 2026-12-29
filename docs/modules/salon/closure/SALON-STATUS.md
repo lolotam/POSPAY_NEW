@@ -1,5 +1,54 @@
 # Status at evidence capture
 
+## 2026-12-29 - Main 3d4c1239
+
+The [connected checks](WORK-LOG.md#connected-qa-on-disposable-fixtures) supersede the earlier candidate statuses below. No phase or package acceptance changed.
+
+| Scope | Revision | Disposition |
+|---|---|---|
+| [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) | 08a0eb89 to 3d4c1239 | Merged under separate G8. Sibling verified deployment, main CI, build and bounded post-merge browser flows. |
+| [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) | a28b5de3 | R8 consumed on 93dd8a3c. Subsequent payment and customer corrections published. CI and connected customer retests passed. R9 decision pending. |
+| [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) | 0c1b4b77 | R8 consumed on 6bbe384f. Purchase guard verified and published. CI passed. R9 decision pending. |
+| [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) and [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) | ed0a663a then 38d5bd13 | Preserve R8 and R3 dual approvals respectively. Integrate only after 0c1b4b77, with fresh checks before each step. |
+| [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573) | ee7e109e | Dashboard refresh verified with isolated tenant login. Sol and Neon approved R1. Hold for G8 and a fresh migration check. |
+| [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) | d23c3d33 | External hold for Phase A staging. |
+| [PR #576 (SAL-P06-GIFT / 06.01)](https://github.com/lolotam/POSPAY_NEW/pull/576) | 1863c9a5 | Both lists retain invoices without a creator. Independent regression 40/40. R1 dual approval. Combined payment checks passed locally in both languages. See [defect evidence](SALON-DEFECTS.md). |
+
+All remaining production-triggering merges require their own G8.
+
+## 2026-12-29 - Main 6b789bd3
+
+This checkpoint supersedes earlier delivery snapshots only. No phase or package was accepted.
+
+| Scope | Revision | Disposition |
+|---|---|---|
+| [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) | cbb2e87d to 6b789bd3 | R9 dual approval, merged, deployed, affected post-merge checks passed. |
+| [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) | 91979775 to 93dd8a3c | R7 Neon approved and Sol requested changes on the earlier revision. Correction published with independent focused verification. [CI passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52497728825). Build and component checks passed. Integrated browser rerun and fresh review pending. |
+| [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) | 4b7290bc to 49e5c059 | R8 requested changes. Recipe correction published after independent retest. Gift sale-line evidence and discount allocation remain blocked. |
+| [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) | 7dff8a54 to 6bbe384f | R7 approved only the previous head. Independent replay checks, combined tests and [CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52499661933) passed on the correction. Fresh review pending. |
+| [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) | ed0a663a | R8 dual approval. Depends on final reconciliation. |
+| [PR #565 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/565) | 38d5bd13 | R3 approvals retained. Integrate after both predecessors and renewed combined testing. |
+| [PR #562 (010:T077)](https://github.com/lolotam/POSPAY_NEW/pull/562) | 08a0eb89 | Sibling-owned. Both requested changes on 4b13d2db in R8. Independent 54/54 on corrected files, 59/59 on the sibling's main projection. [CI passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52498486430). R9 belongs to the sibling. |
+| [PR #555 (033 T069 F5)](https://github.com/lolotam/POSPAY_NEW/pull/555) | d23c3d33 | Phase A staging evidence still required. |
+
+See [tests](SALON-TESTING.md) and [findings](SALON-DEFECTS.md). G8 was consumed only for the merged change.
+
+## 2026-12-29 - Dashboard read lifecycle
+
+Main at capture was `cf8ed59b`. [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573) at `ee7e109e` fixes obsolete widget reads and keeps keyboard focus visible during refresh. Independent focused tests passed. Local Windows build and [full CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52486933458) passed. Component browser evidence uses synthetic data. Dual independent review remains open. Integrated account journeys remain open. No release approval, main integration or phase acceptance is implied.
+
+Historical pre-review snapshot. See the main checkpoint above for the subsequent rounds. No earlier approval transfers automatically.
+
+| PR and scope | Tested head | Last round consumed | Gate on this head |
+|---|---|---|---|
+| [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) | cbb2e87d | R8 | [ci-gate passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52471025913/job/162325655463) |
+| [PR #553 (SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/553) | 4b7290bc | R7 | [ci-gate passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52473512427/job/162334354090) |
+| [PR #563 (06.07)](https://github.com/lolotam/POSPAY_NEW/pull/563) | ed0a663a | R7 | [ci-gate passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52474400482/job/162339186214) |
+| [PR #564 (SAL-P12-BOOKS / 06.07)](https://github.com/lolotam/POSPAY_NEW/pull/564) | 7dff8a54 | R6 | [ci-gate passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52474379730/job/162337659764) |
+| [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) | 91979775 | R6 | [ci-gate passed](https://github.com/lolotam/POSPAY_NEW/actions/runs/52472815609/job/162332455981) |
+
+Keep PR #565 (SAL-P12-BOOKS / 06.07) behind the reconciliation and lock-order fixes, in that order. PR #555 (033 T069 F5) still needs Phase A staging. PR #562 (010:T077) remains assigned to the implementation session.
+
 ## 2026-12-29 - Review and CI follow-up
 
 This table supersedes the earlier snapshots below for the open revisions. Integration remains on hold. No new staging, production, package or phase acceptance is recorded. The review rounds refer only to the listed revisions. A provider quota failure produced no second verdict for the request and accounting reviews.

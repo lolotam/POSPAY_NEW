@@ -1,5 +1,13 @@
 # Salon execution and acceptance plan
 
+## 2026-12-29 - Main 6b789bd3
+
+Fixture delivery [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) reached main. Continue [the delivery queue](SALON-STATUS.md) before the integrated day. The latest financial projection predates new fixes.
+
+## 2026-12-29 - Dashboard read lifecycle
+
+Main at capture was `cf8ed59b`. [PR #573 (SAL-P01-ACCESS / SAL-P13-VIEW)](https://github.com/lolotam/POSPAY_NEW/pull/573) at `ee7e109e` fixes obsolete widget reads and keeps keyboard focus visible during refresh. Independent focused tests passed. Local Windows build and [full CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52486933458) passed. Component browser evidence uses synthetic data. Dual independent review remains open. Integrated account journeys remain open. No release approval, main integration or phase acceptance is implied. See the [delivery queue](SALON-STATUS.md) and [QA ledger](SALON-TESTING.md).
+
 ## 2026-12-29 - Delivery checkpoint
 
 Use the [current queue](SALON-STATUS.md) by dependency. Customer and gift delivery can advance separately from the accounting chain. Keep one integration owner and verify each resulting main before the next deployment.

@@ -1,5 +1,9 @@
 # SAL-P12-BOOKS · TESTING
 
+## 2026-12-29 - Main 6b789bd3
+
+On 7dff8a54 the final 0.001 KWD purchase allocation succeeded. Its exact exhausted payment-entry repeat without an idempotency key returned 400 AMOUNT_OVER_OUTSTANDING instead of 200 with zero reconciliations. No second posting. This ordering also exists on the former main. PM reproduced it after discarding an invalid harness result. Moving the purchase amount check behind exact replay recognition passed 46/46 in the local PGlite probe suite. On 6bbe384f the exact exhausted 0.001 KWD payment-entry and journal-entry replays returned 200 with zero new allocations and stable balances. Changed amounts and duplicate lines rolled back. The isolated 51/51 purchase result overlaps the combined 272/272. See the [test ledger](../../SALON-TESTING.md).
+
 ## 2026-12-28 - Cancellation versus terminal protection
 
 A separate real PostgreSQL 18.7 test held the payment protection while the second connection waited. The protection committed (200). The cancellation returned 409 SPLIT_DELIVERY_VOID_PENDING and retained partial status and 0.250 KWD paid. One initial probe missed the NO KEY UPDATE lock, a corrected probe met the assertions but timed out in teardown, and the unchanged rerun passed with clean teardown. Synthetic terminal state only, no charge or provider test.
