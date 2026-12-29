@@ -1164,7 +1164,7 @@ describe('037-F T037 stock: two-sided warehouse scope, count, adjustment and tra
     expect(await stockOf(fixture.tenantId, fixture.backroomId, fixture.teaId)).toBe('7.000')
     const movements = await database.query<{ warehouse_id: string; type: string; quantity: string; branch_id: string }>(
       `SELECT warehouse_id, type::text AS type, quantity::text AS quantity, branch_id
-         FROM stock_movements WHERE tenant_id = $1 ORDER BY warehouse_id, type`,
+         FROM stock_movements WHERE tenant_id = $1 ORDER BY type::text, warehouse_id`,
       [fixture.tenantId])
     expect(movements.rows).toEqual([
       { warehouse_id: fixture.backroomId, type: 'in', quantity: '5.000', branch_id: fixture.mainBranchId },
