@@ -34,7 +34,7 @@ const originalDemo = process.env.POSPAY_MOBILE_DEMO
 
 let database: PGlite
 let mockPool: ReturnType<typeof pgliteAsPool> & {
-  query: (query: unknown, values?: unknown[]) => Promise<unknown>
+  query: Awaited<ReturnType<ReturnType<typeof pgliteAsPool>['connect']>>['query']
 }
 let passwordHash: string
 
@@ -292,7 +292,7 @@ beforeAll(async () => {
   database = await createMigratedPglite()
   mockPool = {
     ...pgliteAsPool(database),
-    async query(query: unknown, values?: unknown[]) {
+    async query(query, values) {
       const text = typeof query === 'string' ? query : String((query as { text?: unknown } | null)?.text ?? '')
       if (text.replace(/\s+/g, ' ').trim() === 'SELECT current_database() AS name') {
         return { rows: [{ name: DEMO_DATABASE }], rowCount: 1, fields: [], command: 'SELECT' }
