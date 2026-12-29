@@ -986,6 +986,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
         else await sleep(10)
       }
       expect(voidPid).toBeGreaterThan(0)
+      const glBefore=await glSnapshot()
       releaseGate()
       const payment=await providerP as {kind:string;code?:string}
       const voidResult=await voidP as {status:number;body:unknown;code?:string}
@@ -1003,12 +1004,51 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       expect(sale.paid).toBe('2.500')
       expect((await mockPool.query('select count(*)::int n from payments where sale_id=$1 and voided_at is null',[saleId])).rows)
         .toEqual([{n:0}])
-      expect((await mockPool.query('select status,payment_id from gateway_transactions where id=$1',[row.id])).rows[0].status)
-        .toBe('success')
+      // Every tender is reversed and still auditable: the 0.250 cash of the
+      // header and the 2.250 online payment, both voided.
+      expect((await mockPool.query('select amount::text as amount,method,voided_at is not null as voided from payments where sale_id=$1 order by amount',[saleId])).rows)
+        .toEqual([{amount:'0.250',method:'cash',voided:true},{amount:'2.250',method:'online',voided:true}])
+      // The applied online payment is bound to the gateway row that carried
+      // it, and BOTH tender vouchers are proven by identity: positive
+      // postings, each with its exact swapped reversal, netting to 0.000 KWD.
+      const gatewayRow=(await mockPool.query('select status,payment_id from gateway_transactions where id=$1',[row.id])).rows[0]
+      expect(gatewayRow.status).toBe('success')
+      const tenders=(await mockPool.query('select id,amount::text as amount,method from payments where sale_id=$1 order by amount',[saleId])).rows
+      expect(tenders).toEqual([
+        {id:expect.any(String),amount:'0.250',method:'cash'},
+        {id:expect.any(String),amount:'2.250',method:'online'},
+      ])
+      // The applied online payment is bound to the gateway row that carried it.
+      const [onlineTender]=tenders.filter(tender=>tender.method==='online')
+      expect(gatewayRow.payment_id).toBe(onlineTender.id)
+      for(const tender of tenders){
+        const voucherRows=(await mockPool.query(`select debit::text as debit,credit::text as credit,remarks,
+          voucher_number as "voucherNumber" from gl_entries
+          where tenant_id=$1 and voucher_type='payment' and voucher_id=$2 order by created_at,id`,
+          [fixture.a.tenantId,tender.id])).rows
+        const isReversal=(row:{remarks:unknown;voucherNumber:unknown}) =>
+          String(row.remarks).startsWith('Reversal:') || String(row.voucherNumber).startsWith('REV-')
+        const originals=voucherRows.filter(row=>!isReversal(row))
+        const reversals=voucherRows.filter(row=>isReversal(row))
+        const pair=tender.amount==='0.250'?[['0.000','0.250'],['0.250','0.000']]:[['0.000','2.250'],['2.250','0.000']]
+        // Positive postings exist — the proof is not an empty set.
+        expect(originals.map(row=>[row.debit,row.credit]).sort()).toEqual(pair)
+        // Specific reversal identities: the void wrote the exact swapped row
+        // of every posting, so the voucher nets to 0.000 KWD.
+        expect(reversals.map(row=>[row.debit,row.credit]).sort()).toEqual(pair)
+        expect(await mockPool.query(`select coalesce(sum(debit-credit),0)::numeric(16,3)::text as net
+          from gl_entries where voucher_type='payment' and voucher_id=$1`,[tender.id]).then(r=>r.rows[0].net)).toBe('0.000')
+      }
       const parts=(await mockPool.query('select count(*)::int n from restaurant_bill_parts where order_id=$1',[orderId])).rows[0].n
       expect(parts).toBeGreaterThan(2)
-      expect(await glSnapshot()).toMatchObject({imbalance:'0.000'})
+      // The postings of the settle and of the void grew the balanced journal.
+      const glAfter=await glSnapshot()
+      expect(Number(glAfter.entries)).toBeGreaterThan(Number(glBefore.entries))
+      expect(glAfter).toMatchObject({imbalance:'0.000'})
     }finally{
+      // Release the gate FIRST: a failed detection must not drain two writers
+      // through a commit that is still held.
+      releaseGate()
       mockCommitGate=undefined
       await Promise.allSettled([providerP,voidP])
       if(previous)ownerMock.mockImplementation(previous)
@@ -1079,10 +1119,40 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       expect(sale.paid).toBe('0.250')
       expect((await mockPool.query('select count(*)::int n from payments where sale_id=$1 and voided_at is null',[saleId])).rows)
         .toEqual([{n:0}])
-      expect((await mockPool.query('select payment_id from gateway_transactions where id=$1',[row.id])).rows[0].payment_id)
-        .toBeNull()
+      // The parked provider stored only its review row: needs_review with no
+      // payment bound to it, and NO posting of its own in the journal — no
+      // 2.250 side ever exists. The only tender of the invoice, the 0.250
+      // cash of the header, was reversed by the winning void with the exact
+      // swapped identity.
+      const gateway=(await mockPool.query('select status,review_required,payment_id from gateway_transactions where id=$1',[row.id])).rows[0]
+      expect(gateway.status).toBe('needs_review')
+      expect(gateway.review_required).toBe(true)
+      expect(gateway.payment_id).toBeNull()
+      // No provider posting anywhere in the journal: no 2.250 side exists at
+      // all for this tenant's payment vouchers.
+      expect((await mockPool.query(`select count(*)::int n from gl_entries
+        where tenant_id=$1 and voucher_type='payment' and voucher_id in (select id from payments where sale_id=$2)
+        and (debit='2.250' or credit='2.250')`,
+        [fixture.a.tenantId,saleId])).rows[0].n).toBe(0)
+      const [cashTender]=await mockPool.query('select id,amount::text as amount from payments where sale_id=$1 and method=$2',[saleId,'cash']).then(r=>r.rows)
+      expect(cashTender.amount).toBe('0.250')
+      const voucherRows=(await mockPool.query(`select debit::text as debit,credit::text as credit,remarks,
+        voucher_number as "voucherNumber" from gl_entries
+        where tenant_id=$1 and voucher_type='payment' and voucher_id=$2 order by created_at,id`,
+        [fixture.a.tenantId,cashTender.id])).rows
+      const isReversal=(row:{remarks:unknown;voucherNumber:unknown}) =>
+        String(row.remarks).startsWith('Reversal:') || String(row.voucherNumber).startsWith('REV-')
+      const originals=voucherRows.filter(row=>!isReversal(row))
+      const reversals=voucherRows.filter(row=>isReversal(row))
+      expect(originals.map(row=>[row.debit,row.credit]).sort()).toEqual([['0.000','0.250'],['0.250','0.000']])
+      expect(reversals.map(row=>[row.debit,row.credit]).sort()).toEqual([['0.000','0.250'],['0.250','0.000']])
+      expect(await mockPool.query(`select coalesce(sum(debit-credit),0)::numeric(16,3)::text as net
+        from gl_entries where voucher_type='payment' and voucher_id=$1`,[cashTender.id]).then(r=>r.rows[0].net)).toBe('0.000')
       expect(await glSnapshot()).toMatchObject({imbalance:'0.000'})
     }finally{
+      // Release the gate FIRST: a failed detection must not drain two writers
+      // behind a sale lock that is still held.
+      releaseVoidGate()
       mockSalesLockGate=undefined
       await Promise.allSettled([providerP,voidP])
       if(previous)ownerMock.mockImplementation(previous)
@@ -1130,5 +1200,103 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       .toEqual([{paid:'2.500',status:'completed'}])
     expect((await mockPool.query('select status from restaurant_orders where id=$1',[orderId])).rows)
       .toEqual([{status:'completed'}])
+  },60000)
+
+  it('the delivery completion runs the commitment guard after the invoice lock, on one transaction',async()=>{
+    const {a,a1}=fixture
+    const orderId=randomUUID(),saleId=randomUUID()
+    // An eligible delivery order still in draft: the completion IS the first
+    // commitment, so the guard stamps the delivery policy on this very
+    // transaction, and the stamp may never precede the invoice lock.
+    await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,order_no,status,order_type,subtotal,total,updated_at,sale_id,
+      delivery_policy_state,delivery_decision_revision,delivery_fee,delivery_area_name,delivery_address,delivery_phone)
+      values($1,$2,$3,$4,'closed','delivery',2.500,2.500,date_trunc('milliseconds',now()),null,'draft',0,null,'Salmiya','Block 2, Street 4','00123456')`,
+      [orderId,a.tenantId,a1.branchId,'RO-R5-'+orderId.slice(0,8)])
+    await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+      values($1,$2,$3,$4,$5,2,1.250)`,
+      [randomUUID(),a.tenantId,orderId,a1.line.itemId,a1.line.itemName])
+    // An active governed policy with an all-day window and its Salmiya area:
+    // the first commitment of the draft is quoted and stamped inline, and the
+    // destination of the draft matches the active area by its name.
+    await mockPool.query(`insert into restaurant_delivery_policies(tenant_id,branch_id,is_active,revision,weekly_hours,activated_at,updated_by,updated_at)
+      values($1,$2,true,1,$3::jsonb,now(),$4,now())`,
+      [a.tenantId,a1.branchId,
+       JSON.stringify({sunday:{mode:'all_day'},
+         monday:{mode:'all_day'},
+         tuesday:{mode:'all_day'},
+         wednesday:{mode:'all_day'},
+         thursday:{mode:'all_day'},
+         friday:{mode:'all_day'},
+         saturday:{mode:'all_day'}}),
+       fixture.cashier])
+    await mockPool.query(`insert into restaurant_delivery_areas(tenant_id,branch_id,name_ar,name_en,normalized_name_ar,normalized_name_en,
+      fee,minimum_order,free_delivery_from,is_active,updated_at)
+      values($1,$2,'سالمية','Salmiya','سالمية','salmiya','0.000',null,null,true,now())`,
+      [a.tenantId,a1.branchId])
+    await mockPool.query(`insert into sales(id,tenant_id,branch_id,invoice_no,restaurant_order_id,subtotal,total,paid_amount,status)
+      values($1,$2,$3,$4,$5,2.500,2.500,0.000,'pending')`,
+      [saleId,a.tenantId,a1.branchId,'INV-R5-'+saleId.slice(0,8),orderId])
+    await mockPool.query('update restaurant_orders set sale_id=$1 where id=$2',[saleId,orderId])
+    const expectedUpdatedAt=await orderVersion(orderId)
+    const captured:Array<{text:string;pid:number}>=[]
+    mockSqlCapture=(text,pid)=>{captured.push({text,pid})}
+    let completion:Response
+    try{
+      completion=await updateOrder(new NextRequest('http://localhost/api/restaurant-orders/'+orderId,{
+        method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+        body:JSON.stringify({status:'completed',skipSaleCreation:true,saleId,expectedUpdatedAt,
+          payments:[{method:'cash',amount:'2.500'}]})}),
+        {params:Promise.resolve({id:orderId})})
+    }finally{mockSqlCapture=undefined}
+    if(completion.status!==200){
+      let body:unknown=null
+      try{body=await completion.json()}catch{/* already consumed */}
+      throw new Error(`delivery completion failed: status=${completion.status} body=${JSON.stringify(body)}`)
+    }
+    expect(completion.status).toBe(200)
+    // One transaction carried the whole completion: every captured statement
+    // ran on the same backend.
+    const pids=new Set(captured.map(entry=>entry.pid))
+    expect(pids.size).toBe(1)
+    const completionPid=Math.max(...pids)
+    expect(completionPid).toBeGreaterThan(0)
+    const orderNoKeyUpdate=captured.findIndex(entry =>
+      entry.text.includes('from "restaurant_orders"') && /for no key update/i.test(entry.text))
+    const salesForUpdate=captured.findIndex(entry =>
+      entry.text.includes('from "sales"') && /for update/i.test(entry.text))
+    // Drizzle emits `update "t" set "col" = … where …`: only the SET section
+    // declares what a write assigns — WHERE and RETURNING never count.
+    const setAssignmentsOf=(text:string)=>{
+      const start=text.search(/\bset\b/i)
+      if(start<0)return ''
+      const rest=text.slice(start)
+      const where=rest.search(/\bwhere\b/i)
+      return where>0?rest.slice(0,where):rest
+    }
+    const isOrdersWrite=(entry:{text:string;pid:number}) => /^update "restaurant_orders"/i.test(entry.text)
+    // The commitment stamp of the delivery guard: its UPDATE of the order row.
+    const guardUpdate=captured.findIndex(entry =>
+      isOrdersWrite(entry) && setAssignmentsOf(entry.text).includes('"delivery_policy_state"'))
+    const completionWrite=captured.findIndex(entry =>
+      isOrdersWrite(entry) && setAssignmentsOf(entry.text).includes('"status"')
+        && !setAssignmentsOf(entry.text).includes('"delivery_policy_state"'))
+    expect(orderNoKeyUpdate).toBeGreaterThan(-1)
+    expect(salesForUpdate).toBeGreaterThan(orderNoKeyUpdate)
+    // The guard stamp may never precede the invoice lock on the delivery
+    // path: a regression that commits the delivery policy before the invoice
+    // is locked fails exactly here, on the same transaction pid.
+    expect(guardUpdate).toBeGreaterThan(-1)
+    expect(guardUpdate).toBeGreaterThan(salesForUpdate)
+    // The commitment stamp itself must also precede the completion write.
+    expect(guardUpdate).toBeLessThan(completionWrite)
+    expect(completionWrite).toBeGreaterThan(salesForUpdate)
+    // Both writes ran on the very backend of the observed transaction.
+    expect(captured[guardUpdate].pid).toBe(completionPid)
+    expect(captured[completionWrite].pid).toBe(completionPid)
+    expect((await mockPool.query(`select status,delivery_policy_state,delivery_accepted_at is not null as accepted
+      from restaurant_orders where id=$1`,[orderId])).rows)
+      .toEqual([{status:'completed',delivery_policy_state:'accepted',accepted:true}])
+    expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[saleId])).rows)
+      .toEqual([{paid:'2.500',status:'completed'}])
   },60000)
 })

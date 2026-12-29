@@ -159,7 +159,7 @@ const previousEnv = {
 
 jest.setTimeout(180000)
 
-const BILL_LOCK = /from "restaurant_orders"[\s\S]*for update/i
+const BILL_LOCK = /from "restaurant_orders"[\s\S]*for (?:no key )?update/i
 const POLICY_LOCK = /from "restaurant_customer_display_policies"[\s\S]*for update/i
 const DISPLAY_LOCK = /from "restaurant_customer_displays"[\s\S]*for update/i
 const ACTIVATION_UPDATE = /update\s+restaurant_customer_displays\b/i
