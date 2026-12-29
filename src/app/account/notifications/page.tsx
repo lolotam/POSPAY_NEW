@@ -5,6 +5,7 @@ import { Button } from '@ui-sdk/react/button'
 import Link from 'next/link'
 import { Badge } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
+import { touchTarget } from '@/components/attendance/presentation'
 import { useRealtimeData } from '@/hooks'
 import { useTranslations } from 'next-intl'
 import {
@@ -52,7 +53,7 @@ const notificationColors: Record<string, string> = {
   security: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const notificationButtonSize = 'h-auto min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-[36px]'
+const notificationButtonSize = `h-auto ${touchTarget}`
 
 export default function NotificationsPage() {
   const t = useTranslations('account')
