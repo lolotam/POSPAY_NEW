@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import type { BranchScope } from '@/lib/branches/scope'
+import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
+import { BranchScopeError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import {
   branches,
@@ -156,7 +157,13 @@ function uuidOrNull(value: unknown): string | null {
 }
 
 function branchInScope(scope: BranchScope, branchId: string): boolean {
-  return scope.mode === 'company' || scope.branchIds.includes(branchId)
+  try {
+    requireBranchAccess(scope, branchId)
+    return true
+  } catch (error) {
+    if (error instanceof BranchScopeError) return false
+    throw error
+  }
 }
 
 /** A trimmed non-empty string of at most the given length, or null. */
