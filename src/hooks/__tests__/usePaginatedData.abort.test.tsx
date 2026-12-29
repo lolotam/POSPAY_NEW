@@ -8,7 +8,7 @@
  * keeps failing loudly.
  */
 import { act, renderHook } from '@testing-library/react'
-import { usePaginatedData } from '../usePaginatedData'
+import { STALE_REQUEST_RECOVERY_MS, usePaginatedData } from '../usePaginatedData'
 
 const fetchMock = jest.fn()
 let mockRealtimeRefresh: (() => void) | null = null
@@ -452,6 +452,60 @@ describe('usePaginatedData abort hygiene', () => {
     // The late rows of the cancelled read stay unseen.
     expect(result.current.data).toEqual([])
     expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it('recovers from a wedged request once STALE_REQUEST_RECOVERY_MS elapses while the hung fetch never settles', async () => {
+    const signals: Array<AbortSignal | null | undefined> = []
+    let now = 1_000_000
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      // Fetch 1 (mount) settles; Fetch 2 (the refresh) wedges forever and
+      // ignores its abort signal, the way a hung proxy would.
+      fetchMock.mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+        signals.push(init?.signal)
+        const call = fetchMock.mock.calls.length
+        if (call === 1) return Promise.resolve(pageOf([]) as Response)
+        if (call === 2) return new Promise<Response>(() => {})
+        return Promise.resolve(pageOf([{ id: 'RECOVERED' }]) as Response)
+      })
+
+      const { result } = renderHook(() =>
+        usePaginatedData<{ id: string }>({ endpoint: '/api/customers', entityType: 'customer' }),
+      )
+      await act(async () => {})
+      expect(result.current.data).toEqual([])
+
+      // The wedged request starts at `t = now`.
+      await act(async () => {
+        void result.current.refresh()
+      })
+      expect(signals[1]).toBeDefined()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+
+      // One tick below the threshold the burst still only coalesces.
+      now += STALE_REQUEST_RECOVERY_MS - 1
+      await act(async () => { mockRealtimeRefresh?.() })
+      await act(async () => {})
+
+      expect(signals[1]?.aborted).toBe(false)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+
+      // At the threshold the next tick aborts the wedged read and replaces it.
+      now += 1
+      await act(async () => { mockRealtimeRefresh?.() })
+      await act(async () => {})
+      await act(async () => {})
+
+      expect(signals[1]?.aborted).toBe(true)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(signals[2]?.aborted).toBe(false)
+      expect(result.current.data.map((row) => row.id)).toEqual(['RECOVERED'])
+      expect(result.current.loading).toBe(false)
+      expect(result.current.error).toBeNull()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it('keeps a genuine network failure loud and sets the error state', async () => {

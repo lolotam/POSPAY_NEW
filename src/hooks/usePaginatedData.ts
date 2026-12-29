@@ -5,6 +5,8 @@ import { useDebouncedValue } from './useDebounce'
 import { useRealtimeData } from './useRealtimeData'
 import type { EntityType } from '@/lib/websocket/events'
 
+export const STALE_REQUEST_RECOVERY_MS = 15_000
+
 interface PaginationInfo {
   page: number
   pageSize: number
@@ -135,6 +137,7 @@ export function usePaginatedData<T>({
   const requestCounterRef = useRef(0)
   const currentRequestRef = useRef(0)
   const activeControllerRef = useRef<AbortController | null>(null)
+  const activeStartedAtRef = useRef<number>(0)
   const activePromiseRef = useRef<Promise<void> | null>(null)
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
@@ -212,6 +215,7 @@ export function usePaginatedData<T>({
     activePromiseRef.current = null
     const controller = new AbortController()
     activeControllerRef.current = controller
+    activeStartedAtRef.current = Date.now()
 
     let settled = false
     let onAbort: (() => void) | null = null
@@ -283,6 +287,7 @@ export function usePaginatedData<T>({
         const wasActiveController = activeControllerRef.current === controller
         if (wasActiveController) {
           activeControllerRef.current = null
+          activeStartedAtRef.current = 0
         }
         if (waitable && activePromiseRef.current === waitable) {
           activePromiseRef.current = null
@@ -339,6 +344,7 @@ export function usePaginatedData<T>({
     if (!enabled) {
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
+      activeStartedAtRef.current = 0
       activePromiseRef.current = null
       backgroundWaitableRef.current = null
       realtimeQueuedRef.current = false
@@ -357,6 +363,7 @@ export function usePaginatedData<T>({
       realtimeQueuedRef.current = false
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
+      activeStartedAtRef.current = 0
       activePromiseRef.current = null
       backgroundWaitableRef.current = null
     }
@@ -365,9 +372,15 @@ export function usePaginatedData<T>({
   const realtimeRefresh = useCallback(() => {
     if (!enabledRef.current || !mountedRef.current) return
     if (activeControllerRef.current) {
-      realtimeQueuedRef.current = true
-      return
+      if (Date.now() - activeStartedAtRef.current < STALE_REQUEST_RECOVERY_MS) {
+        realtimeQueuedRef.current = true
+        return
+      }
+      // In-flight request exceeded the stale recovery threshold; abort and replace it
+      // so polling/realtime can recover even if the prior fetch/json never settles.
+      realtimeQueuedRef.current = false
     }
+    nextFetchIsBackgroundRef.current = true
     void fetchDataRef.current()
   }, [])
 
