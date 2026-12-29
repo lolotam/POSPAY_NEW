@@ -271,6 +271,7 @@ let workshopCashier: Member
 let workshopTechnician: Member
 let workshopCustomer: string
 let workshopVehicle: string
+let workshopOilFilter: string
 
 let dealership: TenantFixture
 let dealershipOwner: Member
@@ -332,6 +333,7 @@ beforeAll(async () => {
      VALUES ($1, $2, $3, 'Toyota', 'Camry', 2020, 'JT1234567890', 'KWT-123')`,
     [workshopVehicle, workshop.tenantId, workshopCustomer])
   await seedProduct(workshop.tenantId, workshop, 'Brake pads', '7.500', '6.000')
+  workshopOilFilter = await seedProduct(workshop.tenantId, workshop, 'Oil filter', '2.000', '10.000')
 
   dealership = await seedServiceTenant('dealership', 'Dealership', true)
   dealershipOwner = await seedMember(dealership.tenantId, 'owner', 'Dealership Owner', { isOwner: true })
@@ -387,7 +389,9 @@ interface AppointmentView {
   version: number
   status: string
   customerId: string
+  customerName: string
   staffUserId: string
+  performerName: string
   scheduledDate: string
   scheduledTime: string
   serviceItemIds: string[]
@@ -413,6 +417,7 @@ interface WorkOrderView {
   total: string
   odometerIn: number
   complaint: string
+  parts?: Array<{ itemId: string; name: string; quantity: number; unitPrice: string; subtotal: string }>
   invoiceId?: string
   updatedAt: string
 }
@@ -471,7 +476,8 @@ describe('T034 salon appointments, performer invoice and product sale over the s
       serviceItemIds: [salonHaircut], scheduledDate: SALON_SLOT, scheduledTime: '10:00',
     }))
     expect(created).toMatchObject({
-      version: 1, status: 'scheduled', customerId: salonCustomerLayla, staffUserId: salonStaffSara,
+      version: 1, status: 'scheduled', customerId: salonCustomerLayla, customerName: 'Layla',
+      staffUserId: salonStaffSara, performerName: 'Sara',
       scheduledDate: SALON_SLOT, scheduledTime: '10:00', serviceItemIds: [salonHaircut], serviceNames: ['Haircut'],
     })
     const stored = await database.query<{
@@ -496,6 +502,7 @@ describe('T034 salon appointments, performer invoice and product sale over the s
       serviceItemIds: [salonHaircut], scheduledDate: SALON_SLOT, scheduledTime: '10:00',
     }))
     expect(replay.appointmentId).toBe(created.appointmentId)
+    expect(replay).toMatchObject({ customerName: 'Layla', performerName: 'Sara' })
     const count = await database.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM service_appointments WHERE tenant_id = $1', [salon.tenantId])
     expect(count.rows[0].count).toBe(1)
@@ -506,7 +513,8 @@ describe('T034 salon appointments, performer invoice and product sale over the s
       staffUserId: salonStaffNoura, serviceItemIds: [salonColor], scheduledDate: SALON_SLOT, scheduledTime: '11:00',
     }))
     expect(edited).toMatchObject({
-      appointmentId: created.appointmentId, version: 2, staffUserId: salonStaffNoura,
+      appointmentId: created.appointmentId, version: 2, customerName: 'Layla',
+      staffUserId: salonStaffNoura, performerName: 'Noura',
       serviceItemIds: [salonColor], serviceNames: ['Color'], scheduledTime: '11:00',
     })
     const afterEdit = await database.query<{ staff_user_id: string; version: number; duration_minutes: number }>(
@@ -593,11 +601,11 @@ describe('T034 salon appointments, performer invoice and product sale over the s
     const confirmed = await ok<AppointmentView>(await action(token, 'appointmentStatus', {
       appointmentId: created.appointmentId, expectedVersion: 1, action: 'confirm',
     }))
-    expect(confirmed).toMatchObject({ status: 'confirmed', version: 2 })
+    expect(confirmed).toMatchObject({ status: 'confirmed', version: 2, customerName: 'Layla', performerName: 'Sara' })
     const arrived = await ok<AppointmentView>(await action(token, 'appointmentStatus', {
       appointmentId: created.appointmentId, expectedVersion: 2, action: 'arrive',
     }))
-    expect(arrived).toMatchObject({ status: 'arrived', version: 3 })
+    expect(arrived).toMatchObject({ status: 'arrived', version: 3, customerName: 'Layla', performerName: 'Sara' })
     // A step outside the lifecycle is APPOINTMENT_CHANGED and writes no event.
     await expectError(await action(token, 'appointmentStatus', {
       appointmentId: created.appointmentId, expectedVersion: 3, action: 'confirm',
@@ -687,6 +695,18 @@ describe('T034 salon appointments, performer invoice and product sale over the s
       'SELECT branch_id, customer_id, total::text AS total, status FROM sales WHERE id = $1', [sold.saleId])
     expect(saleRow.rows[0]).toEqual({ branch_id: salon.branchId, customer_id: salonCustomerLayla, total: '3.250', status: 'completed' })
 
+    // The shared stock ledger records the outbound movement of the sale: its
+    // warehouse and its sale reference, in the same transaction.
+    const movements = await database.query<{
+      warehouse_id: string; branch_id: string; item_id: string; type: string; quantity: string;
+      reference_type: string; reference_id: string;
+    }>(`SELECT warehouse_id, branch_id, item_id, type, quantity::text AS quantity, reference_type, reference_id
+          FROM stock_movements WHERE tenant_id = $1 ORDER BY created_at, id`, [salon.tenantId])
+    expect(movements.rows).toEqual([{
+      warehouse_id: salon.warehouseId, branch_id: salon.branchId, item_id: salonShampoo, type: 'out',
+      quantity: '1.000', reference_type: 'sale', reference_id: sold.saleId,
+    }])
+
     // Requesting more than the available stock is refused with no sale and no movement.
     const saleCountBefore = (await database.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM sales WHERE tenant_id = $1', [salon.tenantId])).rows[0].count
@@ -695,6 +715,8 @@ describe('T034 salon appointments, performer invoice and product sale over the s
     }), 409, 'INSUFFICIENT_STOCK')
     expect((await database.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM sales WHERE tenant_id = $1', [salon.tenantId])).rows[0].count).toBe(saleCountBefore)
+    expect((await database.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM stock_movements WHERE tenant_id = $1', [salon.tenantId])).rows[0].count).toBe(1)
 
     // The technician holds neither createSales nor manageServiceAppointments.
     const technicianToken = await login(salonTechnician.email)
@@ -804,6 +826,84 @@ describe('T035 workshop work orders and dealership vehicle file and sale over th
     }), 403, 'FORBIDDEN')
     expect((await database.query<{ status: string }>(
       'SELECT status FROM work_orders WHERE id = $1', [created.workOrderId])).rows[0].status).toBe('invoiced')
+  })
+
+  it('invoices a completed work order of six tracked parts from stock ten once, leaving four and preserving other reservations', async () => {
+    const ownerToken = await login(workshopOwner.email)
+    await bind(ownerToken)
+    const technicianToken = await login(workshopTechnician.email)
+    await bind(technicianToken)
+
+    // Another draft order of the same branch reserves two of the part: the
+    // invoice of this order must keep that reservation intact.
+    const other = await ok<WorkOrderView>(await action(ownerToken, 'workOrderCreate', {
+      customerId: workshopCustomer, vehicleId: workshopVehicle, odometerIn: 48000,
+      parts: [{ itemId: workshopOilFilter, quantity: 2, unitPrice: '2.000' }],
+    }))
+    expect(other.status).toBe('draft')
+
+    const created = await ok<WorkOrderView>(await action(ownerToken, 'workOrderCreate', {
+      customerId: workshopCustomer, vehicleId: workshopVehicle, odometerIn: 50000,
+      parts: [{ itemId: workshopOilFilter, quantity: 6, unitPrice: '2.000' }],
+    }))
+    expect(created).toMatchObject({ status: 'draft', total: '12.000' })
+    expect(created.parts).toEqual([
+      expect.objectContaining({ itemId: workshopOilFilter, quantity: 6, unitPrice: '2.000', subtotal: '12.000' }),
+    ])
+    const stockBefore = await database.query<{ current_stock: string }>(
+      'SELECT current_stock::text AS current_stock FROM warehouse_stock WHERE tenant_id = $1 AND item_id = $2 AND warehouse_id = $3',
+      [workshop.tenantId, workshopOilFilter, workshop.warehouseId])
+    expect(Number(stockBefore.rows[0].current_stock)).toBe(10)
+
+    let view = created
+    for (const status of ['confirmed', 'in_progress', 'completed']) {
+      view = await ok<WorkOrderView>(await action(technicianToken, 'workOrderUpdate', {
+        workOrderId: created.workOrderId, expectedUpdatedAt: view.updatedAt, status,
+      }))
+    }
+    expect(view.status).toBe('completed')
+
+    // Demand (6) is more than half of the stock (10) and fits with the other
+    // order's reservation (2): the invoice succeeds and deducts exactly six.
+    const invoiced = await ok<SaleView>(await action(technicianToken, 'workOrderInvoice', {
+      workOrderId: created.workOrderId, expectedUpdatedAt: view.updatedAt,
+    }))
+    expect(invoiced).toMatchObject({ workOrderId: created.workOrderId, total: '12.000', payment: 'simulated' })
+    const stockAfter = await database.query<{ current_stock: string }>(
+      'SELECT current_stock::text AS current_stock FROM warehouse_stock WHERE tenant_id = $1 AND item_id = $2 AND warehouse_id = $3',
+      [workshop.tenantId, workshopOilFilter, workshop.warehouseId])
+    expect(Number(stockAfter.rows[0].current_stock)).toBe(4)
+    const movements = await database.query<{
+      warehouse_id: string; item_id: string; type: string; quantity: string;
+      reference_type: string; reference_id: string;
+    }>(`SELECT warehouse_id, item_id, type, quantity::text AS quantity, reference_type, reference_id
+          FROM stock_movements WHERE tenant_id = $1 AND item_id = $2 ORDER BY created_at, id`,
+      [workshop.tenantId, workshopOilFilter])
+    expect(movements.rows).toEqual([{
+      warehouse_id: workshop.warehouseId, item_id: workshopOilFilter, type: 'out', quantity: '6.000',
+      reference_type: 'work_order', reference_id: created.workOrderId,
+    }])
+
+    // Replaying the invoice returns the same sale and deducts nothing again.
+    const replay = await ok<SaleView>(await action(technicianToken, 'workOrderInvoice', {
+      workOrderId: created.workOrderId, expectedUpdatedAt: view.updatedAt,
+    }))
+    expect(replay.saleId).toBe(invoiced.saleId)
+    expect(replay.invoiceNo).toBe(invoiced.invoiceNo)
+    const stockReplay = await database.query<{ current_stock: string }>(
+      'SELECT current_stock::text AS current_stock FROM warehouse_stock WHERE tenant_id = $1 AND item_id = $2 AND warehouse_id = $3',
+      [workshop.tenantId, workshopOilFilter, workshop.warehouseId])
+    expect(Number(stockReplay.rows[0].current_stock)).toBe(4)
+    expect((await database.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM stock_movements WHERE tenant_id = $1 AND item_id = $2',
+      [workshop.tenantId, workshopOilFilter])).rows[0].count).toBe(1)
+
+    // The other draft order still holds its two parts untouched.
+    const otherAfter = await database.query<{ status: string; quantity: string }>(
+      `SELECT wo.status, wop.quantity::text AS quantity FROM work_orders wo
+         JOIN work_order_parts wop ON wop.tenant_id = wo.tenant_id AND wop.work_order_id = wo.id
+        WHERE wo.id = $1`, [other.workOrderId])
+    expect(otherAfter.rows).toEqual([{ status: 'draft', quantity: '2.000' }])
   })
 
   it('maintains a dealership vehicle file and sells a vehicle once, bound to the branch and the attempt', async () => {
