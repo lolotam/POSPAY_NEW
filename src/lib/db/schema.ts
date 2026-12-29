@@ -3717,7 +3717,7 @@ export const mobileManagementResults = pgTable('mobile_management_results', {
 // transport reference held by the server: a raw endpoint or device credential
 // is never accepted from the page, and no job ever carries printer commands.
 // RLS is forced with a restrictive branch-scope policy, exactly like
-// mobile_operations (drizzle/0198).
+// mobile_operations (drizzle/0197).
 export const mobilePrintDestinations = pgTable('mobile_print_destinations', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').defaultRandom().primaryKey(),
