@@ -91,6 +91,7 @@ let previewPost: Handler
 let confirmPost: Handler
 let returnStatusGet: IdHandler
 let operationStatusGet: IdHandler
+let operationClosePost: IdHandler
 let operationsGet: Handler
 let posGet: Handler
 
@@ -207,6 +208,12 @@ function returnStatus(token: string, id: string) {
 
 function saleStatus(token: string, id: string) {
   return operationStatusGet(request(`${OPERATIONS}/${id}`, { token }), { params: Promise.resolve({ id }) })
+}
+
+function saleClose(token: string, id: string) {
+  return operationClosePost(request(`${OPERATIONS}/${id}/close`, { method: 'POST', token }), {
+    params: Promise.resolve({ id }),
+  })
 }
 
 function readPos(token: string) {
@@ -392,6 +399,7 @@ beforeAll(async () => {
   confirmPost = (await import('@/app/api/mobile/returns/confirm/route')).POST
   returnStatusGet = (await import('@/app/api/mobile/returns/[id]/route')).GET
   operationStatusGet = (await import('@/app/api/mobile/operations/[id]/route')).GET
+  operationClosePost = (await import('@/app/api/mobile/operations/[id]/close/route')).POST
   operationsGet = (await import('@/app/api/mobile/operations/route')).GET
   posGet = (await import('@/app/api/mobile/pos/route')).GET
 }, 240_000)
@@ -834,7 +842,13 @@ describe('037-D T027 linked and partial returns', () => {
     expectPrivate(discovered)
     expect(await discovered.json()).toEqual({ operations: [] })
 
-    // Reading the status of the committed return touched nothing.
+    // The sale close endpoint serves sale operations only: the authorized
+    // sales actor who committed this return gets the same 404 as an unknown
+    // id — never the committed resultRef — and the return stays committed.
+    await expectError(await saleClose(token, operationId), 404, 'NOT_FOUND')
+    expect((await operationRow(operationId)).state).toBe('committed')
+
+    // Reading the status or closing the return touched nothing.
     expect(await returnEffects()).toEqual(before)
   }, 60_000)
 
