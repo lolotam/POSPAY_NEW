@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { NextRequest } from 'next/server'
-import { Pool, type QueryConfig } from 'pg'
+import { Pool, type QueryConfig, type QueryResult } from 'pg'
 import { authWithCompany } from '@/lib/auth'
 import { GET as readOrder, PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
 import {POST as collect} from '@/app/api/sales/[id]/payments/route'
@@ -20,6 +20,7 @@ import {
   type SupervisedPgPoolHandle,
 } from '@/lib/db/test-support/restaurant-pg18-supervised-runtime'
 import {localhostUrl} from '@/lib/db/test-support/offline-bootstrap'
+import {toMinor} from '@/lib/money/money'
 import {POST as allocate} from '@/app/api/restaurant-orders/[id]/split/route'
 let fixture:Awaited<ReturnType<typeof seedRestaurantFixture>>
 let saved:{updatedAt:string;split:{allocationDigest:string;parts:{id:string}[]}}
@@ -41,7 +42,8 @@ let mockCommitGate:((pid:number)=>Promise<void>)|undefined
 // real handler emits with the backend pid of every statement, and the
 // sales-lock gate parks a handler right after it acquired the sale row, so a
 // race order is proven through pg_blocking_pids instead of a global count.
-let mockSqlCapture:((text:string,pid:number)=>void)|undefined
+type CapturedSql={text:string;pid:number;commands:string[]}
+let mockSqlCapture:((entry:CapturedSql)=>void)|undefined
 let mockSalesLockGate:((pid:number)=>Promise<void>)|undefined
 
 jest.mock('@/lib/db/pool', () => ({
@@ -81,7 +83,12 @@ jest.mock('@/lib/db/pool', () => ({
             const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
             await probe(rows[0].pid)
           }
-          if(mockSqlCapture)mockSqlCapture(typeof query==='string'?query:query.text,(await client.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0].pid)
+          if(mockSqlCapture){
+            const {rows}=await client.query<{pid:number}>('SELECT pg_backend_pid() AS pid')
+            const results:QueryResult[]=Array.isArray(result)?result:[result]
+            mockSqlCapture({text:typeof statement==='string'?statement:statement.text,pid:rows[0].pid,
+              commands:results.map(entry=>entry.command)})
+          }
           if(mockSalesLockGate&&/from "sales"[\s\S]*for update/i.test(text)){
             const gate=mockSalesLockGate
             mockSalesLockGate=undefined
@@ -127,6 +134,22 @@ const SUITE_PATH = 'src/lib/pos/__tests__/restaurant-bill-split-concurrency.pg.t
 const supervisedMode = hasSupervisedEnvMarkers(process.env)
 const testPgUrl = supervisedMode ? undefined : process.env.TEST_PG_URL
 const describeIf = supervisedMode || testPgUrl ? describe : describe.skip
+
+type TenderVoucherRow={accountId:string;debit:string;credit:string;remarks:unknown;voucherNumber:unknown}
+
+function expectTenderReversalByAccount(originals:TenderVoucherRow[],reversals:TenderVoucherRow[]){
+  // Keep every row in the comparison so identical postings still need one reversal each.
+  expect(reversals.map(row=>[row.accountId,row.debit,row.credit]).sort())
+    .toEqual(originals.map(row=>[row.accountId,row.credit,row.debit]).sort())
+
+  const netByAccount=new Map<string,bigint>()
+  for(const {accountId,debit,credit} of [...originals,...reversals]){
+    netByAccount.set(accountId,(netByAccount.get(accountId)??BigInt(0))+toMinor(debit,'KWD')-toMinor(credit,'KWD'))
+  }
+  for(const [accountId,net] of netByAccount){
+    expect({accountId,net}).toEqual({accountId,net:BigInt(0)})
+  }
+}
 
 async function orderVersion(id:string):Promise<string>{
   const response=await readOrder(new NextRequest('http://localhost/api/restaurant-orders/'+id),
@@ -1022,7 +1045,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       const [onlineTender]=tenders.filter(tender=>tender.method==='online')
       expect(gatewayRow.payment_id).toBe(onlineTender.id)
       for(const tender of tenders){
-        const voucherRows=(await mockPool.query(`select debit::text as debit,credit::text as credit,remarks,
+        const voucherRows=(await mockPool.query<TenderVoucherRow>(`select account_id as "accountId",debit::text as debit,credit::text as credit,remarks,
           voucher_number as "voucherNumber" from gl_entries
           where tenant_id=$1 and voucher_type='payment' and voucher_id=$2 order by created_at,id`,
           [fixture.a.tenantId,tender.id])).rows
@@ -1036,6 +1059,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
         // Specific reversal identities: the void wrote the exact swapped row
         // of every posting, so the voucher nets to 0.000 KWD.
         expect(reversals.map(row=>[row.debit,row.credit]).sort()).toEqual(pair)
+        expectTenderReversalByAccount(originals,reversals)
         expect(await mockPool.query(`select coalesce(sum(debit-credit),0)::numeric(16,3)::text as net
           from gl_entries where voucher_type='payment' and voucher_id=$1`,[tender.id]).then(r=>r.rows[0].net)).toBe('0.000')
       }
@@ -1136,7 +1160,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
         [fixture.a.tenantId,saleId])).rows[0].n).toBe(0)
       const [cashTender]=await mockPool.query('select id,amount::text as amount from payments where sale_id=$1 and method=$2',[saleId,'cash']).then(r=>r.rows)
       expect(cashTender.amount).toBe('0.250')
-      const voucherRows=(await mockPool.query(`select debit::text as debit,credit::text as credit,remarks,
+      const voucherRows=(await mockPool.query<TenderVoucherRow>(`select account_id as "accountId",debit::text as debit,credit::text as credit,remarks,
         voucher_number as "voucherNumber" from gl_entries
         where tenant_id=$1 and voucher_type='payment' and voucher_id=$2 order by created_at,id`,
         [fixture.a.tenantId,cashTender.id])).rows
@@ -1146,6 +1170,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       const reversals=voucherRows.filter(row=>isReversal(row))
       expect(originals.map(row=>[row.debit,row.credit]).sort()).toEqual([['0.000','0.250'],['0.250','0.000']])
       expect(reversals.map(row=>[row.debit,row.credit]).sort()).toEqual([['0.000','0.250'],['0.250','0.000']])
+      expectTenderReversalByAccount(originals,reversals)
       expect(await mockPool.query(`select coalesce(sum(debit-credit),0)::numeric(16,3)::text as net
         from gl_entries where voucher_type='payment' and voucher_id=$1`,[cashTender.id]).then(r=>r.rows[0].net)).toBe('0.000')
       expect(await glSnapshot()).toMatchObject({imbalance:'0.000'})
@@ -1174,7 +1199,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     await mockPool.query('update restaurant_orders set sale_id=$1 where id=$2',[saleId,orderId])
     const expectedUpdatedAt=await orderVersion(orderId)
     const captured:Array<string>=[]
-    mockSqlCapture=text=>{captured.push(text)}
+    mockSqlCapture=({text})=>{captured.push(text)}
     let completion:Response
     try{
       completion=await updateOrder(new NextRequest('http://localhost/api/restaurant-orders/'+orderId,{
@@ -1238,8 +1263,8 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       [saleId,a.tenantId,a1.branchId,'INV-R5-'+saleId.slice(0,8),orderId])
     await mockPool.query('update restaurant_orders set sale_id=$1 where id=$2',[saleId,orderId])
     const expectedUpdatedAt=await orderVersion(orderId)
-    const captured:Array<{text:string;pid:number}>=[]
-    mockSqlCapture=(text,pid)=>{captured.push({text,pid})}
+    const captured:CapturedSql[]=[]
+    mockSqlCapture=entry=>{captured.push(entry)}
     let completion:Response
     try{
       completion=await updateOrder(new NextRequest('http://localhost/api/restaurant-orders/'+orderId,{
@@ -1254,8 +1279,8 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       throw new Error(`delivery completion failed: status=${completion.status} body=${JSON.stringify(body)}`)
     }
     expect(completion.status).toBe(200)
-    // One transaction carried the whole completion: every captured statement
-    // ran on the same backend.
+    // Every captured statement ran on the same backend. The command tags below
+    // also confirm that the locks and both writes share one live transaction.
     const pids=new Set(captured.map(entry=>entry.pid))
     expect(pids.size).toBe(1)
     const completionPid=Math.max(...pids)
@@ -1273,7 +1298,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       const where=rest.search(/\bwhere\b/i)
       return where>0?rest.slice(0,where):rest
     }
-    const isOrdersWrite=(entry:{text:string;pid:number}) => /^update "restaurant_orders"/i.test(entry.text)
+    const isOrdersWrite=(entry:CapturedSql) => /^update "restaurant_orders"/i.test(entry.text)
     // The commitment stamp of the delivery guard: its UPDATE of the order row.
     const guardUpdate=captured.findIndex(entry =>
       isOrdersWrite(entry) && setAssignmentsOf(entry.text).includes('"delivery_policy_state"'))
@@ -1284,7 +1309,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     expect(salesForUpdate).toBeGreaterThan(orderNoKeyUpdate)
     // The guard stamp may never precede the invoice lock on the delivery
     // path: a regression that commits the delivery policy before the invoice
-    // is locked fails exactly here, on the same transaction pid.
+    // is locked fails exactly here.
     expect(guardUpdate).toBeGreaterThan(-1)
     expect(guardUpdate).toBeGreaterThan(salesForUpdate)
     // The commitment stamp itself must also precede the completion write.
@@ -1293,6 +1318,14 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     // Both writes ran on the very backend of the observed transaction.
     expect(captured[guardUpdate].pid).toBe(completionPid)
     expect(captured[completionWrite].pid).toBe(completionPid)
+    // Use PostgreSQL command tags from that client, including tags from batched
+    // queries. A rollback to a savepoint can release locks, so reject it too.
+    const isTransactionBoundary=(command:string)=>/^(BEGIN|START|COMMIT|END|ROLLBACK|ABORT|PREPARE)$/.test(command)
+    const boundariesBeforeLock=captured.slice(0,orderNoKeyUpdate)
+      .flatMap(entry=>entry.commands).filter(isTransactionBoundary)
+    expect(boundariesBeforeLock.at(-1)).toEqual(expect.stringMatching(/^(BEGIN|START)$/))
+    expect(captured.slice(orderNoKeyUpdate,completionWrite+1)
+      .flatMap(entry=>entry.commands).filter(isTransactionBoundary)).toEqual([])
     expect((await mockPool.query(`select status,delivery_policy_state,delivery_accepted_at is not null as accepted
       from restaurant_orders where id=$1`,[orderId])).rows)
       .toEqual([{status:'completed',delivery_policy_state:'accepted',accepted:true}])
