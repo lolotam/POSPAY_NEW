@@ -25,7 +25,8 @@ jest.mock('@/hooks', () => ({
 
 interface NotificationFixture {
   id: string
-  type: 'info' | 'billing' | 'security'
+  type: 'info' | 'billing' | 'security' | 'salon_leave_decision'
+  link?: string
   title: string
   message: string
   isRead: boolean
@@ -69,6 +70,31 @@ describe('Account notifications page', () => {
 
   afterEach(() => {
     global.fetch = originalFetch
+  })
+
+  it.each(['en', 'ar'] as const)('keeps all inbox pointer targets at least 44px in %s', async (locale) => {
+    const href = '/c/salon-a/leave'
+    installFetch([
+      makeNotification('n1', false, { type: 'salon_leave_decision', link: href }),
+      makeNotification('n2', true),
+    ])
+    renderWithIntl(<NotificationsPage />, { locale })
+
+    const link = await screen.findByRole('link', { name: 'Notice n1' })
+    expect(link).toHaveAttribute('href', href)
+    const buttons = screen.getAllByRole('button')
+    expect(buttons).toHaveLength(7)
+
+    const minimumSize = ['min-h-[44px]', 'min-w-[44px]']
+    const minimumSizeUtility = /(?:^|:)!?(?:min-[hw]-|\[min-(?:height|width|block-size|inline-size):)/
+    const overrides = new Set<string>()
+    for (const control of [...buttons, link]) {
+      expect(control).toHaveClass(...minimumSize)
+      for (const token of control.classList) {
+        if (minimumSizeUtility.test(token) && !minimumSize.includes(token)) overrides.add(token)
+      }
+    }
+    expect([...overrides]).toEqual([])
   })
 
   it('narrows the list to the unread ones and marks one read through its action', async () => {
