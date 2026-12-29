@@ -142,6 +142,7 @@
     "src/app/api/mobile/operations/[id]/resolve/route.ts": "account",
     "src/app/api/mobile/operations/[id]/route.ts": "account",
     "src/app/api/mobile/operations/route.ts": "account",
+    "src/app/api/mobile/release-manifest/route.ts": "public",
     "src/app/api/mobile/restaurant/route.ts": "account",
     "src/app/api/mobile/returns/[id]/route.ts": "account",
     "src/app/api/mobile/returns/confirm/route.ts": "account",
