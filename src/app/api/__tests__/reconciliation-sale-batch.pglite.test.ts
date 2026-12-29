@@ -55,6 +55,7 @@ import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
 import { POST as planAllocations } from '@/app/api/accounting/payment-reconciliation/allocate/route'
 import { GET as reconciliationSnapshot } from '@/app/api/accounting/payment-reconciliation/route'
+import { POST as submitW02Journal } from '@/app/api/accounting/journal-entries/[id]/submit/route'
 
 type Row = Record<string, unknown>
 type Rows = (sql: string, args?: unknown[]) => Promise<Row[]>
@@ -1921,4 +1922,326 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
     expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1 order by amount',
       [source.entryId])).toEqual([{ amount: '-4.000' }, { amount: '-4.000' }])
   },120000)
+
+  async function financialBooks(rows: Rows, tenantId: string) {
+    const tables = [
+      'gl_entries', 'journal_entries', 'journal_entry_items', 'chart_of_accounts',
+      'customer_credit_transactions', 'gift_cards', 'gift_card_transactions',
+      'service_deposits', 'service_deposit_events', 'service_deposit_refunds',
+      'warehouse_stock', 'stock_movements', 'commissions', 'salon_commission_entries',
+    ] as const
+    const records = await Promise.all(tables.map(async table => [
+      table,
+      await rows('select to_jsonb(entry)::text as row from ' + table +
+        ' as entry where tenant_id=$1 order by to_jsonb(entry)::text', [tenantId]),
+    ] as const))
+    return Object.fromEntries([
+      ...records,
+      ['wallet', await rows('select id, balance::text as balance from customers where tenant_id=$1 order by id', [tenantId])],
+      ['supplier', await rows('select id, balance::text as balance from suppliers where tenant_id=$1 order by id', [tenantId])],
+    ])
+  }
+
+  function partySnapshot(partyType: 'customer' | 'supplier', partyId: string) {
+    return reconciliationSnapshot(new NextRequest(
+      'http://localhost/api/accounting/payment-reconciliation?partyType=' + partyType + '&partyId=' + partyId,
+    ))
+  }
+
+  it.each(['receipt', 'journal'] as const)(
+    'W02 rejects 4.000 + 6.001 from one %s across two sales, then commits 4.000 + 6.000 once',
+    async kind => {
+      const { db, f, rows } = await freshSplitScenario()
+      const { tenantId } = f.a
+      const { branchId } = f.a1
+      const { cash, receivable } = f.accounts.accounts
+      const customerId = f.unlimited.id
+      const first = await openSale(db, tenantId, branchId, customerId, '10.000')
+      const second = await openSale(db, tenantId, branchId, customerId, '10.000')
+      const receipt = kind === 'receipt'
+        ? await cashReceipt(rows, tenantId, customerId, f.cashier, receivable, cash, '10.000')
+        : null
+      const journal = kind === 'journal'
+        ? await customerJournalReceipt(db, tenantId, f.cashier, f.accounts.fiscalYearId,
+          receivable, cash, customerId, '10.000', 'JE-W02-TWO-TARGETS')
+        : null
+      if (journal) {
+        await rows("update journal_entries set status='draft', submitted_at=null, submitted_by=null where id=$1",
+          [journal.entryId])
+        const posted = await submitW02Journal(new NextRequest('http://localhost/journal/submit', { method: 'POST' }),
+          { params: Promise.resolve({ id: journal.entryId }) })
+        expect(posted.status).toBe(200)
+      }
+
+      const voucherId = receipt?.id ?? journal!.entryId
+      const sourceId = receipt?.id ?? journal!.sourceJeItemId
+      const voucherType = receipt ? 'payment_entry' : 'journal_entry'
+      const source = receipt ? { paymentEntryId: sourceId } : { sourceJeItemId: sourceId }
+      const reconciliationData = async () => {
+        const response = await partySnapshot('customer', customerId)
+        expect(response.status).toBe(200)
+        return await response.json() as {
+          payments: Array<{ id: string; sourceType: string; unallocatedAmount: number | string }>
+          invoices: Array<{ referenceId: string; outstandingAmount: number }>
+        }
+      }
+      const balance = async () => {
+        const snapshot = await reconciliationData()
+        return {
+          available: snapshot.payments.filter(row => row.id === sourceId),
+          due: [first, second].map(sale => snapshot.invoices.find(row => row.referenceId === sale.id)?.outstandingAmount),
+          paid: await Promise.all([first, second].map(sale => saleOf(rows, sale.id))),
+        }
+      }
+      const opening = await balance()
+      expect(opening.available).toEqual([expect.objectContaining({
+        id: sourceId, sourceType: receipt ? 'payment_entry' : 'journal_entry_item',
+        unallocatedAmount: '10.000',
+      })])
+      if (journal) {
+        expect((await reconciliationData()).payments.some(row => row.id === journal.entryId)).toBe(false)
+        expect(await rows(
+          'select account_id, debit::text, credit::text from gl_entries where tenant_id=$1 and voucher_id=$2 order by debit desc',
+          [tenantId, journal.entryId],
+        )).toEqual([
+          { account_id: cash, debit: '10.000', credit: '0.000' },
+          { account_id: receivable, debit: '0.000', credit: '10.000' },
+        ])
+      }
+      expect(opening.due).toEqual([10, 10])
+      const books = await financialBooks(rows, tenantId)
+      const references = () => rows(
+        'select payment_entry_id, source_je_item_id, reference_id, allocated_amount::text as amount,' +
+        ' outstanding_amount::text as outstanding from payment_entry_references where tenant_id=$1' +
+        ' and reference_id in ($2,$3) order by allocated_amount', [tenantId, first.id, second.id],
+      )
+      const ledger = () => rows(
+        'select tenant_id, account_id, party_type, party_id, voucher_type, voucher_id, against_voucher_type,' +
+        ' against_voucher_id, amount::text from payment_ledger where tenant_id=$1 and voucher_id=$2 order by amount::numeric desc',
+        [tenantId, voucherId],
+      )
+      expect(await references()).toEqual([])
+      expect(await ledger()).toEqual([])
+      const key = crypto.randomUUID()
+      const allocation = (sale: typeof first, allocatedAmount: string) => ({
+        ...source, referenceType: 'sale', referenceId: sale.id,
+        referenceNumber: sale.invoiceNo, allocatedAmount,
+      })
+      const before = broadcastCount()
+      const excess = await reconcilePayments(reconcileRequest([allocation(first, '4.000'), allocation(second, '6.001')], key))
+      expect(excess.status).toBe(400)
+      expect(await excess.json()).toMatchObject({ error: expect.stringContaining('remains on the payment source (6.000)') })
+      expect(await balance()).toEqual(opening)
+      expect(await references()).toEqual([])
+      expect(await ledger()).toEqual([])
+      expect(await financialBooks(rows, tenantId)).toEqual(books)
+      expectNoBroadcastSince(before, 'over-consumed source across distinct targets')
+
+      const exact = [allocation(first, '4.000'), allocation(second, '6.000')]
+      const committed = await reconcilePayments(reconcileRequest(exact, key))
+      expect(committed.status).toBe(200)
+      expect(await committed.json()).toEqual({ success: true, reconciled: 2 })
+      const closing = await balance()
+      expect(closing.available).toEqual([])
+      expect(closing.due).toEqual([6, 4])
+      expect(closing.paid).toEqual([
+        [{ total: '10.000', paid: '4.000', status: 'partial' }],
+        [{ total: '10.000', paid: '6.000', status: 'partial' }],
+      ])
+      if (receipt) expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '10.000' }])
+      const refIdentity = { payment_entry_id: receipt?.id ?? null, source_je_item_id: journal?.sourceJeItemId ?? null }
+      const expectedReferences = [
+        { ...refIdentity, reference_id: first.id, amount: '4.000', outstanding: '10.000' },
+        { ...refIdentity, reference_id: second.id, amount: '6.000', outstanding: '10.000' },
+      ]
+      const ledgerIdentity = {
+        tenant_id: tenantId, account_id: receivable, party_type: 'customer', party_id: customerId,
+        voucher_type: voucherType, voucher_id: voucherId, against_voucher_type: 'sale',
+      }
+      const expectedLedger = [
+        { ...ledgerIdentity, against_voucher_id: first.id, amount: '-4.000' },
+        { ...ledgerIdentity, against_voucher_id: second.id, amount: '-6.000' },
+      ]
+      expect(await references()).toEqual(expectedReferences)
+      expect(await ledger()).toEqual(expectedLedger)
+      expect(await financialBooks(rows, tenantId)).toEqual(books)
+      expect(broadcastCount()).toBeGreaterThan(before)
+
+      const replayQuiet = broadcastCount()
+      const replay = await reconcilePayments(reconcileRequest(exact, crypto.randomUUID()))
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toEqual({ success: true, reconciled: 0 })
+      expect(await balance()).toEqual(closing)
+      expect(await references()).toEqual(expectedReferences)
+      expect(await ledger()).toEqual(expectedLedger)
+      expect(await financialBooks(rows, tenantId)).toEqual(books)
+      expectNoBroadcastSince(replayQuiet, 'distinct-key exact committed replay')
+    }, 120000,
+  )
+
+  it('W02 refuses the stale 8.000 and 5.001 after a 3.000 return, then applies exactly 5.000', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const { tenantId } = f.a
+    const { cash, receivable } = f.accounts.accounts
+    const customerId = f.unlimited.id
+    const target = await openSale(db, tenantId, f.a1.branchId, customerId, '10.000')
+    await rows("update sales set paid_amount='2.000', status='partial' where id=$1", [target.id])
+    const receipt = await cashReceipt(rows, tenantId, customerId, f.cashier, receivable, cash, '8.000')
+    const due = async () => {
+      const response = await partySnapshot('customer', customerId)
+      expect(response.status).toBe(200)
+      const snapshot = await response.json() as { invoices: Array<{ referenceId: string; outstandingAmount: number }> }
+      return snapshot.invoices.find(invoice => invoice.referenceId === target.id)?.outstandingAmount
+    }
+    expect(await due()).toBe(8)
+
+    const [originalLine] = await db.insert(schema.saleItems).values({
+      tenantId, saleId: target.id, itemId: f.shared.id, itemName: 'W02 sale and return',
+      quantity: '10.000', unitPrice: '1.000', total: '10.000',
+    }).returning()
+    const credit = await openSale(db, tenantId, f.a1.branchId, customerId, '3.000')
+    await db.insert(schema.saleItems).values({
+      tenantId, saleId: credit.id, itemId: f.shared.id, itemName: 'W02 sale and return',
+      quantity: '3.000', unitPrice: '1.000', total: '3.000', originalSaleItemId: originalLine.id,
+    })
+    await rows('update sales set is_return=true, return_against=$1, original_branch_id=$2 where id=$3',
+      [target.id, f.a1.branchId, credit.id])
+    expect(await due()).toBe(5)
+    const key = crypto.randomUUID()
+    const scope = { tenantId, saleId: target.id, receiptId: receipt.id, key, customerIds: [customerId] }
+    const effects = () => reconciliationEffects(rows, scope)
+    const before = await effects()
+    const books = await financialBooks(rows, tenantId)
+    const quiet = broadcastCount()
+    const request = (allocatedAmount: string) => reconcileRequest([{
+      paymentEntryId: receipt.id, referenceType: 'sale', referenceId: target.id, allocatedAmount,
+    }], key)
+
+    for (const rejected of ['8.000', '5.001']) {
+      const response = await reconcilePayments(request(rejected))
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '5.000' })
+      expect(await effects()).toEqual(before)
+      expect(await financialBooks(rows, tenantId)).toEqual(books)
+      expectNoBroadcastSince(quiet, 'rejected allocation against post-return due')
+    }
+
+    const exact = await reconcilePayments(request('5.000'))
+    expect(exact.status).toBe(200)
+    expect(await exact.json()).toEqual({ success: true, reconciled: 1 })
+    expect(await due()).toBeUndefined()
+    expect(await effects()).toMatchObject({
+      sale: [{ total: '10.000', paid: '7.000', status: 'completed' }],
+      receipt: [{ unallocated: '3.000', allocated: '5.000' }],
+      references: [{ payment_entry_id: receipt.id, reference_id: target.id, amount: '5.000', outstanding: '5.000' }],
+      ledger: [{ party_id: customerId, voucher_id: receipt.id, against_voucher_id: target.id, amount: '-5.000' }],
+    })
+    expect(await financialBooks(rows, tenantId)).toEqual(books)
+  }, 120000)
+
+  it('W02 rejects a valid sale followed by a draft purchase and retries the eligible mixed batch', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const { tenantId } = f.a
+    const { cash, receivable, payable } = f.accounts.accounts
+    const customerId = f.unlimited.id
+    const [supplier] = await db.insert(schema.suppliers).values({ tenantId, name: 'W02 mixed-batch supplier' }).returning()
+    const sale = await openSale(db, tenantId, f.a1.branchId, customerId, '10.000')
+    const [purchase] = await db.insert(schema.purchases).values({
+      tenantId, warehouseId: f.a1.warehouseId, branchId: f.a1.branchId, supplierId: supplier.id,
+      purchaseNo: 'PI-W02-MIXED', subtotal: '6.000', total: '6.000', paidAmount: '0.000',
+      status: 'draft', createdBy: f.cashier,
+    }).returning()
+    const receipt = await cashReceipt(rows, tenantId, customerId, f.cashier, receivable, cash, '10.000')
+    const supplierPaymentId = crypto.randomUUID()
+    await rows(
+      "insert into payment_entries(id,tenant_id,entry_number,payment_type,party_type,party_id,posting_date," +
+      "paid_amount,received_amount,unallocated_amount,status,created_by,paid_from_account_id,paid_to_account_id)" +
+      " values ($1,$2,'PE-W02-MIXED','pay','supplier',$3,current_date,6,6,6,'submitted',$4,$5,$6)",
+      [supplierPaymentId, tenantId, supplier.id, f.cashier, cash, payable],
+    )
+    const key = crypto.randomUUID()
+    const scope = { tenantId, saleId: sale.id, receiptId: receipt.id, key, customerIds: [customerId] }
+    const effects = async () => ({
+      ...await reconciliationEffects(rows, scope),
+      purchase: await rows('select paid_amount::text as paid, status from purchases where id=$1', [purchase.id]),
+      supplierPayment: await receiptOf(rows, supplierPaymentId),
+      purchaseReferences: await rows(
+        'select payment_entry_id, reference_id, allocated_amount::text as amount from payment_entry_references where reference_id=$1',
+        [purchase.id],
+      ),
+      payable: await rows('select account_id, party_id, voucher_id, against_voucher_id, amount::text from payment_ledger' +
+        ' where tenant_id=$1 and voucher_id=$2', [tenantId, supplierPaymentId]),
+    })
+    const books = await financialBooks(rows, tenantId)
+    const opening = await effects()
+    const allocations = [
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+      { paymentEntryId: supplierPaymentId, referenceType: 'purchase', referenceId: purchase.id, allocatedAmount: '6.000' },
+    ]
+    const quiet = broadcastCount()
+    const refused = await reconcilePayments(reconcileRequest(allocations, key))
+    await expectWholeBatchRefused(refused, 'draft purchase after a valid sale', { status: 400, code: 'PURCHASE_NOT_PAYABLE' })
+    expect(await effects()).toEqual(opening)
+    expect(await financialBooks(rows, tenantId)).toEqual(books)
+    expectNoBroadcastSince(quiet, 'draft purchase after a valid sale')
+
+    await rows("update purchases set status='pending' where id=$1", [purchase.id])
+    const retried = await reconcilePayments(reconcileRequest(allocations, key))
+    expect(retried.status).toBe(200)
+    expect(await retried.json()).toEqual({ success: true, reconciled: 2 })
+    const closing = await effects()
+    expect(closing).toMatchObject({
+      sale: [{ total: '10.000', paid: '4.000', status: 'partial' }],
+      receipt: [{ unallocated: '6.000', allocated: '4.000' }],
+      ledger: [{ party_id: customerId, voucher_id: receipt.id, against_voucher_id: sale.id, amount: '-4.000' }],
+      purchase: [{ paid: '6.000', status: 'paid' }],
+      supplierPayment: [{ unallocated: '0.000', allocated: '6.000' }],
+      purchaseReferences: [{ payment_entry_id: supplierPaymentId, reference_id: purchase.id, amount: '6.000' }],
+      payable: [{ account_id: payable, party_id: supplier.id, voucher_id: supplierPaymentId,
+        against_voucher_id: purchase.id, amount: '-6.000' }],
+    })
+    expect(await financialBooks(rows, tenantId)).toEqual(books)
+    const committedQuiet = broadcastCount()
+    const replay = await reconcilePayments(reconcileRequest(allocations, key))
+    expect(replay.status).toBe(200)
+    expect(await effects()).toEqual(closing)
+    expectNoBroadcastSince(committedQuiet, 'exact same-key replay of mixed sale and purchase')
+  }, 120000)
+
+
+  it('W02 refuses unsupported proposal sources and execution lines without exactly one source', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const { tenantId } = f.a
+    const customerId = f.unlimited.id
+    const { cash, receivable } = f.accounts.accounts
+    const sale = await openSale(db, tenantId, f.a1.branchId, customerId, '10.000')
+    const receipt = await cashReceipt(rows, tenantId, customerId, f.cashier, receivable, cash, '10.000')
+    const key = crypto.randomUUID()
+    const effects = () => reconciliationEffects(rows, { tenantId, saleId: sale.id, receiptId: receipt.id, key, customerIds: [customerId] })
+    const before = await effects()
+    const quiet = broadcastCount()
+    const proposal = await planAllocations(new NextRequest('http://localhost/api/accounting/payment-reconciliation/allocate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        payments: [{ id: receipt.id, sourceType: 'unsupported', unallocatedAmount: '10.000', postingDate: '2026-12-16' }],
+        invoices: [{ referenceType: 'sale', referenceId: sale.id, outstandingAmount: '10.000', postingDate: '2026-12-16' }],
+      }),
+    }))
+    expect(proposal.status).toBe(400)
+    const allocation = { referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' }
+    const valid = { ...allocation, paymentEntryId: receipt.id }
+    for (const invalid of [allocation, { ...valid, sourceJeItemId: crypto.randomUUID() }]) {
+      const response = await reconcilePayments(reconcileRequest([valid, invalid], key))
+      expect(response.status).toBe(400)
+      expect(await effects()).toEqual(before)
+      expectNoBroadcastSince(quiet, 'an invalid source shape after a valid allocation')
+    }
+    const corrected = await reconcilePayments(reconcileRequest([valid], key))
+    expect(corrected.status).toBe(200)
+    expect(await corrected.json()).toEqual({ success: true, reconciled: 1 })
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '6.000', allocated: '4.000' }])
+  }, 120000)
+
+
 })

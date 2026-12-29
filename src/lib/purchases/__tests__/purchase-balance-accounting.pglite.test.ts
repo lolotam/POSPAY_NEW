@@ -40,14 +40,14 @@ type MockCompanySession = {
     accountId: null
     email: string
     name: string
-    role: 'owner'
+    role: 'owner' | 'accounts_manager'
     tenantId: string
     tenantSlug: string
     tenantName: string
     businessType: 'retail'
     aiEnabled: false
     isSuperAdmin: false
-    isOwner: true
+    isOwner: boolean
     mode: 'company'
   }
 }
@@ -95,6 +95,8 @@ import { POST as submitPaymentEntry } from '@/app/api/accounting/payment-entries
 import { POST as cancelPaymentEntry } from '@/app/api/accounting/payment-entries/[id]/cancel/route'
 import { GET as listOutstandingInvoices } from '@/app/api/accounting/payment-entries/outstanding-invoices/route'
 import { GET as listReconciliation } from '@/app/api/accounting/payment-reconciliation/route'
+import { POST as submitW02PurchaseJournal } from '@/app/api/accounting/journal-entries/[id]/submit/route'
+import { POST as cancelW02PurchaseJournal } from '@/app/api/accounting/journal-entries/[id]/cancel/route'
 import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
 import { POST as unreconcilePayments } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
 import { GET as listPurchases } from '@/app/api/purchases/route'
@@ -3032,4 +3034,281 @@ describe('purchase balance due accounting routes (PGlite + RLS)', () => {
       })
     })
   })
+
+  describe('W02 supplier reconciliation eligibility', () => {
+    async function reconcileW02(allocations: Array<Record<string, unknown>>, key: string) {
+      return readJson(await reconcilePayments(new NextRequest(BASE_URL + '/payment-reconciliation/reconcile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify({ allocations }),
+      })))
+    }
+
+    async function supplierOffers(tenant: SeededTenant) {
+      const response = await listReconciliation(new NextRequest(
+        BASE_URL + '/payment-reconciliation?partyType=supplier&partyId=' + tenant.supplierId,
+      ))
+      expect(response.status).toBe(200)
+      return await response.json() as {
+        payments: Array<{ id: string; sourceType: string; unallocatedAmount: string }>
+        invoices: Array<{ referenceId: string; outstandingAmount: number }>
+      }
+    }
+
+    async function supplierState(tenantId: string) {
+      const references = await db.select().from(schema.paymentEntryReferences)
+        .where(eq(schema.paymentEntryReferences.tenantId, tenantId)).orderBy(schema.paymentEntryReferences.id)
+      const ledger = await db.select().from(schema.paymentLedger)
+        .where(eq(schema.paymentLedger.tenantId, tenantId)).orderBy(schema.paymentLedger.id)
+      const gl = await db.select().from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, tenantId)).orderBy(schema.glEntries.id)
+      const suppliers = await db.select({ id: schema.suppliers.id, balance: schema.suppliers.balance }).from(schema.suppliers)
+        .where(eq(schema.suppliers.tenantId, tenantId)).orderBy(schema.suppliers.id)
+      return { references, ledger, gl, suppliers }
+    }
+
+    it('does not list or consume a draft or reversed supplier journal, and uses the posted debit item', async () => {
+      const tenant = tenantA
+      const target = await seedPurchase(tenant, {
+        purchaseNo: 'PI-W02-REVERSED', total: '10.000', paidAmount: '0.000', status: 'pending',
+      })
+      const good = await seedPaymentEntry(tenant, {
+        entryNumber: 'PE-W02-REVERSED-CONTROL', paidAmount: '10.000', unallocatedAmount: '10.000',
+        totalAllocatedAmount: '0.000', status: 'submitted',
+      })
+      const [journal] = await db.insert(schema.journalEntries).values({
+        tenantId: tenant.tenantId, entryNumber: 'JE-W02-REVERSE-LIVE', postingDate: POSTING_DATE,
+        totalDebit: '10.000', totalCredit: '10.000', status: 'draft', fiscalYearId: tenant.fiscalYearId,
+        createdBy: tenant.userId,
+      }).returning()
+      const items = await db.insert(schema.journalEntryItems).values([
+        { tenantId: tenant.tenantId, journalEntryId: journal.id, accountId: tenant.payableAccountId,
+          debit: '10.000', credit: '0.000', partyType: 'supplier', partyId: tenant.supplierId },
+        { tenantId: tenant.tenantId, journalEntryId: journal.id, accountId: tenant.bankAccountId,
+          debit: '0.000', credit: '10.000' },
+      ]).returning()
+      const partyLine = items.find(item => item.accountId === tenant.payableAccountId)!
+      const bankLine = items.find(item => item.accountId === tenant.bankAccountId)!
+      const allocation = { referenceType: 'purchase', referenceId: target.id, referenceNumber: target.purchaseNo }
+      const goodLine = { ...allocation, paymentEntryId: good.id, allocatedAmount: '4.000' }
+      const journalLine = { ...allocation, sourceJeItemId: partyLine.id, allocatedAmount: '6.000' }
+      const key = randomUUID()
+      const effects = async () => ({
+        ...await supplierState(tenant.tenantId), source: await entryRow(good.id), target: await purchaseRow(target.id),
+      })
+      const isSuggested = async () => (await supplierOffers(tenant)).payments.some(payment => payment.id === partyLine.id)
+      const broadcast = jest.requireMock('@/lib/websocket/broadcast').logAndBroadcast as jest.Mock
+
+      expect(await isSuggested()).toBe(false)
+      const draft = await effects()
+      const draftQuiet = broadcast.mock.calls.length
+      expect(await reconcileW02([goodLine, journalLine], key)).toEqual({
+        status: 400, body: { error: 'Journal entry source is not posted' },
+      })
+      expect(await effects()).toEqual(draft)
+      expect(broadcast.mock.calls).toHaveLength(draftQuiet)
+
+      const posted = await readJson(await submitW02PurchaseJournal(
+        postRequest(BASE_URL + '/journal-entries/' + journal.id + '/submit'), idParams(journal.id),
+      ))
+      expect(posted.status).toBe(200)
+      const offers = await supplierOffers(tenant)
+      expect(offers.payments).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: good.id, sourceType: 'payment_entry', unallocatedAmount: '10.000' }),
+        expect.objectContaining({ id: partyLine.id, sourceType: 'journal_entry_item', unallocatedAmount: '10.000' }),
+      ]))
+      expect(offers.payments.some(payment => [bankLine.id, journal.id].includes(payment.id))).toBe(false)
+      expect(offers.invoices).toEqual(expect.arrayContaining([
+        expect.objectContaining({ referenceId: target.id, outstandingAmount: 10 }),
+      ]))
+
+      const cancelled = await readJson(await cancelW02PurchaseJournal(
+        postRequest(BASE_URL + '/journal-entries/' + journal.id + '/cancel', { cancellationReason: 'W02 reversal' }),
+        idParams(journal.id),
+      ))
+      expect(cancelled).toMatchObject({ status: 200, body: { status: 'cancelled' } })
+      expect(await isSuggested()).toBe(false)
+      const reversed = await effects()
+      expect(reversed.gl.filter(row => row.voucherId === journal.id)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountId: tenant.payableAccountId, voucherNumber: journal.entryNumber,
+          voucherType: 'journal_entry', partyType: 'supplier', partyId: tenant.supplierId, debit: '10.000', credit: '0.000' }),
+        expect.objectContaining({ accountId: tenant.bankAccountId, voucherNumber: journal.entryNumber,
+          voucherType: 'journal_entry', debit: '0.000', credit: '10.000' }),
+        expect.objectContaining({ accountId: tenant.payableAccountId, voucherNumber: 'REV-' + journal.entryNumber,
+          voucherType: 'journal_entry', partyType: 'supplier', partyId: tenant.supplierId, debit: '0.000', credit: '10.000' }),
+        expect.objectContaining({ accountId: tenant.bankAccountId, voucherNumber: 'REV-' + journal.entryNumber,
+          voucherType: 'journal_entry', debit: '10.000', credit: '0.000' }),
+      ]))
+      expect(reversed.gl.filter(row => row.voucherId === journal.id)).toHaveLength(4)
+      const reversedQuiet = broadcast.mock.calls.length
+      expect(await reconcileW02([goodLine, journalLine], key)).toEqual({
+        status: 400, body: { error: 'Journal entry source is not posted' },
+      })
+      expect(await effects()).toEqual(reversed)
+      expect(broadcast.mock.calls).toHaveLength(reversedQuiet)
+      expect(await reconcileW02([{ ...goodLine, allocatedAmount: '10.000' }], key)).toEqual({
+        status: 200, body: { success: true, reconciled: 1 },
+      })
+      const settled = await effects()
+      expect(settled.gl).toEqual(reversed.gl)
+      expect(settled.target).toMatchObject({ paidAmount: '10.000', status: 'paid' })
+      expect(settled.source).toMatchObject({ unallocatedAmount: '0.000', totalAllocatedAmount: '10.000' })
+      expect(settled.ledger).toEqual([expect.objectContaining({
+        tenantId: tenant.tenantId, accountId: tenant.payableAccountId, partyId: tenant.supplierId,
+        voucherType: 'payment_entry', voucherId: good.id, againstVoucherType: 'purchase',
+        againstVoucherId: target.id, amount: '-10.000',
+      })])
+    })
+
+    it('refuses missing, draft, cancelled, different supplier and foreign-currency tenant sources without a posting', async () => {
+      const tenant = tenantA
+      const target = await seedPurchase(tenant, {
+        purchaseNo: 'PI-W02-IDENTITY', total: '10.000', paidAmount: '0.000', status: 'pending',
+      })
+      const [other] = await db.insert(schema.suppliers).values({
+        tenantId: tenant.tenantId, name: 'W02 different supplier',
+      }).returning()
+      const pe = (owner: SeededTenant, name: string, status: 'draft' | 'submitted' | 'cancelled') => seedPaymentEntry(owner, {
+        entryNumber: name, paidAmount: '10.000', totalAllocatedAmount: '0.000', unallocatedAmount: '10.000', status,
+      })
+      const valid = await pe(tenant, 'PE-W02-ELIGIBLE', 'submitted')
+      const draft = await pe(tenant, 'PE-W02-DRAFT', 'draft')
+      const cancelled = await pe(tenant, 'PE-W02-CANCELLED', 'cancelled')
+      const wrongParty = await pe({ ...tenant, supplierId: other.id }, 'PE-W02-WRONG-SUPPLIER', 'submitted')
+      const foreign = await pe(tenantC, 'PE-W02-SAR', 'submitted')
+      const sourceIds = [valid.id, draft.id, cancelled.id, wrongParty.id, foreign.id]
+      const offers = await supplierOffers(tenant)
+      expect(offers.payments.map(row => row.id)).toEqual([valid.id])
+      const effects = async () => ({
+        kwd: await supplierState(tenant.tenantId), sar: await supplierState(tenantC.tenantId),
+        sources: await Promise.all(sourceIds.map(entryRow)), target: await purchaseRow(target.id),
+      })
+      const before = await effects()
+      const broadcast = jest.requireMock('@/lib/websocket/broadcast').logAndBroadcast as jest.Mock
+      const quiet = broadcast.mock.calls.length
+      const key = randomUUID()
+      const allocation = { referenceType: 'purchase', referenceId: target.id, allocatedAmount: '1.000' }
+
+      for (const sourceId of [randomUUID(), draft.id, cancelled.id, foreign.id]) {
+        expect(await reconcileW02([{ ...allocation, paymentEntryId: sourceId }], key)).toEqual({
+          status: 400, body: { error: 'Payment entry source is not posted' },
+        })
+        expect(await effects()).toEqual(before)
+        expect(broadcast.mock.calls).toHaveLength(quiet)
+      }
+      expect(await reconcileW02([{ ...allocation, paymentEntryId: wrongParty.id }], key)).toEqual({
+        status: 400, body: { error: 'Purchase does not belong to the selected supplier' },
+      })
+      expect(await reconcileW02([{ ...allocation, paymentEntryId: valid.id, referenceId: randomUUID() }], key))
+        .toMatchObject({ status: 404 })
+      expect(await effects()).toEqual(before)
+      expect(broadcast.mock.calls).toHaveLength(quiet)
+
+      expect(await reconcileW02([{ ...allocation, paymentEntryId: valid.id }], key)).toEqual({
+        status: 200, body: { success: true, reconciled: 1 },
+      })
+      expect(await entryRow(valid.id)).toMatchObject({ unallocatedAmount: '9.000', totalAllocatedAmount: '1.000' })
+      expect(await purchaseRow(target.id)).toMatchObject({ paidAmount: '1.000', status: 'partial' })
+      expect(await supplierState(tenantC.tenantId)).toEqual(before.sar)
+      expect((await supplierState(tenant.tenantId)).gl).toEqual(before.kwd.gl)
+    })
+
+
+    it('rolls back both purchase allocations when the second ledger insert fails, then retries once', async () => {
+      const tenant = tenantA
+      const [first, second] = await Promise.all(['FIRST', 'SECOND'].map(suffix => seedPurchase(tenant, {
+        purchaseNo: 'PI-W02-DB-FAULT-' + suffix, total: '10.000', paidAmount: '0.000', status: 'pending',
+      })))
+      const source = await seedPaymentEntry(tenant, {
+        entryNumber: 'PE-W02-DB-FAULT', paidAmount: '10.000', unallocatedAmount: '10.000',
+        totalAllocatedAmount: '0.000', status: 'submitted',
+      })
+      const key = randomUUID()
+      const effects = async () => ({
+        ...await supplierState(tenant.tenantId),
+        source: await entryRow(source.id),
+        targets: await Promise.all([purchaseRow(first.id), purchaseRow(second.id)]),
+      })
+      const broadcast = jest.requireMock('@/lib/websocket/broadcast').logAndBroadcast as jest.Mock
+      const quiet = broadcast.mock.calls.length
+      const before = await effects()
+      const allocations = [first, second].map((purchase, index) => ({
+        paymentEntryId: source.id, referenceType: 'purchase', referenceId: purchase.id,
+        referenceNumber: purchase.purchaseNo, allocatedAmount: index === 0 ? '4.000' : '6.000',
+      }))
+      // Valid request. The fault fires only when the second target's payment ledger row
+      // is written, after both source/reference and purchase-header mutations.
+      await pglite.exec("alter table payment_ledger add constraint w02_injected_second_ledger_failure " +
+        "check (against_voucher_id is distinct from '" + second.id + "'::uuid) not valid")
+      try {
+        await expect(reconcileW02(allocations, key)).rejects.toMatchObject({
+          cause: { code: '23514', constraint: 'w02_injected_second_ledger_failure' },
+        })
+        expect(await effects()).toEqual(before)
+        expect(broadcast.mock.calls).toHaveLength(quiet)
+      } finally {
+        await pglite.exec('alter table payment_ledger drop constraint w02_injected_second_ledger_failure')
+      }
+
+      expect(await reconcileW02(allocations, key)).toEqual({ status: 200, body: { success: true, reconciled: 2 } })
+      const after = await effects()
+      expect(after.source).toMatchObject({ unallocatedAmount: '0.000', totalAllocatedAmount: '10.000' })
+      expect(after.targets).toMatchObject([
+        { paidAmount: '4.000', status: 'partial' },
+        { paidAmount: '6.000', status: 'partial' },
+      ])
+      expect(after.references).toHaveLength(2)
+      expect(after.ledger).toHaveLength(2)
+      expect(after.ledger).toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountId: tenant.payableAccountId, partyId: tenant.supplierId, voucherId: source.id,
+          againstVoucherType: 'purchase', againstVoucherId: first.id, amount: '-4.000' }),
+        expect.objectContaining({ accountId: tenant.payableAccountId, partyId: tenant.supplierId, voucherId: source.id,
+          againstVoucherType: 'purchase', againstVoucherId: second.id, amount: '-6.000' }),
+      ]))
+      expect(after.gl).toEqual(before.gl)
+      expect(after.suppliers).toEqual(before.suppliers)
+      const replayQuiet = broadcast.mock.calls.length
+      expect((await reconcileW02(allocations, key)).status).toBe(200)
+      expect(await effects()).toEqual(after)
+      expect(broadcast.mock.calls).toHaveLength(replayQuiet)
+    })
+
+    it('refuses a scoped accounting manager before allocating a company-wide source', async () => {
+      const tenant = tenantA
+      const [otherBranch] = await db.insert(schema.branches).values({
+        tenantId: tenant.tenantId, activityId: tenant.activityId, name: 'W02 scope', code: 'W02-SCOPE',
+        isActive: true, isDefault: false,
+      }).returning()
+      const [manager] = await db.insert(schema.users).values({
+        tenantId: tenant.tenantId, email: 'w02-manager@fixture.test', passwordHash: 'fixture',
+        fullName: 'W02 scoped accounts manager', role: 'accounts_manager', accessMode: 'scoped', isActive: true,
+      }).returning()
+      await db.insert(schema.userScopes).values({
+        tenantId: tenant.tenantId, userId: manager.id, branchId: otherBranch.id,
+      })
+      const purchase = await seedPurchase(tenant, {
+        purchaseNo: 'PI-W02-SCOPED', total: '10.000', paidAmount: '0.000', status: 'pending',
+      })
+      const source = await seedPaymentEntry(tenant, {
+        entryNumber: 'PE-W02-SCOPED', paidAmount: '10.000', unallocatedAmount: '10.000',
+        totalAllocatedAmount: '0.000', status: 'submitted',
+      })
+      const before = await supplierState(tenant.tenantId)
+      const broadcast = jest.requireMock('@/lib/websocket/broadcast').logAndBroadcast as jest.Mock
+      const quiet = broadcast.mock.calls.length
+      mockCompanySession = { user: {
+        ...sessionFor(tenant).user, id: manager.id, email: manager.email, role: 'accounts_manager', isOwner: false,
+      } }
+      const result = await reconcileW02([{
+        paymentEntryId: source.id, referenceType: 'purchase', referenceId: purchase.id, allocatedAmount: '4.000',
+      }], randomUUID())
+      expect(result).toMatchObject({ status: 403, body: { reason: 'COMPANY_SCOPE_REQUIRED' } })
+      expect(await supplierState(tenant.tenantId)).toEqual(before)
+      expect(await entryRow(source.id)).toMatchObject({ unallocatedAmount: '10.000', totalAllocatedAmount: '0.000' })
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '0.000', status: 'pending' })
+      expect(broadcast.mock.calls).toHaveLength(quiet)
+    })
+  })
+
+
 })

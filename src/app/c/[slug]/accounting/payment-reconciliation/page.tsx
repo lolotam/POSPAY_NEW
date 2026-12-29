@@ -4,6 +4,7 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { compareMoney, moneyInputStep, parseMoneyInput } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import {
@@ -119,22 +120,73 @@ interface FrozenAttempt {
   partyType: PartyType
   partyId: string
   partyKey: string
+  principalKey: string
   key: string
   body: string
   allocations: Allocation[]
   status: AttemptStatus
   summary: FrozenSummaryRow[]
+  firstAttemptAt: number | null
+  firstAttemptMono: number | null
+  lastObservedRetryAt: number | null
+  lastObservedRetryMono: number | null
+  nonReplayable: boolean
 }
 
-const RECONCILE_TIMEOUT_MS = 30_000
+const REQUEST_TIMEOUT_MS = 30_000
+const IDEMPOTENCY_REPLAY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const REPLAY_SAFE_WINDOW_MS = IDEMPOTENCY_REPLAY_WINDOW_MS - REQUEST_TIMEOUT_MS
+const INVALID_IDEMPOTENCY_HEADER_ERROR = 'Invalid Idempotency-Key header'
 
 function partyKeyOf(partyType: PartyType, partyId: string): string {
   return `${partyType}:${partyId}`
 }
 
+function isValidClockReading(value: number | null): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function readWallNow(): number | null {
+  try {
+    const value = Date.now()
+    return isValidClockReading(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+function readMonotonicNow(): number | null {
+  try {
+    if (typeof performance === 'undefined' || typeof performance.now !== 'function') return null
+    const value = performance.now()
+    return isValidClockReading(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+function isReplayElapsedSafe(start: number | null, now: number | null): boolean {
+  if (!isValidClockReading(start) || !isValidClockReading(now)) return false
+  const elapsed = now - start
+  return elapsed >= 0 && elapsed < REPLAY_SAFE_WINDOW_MS
+}
+
+function isAttemptReplayable(attempt: FrozenAttempt, wallNow: number | null, monoNow: number | null): boolean {
+  if (attempt.nonReplayable) return false
+  if (!isReplayElapsedSafe(attempt.firstAttemptAt, wallNow)) return false
+  if (!isReplayElapsedSafe(attempt.firstAttemptMono, monoNow)) return false
+  if (!isValidClockReading(wallNow) || !isValidClockReading(monoNow)) return false
+  const lastWall = attempt.lastObservedRetryAt ?? null
+  const lastMono = attempt.lastObservedRetryMono ?? null
+  if (lastWall !== null && (!isValidClockReading(lastWall) || wallNow < lastWall)) return false
+  if (lastMono !== null && (!isValidClockReading(lastMono) || monoNow < lastMono)) return false
+  return true
+}
+
 function buildReconcileAttempt(
   partyType: PartyType,
   partyId: string,
+  principalKey: string,
   allocations: Allocation[],
   payments: UnallocatedPayment[],
 ): FrozenAttempt {
@@ -155,11 +207,17 @@ function buildReconcileAttempt(
     partyType,
     partyId,
     partyKey: partyKeyOf(partyType, partyId),
+    principalKey,
     key: crypto.randomUUID(),
     body,
     allocations: frozenAllocations,
     status: 'pending',
     summary,
+    firstAttemptAt: readWallNow(),
+    firstAttemptMono: readMonotonicNow(),
+    lastObservedRetryAt: null,
+    lastObservedRetryMono: null,
+    nonReplayable: false,
   }
 }
 
@@ -209,6 +267,49 @@ async function readResponseJson(res: Response): Promise<{ parsed: boolean; data:
   }
 }
 
+async function fetchJsonWithDeadline(
+  input: string,
+  init: RequestInit,
+  controllers: Set<AbortController>,
+  timers: Set<ReturnType<typeof setTimeout>>,
+): Promise<{ res: Response; body: { parsed: boolean; data: unknown } }> {
+  const controller = new AbortController()
+  controllers.add(controller)
+  let rejectTimeout!: (error: Error) => void
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    rejectTimeout = reject
+  })
+  const timeoutId = setTimeout(() => {
+    controller.abort()
+    rejectTimeout(new Error('Request timed out'))
+  }, REQUEST_TIMEOUT_MS)
+  timers.add(timeoutId)
+  try {
+    const transmissionPromise = (async () => {
+      const res = await fetch(input, { ...init, signal: controller.signal })
+      const body = await readResponseJson(res)
+      return { res, body }
+    })()
+    return await Promise.race([transmissionPromise, timeoutPromise])
+  } finally {
+    clearTimeout(timeoutId)
+    timers.delete(timeoutId)
+    controllers.delete(controller)
+  }
+}
+
+function hasContractErrorBody(body: { parsed: boolean; data: unknown }): boolean {
+  if (!body.parsed || !body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return false
+  const value = body.data as Record<string, unknown>
+  return typeof value.error === 'string' && value.error.trim().length > 0
+}
+
+function isPreReservationInvalidKeyError(body: { parsed: boolean; data: unknown }): boolean {
+  if (!body.parsed || !body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return false
+  const value = body.data as Record<string, unknown>
+  return value.error === INVALID_IDEMPOTENCY_HEADER_ERROR
+}
+
 function isValidReconcileSuccess(data: unknown): data is { success: true; reconciled: number } {
   if (!data || typeof data !== 'object') return false
   const value = data as Record<string, unknown>
@@ -240,15 +341,12 @@ function hasInProgressSignal(data: unknown): boolean {
   return /in[\s_-]?progress/i.test(text) || /IDEMPOTENCY_IN_PROGRESS|REQUEST_IN_PROGRESS/i.test(text)
 }
 
-function isAmbiguousReconcileFailure(status: number, data: unknown): boolean {
-  if (status >= 500 || status === 408 || status === 429) return true
-  return hasInProgressSignal(data)
-}
-
 function PaymentReconciliationPageInner() {
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const { currency } = useCurrency()
+  const company = useCompany()
+  const principalKey = `${company.tenantId}::${company.userId ?? ''}`
   const [partyType, setPartyType] = useState<PartyType>('customer')
   const [partyId, setPartyId] = useState('')
   const [selectedPartyOption, setSelectedPartyOption] = useState<AsyncSelectOption | null>(null)
@@ -260,7 +358,9 @@ function PaymentReconciliationPageInner() {
   const [autoAllocating, setAutoAllocating] = useState(false)
   const [frozenAttempts, setFrozenAttempts] = useState<Record<string, FrozenAttempt>>({})
   const [loadError, setLoadError] = useState<'load' | 'conflict' | null>(null)
+  const [replayWarningKey, setReplayWarningKey] = useState<string | null>(null)
   const frozenAttemptsRef = useRef<Record<string, FrozenAttempt>>({})
+  const principalRef = useRef(principalKey)
   const partyRef = useRef<{ partyType: PartyType; partyId: string }>({ partyType: 'customer', partyId: '' })
   const epochRef = useRef(0)
   const loadingRef = useRef(false)
@@ -274,6 +374,8 @@ function PaymentReconciliationPageInner() {
   const currentPartyKey = partyId ? partyKeyOf(partyType, partyId) : ''
   const currentFrozen = currentPartyKey ? frozenAttempts[currentPartyKey] ?? null : null
   const currentPending = currentFrozen?.status === 'pending'
+  const manualWarningLatched = currentFrozen?.nonReplayable === true ||
+    (replayWarningKey !== null && replayWarningKey === currentPartyKey)
 
   // Manual allocation state
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null)
@@ -362,6 +464,40 @@ function PaymentReconciliationPageInner() {
     }
   }, [])
 
+  useEffect(() => {
+    if (principalRef.current === principalKey) return
+    principalRef.current = principalKey
+    epochRef.current += 1
+    loadingRef.current = false
+    autoAllocatingRef.current = false
+    reconcilingRef.current = false
+    autoTokenRef.current += 1
+    setLoading(false)
+    setAutoAllocating(false)
+    setReconciling(false)
+    setLoadError(null)
+    setReplayWarningKey(null)
+    setSelectedPaymentId(null)
+    setSelectedInvoiceId(null)
+    setManualAmount('')
+    setPayments([])
+    setInvoices([])
+    setAllocations([])
+    partyRef.current = { partyType: 'customer', partyId: '' }
+    setPartyType('customer')
+    setPartyId('')
+    setSelectedPartyOption(null)
+    frozenAttemptsRef.current = {}
+    setFrozenAttempts({})
+    for (const controller of reconcileControllersRef.current) controller.abort()
+    reconcileControllersRef.current.clear()
+    for (const timer of reconcileTimersRef.current) clearTimeout(timer)
+    reconcileTimersRef.current.clear()
+    for (const key of Object.keys(attemptTransmissionRef.current)) {
+      attemptTransmissionRef.current[key] += 1
+    }
+  }, [principalKey])
+
   function setFrozenAttempt(partyKey: string, attempt: FrozenAttempt | null) {
     const next = { ...frozenAttemptsRef.current }
     if (attempt) next[partyKey] = attempt
@@ -370,8 +506,9 @@ function PaymentReconciliationPageInner() {
     if (mountedRef.current) setFrozenAttempts(next)
   }
 
-  function isOwned(epoch: number, type: PartyType, id: string) {
+  function isOwned(epoch: number, type: PartyType, id: string, principalAtStart: string) {
     return mountedRef.current &&
+      principalRef.current === principalAtStart &&
       epoch === epochRef.current &&
       partyRef.current.partyType === type &&
       partyRef.current.partyId === id
@@ -401,6 +538,7 @@ function PaymentReconciliationPageInner() {
     setLoading(false)
     setReconciling(false)
     setLoadError(null)
+    setReplayWarningKey(null)
     resetDraftAndRows()
     const nextKey = nextPartyId ? partyKeyOf(nextPartyType, nextPartyId) : ''
     const existing = nextKey ? frozenAttemptsRef.current[nextKey] : null
@@ -486,6 +624,7 @@ function PaymentReconciliationPageInner() {
     if (loadingRef.current || reconcilingRef.current) return
     const partyKey = partyKeyOf(targetPartyType, targetPartyId)
     if (frozenAttemptsRef.current[partyKey]?.status === 'pending') return
+    const principalAtStart = principalRef.current
     const epoch = ++epochRef.current
     invalidateAutoAllocate()
     loadingRef.current = true
@@ -496,11 +635,14 @@ function PaymentReconciliationPageInner() {
     if (frozenAtStart) setAllocations(frozenAtStart.allocations)
     try {
       const params = new URLSearchParams({ partyType: targetPartyType, partyId: targetPartyId })
-      const res = await fetch(`/api/accounting/payment-reconciliation?${params}`, { cache: 'no-store' })
-      if (!isOwned(epoch, targetPartyType, targetPartyId)) return
+      const { res, body } = await fetchJsonWithDeadline(
+        `/api/accounting/payment-reconciliation?${params}`,
+        { cache: 'no-store' },
+        reconcileControllersRef.current,
+        reconcileTimersRef.current,
+      )
+      if (!isOwned(epoch, targetPartyType, targetPartyId, principalAtStart)) return
       if (!res.ok) throw new Error('load failed')
-      const body = await readResponseJson(res)
-      if (!isOwned(epoch, targetPartyType, targetPartyId)) return
       const parsed = body.parsed ? parseEntriesPayload(body.data) : null
       if (!parsed) throw new Error('malformed entries')
       const frozen = frozenAttemptsRef.current[partyKey] ?? null
@@ -515,14 +657,14 @@ function PaymentReconciliationPageInner() {
       setPayments(parsed.payments)
       setInvoices(parsed.invoices)
     } catch {
-      if (!isOwned(epoch, targetPartyType, targetPartyId)) return
+      if (!isOwned(epoch, targetPartyType, targetPartyId, principalAtStart)) return
       const frozen = frozenAttemptsRef.current[partyKey] ?? null
       resetDraftAndRows()
       if (frozen) setAllocations(frozen.allocations)
       setLoadError('load')
       toast.error(t('paymentReconciliation.loadFailed'))
     } finally {
-      if (isOwned(epoch, targetPartyType, targetPartyId)) {
+      if (isOwned(epoch, targetPartyType, targetPartyId, principalAtStart)) {
         loadingRef.current = false
         setLoading(false)
       }
@@ -553,6 +695,7 @@ function PaymentReconciliationPageInner() {
       toast.info(t('paymentReconciliation.noAllocationsPossible'))
       return
     }
+    const principalAtStart = principalRef.current
     const epoch = epochRef.current
     const token = ++autoTokenRef.current
     const sourcePayments = payments
@@ -565,21 +708,25 @@ function PaymentReconciliationPageInner() {
     setManualAmount('')
     const ownsAuto = () => mountedRef.current &&
       token === autoTokenRef.current &&
-      isOwned(epoch, party.partyType, party.partyId) &&
+      isOwned(epoch, party.partyType, party.partyId, principalAtStart) &&
       !frozenAttemptsRef.current[partyKey]
     try {
-      const res = await fetch('/api/accounting/payment-reconciliation/allocate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payments: sourcePayments, invoices: payableInvoices }),
-      })
+      const { res, body } = await fetchJsonWithDeadline(
+        '/api/accounting/payment-reconciliation/allocate',
+        {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payments: sourcePayments, invoices: payableInvoices }),
+        },
+        reconcileControllersRef.current,
+        reconcileTimersRef.current,
+      )
       if (!ownsAuto()) return
       if (!res.ok) {
         toast.error(t('paymentReconciliation.autoAllocateFailed'))
         return
       }
-      const body = await readResponseJson(res)
-      if (!ownsAuto()) return
       if (!body.parsed || !body.data || typeof body.data !== 'object' ||
         !Array.isArray((body.data as { allocations?: unknown }).allocations)) {
         toast.error(t('paymentReconciliation.autoAllocateFailed'))
@@ -599,7 +746,8 @@ function PaymentReconciliationPageInner() {
         toast.error(t('paymentReconciliation.autoAllocateFailed'))
       }
     } finally {
-      if (mountedRef.current && token === autoTokenRef.current && isOwned(epoch, party.partyType, party.partyId)) {
+      if (mountedRef.current && token === autoTokenRef.current &&
+        isOwned(epoch, party.partyType, party.partyId, principalAtStart)) {
         autoAllocatingRef.current = false
         setAutoAllocating(false)
       }
@@ -613,13 +761,41 @@ function PaymentReconciliationPageInner() {
       toast.error(t('paymentReconciliation.selectPartyFirst'))
       return
     }
+    const principalAtStart = principalRef.current
+    if (principalAtStart !== principalKey) return
+    setLoadError(null)
     const partyKey = partyKeyOf(party.partyType, party.partyId)
     const existing = frozenAttemptsRef.current[partyKey] ?? null
     if (existing?.status === 'pending') return
+    if (existing && existing.principalKey !== principalAtStart) {
+      setFrozenAttempt(partyKey, null)
+      setReplayWarningKey((prev) => prev === partyKey ? null : prev)
+      setPayments([])
+      setInvoices([])
+      setAllocations([])
+      setSelectedPaymentId(null)
+      setSelectedInvoiceId(null)
+      setManualAmount('')
+      return
+    }
     const isRetry = !!existing
     let attempt: FrozenAttempt
     if (existing) {
-      attempt = existing
+      const wallNow = readWallNow()
+      const monoNow = readMonotonicNow()
+      if (!isAttemptReplayable(existing, wallNow, monoNow)) {
+        if (!existing.nonReplayable) {
+          setFrozenAttempt(partyKey, { ...existing, nonReplayable: true })
+        }
+        setReplayWarningKey(partyKey)
+        toast.error(t('paymentReconciliation.manualVerificationRequired'))
+        return
+      }
+      attempt = {
+        ...existing,
+        lastObservedRetryAt: wallNow,
+        lastObservedRetryMono: monoNow,
+      }
     } else {
       if (allocations.length === 0) {
         toast.error(t('paymentReconciliation.nothingToReconcile'))
@@ -629,16 +805,15 @@ function PaymentReconciliationPageInner() {
         toast.error(t('paymentReconciliation.reconcileFailed'))
         return
       }
-      attempt = buildReconcileAttempt(party.partyType, party.partyId, allocations, payments)
+      attempt = buildReconcileAttempt(party.partyType, party.partyId, principalAtStart, allocations, payments)
     }
     invalidateAutoAllocate()
+    setReplayWarningKey((prev) => prev === partyKey ? null : prev)
     attempt = { ...attempt, status: 'pending' }
     const epoch = epochRef.current
     const viewRows = { payments, invoices }
     const transmissionId = (attemptTransmissionRef.current[partyKey] ?? 0) + 1
     attemptTransmissionRef.current[partyKey] = transmissionId
-    const controller = new AbortController()
-    reconcileControllersRef.current.add(controller)
     setFrozenAttempt(partyKey, attempt)
     reconcilingRef.current = true
     setReconciling(true)
@@ -650,12 +825,14 @@ function PaymentReconciliationPageInner() {
     setManualAmount('')
     let reloadAfterSuccess = false
     const currentPartyView = () => mountedRef.current &&
+      principalRef.current === attempt.principalKey &&
       partyRef.current.partyType === attempt.partyType &&
       partyRef.current.partyId === attempt.partyId
     const currentAttempt = () => frozenAttemptsRef.current[partyKey]?.key === attempt.key
     const currentTransmission = () => attemptTransmissionRef.current[partyKey] === transmissionId
     const settleAmbiguous = (samePartyView: boolean, message: string) => {
-      if (!mountedRef.current || !currentAttempt() || !currentTransmission()) return
+      if (!mountedRef.current || principalRef.current !== attempt.principalKey ||
+        !currentAttempt() || !currentTransmission()) return
       setFrozenAttempt(partyKey, { ...attempt, status: 'ambiguous' })
       if (samePartyView) {
         setPayments([])
@@ -667,37 +844,29 @@ function PaymentReconciliationPageInner() {
         toast.error(message)
       }
     }
-    let rejectTimeout!: (error: Error) => void
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      rejectTimeout = reject
-    })
-    const timeoutId = setTimeout(() => {
-      controller.abort()
-      rejectTimeout(new Error('Reconcile request timed out'))
-    }, RECONCILE_TIMEOUT_MS)
-    reconcileTimersRef.current.add(timeoutId)
     try {
-      const transmissionPromise = (async () => {
-        const res = await fetch('/api/accounting/payment-reconciliation/reconcile', {
+      const { res, body: responseBody } = await fetchJsonWithDeadline(
+        '/api/accounting/payment-reconciliation/reconcile',
+        {
           method: 'POST',
           cache: 'no-store',
-          signal: controller.signal,
           headers: {
             'Content-Type': 'application/json',
             'Idempotency-Key': attempt.key,
           },
           body: attempt.body,
-        })
-        const responseBody = await readResponseJson(res)
-        return { res, responseBody }
-      })()
-      const { res, responseBody } = await Promise.race([transmissionPromise, timeoutPromise])
-      if (!mountedRef.current || !currentAttempt() || !currentTransmission()) return
+        },
+        reconcileControllersRef.current,
+        reconcileTimersRef.current,
+      )
+      if (!mountedRef.current || principalRef.current !== attempt.principalKey ||
+        !currentAttempt() || !currentTransmission()) return
       const samePartyView = currentPartyView()
-      const sameEpochView = isOwned(epoch, attempt.partyType, attempt.partyId)
+      const sameEpochView = isOwned(epoch, attempt.partyType, attempt.partyId, attempt.principalKey)
       if (res.ok) {
         if (responseBody.parsed && isValidReconcileSuccess(responseBody.data)) {
           setFrozenAttempt(partyKey, null)
+          setReplayWarningKey((prev) => prev === partyKey ? null : prev)
           if (samePartyView) {
             resetDraftAndRows()
             const reconciled = responseBody.data.reconciled
@@ -715,8 +884,17 @@ function PaymentReconciliationPageInner() {
         return
       }
       const parsedMessage = responseBody.parsed ? extractResponseMessage(responseBody.data) : ''
-      if (res.status === 409 || res.status === 422) {
+      const validErrorBody = hasContractErrorBody(responseBody)
+      if (hasInProgressSignal(responseBody.data)) {
+        settleAmbiguous(
+          samePartyView,
+          parsedMessage || (responseBody.parsed ? t('paymentReconciliation.reconcileFailed') : t('paymentReconciliation.reconcileError')),
+        )
+        return
+      }
+      if ((res.status === 409 || res.status === 422) && validErrorBody) {
         setFrozenAttempt(partyKey, null)
+        setReplayWarningKey((prev) => prev === partyKey ? null : prev)
         if (samePartyView) {
           resetDraftAndRows()
           setLoadError('conflict')
@@ -724,30 +902,28 @@ function PaymentReconciliationPageInner() {
         }
         return
       }
-      if (isAmbiguousReconcileFailure(res.status, responseBody.data)) {
-        settleAmbiguous(
-          samePartyView,
-          parsedMessage || (responseBody.parsed ? t('paymentReconciliation.reconcileFailed') : t('paymentReconciliation.reconcileError')),
-        )
+      if (res.status === 400 && validErrorBody && !isPreReservationInvalidKeyError(responseBody)) {
+        setFrozenAttempt(partyKey, null)
+        setReplayWarningKey((prev) => prev === partyKey ? null : prev)
+        if (samePartyView) {
+          if (isRetry) {
+            resetDraftAndRows()
+          } else {
+            setPayments(viewRows.payments)
+            setInvoices(viewRows.invoices)
+            setAllocations(attempt.allocations)
+          }
+          toast.error(parsedMessage || t('paymentReconciliation.reconcileFailed'))
+        }
         return
       }
-      setFrozenAttempt(partyKey, null)
-      if (samePartyView) {
-        if (isRetry || res.status === 401 || res.status === 403) {
-          resetDraftAndRows()
-        } else {
-          setPayments(viewRows.payments)
-          setInvoices(viewRows.invoices)
-          setAllocations(attempt.allocations)
-        }
-        toast.error(parsedMessage || t('paymentReconciliation.reconcileFailed'))
-      }
+      settleAmbiguous(
+        samePartyView,
+        parsedMessage || (responseBody.parsed ? t('paymentReconciliation.reconcileFailed') : t('paymentReconciliation.reconcileError')),
+      )
     } catch {
       settleAmbiguous(currentPartyView(), t('paymentReconciliation.reconcileError'))
     } finally {
-      clearTimeout(timeoutId)
-      reconcileTimersRef.current.delete(timeoutId)
-      reconcileControllersRef.current.delete(controller)
       if (!reloadAfterSuccess && mountedRef.current && currentTransmission() && currentPartyView()) {
         reconcilingRef.current = false
         setReconciling(false)
@@ -816,6 +992,11 @@ function PaymentReconciliationPageInner() {
         {loadError && (
           <div role="alert" className="mb-4 rounded border border-pp-danger bg-pp-danger-soft px-4 py-3 text-sm text-pp-danger">
             {loadError === 'load' ? t('paymentReconciliation.loadFailed') : t('paymentReconciliation.reconcileConflict')}
+          </div>
+        )}
+        {manualWarningLatched && (
+          <div role="alert" className="mb-4 rounded border border-pp-warning bg-pp-warning-soft px-4 py-3 text-sm text-pp-warning">
+            {t('paymentReconciliation.manualVerificationRequired')}
           </div>
         )}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1061,7 +1242,7 @@ function PaymentReconciliationPageInner() {
               </div>
             </div>
 
-            {currentFrozen && !currentPending && (
+            {currentFrozen && !currentPending && !manualWarningLatched && (
               <div role="status" className="border-b border-pp-border bg-pp-warning-soft px-4 py-2 text-xs text-pp-warning">
                 {t('paymentReconciliation.recoveryPending')}
               </div>

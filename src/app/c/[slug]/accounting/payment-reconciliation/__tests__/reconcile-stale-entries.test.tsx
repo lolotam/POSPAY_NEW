@@ -1,5 +1,5 @@
 import '@/test-utils/fetch-globals'
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import PaymentReconciliationPage from '@/app/c/[slug]/accounting/payment-reconciliation/page'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -65,9 +65,27 @@ afterEach(() => {
 type EntriesProblem = 'malformed entries JSON' | 'entries transport failure'
 type ReplyProblem = 'malformed reply JSON' | 'JSON null reply'
 
+function holdResponseBody(response: Response, hold?: () => Promise<void>) {
+  if (!hold) return response
+  const readText = response.text.bind(response)
+  const readJson = response.json.bind(response)
+  response.text = async () => {
+    await hold()
+    return readText()
+  }
+  response.json = async () => {
+    await hold()
+    return readJson()
+  }
+  return response
+}
+
 function setup(options: {
-  entries?: (supplier: Supplier) => Promise<void> | undefined
-  autoAllocation?: (supplier: Supplier) => Promise<void> | undefined
+  entries?: (supplier: Supplier, readNumber: number) => Promise<void> | undefined
+  entriesBody?: { readNumber: number; hold: () => Promise<void> }
+  autoAllocation?: (supplier: Supplier, requestNumber: number) => Promise<void> | undefined
+  firstAutoBody?: () => Promise<void>
+  principal?: CompanyContext
   reconcileReply?: (postNumber: number) => Promise<void> | undefined
   firstReconcileBody?: () => Promise<void>
   openingAmounts?: { source: number; target: number }
@@ -85,6 +103,10 @@ function setup(options: {
     entries: false,
     nextReply: false,
     nextProxyFailure: false,
+    nextPreReservationDenial: null as 401 | 403 | null,
+    nextInvalidKeyHeader: false,
+    nextInvalidProxyDenial: null as 403 | 422 | null,
+    nextAuthoritativeConflict: false,
     externalAlphaAmount: 0,
     staleSnapshot: false,
     entriesProblem: null as EntriesProblem | null,
@@ -105,7 +127,8 @@ function setup(options: {
       const problem = faults.entriesProblem
       const status = faults.entries ? 500 : problem === 'entries transport failure' ? 0 : 200
       entriesReads.push({ supplier: supplier.id, status })
-      const delay = options.entries?.(supplier)
+      const readNumber = entriesReads.length
+      const delay = options.entries?.(supplier, readNumber)
       if (delay) await delay
       if (problem === 'entries transport failure') throw new TypeError('Synthetic entries disconnect')
       if (problem === 'malformed entries JSON') return new Response('{"payments":')
@@ -114,7 +137,8 @@ function setup(options: {
       const source = (opening.source - allocated).toFixed(3)
       const target = opening.target - allocated
       servedBalances.push({ source, target: target.toFixed(3) })
-      return Response.json({
+      const holdBody = options.entriesBody?.readNumber === readNumber ? options.entriesBody.hold : undefined
+      return holdResponseBody(Response.json({
         payments: [{
           id: supplier.payment, entryNumber: options.paymentLabel?.(supplier) ?? supplier.payment, sourceType: 'payment_entry',
           postingDate, paidAmount: opening.source.toFixed(3), unallocatedAmount: source, referenceNo: null,
@@ -123,7 +147,7 @@ function setup(options: {
           referenceId: supplier.invoice, referenceNumber: supplier.invoice, referenceType: 'purchase',
           postingDate, totalAmount: opening.target, outstandingAmount: target,
         }],
-      })
+      }), holdBody)
     }
 
     if (url.pathname === endpoint + '/allocate' && init?.method === 'POST') {
@@ -136,13 +160,15 @@ function setup(options: {
         return Response.json({ error: 'Unexpected fixture allocation scope' }, { status: 400 })
       }
       autoRequests.push(supplier.id)
-      const delay = options.autoAllocation?.(supplier)
+      const requestNumber = autoRequests.length
+      const delay = options.autoAllocation?.(supplier, requestNumber)
       if (delay) await delay
-      return Response.json({ allocations: [{
+      const response = Response.json({ allocations: [{
         paymentEntryId: supplier.payment, sourceJeItemId: null,
         referenceId: supplier.invoice, referenceNumber: supplier.invoice,
         referenceType: 'purchase', allocatedAmount: 4,
       }] })
+      return holdResponseBody(response, requestNumber === 1 ? options.firstAutoBody : undefined)
     }
 
     if (url.pathname === endpoint + '/reconcile' && init?.method === 'POST') {
@@ -151,9 +177,30 @@ function setup(options: {
       const body = String(init.body)
       const { allocations } = JSON.parse(body) as { allocations: Allocation[] }
       posts.push({ key, body, allocations })
+      const proxyDenial = faults.nextInvalidProxyDenial
+      if (proxyDenial) {
+        faults.nextInvalidProxyDenial = null
+        if (proxyDenial === 403) {
+          return new Response('<html><title>Gateway denied request</title></html>', { status: proxyDenial })
+        }
+        return Response.json({ error: ' ' }, { status: proxyDenial })
+      }
+      if (faults.nextInvalidKeyHeader) {
+        faults.nextInvalidKeyHeader = false
+        return Response.json({ error: 'Invalid Idempotency-Key header' }, { status: 400 })
+      }
+      const denial = faults.nextPreReservationDenial
+      if (denial) {
+        faults.nextPreReservationDenial = null
+        return Response.json({ error: 'Synthetic permission denial before reservation' }, { status: denial })
+      }
       if (faults.nextProxyFailure) {
         faults.nextProxyFailure = false
         return Response.json({ error: 'Synthetic proxy failure before upstream' }, { status: 502 })
+      }
+      if (faults.nextAuthoritativeConflict) {
+        faults.nextAuthoritativeConflict = false
+        return Response.json({ error: 'Idempotency-Key reused with a different request' }, { status: 422 })
       }
       const previous = replies.get(key)
       if (previous !== undefined && previous !== body) {
@@ -181,30 +228,22 @@ function setup(options: {
       if (problem === 'malformed reply JSON') return new Response('{"reconciled":')
       if (problem === 'JSON null reply') return Response.json(null)
       const response = Response.json({ success: true, reconciled: 1 })
-      const holdBody = options.firstReconcileBody
-      if (postNumber === 1 && holdBody) {
-        const readText = response.text.bind(response)
-        const readJson = response.json.bind(response)
-        response.text = async () => {
-          await holdBody()
-          return readText()
-        }
-        response.json = async () => {
-          await holdBody()
-          return readJson()
-        }
-      }
-      return response
+      return holdResponseBody(response, postNumber === 1 ? options.firstReconcileBody : undefined)
     }
 
     throw new Error('Unexpected fixture request: ' + url)
   })
 
   const user = userEvent.setup()
-  renderWithIntl(
-    <CompanyContextProvider value={company}><PaymentReconciliationPage /></CompanyContextProvider>,
+  const view = (principal: CompanyContext) => (
+    <CompanyContextProvider value={principal}><PaymentReconciliationPage /></CompanyContextProvider>
   )
-  return { user, posts, committed, entriesReads, servedBalances, autoRequests, faults }
+  const { rerender } = renderWithIntl(view(options.principal ?? company))
+  return {
+    user, posts, committed, entriesReads, servedBalances, autoRequests, faults,
+    changePrincipal: (principal: CompanyContext) => rerender(view(principal)),
+    expireReservation: (key: string) => replies.delete(key),
+  }
 }
 
 async function chooseSupplier(user: User, supplier: Supplier) {
@@ -731,3 +770,560 @@ it('ignores a timed-out success reply while its same-key retry is pending', asyn
     jest.useRealTimers()
   }
 })
+
+it.each([403, 401] as const)(
+  'replays the original request after a transient pre-reservation %i on retry',
+  async (status) => {
+    const { user, posts, committed, faults } = await startWithAlpha()
+    faults.nextReply = true
+    await reconcileFour(user, alpha)
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+    faults.nextPreReservationDenial = status
+    const deniedRetry = reconcile()
+    expect(deniedRetry).toBeEnabled()
+    await user.click(deniedRetry!)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(toast.success).not.toHaveBeenCalledWith('1 allocation reconciled')
+    expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+    expect(entryRow('Invoice #', alpha.invoice)).not.toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+
+    // The next request can reach the original reservation once access is restored.
+    await user.click(getEntries())
+    expect(posts).toHaveLength(2)
+    await tryDuplicate(user, alpha)
+    expect({
+      transmissions: posts,
+      committedAmounts: committed.map(({ allocatedAmount }) => allocatedAmount),
+    }).toEqual({ transmissions: [posts[0], posts[0], posts[0]], committedAmounts: [4] })
+  },
+)
+
+it('abandons a definitively conflicting key and requires a successful entries reload before a fresh draft', async () => {
+  const { user, posts, committed, entriesReads, faults } = await startWithAlpha()
+  faults.nextAuthoritativeConflict = true
+  await reconcileFour(user, alpha)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload the entries and try again')
+  expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+  expect(entryRow('Invoice #', alpha.invoice)).not.toBeInTheDocument()
+  expect(reconcile()?.matches(':enabled') ?? false).toBe(false)
+  expect(posts).toHaveLength(1)
+  expect(committed).toEqual([])
+
+  await user.click(getEntries())
+  expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
+  expect(entryRow('Entry #', alpha.payment)).toHaveTextContent('10.000')
+  expect(entryRow('Invoice #', alpha.invoice)).toHaveTextContent('12.000')
+
+  await prepareAllocation(user, alpha, '2')
+  const submit = reconcile()
+  expect(submit).toBeEnabled()
+  await user.click(submit!)
+  expect(posts).toHaveLength(2)
+  expect(posts[1].key).not.toBe(posts[0].key)
+  expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([2])
+})
+
+it.each(['fetch', 'response body'] as const)(
+  'allows exact reconciliation replay after an entries reload hangs in its %s',
+  async (stage) => {
+    const suspended = new Promise<void>(() => {})
+    const bodyRead = jest.fn(() => suspended)
+    const { user, posts, committed, entriesReads, faults } = setup({
+      entries: (_supplier, readNumber) => stage === 'fetch' && readNumber === 2 ? suspended : undefined,
+      entriesBody: stage === 'response body' ? { readNumber: 2, hold: bodyRead } : undefined,
+    })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+    await loadSupplier(user, alpha)
+    faults.nextReply = true
+    await reconcileFour(user, alpha)
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    try {
+      const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await clockUser.click(getEntries())
+      expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
+      if (stage === 'response body') expect(bodyRead).toHaveBeenCalledTimes(1)
+
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+      expect(posts).toHaveLength(1)
+      expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+      expect(entryRow('Invoice #', alpha.invoice)).not.toBeInTheDocument()
+      const retry = reconcile()
+      expect(retry).toBeEnabled()
+      await clockUser.click(retry!)
+      expect(posts).toEqual([posts[0], posts[0]])
+      expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    } finally {
+      jest.useRealTimers()
+    }
+  },
+)
+
+const sevenDaysMs = 7 * 24 * 60 * 60 * 1000
+
+it.each([
+  { name: 'seven-day cutoff', offset: sevenDaysMs + 1_000 },
+  { name: 'clock rollback before the first attempt', offset: -60_000 },
+])('does not send an unconfirmed replay at the $name', async ({ offset }) => {
+  const { user, posts, committed, faults } = await startWithAlpha()
+  await prepareAllocation(user, alpha, '4')
+  faults.nextReply = true
+
+  const firstTime = Date.now()
+  jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+  try {
+    const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    await clockUser.click(reconcile()!)
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(posts).toHaveLength(1)
+    await waitFor(() => expect(reconcile()).toBeEnabled())
+
+    jest.setSystemTime(firstTime + offset)
+    await clockUser.click(reconcile()!)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/verify the payment entries manually/i)
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it('does not reopen an observed expired replay when the client clock rolls back into the window', async () => {
+  const { user, posts, committed, faults, expireReservation } = await startWithAlpha()
+  await prepareAllocation(user, alpha, '4')
+  faults.nextReply = true
+
+  const firstTime = Date.now()
+  jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+  try {
+    const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    await clockUser.click(reconcile()!)
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(posts).toHaveLength(1)
+    await waitFor(() => expect(reconcile()).toBeEnabled())
+
+    jest.setSystemTime(firstTime + sevenDaysMs + 60_000)
+    expect(expireReservation(posts[0].key)).toBe(true)
+    await clockUser.click(reconcile()!)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/verify the payment entries manually/i)
+    expect(posts).toHaveLength(1)
+
+    // The browser clock changes, but the server cannot recover the deleted reservation.
+    jest.setSystemTime(firstTime + sevenDaysMs - 60_000)
+    const action = reconcile()
+    if (action?.matches(':enabled')) await clockUser.click(action)
+    expect({
+      transmissions: posts.length,
+      committedAmounts: committed.map(({ allocatedAmount }) => allocatedAmount),
+    }).toEqual({ transmissions: 1, committedAmounts: [4] })
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it.each(['pending', 'unconfirmed'] as const)(
+  'does not carry a %s reconciliation over a mounted principal change',
+  async (stage) => {
+    const firstReply = deferred()
+    const originalPrincipal = { ...company, userId: 'cashier-before' }
+    const nextPrincipal = { ...company, userId: 'cashier-after' }
+    const { user, posts, committed, entriesReads, faults, changePrincipal } = setup({
+      principal: originalPrincipal,
+      reconcileReply: (postNumber) => postNumber === 1 && stage === 'pending' ? firstReply.pending : undefined,
+    })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+    await loadSupplier(user, alpha)
+    faults.nextReply = stage === 'unconfirmed'
+    await reconcileFour(user, alpha)
+    expect(posts).toHaveLength(1)
+    expect(entryRow('Payment Entry', alpha.payment)).toBeVisible()
+
+    changePrincipal(nextPrincipal)
+    expect(getEntries()).toBeDisabled()
+    expect(entryRow('Payment Entry', alpha.payment)).not.toBeInTheDocument()
+    expect(screen.queryByText(/previous reconciliation result is unconfirmed/i)).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+    await loadSupplier(user, alpha)
+    if (stage === 'pending') await act(async () => { firstReply.release() })
+    expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
+    expect(toast.success).not.toHaveBeenCalledWith('1 allocation reconciled')
+    expect(reconcile()?.matches(':enabled') ?? false).toBe(false)
+    expect(entryRow('Entry #', alpha.payment)).toHaveTextContent('6.000')
+
+    await prepareAllocation(user, alpha, '2')
+    const action = reconcile()
+    expect(action).toBeEnabled()
+    await user.click(action!)
+    expect(posts).toHaveLength(2)
+    expect(posts[1].key).not.toBe(posts[0].key)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4, 2])
+  },
+)
+
+it.each([403, 422] as const)(
+  'preserves exact replay when a proxy %i has no valid reconciliation error body',
+  async (status) => {
+    const { user, posts, committed, faults } = await startWithAlpha()
+    faults.nextReply = true
+    await reconcileFour(user, alpha)
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(posts).toHaveLength(1)
+    await waitFor(() => expect(reconcile()).toBeEnabled())
+
+    faults.nextInvalidProxyDenial = status
+    await user.click(reconcile()!)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+    expect(entryRow('Invoice #', alpha.invoice)).not.toBeInTheDocument()
+
+    const retry = reconcile()
+    expect(retry).toBeEnabled()
+    await user.click(retry!)
+    expect(posts).toEqual([posts[0], posts[0], posts[0]])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+  },
+)
+
+it.each(['fetch', 'response body'] as const)(
+  'allows Auto Allocate again after the previous %s times out',
+  async (stage) => {
+    const suspended = new Promise<void>(() => {})
+    const bodyRead = jest.fn(() => suspended)
+    const { user, autoRequests, posts } = setup({
+      autoAllocation: (_supplier, requestNumber) => stage === 'fetch' && requestNumber === 1 ? suspended : undefined,
+      firstAutoBody: stage === 'response body' ? bodyRead : undefined,
+    })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+    await loadSupplier(user, alpha)
+
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    try {
+      const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      const auto = () => screen.getByRole('button', { name: 'Auto Allocate (FIFO)' })
+      await clockUser.click(auto())
+      expect(auto()).toBeDisabled()
+      expect(autoRequests).toEqual([alpha.id])
+      if (stage === 'response body') expect(bodyRead).toHaveBeenCalledTimes(1)
+
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+      expect(toast.error).toHaveBeenCalledWith('Failed to auto-allocate')
+      expect(auto()).toBeEnabled()
+      expect(entryRow('Payment Entry', alpha.payment)).not.toBeInTheDocument()
+
+      await clockUser.click(auto())
+      expect(autoRequests).toEqual([alpha.id, alpha.id])
+      await waitFor(() => expect(entryRow('Payment Entry', alpha.payment)).toHaveTextContent('4.000'))
+      expect(posts).toEqual([])
+    } finally {
+      jest.useRealTimers()
+    }
+  },
+)
+
+it('does not replay after reservation expiry when the first POST had no usable monotonic timestamp', async () => {
+  const { user, posts, committed, faults, expireReservation } = await startWithAlpha()
+  await prepareAllocation(user, alpha, '4')
+  faults.nextReply = true
+
+  const firstTime = Date.UTC(2026, 11, 29, 12)
+  jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+  const monotonic = jest.spyOn(performance, 'now').mockReturnValue(Number.NaN)
+  try {
+    const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    await act(async () => { await clockUser.click(reconcile()!) })
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(reconcile()).toBeEnabled()
+
+    // The server expired the first key while the client wall clock still reads inside the window.
+    expect(expireReservation(posts[0].key)).toBe(true)
+    jest.setSystemTime(firstTime + sevenDaysMs - 60_000)
+    monotonic.mockReturnValue(sevenDaysMs + 60_000)
+    await act(async () => { await clockUser.click(reconcile()!) })
+
+    expect({
+      transmissions: posts.length,
+      committedAmounts: committed.map(({ allocatedAmount }) => allocatedAmount),
+    }).toEqual({ transmissions: 1, committedAmounts: [4] })
+    expect(screen.getByRole('alert')).toHaveTextContent(/verify the payment entries manually/i)
+  } finally {
+    monotonic.mockRestore()
+    jest.useRealTimers()
+  }
+})
+
+it('preserves the exact replay after a pre-reservation invalid idempotency header response', async () => {
+  const { user, posts, committed, servedBalances, faults } = await startWithAlpha()
+  faults.nextReply = true
+  await reconcileFour(user, alpha)
+  expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+  expect(posts).toHaveLength(1)
+  expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+  faults.nextInvalidKeyHeader = true
+  await user.click(reconcile()!)
+  expect(toast.error).toHaveBeenCalledWith('Invalid Idempotency-Key header')
+  expect(posts).toEqual([posts[0], posts[0]])
+  expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+  await user.click(getEntries())
+  expect(servedBalances.at(-1)).toEqual({ source: '6.000', target: '8.000' })
+  expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+  expect(posts).toHaveLength(2)
+  expect(reconcile()).toBeEnabled()
+  await user.click(reconcile()!)
+  expect(posts).toEqual([posts[0], posts[0], posts[0]])
+  expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+})
+
+const manualVerification = /verify the payment entries manually/i
+const retryInstruction = /retry sends the same request to confirm it/i
+
+async function clickAndSettle(button: HTMLElement) {
+  // Flush the request's resolved promises and React state before observing the next control.
+  await act(async () => { fireEvent.click(button) })
+}
+
+it.each([
+  'invalid initial wall timestamp',
+  'invalid retry wall timestamp',
+  'unavailable retry monotonic reading',
+  'observed forward expiry',
+  'observed backward movement',
+] as const)('preserves the blocked attempt across a refresh and A/B/A after %s', async (reason) => {
+  const { user, posts, committed, entriesReads, servedBalances, faults, expireReservation } = await startWithAlpha()
+  await prepareAllocation(user, alpha, '4')
+  faults.nextReply = true
+
+  const firstTime = Date.UTC(2026, 11, 29, 12)
+  jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+  const monotonic = jest.spyOn(performance, 'now').mockReturnValue(100)
+  let wall: jest.SpiedFunction<typeof Date.now> | undefined
+  try {
+    const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    if (reason === 'invalid initial wall timestamp') {
+      wall = jest.spyOn(Date, 'now').mockReturnValue(Number.NaN)
+    }
+    await clickAndSettle(reconcile()!)
+    wall?.mockRestore()
+    wall = undefined
+    expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    if (reason !== 'invalid initial wall timestamp') expect(reconcile()).toBeEnabled()
+    expect(getEntries()).toBeEnabled()
+
+    if (reason === 'invalid retry wall timestamp') {
+      wall = jest.spyOn(Date, 'now').mockReturnValue(Number.NaN)
+    }
+    if (reason === 'unavailable retry monotonic reading') monotonic.mockReturnValue(Number.NaN)
+    if (reason === 'observed forward expiry') jest.setSystemTime(firstTime + sevenDaysMs)
+    if (reason === 'observed backward movement') jest.setSystemTime(firstTime - 60_000)
+
+    const retry = reconcile()
+    if (retry?.matches(':enabled')) await clickAndSettle(retry)
+    wall?.mockRestore()
+    wall = undefined
+    expect(screen.getByRole('alert')).toHaveTextContent(manualVerification)
+    const warning = screen.getByRole('alert').textContent
+    expect(posts).toHaveLength(1)
+
+    jest.setSystemTime(firstTime + 120_000)
+    monotonic.mockReturnValue(120_100)
+    await clickAndSettle(getEntries())
+    expect(servedBalances.at(-1)).toEqual({ source: '6.000', target: '8.000' })
+    expect(screen.getByRole('alert')).toHaveTextContent(manualVerification)
+    expect(screen.getByRole('alert').textContent).toBe(warning)
+    await chooseSupplier(clockUser, beta)
+    expect(screen.queryByText(manualVerification)).not.toBeInTheDocument()
+    expect(entryRow('Payment Entry', alpha.payment)).not.toBeInTheDocument()
+    await chooseSupplier(clockUser, alpha)
+    expect(screen.getByRole('alert')).toHaveTextContent(manualVerification)
+    expect(screen.getByRole('alert').textContent).toBe(warning)
+    expect(getEntries()).toBeEnabled()
+    await clickAndSettle(getEntries())
+    expect(entriesReads.map(({ supplier }) => supplier)).toEqual([alpha.id, alpha.id, alpha.id])
+    expect(entryRow('Entry #', alpha.payment)).not.toBeInTheDocument()
+    expect(entryRow('Payment Entry', alpha.payment)).toHaveTextContent('4.000')
+
+    expect(expireReservation(posts[0].key)).toBe(true)
+    await tryDuplicate(clockUser, alpha)
+    expect({
+      transmissions: posts.length,
+      committedAmounts: committed.map(({ allocatedAmount }) => allocatedAmount),
+    }).toEqual({ transmissions: 1, committedAmounts: [4] })
+    expect(screen.queryByText(retryInstruction)).not.toBeInTheDocument()
+  } finally {
+    wall?.mockRestore()
+    monotonic.mockRestore()
+    jest.useRealTimers()
+  }
+})
+
+it.each([
+  { endpointType: 'POST', stage: 'transport' },
+  { endpointType: 'POST', stage: 'body' },
+  { endpointType: 'GET', stage: 'transport' },
+  { endpointType: 'GET', stage: 'body' },
+] as const)('bounds a stalled $endpointType $stage to 30 seconds and freezes the request', async ({ endpointType, stage }) => {
+  const suspended = deferred()
+  const hold = jest.fn(() => suspended.pending)
+  const { user, posts, committed, servedBalances, faults } = setup({
+    reconcileReply: (postNumber) => endpointType === 'POST' && stage === 'transport' && postNumber === 1
+      ? hold() : undefined,
+    firstReconcileBody: endpointType === 'POST' && stage === 'body' ? hold : undefined,
+    entries: (_supplier, readNumber) => endpointType === 'GET' && stage === 'transport' && readNumber === 2
+      ? hold() : undefined,
+    entriesBody: endpointType === 'GET' && stage === 'body' ? { readNumber: 2, hold } : undefined,
+  })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+  await loadSupplier(user, alpha)
+  await prepareAllocation(user, alpha, '4')
+  const firstTime = Date.UTC(2026, 11, 29, 12)
+  jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+  try {
+    faults.nextReply = endpointType === 'GET'
+    await clickAndSettle(reconcile()!)
+    if (endpointType === 'GET') {
+      expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+      expect(getEntries()).toBeEnabled()
+      await clickAndSettle(getEntries())
+    }
+    expect(hold).toHaveBeenCalledTimes(1)
+    // The deadline starts with the click, with no fake time advanced yet.
+    expect(Date.now()).toBe(firstTime)
+    expect(getEntries()).toBeDisabled()
+    expect(reconcile()).toBeDisabled()
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(29_999) })
+    expect(getEntries()).toBeDisabled()
+    expect(reconcile()).toBeDisabled()
+    await act(async () => { await jest.advanceTimersByTimeAsync(1) })
+    expect(getEntries()).toBeEnabled()
+    expect(reconcile()).toBeEnabled()
+    expect(posts).toHaveLength(1)
+
+    await clickAndSettle(reconcile()!)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(servedBalances.at(-1)).toEqual({ source: '6.000', target: '8.000' })
+  } finally {
+    await act(async () => { suspended.release() })
+    jest.useRealTimers()
+  }
+})
+
+it.each(['wall', 'monotonic'] as const)(
+  'accepts a confirmed first reply when the initial %s clock is unavailable',
+  async (clock) => {
+    const { user, posts, committed, entriesReads } = await startWithAlpha()
+    await prepareAllocation(user, alpha, '4')
+    const unavailable = clock === 'wall'
+      ? jest.spyOn(Date, 'now').mockReturnValue(Number.NaN)
+      : jest.spyOn(performance, 'now').mockReturnValue(Number.NaN)
+    try {
+      expect(reconcile()).toBeEnabled()
+      await clickAndSettle(reconcile()!)
+    } finally {
+      unavailable.mockRestore()
+    }
+
+    expect(posts).toHaveLength(1)
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(toast.success).toHaveBeenCalledWith('1 allocation reconciled')
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
+    expect(entryRow('Entry #', alpha.payment)).toHaveTextContent('6.000')
+    expect(entryRow('Invoice #', alpha.invoice)).toHaveTextContent('8.000')
+    expect(entryRow('Payment Entry', alpha.payment)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(retryInstruction)).not.toBeInTheDocument()
+  },
+)
+
+it.each(['wall', 'monotonic'] as const)(
+  'blocks replay when only the %s clock regresses between retries',
+  async (clock) => {
+    const { user, posts, committed, faults } = await startWithAlpha()
+    await prepareAllocation(user, alpha, '4')
+    const firstTime = Date.UTC(2026, 11, 29, 12)
+    jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+    const monotonic = jest.spyOn(performance, 'now').mockReturnValue(100)
+    try {
+      faults.nextReply = true
+      await clickAndSettle(reconcile()!)
+      expect(posts).toHaveLength(1)
+      expect(reconcile()).toBeEnabled()
+
+      jest.setSystemTime(firstTime + 90_000)
+      monotonic.mockReturnValue(90_100)
+      faults.nextReply = true
+      await clickAndSettle(reconcile()!)
+      expect(posts).toEqual([posts[0], posts[0]])
+      expect(reconcile()).toBeEnabled()
+
+      // Both readings are still newer than the first POST. Only one went backwards.
+      jest.setSystemTime(firstTime + (clock === 'wall' ? 60_000 : 120_000))
+      monotonic.mockReturnValue(clock === 'monotonic' ? 60_100 : 120_100)
+      await clickAndSettle(reconcile()!)
+      expect(posts).toEqual([posts[0], posts[0]])
+      expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+      expect(screen.getByRole('alert')).toHaveTextContent(manualVerification)
+      expect(screen.queryByText(retryInstruction)).not.toBeInTheDocument()
+    } finally {
+      monotonic.mockRestore()
+      jest.useRealTimers()
+    }
+  },
+)
+
+it.each(['wall', 'monotonic', 'both'] as const)(
+  'requires a full 30-second replay budget before reservation expiry on %s time',
+  async (clock) => {
+    const { user, posts, committed, servedBalances, faults } = await startWithAlpha()
+    await prepareAllocation(user, alpha, '4')
+    const firstTime = Date.UTC(2026, 11, 29, 12)
+    jest.useFakeTimers({ now: firstTime, doNotFake: ['performance'] })
+    const firstMonotonic = 100
+    const monotonic = jest.spyOn(performance, 'now').mockReturnValue(firstMonotonic)
+    try {
+      faults.nextReply = true
+      await clickAndSettle(reconcile()!)
+      expect(posts).toHaveLength(1)
+      expect(reconcile()).toBeEnabled()
+
+      const sufficientBudget = sevenDaysMs - 30_001
+      const insufficientBudget = sevenDaysMs - 29_999
+      jest.setSystemTime(firstTime + (clock === 'wall' ? insufficientBudget : sufficientBudget))
+      monotonic.mockReturnValue(firstMonotonic + (clock === 'monotonic' ? insufficientBudget : sufficientBudget))
+      await clickAndSettle(reconcile()!)
+
+      if (clock === 'both') {
+        expect(posts).toEqual([posts[0], posts[0]])
+        expect(toast.success).toHaveBeenCalledWith('1 allocation reconciled')
+        expect(servedBalances.at(-1)).toEqual({ source: '6.000', target: '8.000' })
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      } else {
+        expect(posts).toHaveLength(1)
+        expect(screen.getByRole('alert')).toHaveTextContent(manualVerification)
+        expect(screen.queryByText(retryInstruction)).not.toBeInTheDocument()
+      }
+      expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    } finally {
+      monotonic.mockRestore()
+      jest.useRealTimers()
+    }
+  },
+)

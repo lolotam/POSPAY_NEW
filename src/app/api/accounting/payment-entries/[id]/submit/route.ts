@@ -1,4 +1,4 @@
-import { lockInvoiceExposure } from '@/lib/customers/credit-limit'
+import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
@@ -96,6 +96,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         },
         { status: 400 },
       )
+    }
+
+    // Journal targets must still be submitted under the journal parent lock.
+    const lockedJournals = await lockReconciliationJournals(tx, tenantId, references)
+    for (const reference of references) {
+      if (reference.referenceType !== 'journal_entry') continue
+      const target = lockedJournals.get(reference.referenceId)
+      if (!target || target.status !== 'submitted') {
+        return NextResponse.json(
+          { error: 'Journal entry target is not submitted', code: 'JOURNAL_TARGET_NOT_SUBMITTED' },
+          { status: 400 },
+        )
+      }
     }
 
     // Fetch accounting config for payment ledger

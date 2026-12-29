@@ -112,8 +112,9 @@ it('recomputes reservation headroom after entry cancellation, journal reversal a
     const apply=(allocations:object[])=>reconcile(request({allocations}))
     const reverse=(paymentEntryReferenceIds:string[])=>unreconcile(request({paymentEntryReferenceIds}))
     const cancel=(handler:typeof cancelJournal|typeof cancelPayment,id:string)=>handler(request({cancellationReason:'Duplicate receipt'}),{params:Promise.resolve({id})})
-    const references=async()=> (await pg.query<{id:string,source_je_item_id:string|null}>(
-      'select id,source_je_item_id from payment_entry_references where tenant_id=$1 and reference_id=$2',[tenant,invoice])).rows
+    const references=async()=> (await pg.query<{id:string,payment_entry_id:string|null,source_je_item_id:string|null,amount:string}>(
+      'select id,payment_entry_id,source_je_item_id,allocated_amount::text as amount from payment_entry_references where tenant_id=$1 and reference_id=$2 order by id',
+      [tenant,invoice])).rows
     const allocate=(amount:string)=>call(issue,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',
       allocations:[{customerId:customer,amount}]},{deviceId})
     expect((await submitJournal(request({}),{params:Promise.resolve({id:je})})).status).toBe(200)
@@ -150,11 +151,63 @@ it('recomputes reservation headroom after entry cancellation, journal reversal a
     expect((await cancel(cancelPayment,pe)).status).toBe(200)
     expect(await capacity()).toMatchObject({remaining:'2.000'})
     expect((await allocate('2.001')).status).toBe(409)
+    const ownLedger=async()=> (await pg.query(
+      'select id,account_id,party_id,voucher_type,voucher_id,amount::text from payment_ledger where tenant_id=$1 and against_voucher_id=$2 order by id',
+      [tenant,invoice])).rows
+    const effects=async()=>({
+      capacity:await capacity(),
+      references:await references(),
+      ledger:await ownLedger(),
+      sale:(await pg.query('select paid_amount::text,status from sales where tenant_id=$1 and id=$2',[tenant,invoice])).rows,
+      journal:(await pg.query('select status,cancelled_at from journal_entries where tenant_id=$1 and id=$2',[tenant,je])).rows,
+      journalGL:(await pg.query<{id:string,account_id:string,debit:string,credit:string,voucher_number:string|null}>(
+        'select id,account_id,debit::text,credit::text,voucher_number from gl_entries where tenant_id=$1 and voucher_type=$2 and voucher_id=$3 order by id',
+        [tenant,'journal_entry',je])).rows,
+    })
+    const active=await effects()
+    const activeJournalRef=active.references.find(r=>r.source_je_item_id===item)!
+    const historicalPaymentRef=refs.find(r=>r.payment_entry_id===pe)!
+    expect(activeJournalRef.id).not.toBe(journalRef.id)
+    expect(active.references).toHaveLength(2)
+    expect(active.references).toContainEqual(historicalPaymentRef)
+    expect(active.ledger).toEqual([expect.objectContaining({
+      account_id:accounts.receivable,party_id:customer,voucher_type:'journal_entry',voucher_id:je,amount:'-2.000',
+    })])
+    expect(active.sale).toMatchObject([{paid_amount:'2.000'}])
+    expect(active.journal).toEqual([{status:'submitted',cancelled_at:null}])
+    expect(active.journalGL).toHaveLength(2)
+
+    const blockedCancellation=await cancel(cancelJournal,je)
+    expect(blockedCancellation.status).toBe(409)
+    expect(await blockedCancellation.json()).toMatchObject({code:'JOURNAL_HAS_ACCOUNTING_ALLOCATIONS'})
+    expect(await effects()).toEqual(active)
+
+    const released=await reverse([activeJournalRef.id])
+    expect(released.status).toBe(200)
+    expect(await released.json()).toMatchObject({unreconciled:1})
+    expect(await effects()).toEqual({
+      ...active,
+      capacity:{posted:'10.000',held:'0.000',reserved:'0.000',remaining:'0.000'},
+      references:[historicalPaymentRef],
+      ledger:[],
+      sale:[{paid_amount:'0.000',status:'pending'}],
+    })
+
     expect((await cancel(cancelJournal,je)).status).toBe(200)
     expect((await allocate('0.001')).status).toBe(409)
     expect(await capacity()).toMatchObject({remaining:'0.000'})
+    const cancelled=await effects()
+    expect(cancelled.references).toEqual([historicalPaymentRef])
+    expect(cancelled.ledger).toEqual([])
+    expect(cancelled.journal).toMatchObject([{status:'cancelled'}])
+    expect(cancelled.journalGL).toHaveLength(4)
+    expect(cancelled.journalGL).toEqual(expect.arrayContaining(active.journalGL))
+    expect(cancelled.journalGL.filter(row=>row.voucher_number==='REV-JE-1')).toEqual(expect.arrayContaining([
+      expect.objectContaining({account_id:accounts.cash,debit:'0.000',credit:'2.000'}),
+      expect.objectContaining({account_id:accounts.receivable,debit:'2.000',credit:'0.000'}),
+    ]))
     expect(await (await apply([journal])).json()).toMatchObject({reconciled:0})
-    expect(await references()).toHaveLength(2)
+    expect(await effects()).toEqual(cancelled)
     expect((await pg.query('select amount from payment_ledger where tenant_id=$1 and against_voucher_id=$2 order by amount',
       [f.b.tenantId,invoice])).rows).toEqual([{amount:'-3.000'},{amount:'-2.000'}])
   }finally{await pg.close()}

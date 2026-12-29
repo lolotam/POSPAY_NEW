@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { journalEntries, tenants } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { journalEntries, journalEntryItems, paymentEntries, paymentEntryReferences, tenants } from '@/lib/db/schema'
+import { eq, and, or, sql, exists } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -65,6 +65,75 @@ export async function POST(
         if (!entry) throw new Error('NOT_FOUND')
         if (entry.status !== 'submitted') throw new Error('INVALID_STATUS')
 
+        // Fresh check under the tenant -> journal parent locks: refuse while
+        // this journal is the source or target of any active allocation.
+        const activeAllocations = await tx
+          .select({ id: paymentEntryReferences.id })
+          .from(paymentEntryReferences)
+          .where(and(
+            eq(paymentEntryReferences.tenantId, tenantId),
+            sql`CAST(${paymentEntryReferences.allocatedAmount} AS numeric) > 0`,
+            or(
+              exists(
+                tx
+                  .select({ id: journalEntryItems.id })
+                  .from(journalEntryItems)
+                  .where(and(
+                    eq(journalEntryItems.tenantId, tenantId),
+                    eq(journalEntryItems.journalEntryId, id),
+                    eq(journalEntryItems.id, paymentEntryReferences.sourceJeItemId),
+                  )),
+              ),
+              and(
+                eq(paymentEntryReferences.referenceType, 'journal_entry'),
+                exists(
+                  tx
+                    .select({ id: journalEntryItems.id })
+                    .from(journalEntryItems)
+                    .where(and(
+                      eq(journalEntryItems.tenantId, tenantId),
+                      eq(journalEntryItems.journalEntryId, id),
+                      eq(journalEntryItems.id, paymentEntryReferences.referenceId),
+                    )),
+                ),
+              ),
+            ),
+            or(
+              exists(
+                tx
+                  .select({ id: paymentEntries.id })
+                  .from(paymentEntries)
+                  .where(and(
+                    eq(paymentEntries.tenantId, tenantId),
+                    eq(paymentEntries.id, paymentEntryReferences.paymentEntryId),
+                    eq(paymentEntries.status, 'submitted'),
+                  )),
+              ),
+              exists(
+                tx
+                  .select({ id: journalEntryItems.id })
+                  .from(journalEntryItems)
+                  .innerJoin(
+                    journalEntries,
+                    and(
+                      eq(journalEntries.tenantId, tenantId),
+                      eq(journalEntries.id, journalEntryItems.journalEntryId),
+                    ),
+                  )
+                  .where(and(
+                    eq(journalEntryItems.tenantId, tenantId),
+                    eq(journalEntryItems.id, paymentEntryReferences.sourceJeItemId),
+                    eq(journalEntries.status, 'submitted'),
+                  )),
+              ),
+            ),
+          ))
+          .limit(1)
+
+        if (activeAllocations.length > 0) {
+          throw new Error('JOURNAL_HAS_ACCOUNTING_ALLOCATIONS')
+        }
+
         // Reverse GL entries
         await lockJournalExposure(tx, tenantId, id)
         await reverseGLEntries(tx, tenantId, 'journal_entry', id)
@@ -99,6 +168,12 @@ export async function POST(
     }
     if (err.message === 'INVALID_STATUS') {
       return NextResponse.json({ error: 'Only submitted entries can be cancelled' }, { status: 400 })
+    }
+    if (err.message === 'JOURNAL_HAS_ACCOUNTING_ALLOCATIONS') {
+      return NextResponse.json({
+        error: 'This journal entry has active accounting allocations. Ask the accountant to release all allocations before cancelling it.',
+        code: 'JOURNAL_HAS_ACCOUNTING_ALLOCATIONS',
+      }, { status: 409 })
     }
     logError('api/accounting/journal-entries/[id]/cancel', error)
     return NextResponse.json({ error: 'Failed to cancel journal entry' }, { status: 500 })
