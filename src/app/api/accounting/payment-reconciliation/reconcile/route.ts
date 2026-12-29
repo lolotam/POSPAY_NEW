@@ -11,12 +11,16 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
 import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+
+const RECONCILE_SCOPE = 'accounting.payment-reconciliation.reconcile'
+const RECONCILE_OPERATION = 'POST /api/accounting/payment-reconciliation/reconcile'
 
 // POST: Execute reconciliation - allocate payments to invoices
 export async function POST(request: NextRequest) {
@@ -30,6 +34,10 @@ export async function POST(request: NextRequest) {
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
+  const parsedKey = parseIdempotencyKey(request)
+  if ('error' in parsedKey) return parsedKey.error
+  const idempotencyKey = parsedKey.key
+
   // The broadcasts of the write are sent after the transaction commits: a
   // client must never see a change that was rolled back (station 1.9, fix
   // round 2, item 3).
@@ -37,6 +45,7 @@ export async function POST(request: NextRequest) {
 
   let result
   try {
+    const idempotencyUserId = idempotencyKey ? await resolveUserIdRequired(preSession) : null
     result = await withAuthTenantTransaction(async (session, tx) => {
       // Station 1.9b, review round 2 (finding 1): the reconciliation screen has
       // no branch dimension, so a scoped person is refused before any read (B7,
@@ -49,6 +58,29 @@ export async function POST(request: NextRequest) {
       const tenantId = session.user.tenantId
       const { allocations } = parsed.data
 
+      if (!idempotencyKey) {
+        console.warn('[idempotency] idempotency_key_missing', {
+          operation: RECONCILE_OPERATION,
+          tenantId,
+        })
+      }
+      const membership = idempotencyKey
+        ? await resolveMembership(tx, session.user.accountId, tenantId)
+        : null
+      const reservation: IdempotencyReservation | null = idempotencyKey && idempotencyUserId
+        ? {
+            tenantId,
+            scope: RECONCILE_SCOPE,
+            key: idempotencyKey,
+            userId: idempotencyUserId,
+            membershipId: membership?.id ?? null,
+            membershipActive: membership?.isActive ?? true,
+            routeResources: {},
+            requestHash: hashRequest(RECONCILE_OPERATION, {}, parsed.data),
+          }
+        : null
+
+      return runIdempotentWrite(tx, reservation, async () => {
       // The scope of the person, loaded with the transaction.
       const branchScope = scopeOf(session)
 
@@ -115,66 +147,117 @@ export async function POST(request: NextRequest) {
         for (const row of lockedRows) lockedPurchases.set(row.id.toLowerCase(), row)
       }
 
-      // Pre-existing allocations of the locked sources, grouped by source and
-      // target. They are read before this batch inserts any reference so the
-      // exhausted-source replay skip can match only the same prior allocation.
+      // Pre-existing allocations of the locked sources, read as rows and not
+      // as sums. The exhausted-source replay skip matches only a request that
+      // repeats the complete prior allocation set of that source (same target
+      // types and targets, exact amount per row, including multiple rows).
+      type PriorReplayRow = { referenceType: string; referenceId: string; amount: string }
       const priorPaymentEntryIds = [...new Set(sources)]
       const priorSourceJeItemIds = [...new Set(allocations.flatMap(row =>
         row.sourceJeItemId ? [row.sourceJeItemId] : []))]
-      const priorPeTargetRemaining = new Map<string, string>()
-      const priorJeTargetRemaining = new Map<string, string>()
-      if (priorPaymentEntryIds.length) {
-        const priorPeRows = await tx
-          .select({
-            paymentEntryId: paymentEntryReferences.paymentEntryId,
-            referenceType: paymentEntryReferences.referenceType,
-            referenceId: paymentEntryReferences.referenceId,
-            allocated: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
-          })
-          .from(paymentEntryReferences)
-          .where(and(
-            eq(paymentEntryReferences.tenantId, tenantId),
-            inArray(paymentEntryReferences.paymentEntryId, priorPaymentEntryIds),
-          ))
-          .groupBy(
-            paymentEntryReferences.paymentEntryId,
-            paymentEntryReferences.referenceType,
-            paymentEntryReferences.referenceId,
-          )
-        for (const row of priorPeRows) {
-          if (!row.paymentEntryId) continue
-          priorPeTargetRemaining.set(
-            `${row.paymentEntryId.toLowerCase()}:${row.referenceType}:${row.referenceId.toLowerCase()}`,
-            row.allocated,
-          )
+      const priorPeRows = priorPaymentEntryIds.length
+        ? await tx
+            .select({
+              paymentEntryId: paymentEntryReferences.paymentEntryId,
+              referenceType: paymentEntryReferences.referenceType,
+              referenceId: paymentEntryReferences.referenceId,
+              allocatedAmount: paymentEntryReferences.allocatedAmount,
+            })
+            .from(paymentEntryReferences)
+            .where(and(
+              eq(paymentEntryReferences.tenantId, tenantId),
+              inArray(paymentEntryReferences.paymentEntryId, priorPaymentEntryIds),
+            ))
+        : []
+      const priorJeRows = priorSourceJeItemIds.length
+        ? await tx
+            .select({
+              sourceJeItemId: paymentEntryReferences.sourceJeItemId,
+              referenceType: paymentEntryReferences.referenceType,
+              referenceId: paymentEntryReferences.referenceId,
+              allocatedAmount: paymentEntryReferences.allocatedAmount,
+            })
+            .from(paymentEntryReferences)
+            .where(and(
+              eq(paymentEntryReferences.tenantId, tenantId),
+              inArray(paymentEntryReferences.sourceJeItemId, priorSourceJeItemIds),
+            ))
+        : []
+      const priorPeBySource = new Map<string, PriorReplayRow[]>()
+      const priorJeBySource = new Map<string, PriorReplayRow[]>()
+      for (const row of priorPeRows) {
+        if (!row.paymentEntryId) continue
+        const sourceKey = row.paymentEntryId.toLowerCase()
+        const list = priorPeBySource.get(sourceKey) ?? []
+        list.push({
+          referenceType: row.referenceType,
+          referenceId: row.referenceId.toLowerCase(),
+          amount: row.allocatedAmount,
+        })
+        priorPeBySource.set(sourceKey, list)
+      }
+      for (const row of priorJeRows) {
+        if (!row.sourceJeItemId) continue
+        const sourceKey = row.sourceJeItemId.toLowerCase()
+        const list = priorJeBySource.get(sourceKey) ?? []
+        list.push({
+          referenceType: row.referenceType,
+          referenceId: row.referenceId.toLowerCase(),
+          amount: row.allocatedAmount,
+        })
+        priorJeBySource.set(sourceKey, list)
+      }
+      const requestPeBySource = new Map<string, PriorReplayRow[]>()
+      const requestJeBySource = new Map<string, PriorReplayRow[]>()
+      for (const allocation of allocations) {
+        if ((!allocation.paymentEntryId && !allocation.sourceJeItemId) ||
+            !allocation.referenceType || !allocation.referenceId || !allocation.allocatedAmount) continue
+        const amount = readMoneyAmount(allocation.allocatedAmount, currency)
+        if (amount === null) continue
+        const row: PriorReplayRow = {
+          referenceType: allocation.referenceType,
+          referenceId: allocation.referenceId.toLowerCase(),
+          amount,
+        }
+        if (allocation.paymentEntryId) {
+          const sourceKey = allocation.paymentEntryId.toLowerCase()
+          const list = requestPeBySource.get(sourceKey) ?? []
+          list.push(row)
+          requestPeBySource.set(sourceKey, list)
+        } else if (allocation.sourceJeItemId) {
+          const sourceKey = allocation.sourceJeItemId.toLowerCase()
+          const list = requestJeBySource.get(sourceKey) ?? []
+          list.push(row)
+          requestJeBySource.set(sourceKey, list)
         }
       }
-      if (priorSourceJeItemIds.length) {
-        const priorJeRows = await tx
-          .select({
-            sourceJeItemId: paymentEntryReferences.sourceJeItemId,
-            referenceType: paymentEntryReferences.referenceType,
-            referenceId: paymentEntryReferences.referenceId,
-            allocated: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
-          })
-          .from(paymentEntryReferences)
-          .where(and(
-            eq(paymentEntryReferences.tenantId, tenantId),
-            inArray(paymentEntryReferences.sourceJeItemId, priorSourceJeItemIds),
-          ))
-          .groupBy(
-            paymentEntryReferences.sourceJeItemId,
-            paymentEntryReferences.referenceType,
-            paymentEntryReferences.referenceId,
-          )
-        for (const row of priorJeRows) {
-          if (!row.sourceJeItemId) continue
-          priorJeTargetRemaining.set(
-            `${row.sourceJeItemId.toLowerCase()}:${row.referenceType}:${row.referenceId.toLowerCase()}`,
-            row.allocated,
-          )
+      const exactSourceReplay = (
+        priorBySource: Map<string, PriorReplayRow[]>,
+        requestBySource: Map<string, PriorReplayRow[]>,
+        sourceKey: string,
+      ): boolean => {
+        const priorRows = priorBySource.get(sourceKey)
+        const requestRows = requestBySource.get(sourceKey)
+        if (!priorRows || !requestRows || priorRows.length === 0 || priorRows.length !== requestRows.length) {
+          return false
         }
+        const used = priorRows.map(() => false)
+        for (const requestRow of requestRows) {
+          const index = priorRows.findIndex((priorRow, i) =>
+            !used[i] &&
+            priorRow.referenceType === requestRow.referenceType &&
+            priorRow.referenceId === requestRow.referenceId &&
+            compareMoney(priorRow.amount, requestRow.amount, currency) === 0,
+          )
+          if (index < 0) return false
+          used[index] = true
+        }
+        return true
       }
+      const replayPeSources = new Set([...requestPeBySource.keys()]
+        .filter(sourceKey => exactSourceReplay(priorPeBySource, requestPeBySource, sourceKey)))
+      const replayJeSources = new Set([...requestJeBySource.keys()]
+        .filter(sourceKey => exactSourceReplay(priorJeBySource, requestJeBySource, sourceKey)))
 
       type LockedSaleForBatch = {
         id: string
@@ -197,11 +280,10 @@ export async function POST(request: NextRequest) {
       const openingPaymentEntryRemaining = new Map<string, string>()
       const openingJournalItemRemaining = new Map<string, string>()
 
-      // Shared by the payment-entry and journal-entry paths. It validates the
-      // whole sale under the invoice lock taken by lockInvoiceExposure before a
-      // reference is written. The live outstanding is read once per canonical
-      // sale; the returned consume() applies the line only when it is written.
-      async function prepareSaleAllocation(sale: LockedSaleForBatch | undefined, allocatedText: string) {
+      // Shared by the payment-entry and journal-entry paths. The target is
+      // validated before any source skip so a sale-related batch never hides
+      // a missing, cancelled, returned or protected target behind a skip.
+      async function validateSaleTarget(sale: LockedSaleForBatch | undefined): Promise<LockedSaleForBatch> {
         assertRowFoundInScope(branchScope, sale)
         if (sale.isReturn || !['pending', 'partial', 'completed'].includes(sale.status)) {
           throw NextResponse.json(
@@ -238,6 +320,12 @@ export async function POST(request: NextRequest) {
             )
           }
         }
+        return sale
+      }
+
+      // The live outstanding is read once per canonical sale; the returned
+      // consume() applies the line only when it is written.
+      async function prepareSaleAllocation(sale: LockedSaleForBatch, allocatedText: string) {
         const key = sale.id.toLowerCase()
         let state = saleBatch.get(key)
         if (!state) {
@@ -294,28 +382,33 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      function consumePriorReplay(
-        remainingByTarget: Map<string, string>,
-        key: string,
-        allocatedText: string,
-        replayCurrency: string,
-      ): boolean {
-        const available = remainingByTarget.get(key)
-        if (available === undefined || compareMoney(available, allocatedText, replayCurrency) < 0) {
-          return false
-        }
-        remainingByTarget.set(key, subMoney(available, allocatedText, replayCurrency))
-        return true
-      }
-
       const batchTouchesSale = allocations.some((allocation) => allocation.referenceType === 'sale')
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
-        if ((!paymentEntryId && !sourceJeItemId) || !referenceType || !referenceId || !allocatedAmount) continue
+        if ((!paymentEntryId && !sourceJeItemId) || !referenceType || !referenceId || !allocatedAmount) {
+          if (batchTouchesSale) {
+            throw NextResponse.json({ error: 'Invalid allocation line' }, { status: 400 })
+          }
+          continue
+        }
 
-        if (sourceJeItemId && journals.get(sourceJeItemId.toLowerCase())?.status !== 'submitted') continue
-        if (referenceType === 'journal_entry' && journals.get(referenceId.toLowerCase())?.status !== 'submitted') continue
+        // The amount arrives as decimal text; an amount with more decimals than the
+        // currency has is refused instead of being rounded.
+        const allocatedText = readMoneyAmount(allocatedAmount, currency)
+        if (allocatedText === null) {
+          throw new Error('MONEY_INPUT: The allocated amount must have at most the decimals of the currency')
+        }
+
+        // Validate the target before any source skip: a missing or unposted
+        // journal source cannot hide an invalid sale target, and a valid sale
+        // line of the same batch must never commit while a sibling is skipped.
+        if (referenceType === 'journal_entry' && journals.get(referenceId.toLowerCase())?.status !== 'submitted') {
+          if (batchTouchesSale) {
+            throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
+          }
+          continue
+        }
 
         // The invoice the payment is allocated to is read ONCE for this
         // allocation, with the tenant filter. Its branch is checked before
@@ -343,7 +436,7 @@ export async function POST(request: NextRequest) {
               eq(sales.tenantId, tenantId),
             ))
             .limit(1)
-          targetSale = row
+          targetSale = await validateSaleTarget(row)
         } else if (referenceType === 'purchase') {
           // The row was already locked with the batch above; a purchase of
           // another branch is refused with a 403, and a draft or a cancelled
@@ -353,17 +446,21 @@ export async function POST(request: NextRequest) {
           if (targetPurchase.isReturn || targetPurchase.status === 'draft' || targetPurchase.status === 'cancelled') {
             throw NextResponse.json({ error: 'Purchase is not payable', code: 'PURCHASE_NOT_PAYABLE' }, { status: 400 })
           }
-        }
-
-        // The amount arrives as decimal text; an amount with more decimals than the
-        // currency has is refused instead of being rounded.
-        const allocatedText = readMoneyAmount(allocatedAmount, currency)
-        if (allocatedText === null) {
-          throw new Error('MONEY_INPUT: The allocated amount must have at most the decimals of the currency')
-        }
-        if (targetPurchase) {
           const excess = purchaseOverpayment(targetPurchase, allocatedText, currency)
           if (excess) throw NextResponse.json(excess, { status: 400 })
+        }
+
+        // The journal source is checked after the target so a missing or
+        // unposted source cannot hide an invalid target. A sale-related batch
+        // rejects the invalid source line; non-sale batches keep their silent
+        // skip, including the single-line cancelled journal no-op.
+        const sourceJournal = sourceJeItemId ? journals.get(sourceJeItemId.toLowerCase()) : undefined
+        if (sourceJeItemId && sourceJournal?.status !== 'submitted') {
+          const legacyCancelledSingleLine = allocations.length === 1 && sourceJournal?.status === 'cancelled'
+          if (batchTouchesSale && !legacyCancelledSingleLine) {
+            throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
+          }
+          continue
         }
         const allocated = toDbAmount(allocatedText, currency, { integerDigits: 13 })
 
@@ -377,7 +474,12 @@ export async function POST(request: NextRequest) {
         if (paymentEntryId) {
           // === Payment Entry-based allocation (existing flow) ===
           const [pe] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, paymentEntryId)))
-          if (!pe || pe.status !== 'submitted') continue
+          if (!pe || pe.status !== 'submitted') {
+            if (batchTouchesSale) {
+              throw NextResponse.json({ error: 'Payment entry source is not posted' }, { status: 400 })
+            }
+            continue
+          }
 
           const sourceKey = paymentEntryId.toLowerCase()
           let openingRemaining = openingPaymentEntryRemaining.get(sourceKey)
@@ -388,12 +490,11 @@ export async function POST(request: NextRequest) {
           const sourceInsufficient = compareMoney(pe.unallocatedAmount, allocatedText, currency) < 0
           // The exact replay of a receipt already drained by an earlier batch
           // keeps its silent success (200, reconciled 0, no effects) only when
-          // it repeats the same prior source-to-target allocation.
-          const replayKey = `${sourceKey}:${referenceType}:${referenceId.toLowerCase()}`
+          // it repeats the complete prior allocation set of this source.
           if (
             sourceInsufficient &&
             compareMoney(openingRemaining, '0', currency) <= 0 &&
-            consumePriorReplay(priorPeTargetRemaining, replayKey, allocatedText, currency)
+            replayPeSources.has(sourceKey)
           ) continue
 
           partyType = pe.partyType as 'customer' | 'supplier'
@@ -404,10 +505,10 @@ export async function POST(request: NextRequest) {
 
           let preparedSale: Awaited<ReturnType<typeof prepareSaleAllocation>> | null = null
           if (referenceType === 'sale') {
-            // Eligibility, pending protection and overage are checked before
-            // an insufficient source skips the line: a target violation aborts
-            // the whole batch. The target is consumed only when written.
-            preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
+            // Target eligibility, pending protection and overage are checked
+            // before an insufficient source skips the line: a target violation
+            // aborts the whole batch. The target is consumed only when written.
+            preparedSale = await prepareSaleAllocation(targetSale!, allocatedText)
           }
           if (sourceInsufficient) {
             if (referenceType === 'sale' || batchTouchesSale) {
@@ -434,7 +535,12 @@ export async function POST(request: NextRequest) {
             outstandingAmount = purchaseBalanceDue(targetPurchase, currency)
           } else if (referenceType === 'journal_entry') {
             const [jeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
-            if (!jeItem) continue
+            if (!jeItem) {
+              if (batchTouchesSale) {
+                throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
+              }
+              continue
+            }
             const jeAmount = pe.partyType === 'customer' ? jeItem.debit : jeItem.credit
             const [allocatedRow] = await tx.select({
               total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
@@ -494,7 +600,12 @@ export async function POST(request: NextRequest) {
               eq(journalEntryItems.journalEntryId, journalEntries.id)))
             .where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, sourceJeItemId)))
 
-          if (!jeItem || jeItem.jeStatus !== 'submitted') continue
+          if (!jeItem || jeItem.jeStatus !== 'submitted') {
+            if (batchTouchesSale) {
+              throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
+            }
+            continue
+          }
 
           partyType = jeItem.partyType as 'customer' | 'supplier'
           partyId = jeItem.partyId
@@ -522,16 +633,15 @@ export async function POST(request: NextRequest) {
             openingJournalItemRemaining.set(sourceKey, openingRemaining)
           }
           const sourceInsufficient = compareMoney(remaining, allocatedText, currency) < 0
-          const replayKey = `${sourceKey}:${referenceType}:${referenceId.toLowerCase()}`
           if (
             sourceInsufficient &&
             compareMoney(openingRemaining, '0', currency) <= 0 &&
-            consumePriorReplay(priorJeTargetRemaining, replayKey, allocatedText, currency)
+            replayJeSources.has(sourceKey)
           ) continue
 
           let preparedSale: Awaited<ReturnType<typeof prepareSaleAllocation>> | null = null
           if (referenceType === 'sale') {
-            preparedSale = await prepareSaleAllocation(targetSale, allocatedText)
+            preparedSale = await prepareSaleAllocation(targetSale!, allocatedText)
           }
           if (sourceInsufficient) {
             if (referenceType === 'sale' || batchTouchesSale) {
@@ -555,7 +665,12 @@ export async function POST(request: NextRequest) {
             outstandingAmount = purchaseBalanceDue(targetPurchase, currency)
           } else if (referenceType === 'journal_entry') {
             const [invJeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
-            if (!invJeItem) continue
+            if (!invJeItem) {
+              if (batchTouchesSale) {
+                throw NextResponse.json({ error: 'Journal entry target is not posted' }, { status: 400 })
+              }
+              continue
+            }
             const jeAmount = partyType === 'customer' ? invJeItem.debit : invJeItem.credit
             const [invAllocated] = await tx.select({
               total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
@@ -670,8 +785,10 @@ export async function POST(request: NextRequest) {
       }
 
       return NextResponse.json({ success: true, reconciled })
+      }, { scope: scopeOf(session) })
     })
   } catch (error) {
+    if (error instanceof AbortWrite) return error.response
     if (error instanceof NextResponse) return error
     // Station 1.9: a branch outside the scope of the person is a 403.
     const refusal = hierarchyErrorResponse(error)
@@ -694,5 +811,6 @@ export async function POST(request: NextRequest) {
   // 2, item 3).
   for (const broadcast of pendingBroadcasts) broadcast()
 
+  result.headers.set('Cache-Control', 'private, no-store')
   return result
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useCallback, useMemo, useEffect } from 'react'
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { compareMoney, moneyInputStep, parseMoneyInput } from '@/lib/money'
@@ -116,6 +116,7 @@ function PaymentReconciliationPageInner() {
   const [loading, setLoading] = useState(false)
   const [reconciling, setReconciling] = useState(false)
   const [autoAllocating, setAutoAllocating] = useState(false)
+  const reconcileAttemptRef = useRef<{ key: string; fingerprint: string } | null>(null)
 
   // Manual allocation state
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null)
@@ -250,6 +251,7 @@ function PaymentReconciliationPageInner() {
   async function fetchData() {
     if (!partyId) { toast.error(t('paymentReconciliation.selectPartyFirst')); return }
     setLoading(true)
+    reconcileAttemptRef.current = null
     setAllocations([])
     setSelectedPaymentId(null)
     setSelectedInvoiceId(null)
@@ -316,21 +318,32 @@ function PaymentReconciliationPageInner() {
       toast.error(t('paymentReconciliation.reconcileFailed'))
       return
     }
+    const fingerprint = JSON.stringify(allocations)
+    const attempt = reconcileAttemptRef.current?.fingerprint === fingerprint
+      ? reconcileAttemptRef.current
+      : { key: crypto.randomUUID(), fingerprint }
+    reconcileAttemptRef.current = attempt
     setReconciling(true)
     try {
       const res = await fetch('/api/accounting/payment-reconciliation/reconcile', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': attempt.key,
+        },
         body: JSON.stringify({ allocations }),
       })
       if (res.ok) {
         const data = await res.json()
+        reconcileAttemptRef.current = null
         const reconciled = data.reconciled ?? 0
         toast.success(t('paymentReconciliation.reconciled', { count: reconciled, countText: String(reconciled) }))
         setAllocations([])
         fetchData()
       } else {
         const err = await res.json()
+        if (res.status === 422) reconcileAttemptRef.current = null
         toast.error(err.error || t('paymentReconciliation.reconcileFailed'))
       }
     } catch {

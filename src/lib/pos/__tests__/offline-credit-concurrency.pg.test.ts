@@ -321,8 +321,24 @@ describeIf('Journal allocations',()=>{
     if(kind==='reverse')expect((await j.one()).ok).toBe(true)
     const leader=kind==='reverse'?await j.undo():kind==='cancel'?j.cancel:j.one
     const responses=await race(j.lock,leader,j.two,{waiting:j.lock,verify:j.verify})
-    expect(responses.map(r=>r.status)).toEqual([200,200])
-    expect(await responses[1].json()).toMatchObject({reconciled:kind==='reverse'?1:0})
+    // A source already settled on the first invoice cannot also cover a
+    // second invoice: the second allocation is refused with the source error
+    // (new-target overconsumption), keeping one reference and one posting
+    // for the settled invoice and nothing for the refused one.
+    expect(responses.map(r=>r.status)).toEqual([200,kind==='allocate'?400:200])
+    if(kind==='allocate'){
+      expect(await responses[1].json()).toMatchObject({
+        error:expect.stringContaining('exceeds what remains on the payment source')})
+      expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[j.first])).rows)
+        .toEqual([{paid:'5.000',status:'completed'}])
+      expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[j.second])).rows)
+        .toEqual([{paid:'0.000',status:'pending'}])
+      expect(await j.refs()).toHaveLength(1)
+      expect((await mockPool.query('select count(*)::int as n from payment_ledger where against_voucher_id=$1',[j.second])).rows)
+        .toEqual([{n:0}])
+    }else{
+      expect(await responses[1].json()).toMatchObject({reconciled:kind==='reverse'?1:0})
+    }
     expect((await j.refs()).map(r=>r.reference_id)).toEqual(kind==='cancel'?[]:[kind==='reverse'?j.second:j.first])
   },60000)
   it('allows the competing journal probe only with the production locks removed',async()=>{

@@ -62,10 +62,13 @@ type SplitDb = Awaited<ReturnType<typeof freshSplitScenario>>['db']
 
 const RECEIPT_URL = 'http://localhost/api/accounting/payment-reconciliation/reconcile'
 
-function reconcileRequest(allocations: unknown[]) {
+function reconcileRequest(allocations: unknown[], key?: string) {
   return new NextRequest(RECEIPT_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(key ? { 'Idempotency-Key': key } : {}),
+    },
     body: JSON.stringify({ allocations }),
   })
 }
@@ -75,7 +78,7 @@ function reconcileRequest(allocations: unknown[]) {
  * is passed, exactly the contracted status and code.
  */
 async function expectWholeBatchRefused(response: Response, because: string,
-  contract?: { status: number; code: string }) {
+  contract?: { status: number; code?: string }) {
   const status = response.status
   if (status < 400 || status >= 500) {
     let body: unknown = null
@@ -1388,4 +1391,286 @@ describe('POST /api/accounting/payment-reconciliation/reconcile refuses a whole 
       [receipt.id]))
       .toEqual([{ allocated: '0.001' }])
   }, 120000)
+
+  // Sol R5 P1: a line whose journal source is MISSING or UNPOSTED (a draft
+  // parent) may never be silently skipped while a valid sale line of the same
+  // batch commits — the whole batch must be refused with zero effects. The
+  // same holds for a line that pairs a missing source with an INVALID target:
+  // the invalid target must not escape validation behind the missing source.
+
+  it('rejects a mixed sale and journal batch whose journal source is missing, leaving no partial commit', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '4.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+    const missingSource = crypto.randomUUID()
+    const requestKey = crypto.randomUUID()
+
+    const walletBefore = (await rows('select balance::text as balance from customers where id=$1',
+      [f.unlimited.id]))[0].balance
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+      { sourceJeItemId: missingSource, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ], requestKey))
+    await expectWholeBatchRefused(response, 'a journal line whose source does not exist')
+    expectNoBroadcastSince(quiet, 'a journal line whose source does not exist')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '4.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id])).toEqual([])
+    expect(await rows('select id from payment_entry_references where source_je_item_id=$1', [missingSource])).toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id])).toEqual([])
+    expect((await rows('select balance::text as balance from customers where id=$1',
+      [f.unlimited.id]))[0].balance).toBe(walletBefore)
+    expect(await rows('select key from idempotency_keys where tenant_id=$1 and key=$2',
+      [f.a.tenantId, requestKey])).toEqual([])
+  }, 120000)
+
+  it('rejects a mixed batch whose journal source is unposted, so the silent skip cannot split a batch', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '4.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+    // The journal source exists but was never posted: its parent entry is a
+    // draft, so the money it names is not collectable yet.
+    const draftEntryId = crypto.randomUUID()
+    await db.insert(schema.journalEntries).values({
+      id: draftEntryId, tenantId: f.a.tenantId, entryNumber: 'JE-R564-DRAFT', postingDate: '2026-12-16',
+      totalDebit: '1.000', totalCredit: '1.000', status: 'draft',
+      fiscalYearId: f.accounts.fiscalYearId, createdBy: f.cashier,
+    })
+    await db.insert(schema.journalEntryItems).values({
+      tenantId: f.a.tenantId, journalEntryId: draftEntryId, accountId: cash, debit: '1.000', credit: '0',
+    })
+    const [draftSource] = await db.insert(schema.journalEntryItems).values({
+      tenantId: f.a.tenantId, journalEntryId: draftEntryId, accountId: receivable, debit: '0', credit: '1.000',
+      partyType: 'customer', partyId: f.unlimited.id,
+    }).returning()
+
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+      { sourceJeItemId: draftSource.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'a journal line whose source entry is an unposted draft')
+    expectNoBroadcastSince(quiet, 'a journal line whose source entry is an unposted draft')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '4.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [receipt.id])).toEqual([])
+    expect(await rows('select id from payment_entry_references where source_je_item_id=$1', [draftSource.id])).toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id])).toEqual([])
+  }, 120000)
+
+  it('rejects a batch whose missing-source line hides an invalid target, so it cannot escape validation', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '4.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '1.000')
+    const missingSource = crypto.randomUUID()
+    const invalidTarget = crypto.randomUUID()
+
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '1.000' },
+      { sourceJeItemId: missingSource, referenceType: 'sale', referenceId: invalidTarget, allocatedAmount: '1.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'a missing-source line hiding an invalid target')
+    expectNoBroadcastSince(quiet, 'a missing-source line hiding an invalid target')
+
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '4.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '1.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1 or source_je_item_id=$2',
+      [receipt.id, missingSource])).toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [receipt.id])).toEqual([])
+    expect(await rows('select id from sales where id=$1', [invalidTarget])).toEqual([])
+  }, 120000)
+
+  // Sol R5 P1: the exhausted-source replay exception matches only the SAME
+  // prior (source, target) allocation amount. A different amount on the same
+  // pair is a fresh request that the source cannot cover — it must refuse the
+  // whole batch together with the fresh-sale line behind it, never be
+  // silently swallowed as a replay while the fresh line commits.
+
+  it('rejects a different-amount same-pair request as a fresh allocation, never an exact replay', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const settled = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '10.000')
+    const fresh = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '4.000')
+    const drained = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+    const spare = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '4.000')
+
+    const prior = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: drained.id, referenceType: 'sale', referenceId: settled.id, allocatedAmount: '10.000' },
+    ]))
+    expect(prior.status).toBe(200)
+    expect(await prior.json()).toMatchObject({ success: true, reconciled: 1 })
+
+    // The same pair asked for 4.000 more is NOT a replay of the 10.000: the
+    // source is drained and the pair is settled, so the whole batch — the
+    // fresh-sale line included — must refuse with zero effects.
+    const quiet = broadcastCount()
+    const response = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: drained.id, referenceType: 'sale', referenceId: settled.id, allocatedAmount: '4.000' },
+      { paymentEntryId: spare.id, referenceType: 'sale', referenceId: fresh.id, allocatedAmount: '4.000' },
+    ]))
+    await expectWholeBatchRefused(response, 'a different amount on the settled pair is not an exact replay')
+    expectNoBroadcastSince(quiet, 'a different amount on the settled pair is not an exact replay')
+
+    expect(await saleOf(rows, settled.id)).toEqual([{ total: '10.000', paid: '10.000', status: 'completed' }])
+    expect(await saleOf(rows, fresh.id)).toEqual([{ total: '4.000', paid: '0.000', status: 'pending' }])
+    expect(await receiptOf(rows, drained.id)).toEqual([{ unallocated: '0.000', allocated: '10.000' }])
+    expect(await receiptOf(rows, spare.id)).toEqual([{ unallocated: '4.000', allocated: '0.000' }])
+    expect(await rows('select id from payment_entry_references where payment_entry_id=$1', [spare.id])).toEqual([])
+    expect(await rows('select id from payment_ledger where voucher_id=$1', [spare.id])).toEqual([])
+  }, 120000)
+
+  // The reconciliation route keys nothing itself: its idempotency contract is
+  // the batch logic — a refused request records nothing (so the same key
+  // executes a corrected batch fresh), and a committed batch replays as a
+  // no-op under any key. Both halves are pinned here on one partial pair.
+
+  it('executes a corrected retry under the same key after a refusal and never double-applies a committed batch under a distinct key', async () => {
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+    const requestKey = crypto.randomUUID()
+    const distinctKey = crypto.randomUUID()
+
+    // 4.000 + 8.000 = 12.000 due, but the source carries only 10.000: the
+    // whole batch is refused and records nothing under the request key.
+    const quiet = broadcastCount()
+    const over = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '8.000' },
+    ], requestKey))
+    await expectWholeBatchRefused(over, 'the second line exceeds what the source can still cover',
+      { status: 400 })
+    expectNoBroadcastSince(quiet, 'the second line exceeds what the source can still cover')
+    expect(await rows('select key from idempotency_keys where tenant_id=$1 and key=$2',
+      [f.a.tenantId, requestKey])).toEqual([])
+
+    // The same explicit key retries the corrected exact fit: 4 + 6 = the
+    // whole source, the invoice keeps 2.000 due.
+    const corrected = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+    ], requestKey))
+    expect(corrected.status).toBe(200)
+    expect(await corrected.json()).toMatchObject({ success: true, reconciled: 2 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '10.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '10.000' }])
+
+    // An intentionally distinct key replaying the same committed pair applies
+    // nothing new: the money, the references and the wallet all conserve.
+    const replayQuiet = broadcastCount()
+    const replay = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '6.000' },
+    ], distinctKey))
+    expect(await replay.json()).toMatchObject({ success: true, reconciled: 0 })
+    expectNoBroadcastSince(replayQuiet, 'the distinct-key replay')
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '10.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '0.000', allocated: '10.000' }])
+    expect(await rows(
+      'select allocated_amount::text as allocated from payment_entry_references where payment_entry_id=$1 order by allocated_amount',
+      [receipt.id]))
+      .toEqual([{ allocated: '4.000' }, { allocated: '6.000' }])
+    expect((await rows('select balance::text as balance from customers where id=$1',
+      [f.unlimited.id]))[0].balance).toBe('0.000')
+  }, 120000)
+
+  // Sol R5 (remaining): retrying an IDENTICAL request (same explicit key,
+  // same body) while the receipt is still PARTIALLY positive must not consume
+  // the source twice — one reference, one effect, no new broadcast. This is
+  // distinct from the exhausted-replay no-op above, whose source was drained
+  // to zero by an earlier batch: here the source still holds 6.000 after the
+  // first allocation. A NEW intentional allocation of the same amount under a
+  // fresh key must still be possible while the source can cover it.
+
+  it('retries an identical partial receipt request without double consumption while the source is still positive',async()=>{
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '10.000')
+    const requestKey = crypto.randomUUID()
+    const lines = () => [
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+    ]
+
+    const first = await reconcilePayments(reconcileRequest(lines(), requestKey))
+    expect(first.status).toBe(200)
+    expect(await first.json()).toMatchObject({ success: true, reconciled: 1 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '4.000', status: 'partial' }])
+
+    const retryQuiet = broadcastCount()
+    const retry = await reconcilePayments(reconcileRequest(lines(), requestKey))
+    expect(retry.status).toBeLessThan(400)
+    expectNoBroadcastSince(retryQuiet, 'the identical partial retry')
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '4.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '6.000', allocated: '4.000' }])
+    expect(await rows('select count(*)::int as n from payment_entry_references where payment_entry_id=$1',
+      [receipt.id])).toEqual([{ n: 1 }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1',
+      [receipt.id])).toEqual([{ amount: '-4.000' }])
+    expect((await rows('select balance::text as balance from customers where id=$1',
+      [f.unlimited.id]))[0].balance).toBe('0.000')
+
+    const secondKey = crypto.randomUUID()
+    const second = await reconcilePayments(reconcileRequest(lines(), secondKey))
+    expect(second.status).toBe(200)
+    expect(await second.json()).toMatchObject({ success: true, reconciled: 1 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '8.000', status: 'partial' }])
+    expect(await receiptOf(rows, receipt.id)).toEqual([{ unallocated: '2.000', allocated: '8.000' }])
+    expect(await rows('select count(*)::int as n from payment_entry_references where payment_entry_id=$1',
+      [receipt.id])).toEqual([{ n: 2 }])
+  },120000)
+
+  it('retries an identical partial journal receipt request without double consumption while the source is still positive',async()=>{
+    const { db, f, rows } = await freshSplitScenario()
+    const receivable = f.accounts.accounts.receivable
+    const cash = f.accounts.accounts.cash
+    const sale = await openSale(db, f.a.tenantId, f.a1.branchId, f.unlimited.id, '12.000')
+    const source = await customerJournalReceipt(db, f.a.tenantId, f.cashier, f.accounts.fiscalYearId,
+      receivable, cash, f.unlimited.id, '10.000', 'JE-R564-PARTIAL')
+    const firstKey = crypto.randomUUID()
+    const lines = () => [
+      { sourceJeItemId: source.sourceJeItemId, referenceType: 'sale', referenceId: sale.id, allocatedAmount: '4.000' },
+    ]
+
+    const first = await reconcilePayments(reconcileRequest(lines(), firstKey))
+    expect(first.status).toBe(200)
+    expect(await first.json()).toMatchObject({ success: true, reconciled: 1 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '4.000', status: 'partial' }])
+
+    const retryQuiet = broadcastCount()
+    const retry = await reconcilePayments(reconcileRequest(lines(), firstKey))
+    expect(retry.status).toBeLessThan(400)
+    expectNoBroadcastSince(retryQuiet, 'the identical partial journal retry')
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '4.000', status: 'partial' }])
+    expect(await rows('select count(*)::int as n from payment_entry_references where source_je_item_id=$1',
+      [source.sourceJeItemId])).toEqual([{ n: 1 }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1',
+      [source.entryId])).toEqual([{ amount: '-4.000' }])
+    expect((await rows('select balance::text as balance from customers where id=$1',
+      [f.unlimited.id]))[0].balance).toBe('0.000')
+
+    const secondKey = crypto.randomUUID()
+    const second = await reconcilePayments(reconcileRequest(lines(), secondKey))
+    expect(second.status).toBe(200)
+    expect(await second.json()).toMatchObject({ success: true, reconciled: 1 })
+    expect(await saleOf(rows, sale.id)).toEqual([{ total: '12.000', paid: '8.000', status: 'partial' }])
+    expect(await rows('select count(*)::int as n from payment_entry_references where source_je_item_id=$1',
+      [source.sourceJeItemId])).toEqual([{ n: 2 }])
+    expect(await rows('select amount::text as amount from payment_ledger where voucher_id=$1 order by amount',
+      [source.entryId])).toEqual([{ amount: '-4.000' }, { amount: '-4.000' }])
+  },120000)
 })
