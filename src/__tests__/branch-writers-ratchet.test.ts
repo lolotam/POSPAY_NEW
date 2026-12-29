@@ -94,6 +94,11 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/work-orders/route.ts', table: 'work_orders', inserts: 1 },
+  { file: 'src/lib/mobile/operation-confirm.ts', table: 'payments', inserts: 1 },
+  { file: 'src/lib/mobile/operation-confirm.ts', table: 'sales', inserts: 1 },
+  { file: 'src/lib/mobile/return-confirm.ts', table: 'payments', inserts: 1 },
+  { file: 'src/lib/mobile/return-confirm.ts', table: 'refunds', inserts: 1 },
+  { file: 'src/lib/mobile/return-confirm.ts', table: 'sales', inserts: 1 },
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'payments', inserts: 1 },
   // Fix round 2 moved the payment rows and the stock movements of a sale into
   // the shared finalisation (B9 P1): the POS sale route and the drawer settle
@@ -384,6 +389,8 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/lib/appointments/deposits/payment-link.ts', table: 'gatewayTransactions', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
   { file: 'src/lib/leave/notices.ts', table: 'leaveDecisionNotices', count: 1 },
+  { file: 'src/lib/mobile/operation-confirm.ts', table: 'saleItems', count: 1 },
+  { file: 'src/lib/mobile/return-confirm.ts', table: 'saleItems', count: 1 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 2 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 2 },

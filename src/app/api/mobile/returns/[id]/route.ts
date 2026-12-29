@@ -13,14 +13,15 @@ export const dynamic = 'force-dynamic'
 
 /**
  * GET /api/mobile/returns/[id] — the read-only authoritative outcome of one
- * return operation after a reconnect, restart or interrupted response
+ * RETURN operation after a reconnect, restart or interrupted response
  * (037-D T029, FR-009). The id is the operation id the confirm carried, and
- * the answer is the same authoritative operation status the operation
- * status endpoint reports: the terminal state, the generation and the
- * canonical result reference of the committed return. The live session,
- * membership, branch scope and processReturns permission are re-read, and
- * only an operation of the bound branch inside the person's scope is
- * answered; an unknown, foreign or out-of-scope id returns the same 404 and
+ * the answer is the same authoritative operation status the sale status
+ * endpoint reports — the identical view fields — for the return kind only:
+ * a sale operation under the same id answers the same 404 and is read
+ * through /api/mobile/operations/[id]. The live session, membership, branch
+ * scope and processReturns permission are re-read, and only an operation of
+ * the bound branch inside the person's scope is answered; an unknown,
+ * foreign, out-of-scope or other-kind id returns the same 404 and
  * discloses nothing.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const guard = await withCurrentMobileSession(session, () =>
       withMobileOperationContext(session, actor, binding, async (tx, person, ctx) => {
         requireBranchAccess(scopeOf(person), ctx.branchId)
-        return readMobileOperationStatus(tx, ctx, id)
+        return readMobileOperationStatus(tx, ctx, id, 'return')
       }, 'processReturns'))
     if (guard.kind !== 'ok') return mobileRefusal(401, 'UNAUTHENTICATED')
     return mobileOperationResponse(guard.value)

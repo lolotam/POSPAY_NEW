@@ -553,7 +553,7 @@ describeIf('mobile sale confirmation serializes under contention (PostgreSQL)', 
     if (originalEnv.demo === undefined) delete process.env.POSPAY_MOBILE_DEMO
     else process.env.POSPAY_MOBILE_DEMO = originalEnv.demo
     __resetAppRoleCheckForTests()
-  })
+  }, 120_000)
 
   beforeEach(async () => {
     harness.reset()

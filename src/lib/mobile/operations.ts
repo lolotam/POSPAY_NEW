@@ -529,20 +529,26 @@ export async function reserveMobileOperation(
 
 /**
  * The read-only authoritative outcome of one operation initiated by the
- * bound user in the bound branch. An unknown id, an operation of another
- * branch or user, and an operation outside the person's scope answer the
- * same `missing`, so nothing of another scope is ever disclosed.
+ * bound user in the bound branch, answering ONLY the kind the endpoint
+ * serves: the sale status endpoint passes `'sale'` and the return status
+ * endpoint `'return'`, so neither endpoint ever reveals an operation of the
+ * other kind. The view fields are identical for both kinds. An unknown id,
+ * an operation of another branch or user, an operation outside the person's
+ * scope and an operation of the other kind answer the same `missing`, so
+ * nothing outside the endpoint's kind and scope is ever disclosed.
  */
 export async function readMobileOperationStatus(
   tx: TenantDb,
   scope: MobileOperationScope,
   operationId: string,
+  kind: 'sale' | 'return',
 ): Promise<MobileOperationResult<OperationStatusView>> {
   const [row] = await tx.select(OPERATION_COLUMNS).from(mobileOperations).where(and(
     eq(mobileOperations.tenantId, scope.tenantId),
     eq(mobileOperations.branchId, scope.branchId),
     eq(mobileOperations.userId, scope.userId),
     eq(mobileOperations.id, operationId),
+    eq(mobileOperations.kind, kind),
   )).limit(1)
   if (!row) return { kind: 'missing' }
   return {
@@ -564,9 +570,11 @@ export async function readMobileOperationStatus(
 
 /**
  * Discovers the outstanding work the bound user initiated in the bound
- * branch after a local data loss: every unresolved operation the current
- * scope may act in, oldest first. The read is bounded and carries no result
- * payload.
+ * branch after a local data loss: every unresolved SALE operation the
+ * current scope may act in, oldest first — the discovery flow serves the
+ * sale recovery of the bound draft, so return operations never appear here
+ * and are answered only by the return status endpoint. The read is bounded
+ * and carries no result payload.
  */
 export async function discoverMobileOperations(
   tx: TenantDb,
@@ -584,6 +592,7 @@ export async function discoverMobileOperations(
     eq(mobileOperations.tenantId, scope.tenantId),
     eq(mobileOperations.branchId, scope.branchId),
     eq(mobileOperations.userId, scope.userId),
+    eq(mobileOperations.kind, 'sale'),
     inArray(mobileOperations.state, [...PENDING_STATES]),
   )).orderBy(asc(mobileOperations.createdAt), asc(mobileOperations.id)).limit(DISCOVERY_LIMIT)
   return {

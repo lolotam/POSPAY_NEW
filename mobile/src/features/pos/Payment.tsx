@@ -32,7 +32,17 @@ export interface PaymentOperation {
   revision?: number
   generation?: number
   /** The recorded external attempt, once a start has been accepted. */
-  attempt: { attemptKey: string; state: string; attemptRevision: number; amount?: string; method?: 'knet' | 'card' } | null
+  attempt: {
+    attemptKey: string
+    state: string
+    attemptRevision: number
+    amount?: string
+    method?: 'knet' | 'card'
+    /** The business date the start recorded; the evidence must repeat it. */
+    businessDate?: string
+    /** The terminal the start named; the evidence must repeat it. */
+    terminalId?: string
+  } | null
   /** The terminal result people reported, when one was recorded. */
   evidence: { outcome: 'approved' | 'declined' | 'unknown' | 'partial'; reference: string } | null
 }
@@ -49,9 +59,15 @@ function today(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+/**
+ * The tender legs balance the total by their NET amounts: cash contributes
+ * what the drawer keeps (gross tendered less change), every other leg its
+ * amount — the same arithmetic the confirming transaction enforces. The
+ * gross a customer handed over stays visible on the leg itself.
+ */
 function legsComplete(legs: TenderLeg[], totalMills: number, customerId: string | null): boolean {
   if (legs.length === 0) return false
-  let sum = 0
+  let net = 0
   for (const leg of legs) {
     const amount = kwdMills(leg.amount)
     if (amount === null || amount < 0) return false
@@ -59,10 +75,13 @@ function legsComplete(legs: TenderLeg[], totalMills: number, customerId: string 
     if (leg.method === 'cash') {
       const change = leg.change === '' ? 0 : kwdMills(leg.change)
       if (change === null || change < 0 || change > amount) return false
-    } else if (leg.change !== '') return false
-    sum += amount
+      net += amount - change
+    } else {
+      if (leg.change !== '') return false
+      net += amount
+    }
   }
-  return sum === totalMills
+  return net === totalMills
 }
 
 /**
@@ -102,8 +121,9 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
   const [linkedAttemptId, setLinkedAttemptId] = useState<string | null>(null)
 
   const totalMills = kwdMills(total) ?? 0
-  const collectedMills = legs.reduce((sum, leg) => sum + (kwdMills(leg.amount) ?? 0), 0)
-  const changeMills = legs.reduce((sum, leg) => leg.method === 'cash' ? sum + (kwdMills(leg.change) || 0) : sum, 0)
+  const changeMills = legs.reduce((sum, leg) => leg.method === 'cash' ? sum + (kwdMills(leg.change) ?? 0) : sum, 0)
+  const cashMills = legs.reduce((sum, leg) => leg.method === 'cash' ? sum + (kwdMills(leg.amount) ?? 0) : sum, 0)
+  const collectedMills = legs.reduce((sum, leg) => sum + (kwdMills(leg.amount) ?? 0), 0) - changeMills
   const complete = legsComplete(legs, totalMills, customerId)
 
   function handleFailure(failure: BridgeFailure, action: 'confirm' | 'start' | 'record' | 'settle'): void {
@@ -158,11 +178,12 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
       return
     }
     void run('start', async (capture) => {
+      const businessDate = today()
       const result = await operationsBridge.externalStart(operation.operationId, {
         method,
         amount: total,
         terminalId: terminalId.trim(),
-        businessDate: today(),
+        businessDate,
       })
       if (!capture()) return
       if (!result.ok) {
@@ -179,6 +200,8 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
           attemptRevision: result.value.attempt.attemptRevision,
           amount: result.value.attempt.amount,
           method,
+          terminalId: terminalId.trim(),
+          businessDate,
         },
       })
       onNotice('op.external.started')
@@ -198,7 +221,9 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
       const result = await operationsBridge.externalRecord(operation.operationId, {
         legIndex: 0,
         terminalId: terminal,
-        businessDate: today(),
+        // The start's business date is the evidence's business date: the
+        // terminal leg is one and the same, even across midnight.
+        businessDate: attempt.businessDate ?? today(),
         currency: 'KWD',
         reference: reference.trim(),
         actualAmount: outcome === 'declined' ? '0' : normalizeKwd(observed) ?? attempt.amount ?? total,
@@ -471,7 +496,7 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
               </div>
               <div className="pos-total-row">
                 <span>{t('payment.cashKept')}</span>
-                <Kwd value={kwdFromMills(Math.max(collectedMills - changeMills, 0))} />
+                <Kwd value={kwdFromMills(Math.max(cashMills - changeMills, 0))} />
               </div>
             </>
           )}

@@ -149,12 +149,15 @@ export function ReturnPanel({ shift, draftBound, canProcessReturns, initialInvoi
       return
     }
     if (checked.kind === 'unresolved') {
+      // The invoice is set before the blocked surface renders (037-D T030).
+      setInvoice(id)
       setPendingUnresolved(true)
       setLocked(false)
       setError(null)
       return
     }
     if (checked.kind === 'committed') {
+      setInvoice(id)
       setPendingUnresolved(false)
       setLocked(false)
       setResult({ resultRef: checked.resultRef, total: checked.total ?? null })
@@ -300,7 +303,8 @@ export function ReturnPanel({ shift, draftBound, canProcessReturns, initialInvoi
       } else if (checked.kind === 'absent') {
         setLocked(false)
         resetIntent()
-        setError('return.notFound')
+        // The operation id, not the invoice, is what could not be found.
+        setError('op.notFound')
       }
       // unresolved or failed: stay locked, check again.
     } finally {

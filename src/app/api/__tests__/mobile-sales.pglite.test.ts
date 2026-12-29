@@ -566,7 +566,8 @@ beforeEach(async () => {
   process.env.POSPAY_MOBILE_DEMO = '1'
   await database.exec('TRUNCATE mobile_operations, pos_payment_attempts, account_sessions, rate_limit_attempts')
   await database.exec(
-    'TRUNCATE mobile_demo.demo_sale_lines, mobile_demo.demo_sale_tenders, mobile_demo.demo_sales, ' +
+    'TRUNCATE mobile_demo.demo_return_refunds, mobile_demo.demo_return_lines, mobile_demo.demo_returns, ' +
+    'mobile_demo.demo_sale_lines, mobile_demo.demo_sale_tenders, mobile_demo.demo_sales, ' +
     'mobile_demo.demo_output_intents, mobile_demo.demo_shifts, mobile_demo.demo_items, mobile_demo.demo_customers',
   )
   await seedDemoCatalog()

@@ -62,7 +62,7 @@ export interface CascadeDeleteTenantOptions {
   deleteStaffDocuments?: boolean
 }
 
-const POS_HISTORY_TABLES = ['restaurant_bill_part_lines', 'restaurant_bill_parts', 'pos_payment_attempts'] as const
+const POS_HISTORY_TABLES = ['restaurant_bill_part_lines', 'restaurant_bill_parts', 'mobile_operations', 'pos_payment_attempts'] as const
 
 /**
  * Tenant tables that name a member of the staff (or one of the tables below)

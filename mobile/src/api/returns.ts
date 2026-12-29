@@ -221,7 +221,7 @@ export const returnsBridge: ReturnsBridge = {
     if (checked === null) return Promise.resolve({ ok: false, failure: 'bad-request' as const })
     if (!hasNativePlugin('PosPayOperations')) return unavailable()
     return invoke((version) => PosPayOperations.returnStatus({ ...version, operationId: checked }), (value) => {
-      const parsed = parseOperationStatus(value)
+      const parsed = parseOperationStatus(value, 'return')
       return parsed !== undefined && parsed.operationId === checked ? parsed : undefined
     })
   },

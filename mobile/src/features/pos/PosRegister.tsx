@@ -514,6 +514,12 @@ export function PosRegister() {
       setCommittedRecovery({ operationId, resultRef: closed.value.resultRef ?? '' })
       return
     }
+    if (closed.value.status === 'manual_review') {
+      // The close refuses to seal a generation under review: the entry stays
+      // blocked with its reference — never forgotten, never reported closed.
+      setOpNotice('op.blocked')
+      return
+    }
     await operationsBridge.forget(operationId)
     if (!capture()) return
     setBlockedRecovery((current) => current.filter((entry) => entry.operationId !== operationId))

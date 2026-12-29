@@ -12,6 +12,8 @@ const EXPECTED_INVOICE_WRITERS = [
   'src/app/api/sales/route.ts',
   'src/app/api/vehicle-sales/route.ts',
   'src/app/api/work-orders/[id]/invoice/route.ts',
+  'src/lib/mobile/operation-confirm.ts',
+  'src/lib/mobile/return-confirm.ts',
 ] as const
 
 const INSERT_SALES_PATTERN = /\binsert\s*\(\s*sales\s*\)/g
@@ -39,7 +41,7 @@ function collectTsFiles(dir: string): string[] {
 }
 
 describe('invoice writers ratchet (station 1.10)', () => {
-  it('every insert(sales) site in src/**/*.ts matches the six known writers and allocates one invoice number per sale', () => {
+  it('every insert(sales) site in src/**/*.ts matches the known writers and allocates one invoice number per sale', () => {
     const files = collectTsFiles(SRC_DIR)
     const discoveredWriters: string[] = []
     const writersMissingCounter: string[] = []

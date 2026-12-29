@@ -1,12 +1,13 @@
 import crypto from 'node:crypto'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import type { TenantDb } from '@/lib/db/tenant-context'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { mobileOperations, posPaymentAttempts, payments, saleItems, sales } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { openPaymentAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import type { MobileOperationConfirmInput } from './operation-schemas'
 import type { MobileActor } from './company-access'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import {
   computeOperationTermsFingerprint, lockMobileOperation, reauthorizeMobileOperation,
   type MobileOperationErrorCode, type MobileOperationResult, type MobileOperationRow, type MobileOperationScope,
@@ -55,6 +56,8 @@ export interface MobileConfirmInput {
   actor: MobileActor
   binding: MobilePosBinding
   operationId: string
+  /** The scoped person of the route callback, for the writer's own branch check. */
+  person: TenantSessionContext
   input: MobileOperationConfirmInput
 }
 
@@ -517,6 +520,11 @@ export async function confirmMobileOperation(
     branchId: input.binding.branchId,
     userId: input.actor.userId,
   }
+  // The writer's own branch check over the scoped person the route callback
+  // passed: the bound branch must be inside the live branch scope before the
+  // writer touches any row. The route keeps its own check; this one guards
+  // every direct call of the writer.
+  requireBranchAccess(scopeOf(input.person), scope.branchId)
   // Slot 0: the scoped operation row, before every other row of the request.
   const row = await lockMobileOperation(tx, scope, input.operationId)
   if (!row) return { kind: 'missing' }

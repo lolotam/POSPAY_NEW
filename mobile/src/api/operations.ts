@@ -62,7 +62,7 @@ export interface OperationReservation {
 
 export interface OperationStatus {
   operationId: string
-  kind: 'sale'
+  kind: 'sale' | 'return'
   workRef: string
   revision: number
   generation: number
@@ -200,9 +200,9 @@ function timestamp(value: unknown): string | undefined {
   return boundedText(value, INPUT_LIMITS.capturedAt)
 }
 
-/** The shared authoritative status view parser (sale and return operations). */
-export function parseOperationStatus(value: unknown): OperationStatus | undefined {
-  return parseStatus(value)
+/** The shared authoritative status view parser; the endpoint's kind must match exactly. */
+export function parseOperationStatus(value: unknown, kind: 'sale' | 'return'): OperationStatus | undefined {
+  return parseStatus(value, kind)
 }
 
 function parseReservation(value: unknown): OperationReservation | undefined {
@@ -227,10 +227,10 @@ function parseReservation(value: unknown): OperationReservation | undefined {
   return result
 }
 
-function parseStatus(value: unknown): OperationStatus | undefined {
+function parseStatus(value: unknown, kind: 'sale' | 'return'): OperationStatus | undefined {
   const fields = exactFields(value, ['operationId', 'kind', 'workRef', 'revision', 'generation', 'state', 'updatedAt'],
     ['resultRef', 'paymentAttemptId'])
-  if (fields === undefined || fields.kind !== 'sale') return undefined
+  if (fields === undefined || fields.kind !== kind) return undefined
   const operationId = id(fields.operationId)
   const workRef = id(fields.workRef)
   const checkedRevision = revision(fields.revision)
@@ -242,7 +242,7 @@ function parseStatus(value: unknown): OperationStatus | undefined {
     return undefined
   }
   const result: OperationStatus = {
-    operationId, kind: 'sale', workRef, revision: checkedRevision, generation, state: checkedState, updatedAt,
+    operationId, kind, workRef, revision: checkedRevision, generation, state: checkedState, updatedAt,
   }
   if (Object.hasOwn(fields, 'resultRef')) {
     const resultRef = serverReference(fields.resultRef)
@@ -567,7 +567,7 @@ export const operationsBridge: OperationsBridge = {
     if (checked === null) return Promise.resolve({ ok: false, failure: 'bad-request' as const })
     if (!hasNativePlugin('PosPayOperations')) return unavailable()
     return invoke((version) => PosPayOperations.status({ ...version, operationId: checked }), (value) => {
-      const parsed = parseStatus(value)
+      const parsed = parseOperationStatus(value, 'sale')
       return parsed !== undefined && parsed.operationId === checked ? parsed : undefined
     })
   },

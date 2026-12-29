@@ -1,11 +1,12 @@
 import crypto from 'node:crypto'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import type { TenantDb } from '@/lib/db/tenant-context'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import {
   mobileOperations, payments, refunds, saleItems, sales, type PaymentMethod,
 } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { paymentInsert, refundInsert, salesInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { finaliseSaleStock, prelockSaleStock, type SaleStockPrelock } from '@/lib/sales/sale-finalisation'
 import { formatKwdMills, parseKwdMills } from './pos-money'
 import {
@@ -62,6 +63,8 @@ export interface MobileReturnConfirmParams {
   session: MobileSession
   actor: MobileActor
   binding: MobilePosBinding
+  /** The scoped person of the route callback, for the writer's own branch check. */
+  person: TenantSessionContext
   input: MobileReturnConfirmInput
 }
 
@@ -107,12 +110,20 @@ function mergeLines(lines: MobileReturnConfirmInput['lines']): Map<string, numbe
   return merged
 }
 
-/** Merges duplicate refund entries of one intent into one entry per tender, keeping first-seen order. */
+/**
+ * Validates and merges the refund legs of one intent. EVERY leg is checked
+ * on its own before it is merged: an amount that does not parse and a leg of
+ * ZERO amount are refused individually — a zero leg is not a silent no-op
+ * — so a merged allocation can never smuggle one in. The refusal throws and
+ * rolls the reservation back, so nothing is written.
+ */
 function mergeRefunds(refunds: MobileReturnConfirmInput['refunds']): Map<string, bigint> {
   const merged = new Map<string, bigint>()
   for (const refund of refunds) {
     const mills = parseKwdMills(refund.amount)
-    if (mills === null) continue
+    if (mills === null || mills === BigInt(0)) {
+      refuseMobileOperation({ kind: 'invalid', code: 'INVALID_REQUEST' })
+    }
     merged.set(refund.tenderId, (merged.get(refund.tenderId) ?? BigInt(0)) + mills)
   }
   return merged
@@ -212,6 +223,11 @@ export async function confirmMobileReturn(
     branchId: binding.branchId,
     userId: actor.userId,
   }
+  // The writer's own branch check over the scoped person the route callback
+  // passed: the bound branch must be inside the live branch scope before the
+  // writer touches any row. The route keeps its own check; this one guards
+  // every direct call of the writer.
+  requireBranchAccess(scopeOf(params.person), scope.branchId)
   // The canonical fingerprint of the presented intent: the original invoice,
   // the paying shift, the returned lines and the refund legs.
   const fingerprint = computeReturnIntentFingerprint(

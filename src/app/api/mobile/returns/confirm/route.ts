@@ -64,7 +64,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       withMobileOperationContext<MobileReturnConfirmView>(session, actor, binding, async (tx, person, ctx) => {
         requireBranchAccess(scopeOf(person), ctx.branchId)
         return confirmMobileReturn(tx, {
-          session, actor, binding, input: parsed.data,
+          session, actor, binding, person, input: parsed.data,
         })
       }, 'processReturns'))
     if (guard.kind !== 'ok') return mobileRefusal(401, 'UNAUTHENTICATED')

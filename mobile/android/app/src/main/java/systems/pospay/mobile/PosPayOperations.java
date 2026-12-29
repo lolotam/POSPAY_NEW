@@ -117,17 +117,18 @@ public final class PosPayOperations extends Plugin {
     @PluginMethod
     public void externalStart(PluginCall call) {
         long document = takeDocument(call);
-        String operationId = operationIdArgument(call);
-        if (document == 0 || operationId == null) return;
+        if (document == 0) return;
         JSObject data = call.getData();
         if (!MobilePolicy.validVersion(data.opt("version"))) {
             call.reject("Unsupported mobile version", "MOBILE_VERSION_UNSUPPORTED");
             return;
         }
         data.remove("version");
+        String operationId = uuid(data.opt("operationId"));
         Object key = data.opt("attemptKey");
         String attemptKey = key == null ? "" : key instanceof String ? uuid(key) : null;
-        if (data.length() != (data.has("attemptKey") ? 6 : 5)
+        if (!(data.opt("operationId") instanceof String) || operationId == null
+            || data.length() != (data.has("attemptKey") ? 6 : 5)
             || (data.has("attemptKey") && (key == null || attemptKey == null)) || !text(data, "method")
             || !text(data, "amount") || !text(data, "terminalId") || !text(data, "businessDate")) {
             MobilePolicy.badInput(call);
@@ -143,17 +144,18 @@ public final class PosPayOperations extends Plugin {
     @PluginMethod
     public void externalRecord(PluginCall call) {
         long document = takeDocument(call);
-        String operationId = operationIdArgument(call);
-        if (document == 0 || operationId == null) return;
+        if (document == 0) return;
         JSObject data = call.getData();
         if (!MobilePolicy.validVersion(data.opt("version"))) {
             call.reject("Unsupported mobile version", "MOBILE_VERSION_UNSUPPORTED");
             return;
         }
         data.remove("version");
+        String operationId = uuid(data.opt("operationId"));
         Object approval = data.opt("approvalCode");
         String approvalCode = approval == null ? "" : approval instanceof String ? (String) approval : null;
-        if (data.length() != (data.has("approvalCode") ? 10 : 9)
+        if (!(data.opt("operationId") instanceof String) || operationId == null
+            || data.length() != (data.has("approvalCode") ? 10 : 9)
             || (data.has("approvalCode") && approvalCode == null)
             || !text(data, "terminalId") || !text(data, "businessDate") || !text(data, "currency")
             || !text(data, "reference") || !text(data, "actualAmount") || !text(data, "outcome")
@@ -185,16 +187,17 @@ public final class PosPayOperations extends Plugin {
     @PluginMethod
     public void confirm(PluginCall call) {
         long document = takeDocument(call);
-        String operationId = operationIdArgument(call);
-        if (document == 0 || operationId == null) return;
+        if (document == 0) return;
         JSObject data = call.getData();
         if (!MobilePolicy.validVersion(data.opt("version"))) {
             call.reject("Unsupported mobile version", "MOBILE_VERSION_UNSUPPORTED");
             return;
         }
         data.remove("version");
+        String operationId = uuid(data.opt("operationId"));
         JSONArray tenders = data.optJSONArray("tenders");
-        if (data.length() != 1 || tenders == null) {
+        if (!(data.opt("operationId") instanceof String) || operationId == null
+            || data.length() != 2 || tenders == null) {
             MobilePolicy.badInput(call);
             return;
         }
@@ -216,13 +219,25 @@ public final class PosPayOperations extends Plugin {
     @PluginMethod
     public void returnPrepare(PluginCall call) {
         long document = takeDocument(call);
-        if (document == 0 || !MobilePolicy.validInput(call, "invoiceId")) return;
-        String invoiceId = uuid(call.getData().opt("invoiceId"));
-        if (invoiceId == null) {
+        if (document == 0) return;
+        JSObject data = call.getData();
+        if (!MobilePolicy.validVersion(data.opt("version"))) {
+            call.reject("Unsupported mobile version", "MOBILE_VERSION_UNSUPPORTED");
+            return;
+        }
+        data.remove("version");
+        String invoiceId = uuid(data.opt("invoiceId"));
+        Object proposed = data.opt("proposedOperationId");
+        String proposedOperationId = proposed == null ? "" : proposed instanceof String ? uuid(proposed) : null;
+        if (!(data.opt("invoiceId") instanceof String) || invoiceId == null
+            || data.length() != (proposed == null ? 1 : 2)
+            || (proposed != null && proposedOperationId == null)) {
             MobilePolicy.badInput(call);
             return;
         }
-        submit(call, document, () -> returnPrepare(invoiceId));
+        String reuse = proposedOperationId;
+        submit(call, document, () -> returnPrepare(invoiceId,
+            reuse == null || reuse.isEmpty() ? null : reuse));
     }
 
     /** Read-only preview: the remaining quantities and refundable balances of one in-scope invoice. */
@@ -321,6 +336,8 @@ public final class PosPayOperations extends Plugin {
         JSONObject data = exchange(Action.OPERATION_STATUS,
             MobileTransport.operationRequest(Action.OPERATION_STATUS, token, operationId, null));
         JSObject validated = OperationProtocol.validatedResponse(Action.OPERATION_STATUS, data);
+        // The sale status endpoint answers sale operations only (037-D T029/T030).
+        if (!"sale".equals(validated.getString("kind"))) throw INVALID;
         canonicalizeMirrored(operationId, validated);
         JSObject result = new JSObject()
             .put("operationId", validated.getString("operationId"))
@@ -536,13 +553,18 @@ public final class PosPayOperations extends Plugin {
     // ---- return tasks (037-D T030) ----
 
     /** One unresolved return intent per invoice reuses its proposed id; a fresh partial gets a fresh id later. */
-    private Outcome returnPrepare(String invoiceId) throws IOException, JSONException, GeneralSecurityException {
+    private Outcome returnPrepare(String invoiceId, String proposedOperationId)
+            throws IOException, JSONException, GeneralSecurityException {
         JSONObject scope = currentScopeIfReadable();
         if (scope == null) throw BAD_INPUT;
         JSONObject reused = index.unresolvedReturnForInvoice(invoiceId, scope);
-        String proposed = reused != null ? reused.optString("proposedOperationId") : UUID.randomUUID().toString();
+        String proposed = proposedOperationId != null ? proposedOperationId
+            : reused != null ? reused.optString("proposedOperationId") : UUID.randomUUID().toString();
         JSONObject bound = index.byAnyId(proposed, scope);
-        if (bound != null && OperationStore.terminal(bound.optString("state"))) throw BAD_INPUT;
+        if (bound != null && (OperationStore.terminal(bound.optString("state"))
+            || !"return".equals(bound.optString("kind")))) {
+            throw BAD_INPUT;
+        }
         requireCurrent();
         if (!index.proposeReturn(proposed, invoiceId, scope)) throw UNAVAILABLE;
         return Outcome.result(new JSObject().put("operationId", proposed));
@@ -598,6 +620,8 @@ public final class PosPayOperations extends Plugin {
         JSONObject data = exchange(Action.RETURN_STATUS,
             MobileTransport.operationRequest(Action.RETURN_STATUS, token, operationId, null));
         JSObject validated = OperationProtocol.validatedResponse(Action.RETURN_STATUS, data);
+        // The return status endpoint answers return operations only (037-D T029/T030).
+        if (!"return".equals(validated.getString("kind"))) throw INVALID;
         canonicalizeMirrored(operationId, validated);
         JSObject result = new JSObject()
             .put("operationId", validated.getString("operationId"))

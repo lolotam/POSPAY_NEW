@@ -215,13 +215,14 @@ final class OperationProtocol {
         boolean valid;
         switch (action) {
             case OPERATION_RESERVE: valid = reserveResponse(data); break;
-            case OPERATION_STATUS: valid = statusResponse(data); break;
+            case OPERATION_STATUS: valid = statusResponse(data, "sale"); break;
             case OPERATION_DISCOVER: valid = discoveryResponse(data); break;
             case OPERATION_CLOSE: valid = closeResponse(data); break;
             case OPERATION_EXTERNAL: valid = externalStartResponse(data) || externalRecordResponse(data); break;
             case OPERATION_CONFIRM: valid = confirmResponse(data); break;
             case RETURN_PREVIEW: valid = returnPreviewResponse(data); break;
             case RETURN_CONFIRM: valid = returnConfirmResponse(data); break;
+            case RETURN_STATUS: valid = statusResponse(data, "return"); break;
             default: valid = false;
         }
         if (!valid) throw new MobileTransport.Failure(0, "INVALID_RESPONSE");
@@ -435,12 +436,12 @@ final class OperationProtocol {
     }
 
     /** Read-only authoritative outcome of one operation. */
-    private static boolean statusResponse(JSONObject data) {
+    private static boolean statusResponse(JSONObject data, String expectedKind) {
         if (!fields(data, "operationId", "kind", "workRef", "revision", "generation", "state", "resultRef",
             "paymentAttemptId", "createdAt", "updatedAt")) {
             return false;
         }
-        return id(data.opt("operationId")) && "sale".equals(data.opt("kind")) && id(data.opt("workRef"))
+        return id(data.opt("operationId")) && expectedKind.equals(data.opt("kind")) && id(data.opt("workRef"))
             && revision(data.opt("revision")) && generation(data.opt("generation"))
             && OPERATION_STATES.contains(data.opt("state")) && nullableReference(data.opt("resultRef"))
             && nullableReference(data.opt("paymentAttemptId")) && timestamp(data.opt("createdAt"))
