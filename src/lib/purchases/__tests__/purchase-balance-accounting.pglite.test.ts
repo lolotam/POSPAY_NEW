@@ -781,6 +781,209 @@ describe('purchase balance due accounting routes (PGlite + RLS)', () => {
       expect(await ledgerRowsFor(tenantA.tenantId)).toHaveLength(1)
     })
 
+    describe('fully consumed supplier purchase reconciliation', () => {
+      type Source = { paymentEntryId: string } | { sourceJeItemId: string }
+      type Allocation = Source & {
+        referenceType: 'purchase'
+        referenceId: string
+        referenceNumber: string
+        allocatedAmount: string
+      }
+      type SourceKind = 'payment entry' | 'journal source'
+
+      let journalId: string | undefined
+      let journalItemId: string | undefined
+
+      afterEach(async () => {
+        if (journalItemId) {
+          await db.delete(schema.paymentEntryReferences).where(eq(schema.paymentEntryReferences.sourceJeItemId, journalItemId))
+        }
+        if (journalId) {
+          await db.delete(schema.journalEntries).where(eq(schema.journalEntries.id, journalId))
+        }
+        journalItemId = undefined
+        journalId = undefined
+      })
+
+      async function seedLastFilsSource(kind: SourceKind): Promise<{ source: Source; voucherType: string; voucherId: string }> {
+        if (kind === 'payment entry') {
+          const entry = await seedPaymentEntry(tenantA, {
+            entryNumber: 'PE-REC-REPLAY-LAST-FILS',
+            paidAmount: '0.001',
+            totalAllocatedAmount: '0.000',
+            unallocatedAmount: '0.001',
+            status: 'submitted',
+          })
+          return { source: { paymentEntryId: entry.id }, voucherType: 'payment_entry', voucherId: entry.id }
+        }
+
+        const [journal] = await db.insert(schema.journalEntries).values({
+          tenantId: tenantA.tenantId,
+          entryNumber: 'JE-REC-REPLAY-LAST-FILS',
+          entryType: 'journal',
+          postingDate: POSTING_DATE,
+          totalDebit: '0.001',
+          totalCredit: '0.001',
+          status: 'submitted',
+          fiscalYearId: tenantA.fiscalYearId,
+          submittedAt: new Date(),
+          submittedBy: tenantA.userId,
+          createdBy: tenantA.userId,
+        }).returning()
+        journalId = journal.id
+
+        const [supplierLine] = await db.insert(schema.journalEntryItems).values([
+          {
+            tenantId: tenantA.tenantId,
+            journalEntryId: journal.id,
+            accountId: tenantA.payableAccountId,
+            debit: '0.001',
+            credit: '0.000',
+            partyType: 'supplier',
+            partyId: tenantA.supplierId,
+          },
+          {
+            tenantId: tenantA.tenantId,
+            journalEntryId: journal.id,
+            accountId: tenantA.bankAccountId,
+            debit: '0.000',
+            credit: '0.001',
+          },
+        ]).returning()
+        journalItemId = supplierLine.id
+        return { source: { sourceJeItemId: supplierLine.id }, voucherType: 'journal_entry', voucherId: journal.id }
+      }
+
+      function reconcile(...allocations: Allocation[]) {
+        return reconcilePayments(postRequest(BASE_URL + '/payment-reconciliation/reconcile', { allocations })).then(readJson)
+      }
+
+      async function postingState() {
+        const references = await db.select().from(schema.paymentEntryReferences)
+          .where(eq(schema.paymentEntryReferences.tenantId, tenantA.tenantId))
+          .orderBy(schema.paymentEntryReferences.id)
+        const ledger = await ledgerRowsFor(tenantA.tenantId)
+        const gl = await glRowsFor(tenantA.tenantId)
+        const [supplier] = await db.select({ balance: schema.suppliers.balance }).from(schema.suppliers)
+          .where(eq(schema.suppliers.id, tenantA.supplierId))
+        return { references, ledger, gl, supplier }
+      }
+
+      async function sourceRow(source: Source) {
+        if ('paymentEntryId' in source) return entryRow(source.paymentEntryId)
+        const [row] = await db.select().from(schema.journalEntryItems)
+          .where(eq(schema.journalEntryItems.id, source.sourceJeItemId))
+        return row
+      }
+
+      async function settleLastFils(kind: SourceKind) {
+        const purchase = await seedPurchase(tenantA, {
+          purchaseNo: 'PI-REC-REPLAY-LAST-FILS',
+          total: '10.000',
+          paidAmount: '9.999',
+          status: 'partial',
+        })
+        const { source, voucherType, voucherId } = await seedLastFilsSource(kind)
+        const allocation: Allocation = {
+          ...source,
+          referenceType: 'purchase',
+          referenceId: purchase.id,
+          referenceNumber: purchase.purchaseNo,
+          allocatedAmount: '0.001',
+        }
+        const initial = await postingState()
+
+        expect(await reconcile(allocation)).toEqual({ status: 200, body: { success: true, reconciled: 1 } })
+        expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '10.000', status: 'paid' })
+        if ('paymentEntryId' in source) {
+          expect(await entryRow(source.paymentEntryId)).toMatchObject({
+            totalAllocatedAmount: '0.001', unallocatedAmount: '0.000',
+          })
+        } else {
+          expect(await sourceRow(source)).toMatchObject({ debit: '0.001', credit: '0.000' })
+        }
+        const posted = await postingState()
+        expect(posted.references).toEqual([expect.objectContaining({
+          ...source, referenceId: purchase.id, allocatedAmount: '0.001',
+        })])
+        expect(posted.ledger).toEqual([expect.objectContaining({
+          voucherType, voucherId, againstVoucherId: purchase.id,
+          partyId: tenantA.supplierId, amount: '-0.001',
+        })])
+        expect(posted.gl).toEqual(initial.gl)
+        expect(posted.supplier).toEqual(initial.supplier)
+        return { purchase, source, allocation, posted }
+      }
+
+      it.each(['payment entry', 'journal source'] as const)(
+        'replays an identical %s settlement without another posting or a balance change',
+        async (kind) => {
+          const { purchase, source, allocation, posted } = await settleLastFils(kind)
+          const settledPurchase = await purchaseRow(purchase.id)
+          const settledSource = await sourceRow(source)
+
+          const replay = await reconcile(allocation)
+
+          expect(await purchaseRow(purchase.id)).toEqual(settledPurchase)
+          expect(await sourceRow(source)).toEqual(settledSource)
+          expect(await postingState()).toEqual(posted)
+          expect(replay).toEqual({ status: 200, body: { success: true, reconciled: 0 } })
+        },
+      )
+
+      it.each([
+        ['payment entry', 'changed amount'],
+        ['payment entry', 'extra repeat'],
+        ['journal source', 'changed amount'],
+        ['journal source', 'extra repeat'],
+      ] as const)(
+        'rejects a %s with a %s in a mixed batch without consuming its valid allocation',
+        async (kind, variation) => {
+          const { purchase, source, allocation, posted } = await settleLastFils(kind)
+          const otherPurchase = await seedPurchase(tenantA, {
+            purchaseNo: 'PI-REC-MIXED-VALID',
+            total: '1.000',
+            paidAmount: '0.000',
+            status: 'pending',
+          })
+          const otherPayment = await seedPaymentEntry(tenantA, {
+            entryNumber: 'PE-REC-MIXED-VALID',
+            paidAmount: '1.000',
+            totalAllocatedAmount: '0.000',
+            unallocatedAmount: '1.000',
+            status: 'submitted',
+          })
+          const validAllocation: Allocation = {
+            paymentEntryId: otherPayment.id,
+            referenceType: 'purchase',
+            referenceId: otherPurchase.id,
+            referenceNumber: otherPurchase.purchaseNo,
+            allocatedAmount: '1.000',
+          }
+          const settledPurchase = await purchaseRow(purchase.id)
+          const settledSource = await sourceRow(source)
+          const changedAllocations = variation === 'changed amount'
+            ? [{ ...allocation, allocatedAmount: '0.002' }]
+            : [allocation, allocation]
+
+          const mixed = await reconcile(validAllocation, ...changedAllocations)
+
+          expect(mixed.status).toBe(400)
+          expect(mixed.body).toMatchObject({ code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '0.000' })
+          expect(await purchaseRow(purchase.id)).toEqual(settledPurchase)
+          expect(await sourceRow(source)).toEqual(settledSource)
+          expect(await purchaseRow(otherPurchase.id)).toMatchObject({ paidAmount: '0.000', status: 'pending' })
+          expect(await entryRow(otherPayment.id)).toMatchObject({
+            totalAllocatedAmount: '0.000', unallocatedAmount: '1.000',
+          })
+          expect(await postingState()).toEqual(posted)
+
+          expect(await reconcile(validAllocation)).toEqual({ status: 200, body: { success: true, reconciled: 1 } })
+          expect(await purchaseRow(otherPurchase.id)).toMatchObject({ paidAmount: '1.000', status: 'paid' })
+        },
+      )
+    })
+
     it('rejects a single overpayment (0.002 on 0.001) before writing', async () => {
       const purchase = await seedPurchase(tenantA, {
         purchaseNo: 'PI-REC-OVER',

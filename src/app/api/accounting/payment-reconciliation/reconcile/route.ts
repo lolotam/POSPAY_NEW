@@ -449,8 +449,6 @@ export async function POST(request: NextRequest) {
           if (targetPurchase.isReturn || targetPurchase.status === 'draft' || targetPurchase.status === 'cancelled') {
             throw NextResponse.json({ error: 'Purchase is not payable', code: 'PURCHASE_NOT_PAYABLE' }, { status: 400 })
           }
-          const excess = purchaseOverpayment(targetPurchase, allocatedText, currency)
-          if (excess) throw NextResponse.json(excess, { status: 400 })
         } else if (referenceType === 'journal_entry') {
           const targetJournalStatus = journals.get(referenceId.toLowerCase())?.status
           // The existing standalone cancelled-target retry stays a no-op.
@@ -603,6 +601,11 @@ export async function POST(request: NextRequest) {
             replayPeSources.has(sourceKey)
           ) continue
 
+          if (referenceType === 'purchase') {
+            const excess = purchaseOverpayment(targetPurchase!, allocatedText, currency)
+            if (excess) throw NextResponse.json(excess, { status: 400 })
+          }
+
           postingDate = pe.postingDate
           voucherType = 'payment_entry'
           voucherId = pe.id
@@ -707,6 +710,11 @@ export async function POST(request: NextRequest) {
             compareMoney(openingRemaining, '0', currency) <= 0 &&
             replayJeSources.has(sourceKey)
           ) continue
+
+          if (referenceType === 'purchase') {
+            const excess = purchaseOverpayment(targetPurchase!, allocatedText, currency)
+            if (excess) throw NextResponse.json(excess, { status: 400 })
+          }
 
           let preparedSale: Awaited<ReturnType<typeof prepareSaleAllocation>> | null = null
           if (referenceType === 'sale') {
