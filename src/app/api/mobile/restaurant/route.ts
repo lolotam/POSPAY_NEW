@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { requireBranchAccess } from '@/lib/branches/scope'
 import { validateBody } from '@/lib/validation/helpers'
 import {
   MOBILE_RESTAURANT_PATH, loginBodyWithinLimit, mobileBearerCredential, mobileIngressRefusal,
@@ -6,7 +7,7 @@ import {
 } from '@/lib/mobile/contract'
 import { mobileRestaurantBodySchema } from '@/lib/mobile/restaurant-schemas'
 import { MAX_DEMO_BODY_BYTES, demoSaleGateOpen, mobilePosBinding, resolveMobilePosActor, verifyDemoDatabase } from '@/lib/mobile/pos'
-import { mobileRestaurantResponse, runMobileRestaurantAction } from '@/lib/mobile/restaurant'
+import { mobileRestaurantResponse, runMobileRestaurantAction, withMobileRestaurantContext } from '@/lib/mobile/restaurant'
 import { authenticateMobileCredential, withCurrentMobileSession } from '@/lib/mobile/session'
 
 // The PosPayRestaurant v1 bridge endpoint (037-E1 T033): one POST of
@@ -35,7 +36,10 @@ export async function POST(request: NextRequest): Promise<Response> {
     // The input of each action is judged against its own schema inside the
     // dispatcher; the refusals the fixture binds to 403/409 stay there.
     const guard = await withCurrentMobileSession(session, () =>
-      runMobileRestaurantAction(session, actor, binding, parsed.data.action, parsed.data.input))
+      withMobileRestaurantContext(session, actor, binding, async (tx, member, ctx, scope) => {
+        requireBranchAccess(scope, ctx.branchId)
+        return runMobileRestaurantAction(tx, member, ctx, parsed.data.action, parsed.data.input)
+      }))
     if (guard.kind !== 'ok') return mobileRefusal(401, 'UNAUTHENTICATED')
     return mobileRestaurantResponse(guard.value)
   } catch {

@@ -2,7 +2,7 @@ import type { NextResponse } from 'next/server'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { withTenant, type TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
-import { requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
 import { nextCounterNumber } from '@/lib/db/document-number'
@@ -134,16 +134,12 @@ export async function withMobileRestaurantContext<T>(
       const member = await readLinkedMobileMember(tx, binding.tenantId, session.accountId)
       if (!member || member.user.id !== actor.userId) return { kind: 'denied' } as const
       if (!(await readActiveBranch(tx, binding.tenantId, binding.branchId))) return { kind: 'denied' } as const
-      // Station 1.9, K6: the branch of the binding must be inside the scope
-      // of the person; a refusal is a denial, not a server fault.
-      requireBranchAccess(scopeOf(person), binding.branchId)
       // The restaurant methods exist only for restaurant branches: a retail
       // or supermarket state refuses before any record is read.
       if (member.tenant.businessType !== 'restaurant') {
         return { kind: 'refused', status: 403, code: 'FORBIDDEN' }
       }
-      // Even a company-wide member operates only in the branch bound to this session.
-      const step = await run(tx, member, ctx, { mode: 'scoped', branchIds: [binding.branchId] })
+      const step = await run(tx, member, ctx, scopeOf(person))
       return step.ok ? { kind: 'ok', value: step.value } : { kind: 'refused', status: step.status, code: step.code }
     }))
     flushEffects(effects)
@@ -881,40 +877,40 @@ function hasActionInput<K extends MobileRestaurantAction>(
 
 /** Runs one PosPayRestaurant v1 action inside the tenant transaction of the bound branch. */
 export async function runMobileRestaurantAction(
-  session: MobileSession,
-  actor: MobileActor,
-  binding: MobilePosBinding,
+  tx: TenantDb,
+  member: LinkedMobileMember,
+  ctx: MobileRestaurantContext,
   action: MobileRestaurantAction,
   input: unknown,
-): Promise<MobileRestaurantResult<unknown>> {
-  return withMobileRestaurantContext(session, actor, binding, async (tx, member, ctx, scope): Promise<MobileRestaurantStep<unknown>> => {
-    switch (action) {
-      case 'state': return readRestaurantState(tx, member, ctx, scope)
-      case 'orderCreate': {
-        if (!hasActionInput('orderCreate', input)) return refuse(400, 'INVALID_REQUEST')
-        return createRestaurantOrder(tx, member, ctx, scope, input)
-      }
-      case 'orderSend': {
-        if (!hasActionInput('orderSend', input)) return refuse(400, 'INVALID_REQUEST')
-        return sendOrderToKitchen(tx, member, ctx, scope, input.orderId)
-      }
-      case 'orderStatus': {
-        if (!hasActionInput('orderStatus', input)) return refuse(400, 'INVALID_REQUEST')
-        return readOrderStatus(tx, ctx, scope, input.orderId)
-      }
-      case 'splitOrder': {
-        if (!hasActionInput('splitOrder', input)) return refuse(400, 'INVALID_REQUEST')
-        return splitRestaurantBill(tx, member, ctx, scope, input)
-      }
-      case 'kitchenState': return readKitchenState(tx, member, ctx, scope)
-      case 'kitchenAction': {
-        if (!hasActionInput('kitchenAction', input)) return refuse(400, 'INVALID_REQUEST')
-        return actOnKitchenTicket(tx, member, ctx, scope, input)
-      }
-      case 'deliveryUpdate': {
-        if (!hasActionInput('deliveryUpdate', input)) return refuse(400, 'INVALID_REQUEST')
-        return updateDeliveryStatus(tx, member, ctx, scope, input)
-      }
+): Promise<MobileRestaurantStep<unknown>> {
+  // Even a company-wide member operates only in the branch bound to this session.
+  const scope: BranchScope = { mode: 'scoped', branchIds: [ctx.branchId] }
+  switch (action) {
+    case 'state': return readRestaurantState(tx, member, ctx, scope)
+    case 'orderCreate': {
+      if (!hasActionInput('orderCreate', input)) return refuse(400, 'INVALID_REQUEST')
+      return createRestaurantOrder(tx, member, ctx, scope, input)
     }
-  })
+    case 'orderSend': {
+      if (!hasActionInput('orderSend', input)) return refuse(400, 'INVALID_REQUEST')
+      return sendOrderToKitchen(tx, member, ctx, scope, input.orderId)
+    }
+    case 'orderStatus': {
+      if (!hasActionInput('orderStatus', input)) return refuse(400, 'INVALID_REQUEST')
+      return readOrderStatus(tx, ctx, scope, input.orderId)
+    }
+    case 'splitOrder': {
+      if (!hasActionInput('splitOrder', input)) return refuse(400, 'INVALID_REQUEST')
+      return splitRestaurantBill(tx, member, ctx, scope, input)
+    }
+    case 'kitchenState': return readKitchenState(tx, member, ctx, scope)
+    case 'kitchenAction': {
+      if (!hasActionInput('kitchenAction', input)) return refuse(400, 'INVALID_REQUEST')
+      return actOnKitchenTicket(tx, member, ctx, scope, input)
+    }
+    case 'deliveryUpdate': {
+      if (!hasActionInput('deliveryUpdate', input)) return refuse(400, 'INVALID_REQUEST')
+      return updateDeliveryStatus(tx, member, ctx, scope, input)
+    }
+  }
 }
