@@ -15,6 +15,7 @@ import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { useMyScope } from '@/hooks/useMyScope'
 import { ICON_MAP } from '@/components/workspace/icon-map'
 import { translateNavLabel } from '@/i18n/nav-label'
+import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { X } from 'lucide-react'
 
 interface ModuleSidebarProps {
@@ -116,7 +117,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
                   <Link
                     href={fullHref}
                     aria-current={item.attendance && isActive ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-xl:min-h-[44px] max-xl:min-w-[44px]' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
+                    className={`flex items-center gap-2.5 rounded transition-colors duration-100 max-lg:min-h-[44px] max-lg:min-w-[44px]${item.attendance ? ' max-xl:min-h-[44px] max-xl:min-w-[44px]' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
                     style={{
                       padding: '8px 12px',
                       fontSize: '14px',
@@ -159,39 +160,37 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   return (
     <>
       {bookingEvents}
-      {/* Mobile overlay */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          style={{ top: '48px' }}
-          onClick={() => setMobileOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Mobile sidebar (slides in below navbar) */}
-      <aside
-        className={`fixed left-0 bottom-0 z-50 w-[220px] flex flex-col text-sm transform transition-transform duration-200 ease-in-out lg:hidden ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-        style={{
-          top: '48px',
-          backgroundColor: 'var(--sidebar-bg)',
-          borderRight: '1px solid var(--sidebar-border)',
-        }}
+      {/* Mobile sidebar (SDK drawer bound to the shared sidebar state) */}
+      <Drawer
+        open={mobileOpen}
+        onOpenChange={(open) => setMobileOpen(open)}
+        side="start"
       >
-        {/* Mobile close button */}
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="absolute top-2 right-2 p-1 rounded-md transition-colors"
-          style={{ color: 'var(--sidebar-text-muted)' }}
-          aria-label={tNav('moduleSidebar.close')}
+        <DrawerBackdrop className="bg-black/50 lg:hidden" />
+        <DrawerContent
+          id="mobile-module-sidebar"
+          finalFocus={() => document.getElementById('mobile-sidebar-toggle')}
+          className="flex h-dvh max-h-none w-[220px] max-w-[85vw] flex-col gap-0 border-0 p-0 text-sm lg:hidden"
+          style={{
+            backgroundColor: 'var(--sidebar-bg)',
+            borderInlineEnd: '1px solid var(--sidebar-border)',
+          }}
         >
-          <X size={18} />
-        </button>
-        {sidebarContent}
-      </aside>
+          <div className="flex min-h-[56px] shrink-0 items-center justify-end px-2">
+            <DrawerTitle className="sr-only">{tNav('moduleNavigation')}</DrawerTitle>
+            {/* Mobile close button */}
+            <DrawerClose
+              type="button"
+              className="inline-flex min-h-[44px] min-w-[44px] h-auto w-auto items-center justify-center gap-0 rounded-md border-0 bg-transparent p-1 transition-colors"
+              style={{ color: 'var(--sidebar-text-muted)' }}
+              aria-label={tNav('moduleSidebar.close')}
+            >
+              <X size={18} aria-hidden="true" />
+            </DrawerClose>
+          </div>
+          {sidebarContent}
+        </DrawerContent>
+      </Drawer>
 
       {/* Desktop sidebar (below navbar, sticky) */}
       <aside

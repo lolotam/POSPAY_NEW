@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession, signOut } from 'next-auth/react'
@@ -37,6 +37,10 @@ import { useMyScope } from '@/hooks/useMyScope'
 import { getTerms } from '@/lib/terminology'
 import { ICON_MAP } from '@/components/workspace/icon-map'
 import { cn } from '@/lib/utils'
+import { translateNavLabel } from '@/i18n/nav-label'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
 
 interface NavbarProps {
   tenantName: string
@@ -47,6 +51,20 @@ interface NavbarProps {
 
 export function Navbar({ tenantName, userEmail, appVersion, companySlug }: NavbarProps) {
   const t = useTranslations('layout')
+  const tNav = useTranslations('nav')
+  const tAccount = useTranslations('account')
+  const tSettings = useTranslations('settings')
+  const tCommon = useTranslations('common')
+  const navLabel = useCallback((english: string) => translateNavLabel(tNav, english), [tNav])
+  const roleLabel = useCallback((role: string) => {
+    const accountKey = `common.roles.${role}` as Parameters<typeof tAccount.has>[0]
+    if (tAccount.has(accountKey)) return tAccount(accountKey)
+    const companyKey = `rolePermissions.roles.${role}` as Parameters<typeof tSettings.has>[0]
+    if (tSettings.has(companyKey)) return tSettings(companyKey)
+    const staffKey = `staff.roles.${role}` as Parameters<typeof tSettings.has>[0]
+    if (tSettings.has(staffKey)) return tSettings(staffKey)
+    return role
+  }, [tAccount, tSettings])
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
@@ -69,9 +87,9 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const chatStore = useChatStore()
   const userMenuRef = useRef<HTMLDivElement>(null)
   const helpMenuRef = useRef<HTMLDivElement>(null)
-  const mobileMenuRef = useRef<HTMLDivElement>(null)
-  const appSwitcherRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchToggleRef = useRef<HTMLButtonElement>(null)
+  const searchRestoreFocusRef = useRef(false)
   const isDesktop = useBreakpoint('lg', 'up')
   const isCompact = !isDesktop
 
@@ -90,12 +108,6 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       }
       if (helpMenuRef.current && !helpMenuRef.current.contains(event.target as Node)) {
         setHelpMenuOpen(false)
-      }
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
-        setMobileMenuOpen(false)
-      }
-      if (appSwitcherRef.current && !appSwitcherRef.current.contains(event.target as Node)) {
-        setAppSwitcherOpen(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -121,6 +133,12 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
     }
   }, [searchExpanded, isCompact])
 
+  useEffect(() => {
+    if (searchExpanded || !searchRestoreFocusRef.current) return
+    searchRestoreFocusRef.current = false
+    searchToggleRef.current?.focus()
+  }, [searchExpanded])
+
   // Persist theme change to API
   const handleThemeChange = useCallback((theme: 'light' | 'dark' | 'system') => {
     fetch('/api/account/preferences', {
@@ -134,17 +152,31 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
     setMobileOpen(!mobileOpen)
   }
 
-  function handleMobileMenuToggle() {
-    setMobileMenuOpen(!mobileMenuOpen)
+  function closeSearch(restoreFocus: boolean) {
+    searchRestoreFocusRef.current = restoreFocus
+    setSearchExpanded(false)
   }
 
   function handleSearchToggle() {
-    if (isCompact) {
-      setSearchExpanded(!searchExpanded)
-      if (!searchExpanded && searchInputRef.current) {
-        setTimeout(() => searchInputRef.current?.focus(), 100)
-      }
+    if (!isCompact) return
+    if (searchExpanded) {
+      closeSearch(true)
+      return
     }
+    searchRestoreFocusRef.current = false
+    setSearchExpanded(true)
+  }
+
+  function handleSearchBlur(event: ReactFocusEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    closeSearch(false)
+  }
+
+  function handleSearchKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    closeSearch(true)
   }
 
   // User initials for avatar
@@ -194,7 +226,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       effectivePermission,
     )
     if (href === null) return null
-    return { ...tab, href, label: moduleTabLabelOverrides[tab.key] || tab.label }
+    return { ...tab, href, label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label) }
   }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
   // Current module label for the navbar
@@ -235,7 +267,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
   return (
     <header
-      className="sticky top-0 z-50 h-12 flex items-center shrink-0"
+      className="sticky top-0 z-50 h-12 min-h-[46px] flex items-center shrink-0"
       style={{
         backgroundColor: 'var(--navbar-bg)',
         borderBottom: '1px solid rgba(255,255,255,0.1)',
@@ -246,59 +278,66 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       <div className="flex items-center gap-1 shrink-0 px-3">
         {/* Mobile sidebar toggle (below lg) */}
         <button
+          id="mobile-sidebar-toggle"
           type="button"
           onClick={handleMobileToggle}
-          className="p-1.5 rounded transition-colors lg:hidden"
+          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] shrink-0 rounded transition-colors lg:hidden"
           style={{ color: 'var(--navbar-text-muted)' }}
           onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
           onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
           aria-label={t('navbar.toggle')}
+          aria-expanded={mobileOpen}
+          aria-controls="mobile-module-sidebar"
         >
-          <Menu size={18} />
+          <Menu size={18} aria-hidden="true" />
         </button>
 
         {/* App Switcher Button (Odoo hamburger grid) */}
-        <div ref={appSwitcherRef} className="relative">
-          <button
+        <Popover open={appSwitcherOpen} onOpenChange={setAppSwitcherOpen}>
+          <PopoverTrigger
             type="button"
-            onClick={() => setAppSwitcherOpen(!appSwitcherOpen)}
-            className="p-1.5 rounded transition-colors hidden lg:flex items-center"
+            className="p-1.5 rounded transition-colors hidden lg:flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 h-auto w-auto gap-0 border-0 bg-transparent"
             style={{ color: 'var(--navbar-text-muted)' }}
             onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
             onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
             aria-label={t('navbar.switcher')}
           >
-            <Grid3X3 size={18} />
-          </button>
+            <Grid3X3 size={18} aria-hidden="true" />
+          </PopoverTrigger>
 
           {/* App Switcher Dropdown */}
-          {appSwitcherOpen && (
-            <div className="absolute left-0 top-full mt-1 w-[320px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 p-4 animate-dropdown">
-              <div className="grid grid-cols-3 gap-1">
-                {visibleTabs.map((tab) => {
-                  const isActive = currentModule === tab.key
-                  const TabIcon = ICON_MAP[tab.icon]
-                  return (
-                    <Link
-                      key={tab.key}
-                      href={`${basePath}${tab.href}`}
-                      onClick={() => setAppSwitcherOpen(false)}
-                      className={cn(
-                        "flex flex-col items-center gap-1.5 p-3 rounded transition-colors text-center",
-                        isActive
-                          ? "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300"
-                          : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
-                      )}
-                    >
-                      {TabIcon && <TabIcon size={22} />}
-                      <span className="text-xs font-medium leading-tight">{tab.label}</span>
-                    </Link>
-                  )
-                })}
-              </div>
+          <PopoverContent
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+            className="w-[min(320px,calc(100vw-2rem))] max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 p-4"
+          >
+            <PopoverTitle className="sr-only">{t('navbar.switcher')}</PopoverTitle>
+            <div className="grid grid-cols-3 gap-1">
+              {visibleTabs.map((tab) => {
+                const isActive = currentModule === tab.key
+                const TabIcon = ICON_MAP[tab.icon]
+                return (
+                  <Link
+                    key={tab.key}
+                    href={`${basePath}${tab.href}`}
+                    onClick={() => setAppSwitcherOpen(false)}
+                    className={cn(
+                      "flex flex-col items-center gap-1.5 p-3 rounded transition-colors text-center",
+                      isActive
+                        ? "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300"
+                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    )}
+                  >
+                    {TabIcon && <TabIcon size={22} />}
+                    <span className="text-xs font-medium leading-tight">{tab.label}</span>
+                  </Link>
+                )
+              })}
             </div>
-          )}
-        </div>
+          </PopoverContent>
+        </Popover>
 
         {/* Logo */}
         <Link href={`${basePath}/dashboard`} className="shrink-0" aria-label={t('navbar.dashboardAlt')}>
@@ -325,52 +364,66 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       {/* Right section */}
       <div className="flex items-center gap-0.5 shrink-0 ml-auto px-3">
         {/* Search - Expanded overlay on compact mode */}
-        {isCompact && searchExpanded ? (
-          <div className="absolute top-0 left-0 right-0 h-12 flex items-center px-3 z-[60]" style={{ backgroundColor: 'var(--navbar-bg)' }}>
+        {isCompact && searchExpanded && (
+          <div
+            id="compact-search"
+            className="absolute inset-x-0 top-0 h-12 min-h-[46px] flex items-center px-3 z-[60]"
+            style={{ backgroundColor: 'var(--navbar-bg)' }}
+            onBlur={handleSearchBlur}
+            onKeyDown={handleSearchKeyDown}
+          >
             <div className="relative flex-1">
               <Search
-                className="absolute left-3 top-1/2 transform -translate-y-1/2"
+                className="absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 size={18}
                 style={{ color: 'var(--navbar-text-muted)' }}
+                aria-hidden="true"
               />
-              <input
+              <Input
                 ref={searchInputRef}
                 type="text"
+                aria-label={t('search.label')}
                 placeholder={t('navbar.searchPlaceholder')}
-                className="w-full pl-10 pr-10 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                onBlur={() => setSearchExpanded(false)}
+                className="w-full h-auto min-h-[44px] ps-10 pe-16 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/90! focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
-              <button
-                onClick={() => setSearchExpanded(false)}
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 p-1"
+              <Button
+                type="button"
+                onClick={() => closeSearch(true)}
+                aria-label={tCommon('close')}
+                className="absolute end-3 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 p-0 border-0 bg-transparent rounded transition-colors hover:bg-white/10"
                 style={{ color: 'var(--navbar-text-muted)' }}
               >
-                <X size={18} />
-              </button>
+                <X size={18} aria-hidden="true" />
+              </Button>
             </div>
           </div>
-        ) : (
-          <>
-            {/* Desktop search */}
-            <div className="hidden lg:block w-52 lg:w-64">
-              <GlobalSearch />
-            </div>
+        )}
 
-            {/* Compact search toggle */}
-            {isCompact && (
-              <button
-                type="button"
-                onClick={handleSearchToggle}
-                className="p-1.5 rounded transition-colors"
-                style={{ color: 'var(--navbar-text-muted)' }}
-                onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
-                onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-                aria-label={t('navbar.search')}
-              >
-                <Search size={18} />
-              </button>
+        {/* Desktop search */}
+        <div className="hidden lg:block w-52 lg:w-64">
+          <GlobalSearch />
+        </div>
+
+        {/* Compact search toggle */}
+        {isCompact && (
+          <Button
+            ref={searchToggleRef}
+            type="button"
+            onClick={handleSearchToggle}
+            aria-label={t('navbar.search')}
+            aria-expanded={searchExpanded}
+            aria-controls="compact-search"
+            hidden={searchExpanded}
+            className={cn(
+              'inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 p-0 border-0 bg-transparent rounded transition-colors',
+              searchExpanded && 'hidden',
             )}
-          </>
+            style={{ color: 'var(--navbar-text-muted)' }}
+            onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
+            onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+          >
+            <Search size={18} aria-hidden="true" />
+          </Button>
         )}
 
         {/* Connection status (desktop only) */}
@@ -502,7 +555,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 <p className="text-xs text-gray-500 dark:text-gray-400">{userEmail}</p>
                 {session?.user?.role && (
                   <span className="inline-block mt-1 text-xs capitalize bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded">
-                    {session.user.role}
+                    {roleLabel(session.user.role)}
                   </span>
                 )}
               </div>
@@ -547,22 +600,28 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
         {/* Compact menu toggle (mobile + tablet, below lg) */}
         {isCompact && !searchExpanded && (
-          <div ref={mobileMenuRef} className="relative">
-            <button
+          <Popover open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+            <PopoverTrigger
               type="button"
-              onClick={handleMobileMenuToggle}
-              className="flex items-center gap-2 p-1 rounded transition-colors"
+              aria-label={tNav('moreActions')}
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 border-0 bg-transparent p-0 rounded transition-colors"
               style={{ color: 'var(--navbar-text-muted)' }}
               onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
               onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
             >
-              <MoreVertical size={20} />
-            </button>
+              <MoreVertical size={20} aria-hidden="true" />
+            </PopoverTrigger>
 
             {/* Mobile menu dropdown */}
-            {mobileMenuOpen && (
-              <div className="absolute right-0 top-full mt-1 w-64 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1 animate-dropdown">
-                {/* User info */}
+            <PopoverContent
+              side="bottom"
+              align="end"
+              sideOffset={4}
+              collisionPadding={8}
+              className="w-64 max-w-[calc(100vw-2rem)] max-h-[var(--available-height)] overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1 px-0 gap-0"
+            >
+              <PopoverTitle className="sr-only">{tNav('moreActions')}</PopoverTitle>
+              {/* User info */}
                 <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-700">
                   <div className="flex items-center gap-3">
                     {session?.user?.avatarUrl ? (
@@ -590,7 +649,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   </div>
                   {session?.user?.role && (
                     <span className="inline-block mt-2 text-xs capitalize bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded">
-                      {session.user.role}
+                      {roleLabel(session.user.role)}
                     </span>
                   )}
                   <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{tenantName}</p>
@@ -688,9 +747,8 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                     <p className="text-xs text-gray-500 dark:text-gray-400">V1</p>
                   </div>
                 )}
-              </div>
-            )}
-          </div>
+            </PopoverContent>
+          </Popover>
         )}
       </div>
 
