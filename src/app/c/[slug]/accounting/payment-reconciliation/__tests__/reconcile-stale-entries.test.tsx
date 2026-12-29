@@ -65,13 +65,18 @@ afterEach(() => {
 type EntriesProblem = 'malformed entries JSON' | 'entries transport failure'
 type ReplyProblem = 'malformed reply JSON' | 'JSON null reply'
 
-function setup(delays: {
+function setup(options: {
   entries?: (supplier: Supplier) => Promise<void> | undefined
   autoAllocation?: (supplier: Supplier) => Promise<void> | undefined
   reconcileReply?: (postNumber: number) => Promise<void> | undefined
+  firstReconcileBody?: () => Promise<void>
+  openingAmounts?: { source: number; target: number }
+  paymentLabel?: (supplier: Supplier) => string
 } = {}) {
   // Model a server that records the allocation before replying and replays exact keys.
-  const posts: { key: string; allocations: Allocation[] }[] = []
+  const posts: { key: string; body: string; allocations: Allocation[] }[] = []
+  const opening = options.openingAmounts ?? { source: 10, target: 12 }
+  const servedBalances: { source: string; target: string }[] = []
   const committed: Allocation[] = []
   const entriesReads: { supplier: string; status: number }[] = []
   const replies = new Map<string, string>()
@@ -79,13 +84,15 @@ function setup(delays: {
   const faults = {
     entries: false,
     nextReply: false,
+    nextProxyFailure: false,
+    externalAlphaAmount: 0,
     staleSnapshot: false,
     entriesProblem: null as EntriesProblem | null,
     replyProblem: null as ReplyProblem | null,
   }
   const committedFor = (supplier: Supplier) => committed
     .filter(({ paymentEntryId }) => paymentEntryId === supplier.payment)
-    .reduce((total, { allocatedAmount }) => total + allocatedAmount, 0)
+    .reduce((total, { allocatedAmount }) => total + allocatedAmount, supplier === alpha ? faults.externalAlphaAmount : 0)
 
   jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'https://reconciliation.example.test')
@@ -98,20 +105,23 @@ function setup(delays: {
       const problem = faults.entriesProblem
       const status = faults.entries ? 500 : problem === 'entries transport failure' ? 0 : 200
       entriesReads.push({ supplier: supplier.id, status })
-      const delay = delays.entries?.(supplier)
+      const delay = options.entries?.(supplier)
       if (delay) await delay
       if (problem === 'entries transport failure') throw new TypeError('Synthetic entries disconnect')
       if (problem === 'malformed entries JSON') return new Response('{"payments":')
       if (faults.entries) return Response.json({ error: 'Synthetic entries failure' }, { status: 500 })
       const allocated = faults.staleSnapshot ? 0 : committedFor(supplier)
+      const source = (opening.source - allocated).toFixed(3)
+      const target = opening.target - allocated
+      servedBalances.push({ source, target: target.toFixed(3) })
       return Response.json({
         payments: [{
-          id: supplier.payment, entryNumber: supplier.payment, sourceType: 'payment_entry',
-          postingDate, paidAmount: '10.000', unallocatedAmount: (10 - allocated).toFixed(3), referenceNo: null,
+          id: supplier.payment, entryNumber: options.paymentLabel?.(supplier) ?? supplier.payment, sourceType: 'payment_entry',
+          postingDate, paidAmount: opening.source.toFixed(3), unallocatedAmount: source, referenceNo: null,
         }],
         invoices: [{
           referenceId: supplier.invoice, referenceNumber: supplier.invoice, referenceType: 'purchase',
-          postingDate, totalAmount: 12, outstandingAmount: 12 - allocated,
+          postingDate, totalAmount: opening.target, outstandingAmount: target,
         }],
       })
     }
@@ -126,7 +136,7 @@ function setup(delays: {
         return Response.json({ error: 'Unexpected fixture allocation scope' }, { status: 400 })
       }
       autoRequests.push(supplier.id)
-      const delay = delays.autoAllocation?.(supplier)
+      const delay = options.autoAllocation?.(supplier)
       if (delay) await delay
       return Response.json({ allocations: [{
         paymentEntryId: supplier.payment, sourceJeItemId: null,
@@ -140,7 +150,11 @@ function setup(delays: {
       if (!key) throw new Error('Expected a reconciliation key')
       const body = String(init.body)
       const { allocations } = JSON.parse(body) as { allocations: Allocation[] }
-      posts.push({ key, allocations })
+      posts.push({ key, body, allocations })
+      if (faults.nextProxyFailure) {
+        faults.nextProxyFailure = false
+        return Response.json({ error: 'Synthetic proxy failure before upstream' }, { status: 502 })
+      }
       const previous = replies.get(key)
       if (previous !== undefined && previous !== body) {
         return Response.json({ error: 'Key used for a different payload' }, { status: 422 })
@@ -149,13 +163,14 @@ function setup(delays: {
         const [allocation] = allocations
         const supplier = suppliers.find(({ payment }) => payment === allocation?.paymentEntryId)
         if (allocations.length !== 1 || !supplier || allocation.referenceId !== supplier.invoice ||
-          allocation.allocatedAmount > 10 - committedFor(supplier)) {
+          allocation.allocatedAmount > opening.source - committedFor(supplier)) {
           return Response.json({ error: 'Invalid fixture allocation' }, { status: 400 })
         }
         replies.set(key, body)
         committed.push(allocation)
       }
-      const replyDelay = delays.reconcileReply?.(posts.length)
+      const postNumber = posts.length
+      const replyDelay = options.reconcileReply?.(postNumber)
       if (replyDelay) await replyDelay
       if (faults.nextReply) {
         faults.nextReply = false
@@ -165,7 +180,21 @@ function setup(delays: {
       faults.replyProblem = null
       if (problem === 'malformed reply JSON') return new Response('{"reconciled":')
       if (problem === 'JSON null reply') return Response.json(null)
-      return Response.json({ success: true, reconciled: 1 })
+      const response = Response.json({ success: true, reconciled: 1 })
+      const holdBody = options.firstReconcileBody
+      if (postNumber === 1 && holdBody) {
+        const readText = response.text.bind(response)
+        const readJson = response.json.bind(response)
+        response.text = async () => {
+          await holdBody()
+          return readText()
+        }
+        response.json = async () => {
+          await holdBody()
+          return readJson()
+        }
+      }
+      return response
     }
 
     throw new Error('Unexpected fixture request: ' + url)
@@ -175,7 +204,7 @@ function setup(delays: {
   renderWithIntl(
     <CompanyContextProvider value={company}><PaymentReconciliationPage /></CompanyContextProvider>,
   )
-  return { user, posts, committed, entriesReads, autoRequests, faults }
+  return { user, posts, committed, entriesReads, servedBalances, autoRequests, faults }
 }
 
 async function chooseSupplier(user: User, supplier: Supplier) {
@@ -185,7 +214,7 @@ async function chooseSupplier(user: User, supplier: Supplier) {
 
 const getEntries = () => screen.getByRole('button', { name: 'Get Entries' })
 
-function entryRow(column: 'Entry #' | 'Invoice #', entry: string) {
+function entryRow(column: 'Entry #' | 'Invoice #' | 'Payment Entry', entry: string) {
   const table = screen.queryAllByRole('table').find((candidate) =>
     within(candidate).queryByRole('columnheader', { name: column }),
   )
@@ -290,13 +319,17 @@ it('reuses the exact key and payload when the same draft is retried before any r
   expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
 })
 
-it('allows a new allocation with a new key after a successful Get Entries refresh shows the committed balance', async () => {
+it('allows a new allocation after a definitive exact-key replay and a refresh showing the committed balance', async () => {
   const { user, posts, committed, entriesReads, faults } = await startWithAlpha()
 
   faults.nextReply = true
   await reconcileFour(user, alpha)
   expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
-  await user.click(getEntries())
+  const retry = reconcile()
+  expect(retry).toBeEnabled()
+  await user.click(retry!)
+  expect(posts).toEqual([posts[0], posts[0]])
+  expect(toast.success).toHaveBeenCalledWith('1 allocation reconciled')
   expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
   expect(entryRow('Entry #', alpha.payment)).toHaveTextContent('6.000')
   expect(entryRow('Invoice #', alpha.invoice)).toHaveTextContent('8.000')
@@ -305,8 +338,8 @@ it('allows a new allocation with a new key after a successful Get Entries refres
   const action = reconcile()
   expect(action).toBeEnabled()
   await user.click(action!)
-  expect(posts).toHaveLength(2)
-  expect(posts[1].key).not.toBe(posts[0].key)
+  expect(posts).toHaveLength(3)
+  expect(posts[2].key).not.toBe(posts[0].key)
   expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4, 2])
 })
 
@@ -523,4 +556,178 @@ it('keeps the same-party retry on its original key after a pending POST disconne
   await user.click(retry!)
   expect(posts).toEqual([posts[0], posts[0]])
   expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+})
+
+it('requires a human replay of the exact request when another actor consumes the same balances', async () => {
+  const { user, posts, committed, servedBalances, faults } = setup({ openingAmounts: { source: 12, target: 14 } })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+  await loadSupplier(user, alpha)
+  expect(servedBalances).toEqual([{ source: '12.000', target: '14.000' }])
+
+  faults.nextProxyFailure = true
+  await reconcileFour(user, alpha)
+  expect(toast.error).toHaveBeenCalledWith('Synthetic proxy failure before upstream')
+  expect(posts).toHaveLength(1)
+  expect(committed).toEqual([])
+
+  // Another cashier consumes four dinars independently. The matching balances
+  // cannot tell us which request was applied.
+  faults.externalAlphaAmount = 4
+  await user.click(getEntries())
+  expect(servedBalances).toEqual([
+    { source: '12.000', target: '14.000' },
+    { source: '8.000', target: '10.000' },
+  ])
+  expect(posts).toHaveLength(1)
+
+  await tryDuplicate(user, alpha)
+  expect(posts).toEqual([posts[0], posts[0]])
+  expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+})
+
+it.each(['fetch', 'response body'] as const)(
+  'recovers from an indefinitely suspended reconciliation %s without changing the request',
+  async (stage) => {
+    const suspended = new Promise<void>(() => {})
+    const bodyRead = jest.fn(() => suspended)
+    const { user, posts, committed } = setup({
+      reconcileReply: (postNumber) => postNumber === 1 && stage === 'fetch' ? suspended : undefined,
+      firstReconcileBody: stage === 'response body' ? bodyRead : undefined,
+    })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+    await loadSupplier(user, alpha)
+    await prepareAllocation(user, alpha, '4')
+
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    try {
+      const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      const submit = reconcile()
+      expect(submit).toBeEnabled()
+      await clockUser.click(submit!)
+      expect(posts).toHaveLength(1)
+      expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+      if (stage === 'response body') expect(bodyRead).toHaveBeenCalledTimes(1)
+
+      // Give the screen two virtual minutes to recover without settling the original promise.
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+      expect(posts).toHaveLength(1)
+      const retry = reconcile()
+      expect(retry).toBeEnabled()
+      await clockUser.click(retry!)
+      expect(posts).toEqual([posts[0], posts[0]])
+      expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    } finally {
+      jest.useRealTimers()
+    }
+  },
+)
+
+it.each(['before submission', 'while the POST is pending'] as const)(
+  'ignores a same-party Auto Allocate response after a manual edit %s',
+  async (stage) => {
+    const autoResponse = deferred()
+    const postResponse = deferred()
+    const { user, autoRequests, posts, committed } = setup({
+      autoAllocation: () => autoResponse.pending,
+      reconcileReply: stage === 'while the POST is pending' ? () => postResponse.pending : undefined,
+    })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+    await loadSupplier(user, alpha)
+    await user.click(screen.getByRole('button', { name: 'Auto Allocate (FIFO)' }))
+    expect(autoRequests).toEqual([alpha.id])
+
+    await prepareAllocation(user, alpha, '2')
+    expect(entryRow('Payment Entry', alpha.payment)).toHaveTextContent('2.000')
+    const submit = reconcile()
+    expect(submit).toBeEnabled()
+    if (stage === 'while the POST is pending') await user.click(submit!)
+
+    await act(async () => { autoResponse.release() })
+    const allocationRow = entryRow('Payment Entry', alpha.payment)
+    expect(allocationRow).toHaveTextContent('2.000')
+    expect(allocationRow).not.toHaveTextContent('4.000')
+    expect(toast.success).not.toHaveBeenCalledWith('1 allocation proposed')
+
+    if (stage === 'while the POST is pending') {
+      expect(reconcile()).toBeDisabled()
+      await act(async () => { postResponse.release() })
+    } else {
+      await user.click(reconcile()!)
+    }
+    expect(posts).toHaveLength(1)
+    expect(posts[0].allocations).toEqual([expect.objectContaining({ allocatedAmount: 2 })])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([2])
+  },
+)
+
+it('keeps the original payment entry label in the pending and frozen summary after clearing the entry rows', async () => {
+  const reply = deferred()
+  const refresh = deferred()
+  let holdRefresh = false
+  const paymentLabel = 'Supplier receipt 0042'
+  const visibleAlpha = { ...alpha, payment: paymentLabel }
+  const { user, posts, entriesReads } = setup({
+    paymentLabel: (supplier) => supplier === alpha ? paymentLabel : supplier.payment,
+    entries: () => holdRefresh ? refresh.pending : undefined,
+    reconcileReply: (postNumber) => postNumber === 1 ? reply.pending.then(() => {
+      throw new TypeError('Synthetic lost reply for frozen payment label')
+    }) : undefined,
+  })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+  await loadSupplier(user, visibleAlpha)
+  await reconcileFour(user, visibleAlpha)
+  expect(posts[0].allocations).toEqual([expect.objectContaining({ paymentEntryId: alpha.payment })])
+  expect(entryRow('Entry #', paymentLabel)).not.toBeInTheDocument()
+  expect(entryRow('Payment Entry', paymentLabel)).toBeVisible()
+  expect(entryRow('Payment Entry', alpha.payment)).not.toBeInTheDocument()
+
+  await act(async () => { reply.release() })
+  expect(toast.error).toHaveBeenCalledWith('Error during reconciliation')
+  expect(entryRow('Payment Entry', paymentLabel)).toBeVisible()
+  holdRefresh = true
+  await user.click(getEntries())
+  expect(getEntries()).toBeDisabled()
+  await act(async () => { refresh.release() })
+  expect(getEntries()).toBeEnabled()
+  expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
+  expect(entryRow('Entry #', paymentLabel)).not.toBeInTheDocument()
+  expect(entryRow('Payment Entry', paymentLabel)).toBeVisible()
+  expect(entryRow('Payment Entry', alpha.payment)).not.toBeInTheDocument()
+  expect(posts).toHaveLength(1)
+})
+
+it('ignores a timed-out success reply while its same-key retry is pending', async () => {
+  const oldReply = deferred()
+  const retryReply = deferred()
+  const { user, posts, committed, entriesReads } = setup({
+    reconcileReply: (postNumber) => postNumber === 1 ? oldReply.pending : retryReply.pending,
+  })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Party Type' }), 'supplier')
+  await loadSupplier(user, alpha)
+  await prepareAllocation(user, alpha, '4')
+
+  jest.useFakeTimers({ doNotFake: ['performance'] })
+  try {
+    const clockUser = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    await clockUser.click(reconcile()!)
+    expect(posts).toHaveLength(1)
+    await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+    expect(reconcile()).toBeEnabled()
+
+    await clockUser.click(reconcile()!)
+    expect(posts).toEqual([posts[0], posts[0]])
+    expect(reconcile()).toBeDisabled()
+    await act(async () => { oldReply.release() })
+    expect(reconcile()).toBeDisabled()
+    expect(toast.success).not.toHaveBeenCalledWith('1 allocation reconciled')
+    expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }])
+
+    await act(async () => { retryReply.release() })
+    expect(toast.success).toHaveBeenCalledWith('1 allocation reconciled')
+    expect(entriesReads).toEqual([{ supplier: alpha.id, status: 200 }, { supplier: alpha.id, status: 200 }])
+    expect(committed.map(({ allocatedAmount }) => allocatedAmount)).toEqual([4])
+    expect(entryRow('Entry #', alpha.payment)).toHaveTextContent('6.000')
+  } finally {
+    jest.useRealTimers()
+  }
 })
