@@ -14,6 +14,7 @@ const EXPECTED_INVOICE_WRITERS = [
   'src/app/api/work-orders/[id]/invoice/route.ts',
   'src/lib/mobile/operation-confirm.ts',
   'src/lib/mobile/return-confirm.ts',
+  'src/lib/mobile/services.ts',
 ] as const
 
 const INSERT_SALES_PATTERN = /\binsert\s*\(\s*sales\s*\)/g
