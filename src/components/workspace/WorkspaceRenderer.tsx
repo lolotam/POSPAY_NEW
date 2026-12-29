@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
@@ -22,6 +22,7 @@ import { SpacerBlock } from './blocks/SpacerBlock'
 import { WorkspaceCustomizer } from './WorkspaceCustomizer'
 import { ShortcutPickerModal } from './ShortcutPickerModal'
 import { workspaceDefaultDisplay } from './default-display'
+import { usePageReadLifecycle } from './usePageReadLifecycle'
 
 
 interface WorkspaceRendererProps {
@@ -49,6 +50,17 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerBlockId, setPickerBlockId] = useState<string | null>(null)
 
+  const configControllerRef = useRef<AbortController | null>(null)
+  const configRequestIdRef = useRef(0)
+  const metricsControllerRef = useRef<AbortController | null>(null)
+  const metricsRequestIdRef = useRef(0)
+  const mountedRef = useRef(true)
+  const pageHiddenRef = useRef(false)
+  const workspaceKeyRef = useRef(workspaceKey)
+  const metricKeysRef = useRef<string[]>([])
+  const lastMetricsSignatureRef = useRef<string | null>(null)
+  const configLoadedForKeyRef = useRef<string | null>(null)
+
   // Business context for shortcut picker
   const { data: session } = useSession()
   const company = useCompanyOptional()
@@ -65,18 +77,39 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
 
   // Fetch workspace config
   const fetchConfig = useCallback(async () => {
+    if (pageHiddenRef.current) return
+    const requestWorkspaceKey = workspaceKey
+    const requestId = ++configRequestIdRef.current
+    configControllerRef.current?.abort()
+    const controller = new AbortController()
+    configControllerRef.current = controller
+    const isCurrent = () =>
+      mountedRef.current &&
+      workspaceKeyRef.current === requestWorkspaceKey &&
+      configRequestIdRef.current === requestId &&
+      !controller.signal.aborted
     try {
-      const res = await fetch(`/api/workspace/${workspaceKey}`)
+      const res = await fetch(`/api/workspace/${workspaceKey}`, { signal: controller.signal })
+      if (!isCurrent()) return
       if (res.ok) {
         const data = await res.json()
+        if (!isCurrent()) return
+        configLoadedForKeyRef.current = workspaceKey
         setConfig(data.config)
       } else {
         console.error(`Failed to fetch workspace config (${res.status})`)
       }
     } catch (error) {
-      console.error('Failed to fetch workspace config:', error)
+      if (isCurrent()) {
+        console.error('Failed to fetch workspace config:', error)
+      }
     } finally {
-      setLoading(false)
+      if (isCurrent()) {
+        if (configControllerRef.current === controller) configControllerRef.current = null
+        setLoading(false)
+      } else if (configControllerRef.current === controller) {
+        configControllerRef.current = null
+      }
     }
   }, [workspaceKey])
 
@@ -97,41 +130,118 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
     return Array.from(keys)
   }, [config])
 
+  metricKeysRef.current = metricKeys
+  workspaceKeyRef.current = workspaceKey
+
   // Fetch metrics in batch
   const fetchMetrics = useCallback(async () => {
-    if (metricKeys.length === 0) {
+    if (pageHiddenRef.current) return
+    const keys = metricKeysRef.current
+    const requestWorkspaceKey = workspaceKeyRef.current
+    const signature = requestWorkspaceKey + '|' + keys.join('\u0001')
+    lastMetricsSignatureRef.current = signature
+    if (keys.length === 0) {
+      metricsRequestIdRef.current += 1
+      metricsControllerRef.current?.abort()
+      metricsControllerRef.current = null
       setMetricsLoading(false)
       return
     }
+    const requestId = ++metricsRequestIdRef.current
+    metricsControllerRef.current?.abort()
+    const controller = new AbortController()
+    metricsControllerRef.current = controller
+    const isCurrent = () =>
+      mountedRef.current &&
+      workspaceKeyRef.current === requestWorkspaceKey &&
+      metricsRequestIdRef.current === requestId &&
+      !controller.signal.aborted
     try {
-      const res = await fetch(`/api/workspace/number-card?keys=${metricKeys.join(',')}`)
+      const res = await fetch(`/api/workspace/number-card?keys=${keys.join(',')}`, {
+        signal: controller.signal,
+      })
+      if (!isCurrent()) return
       if (res.ok) {
         const data = await res.json()
+        if (!isCurrent()) return
         setMetrics(data)
       } else {
         console.error(`Failed to fetch metrics (${res.status})`)
       }
     } catch (error) {
-      console.error('Failed to fetch metrics:', error)
+      if (isCurrent()) console.error('Failed to fetch metrics:', error)
     } finally {
-      setMetricsLoading(false)
+      if (isCurrent()) {
+        if (metricsControllerRef.current === controller) metricsControllerRef.current = null
+        setMetricsLoading(false)
+      } else if (metricsControllerRef.current === controller) {
+        metricsControllerRef.current = null
+      }
     }
-  }, [metricKeys])
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      configRequestIdRef.current += 1
+      configControllerRef.current?.abort()
+      configControllerRef.current = null
+      metricsRequestIdRef.current += 1
+      metricsControllerRef.current?.abort()
+      metricsControllerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      metricsRequestIdRef.current += 1
+      metricsControllerRef.current?.abort()
+      metricsControllerRef.current = null
+      lastMetricsSignatureRef.current = null
+    }
+  }, [workspaceKey])
+
+  const handlePageHide = useCallback(() => {
+    pageHiddenRef.current = true
+    configRequestIdRef.current += 1
+    configControllerRef.current?.abort()
+    configControllerRef.current = null
+    metricsRequestIdRef.current += 1
+    metricsControllerRef.current?.abort()
+    metricsControllerRef.current = null
+  }, [])
+
+  const handlePageShow = useCallback(() => {
+    pageHiddenRef.current = false
+    if (!mountedRef.current) return
+    setRefreshing(false)
+    void fetchConfig()
+    if (configLoadedForKeyRef.current === workspaceKey && metricKeysRef.current.length > 0) {
+      void fetchMetrics()
+    }
+  }, [fetchConfig, fetchMetrics, workspaceKey])
+
+  usePageReadLifecycle(handlePageHide, handlePageShow)
 
   // Initial load
   useEffect(() => {
-    fetchConfig()
+    void fetchConfig()
   }, [fetchConfig])
 
-  // Fetch metrics when config loads
+  // Fetch metrics when config loads or its metric keys change
   useEffect(() => {
-    if (config && metricKeys.length > 0) {
-      fetchMetrics()
-    }
-  }, [config, metricKeys, fetchMetrics])
+    if (!config) return
+    if (configLoadedForKeyRef.current !== workspaceKey) return
+    if (pageHiddenRef.current) return
+    const signature = workspaceKey + '|' + metricKeys.join('\u0001')
+    if (lastMetricsSignatureRef.current === signature) return
+    void fetchMetrics()
+  }, [config, workspaceKey, metricKeys, fetchMetrics])
 
   // Real-time updates for metrics + all blocks
   const refreshAll = useCallback(async () => {
+    if (pageHiddenRef.current) return
     setMetricsLoading(true)
     setRefreshKey(k => k + 1)
     await fetchMetrics()
@@ -144,11 +254,14 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
 
   // Manual refresh
   const handleRefresh = useCallback(async () => {
+    if (pageHiddenRef.current) return
     setRefreshing(true)
     setMetricsLoading(true)
     setRefreshKey(k => k + 1)
     await Promise.all([fetchConfig(), fetchMetrics()])
-    setRefreshing(false)
+    if (mountedRef.current && !pageHiddenRef.current) {
+      setRefreshing(false)
+    }
   }, [fetchConfig, fetchMetrics])
 
   // Save customization (strips basePath from hrefs before persisting)
@@ -164,6 +277,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
       })
       if (res.ok) {
         const data = await res.json()
+        if (!mountedRef.current || pageHiddenRef.current) return
         setConfig(data.config)
         setEditMode(false)
         // Re-fetch metrics for new blocks
@@ -182,7 +296,9 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const handleReset = useCallback(async () => {
     try {
       await fetch(`/api/workspace/${workspaceKey}`, { method: 'DELETE' })
+      if (!mountedRef.current || pageHiddenRef.current) return
       await fetchConfig()
+      if (!mountedRef.current || pageHiddenRef.current) return
       setMetricsLoading(true)
       await fetchMetrics()
     } catch (error) {

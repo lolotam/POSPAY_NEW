@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useTranslations, useLocale } from 'next-intl'
 import type { ChartBlock as ChartBlockType, ChartData } from '@/lib/workspace/types'
+import { usePageReadLifecycle } from '../usePageReadLifecycle'
 import BarChart from '../charts/BarChart'
 import LineChart from '../charts/LineChart'
 import PieChart from '../charts/PieChart'
@@ -29,31 +30,64 @@ export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
   const { title, chartKey, chartType, color, height } = block.data
   const [data, setData] = useState<ChartData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [resumeKey, setResumeKey] = useState(0)
+  const requestIdRef = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
+  const pageHiddenRef = useRef(false)
+
+  usePageReadLifecycle(
+    () => {
+      pageHiddenRef.current = true
+      requestIdRef.current += 1
+      controllerRef.current?.abort()
+      controllerRef.current = null
+    },
+    () => {
+      pageHiddenRef.current = false
+      setResumeKey(key => key + 1)
+    },
+  )
 
   useEffect(() => {
+    if (pageHiddenRef.current) return
     const controller = new AbortController()
-    const { signal } = controller
+    const requestId = ++requestIdRef.current
+    controllerRef.current = controller
+    const isCurrent = () =>
+      requestIdRef.current === requestId && !controller.signal.aborted
 
     async function fetchData() {
       try {
-        const res = await fetch(`/api/workspace/chart-data?key=${chartKey}&locale=${locale}`, { signal })
-        if (signal.aborted) return
+        const res = await fetch(`/api/workspace/chart-data?key=${chartKey}&locale=${locale}`, {
+          signal: controller.signal,
+        })
+        if (!isCurrent()) return
         if (res.ok) {
           const result = await res.json()
-          if (!signal.aborted) setData(result)
+          if (!isCurrent()) return
+          setData(result)
         } else {
           console.error(`Failed to fetch chart data '${chartKey}' (${res.status})`)
         }
       } catch (error) {
-        if (!signal.aborted) console.error('Failed to fetch chart data:', error)
+        if (isCurrent()) console.error('Failed to fetch chart data:', error)
       } finally {
-        if (!signal.aborted) setLoading(false)
+        if (isCurrent()) {
+          if (controllerRef.current === controller) controllerRef.current = null
+          setLoading(false)
+        } else if (controllerRef.current === controller) {
+          controllerRef.current = null
+        }
       }
     }
 
     void fetchData()
-    return () => controller.abort()
-  }, [chartKey, locale, refreshKey])
+    return () => {
+      requestIdRef.current += 1
+      controller.abort()
+      if (controllerRef.current === controller) controllerRef.current = null
+    }
+  }, [chartKey, locale, refreshKey, resumeKey])
 
   const chartProps = data ? {
     labels: data.labels,
