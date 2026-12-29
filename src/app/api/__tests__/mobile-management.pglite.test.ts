@@ -1111,7 +1111,7 @@ describe('037-F T037 stock: two-sided warehouse scope, count, adjustment and tra
     // A reservation whose balance moved before the confirmation is STOCK_CHANGED.
     const staleId = randomUUID()
     const staleInput = {
-      staleId, operationId: staleId, warehouseId: fixture.mainStoreId, itemId: fixture.coffeeId, newQuantity: 6,
+      operationId: staleId, warehouseId: fixture.mainStoreId, itemId: fixture.coffeeId, newQuantity: 6,
     }
     const second = await ok<OperationEnvelope>(await action(ownerToken, 'stockAdjust', staleInput))
     expect(second.terms).toMatchObject({ currentQuantity: 8, newQuantity: 6 })
