@@ -290,6 +290,108 @@ export interface PosPayServicesPlugin {
   }): Promise<unknown>
 }
 
+// Management bridge (037-F T038–T040, FR-018). Fourteen actions over the
+// shared /api/mobile/management route; native strips the version and posts
+// { action, input } so the page never sees the credential or the URL. The
+// reply is the raw method result validated by the client in api/management.ts.
+// Bodies are strict: only the exact contract keys below pass, so an unknown
+// key such as a credit limit or blocked flag is INVALID_REQUEST and changes
+// nothing. A stock write and a collection are review/confirm operations: the
+// client generates one operationId (UUID) when the review begins and reuses
+// it for the confirm with the reserved reviewedRevision; a lost confirm reply
+// is never retried — the client reads outcome({ operationId }) instead.
+export type ManagementRoleName = 'owner' | 'manager' | 'cashier' | 'waiter' | 'stock_manager'
+
+export interface ManagementMemberInput {
+  staffUserId: string
+  expectedVersion: number
+  role: ManagementRoleName
+  branchIds: string[]
+}
+
+export interface ManagementReportInput {
+  kind: 'sales' | 'shifts'
+  date: string
+  branchId: string
+}
+
+export interface ManagementItemCreateInput {
+  name: string
+  sellingPrice: Money
+  sku?: string
+}
+
+export interface ManagementItemUpdateInput {
+  itemId: string
+  expectedUpdatedAt: string
+  name?: string
+  sellingPrice?: Money
+}
+
+export interface ManagementCustomerCreateInput {
+  name: string
+  phone?: string
+}
+
+export interface ManagementCustomerUpdateInput {
+  customerId: string
+  expectedUpdatedAt: string
+  name?: string
+  phone?: string
+}
+
+export interface ManagementCountInput {
+  operationId: string
+  warehouseId: string
+  itemId: string
+  countedQuantity: number
+  reviewedRevision?: number
+}
+
+export interface ManagementAdjustInput {
+  operationId: string
+  warehouseId: string
+  itemId: string
+  newQuantity: number
+  reason?: string
+  reviewedRevision?: number
+}
+
+export interface ManagementTransferInput {
+  operationId: string
+  fromWarehouseId: string
+  toWarehouseId: string
+  itemId: string
+  quantity: number
+  reviewedRevision?: number
+}
+
+export interface ManagementCollectInput {
+  operationId: string
+  customerId: string
+  invoiceId: string
+  amount: Money
+  method: 'cash' | 'knet' | 'card'
+  reviewedRevision?: number
+}
+
+export interface PosPayManagementPlugin {
+  state(input: Versioned): Promise<unknown>
+  teamUpdate(input: Versioned & ManagementMemberInput): Promise<unknown>
+  report(input: Versioned & ManagementReportInput): Promise<unknown>
+  invoice(input: Versioned & { saleId: string }): Promise<unknown>
+  itemCreate(input: Versioned & ManagementItemCreateInput): Promise<unknown>
+  itemUpdate(input: Versioned & ManagementItemUpdateInput): Promise<unknown>
+  stockCount(input: Versioned & ManagementCountInput): Promise<unknown>
+  stockAdjust(input: Versioned & ManagementAdjustInput): Promise<unknown>
+  stockTransfer(input: Versioned & ManagementTransferInput): Promise<unknown>
+  customerCreate(input: Versioned & ManagementCustomerCreateInput): Promise<unknown>
+  customerUpdate(input: Versioned & ManagementCustomerUpdateInput): Promise<unknown>
+  statement(input: Versioned & { customerId: string }): Promise<unknown>
+  collect(input: Versioned & ManagementCollectInput): Promise<unknown>
+  outcome(input: Versioned & { operationId: string }): Promise<unknown>
+}
+
 export const INPUT_LIMITS = {
   email: 254,
   password: 128,
