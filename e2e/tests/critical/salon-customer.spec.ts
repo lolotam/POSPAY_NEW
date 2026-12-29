@@ -245,7 +245,15 @@ test.describe.serial('SALON CUSTOMER - clients CRUD through the salon UI', () =>
     // phone in its header (the Contact Information card itself is collapsed).
     const detailPane = clientDetailPane(page)
     await expect(detailPane.getByRole('heading', { level: 2, name: fullName })).toBeVisible()
-    const detailPhone = detailPane.locator('div.mt-1')
+    // R7: assert the exact displayed phone element, not its ancestor. The
+    // header renders the phone as <span><bdi dir="ltr">{phone}</bdi></span>
+    // inside div.mt-1 only when a phone is stored (customers page.tsx), while
+    // the div.mt-1 ancestor renders regardless of the phone value - so its
+    // visibility proves nothing about the displayed number. The filtered bdi
+    // locator resolves to zero elements unless the stored phone itself is
+    // rendered, so toBeVisible() proves the displayed bdi, and the text
+    // assertion keeps the original value check on that exact element.
+    const detailPhone = detailPane.locator('div.mt-1 bdi').filter({ hasText: phone })
     await expect(detailPhone).toBeVisible()
     await expect(detailPhone).toContainText(phone)
   })

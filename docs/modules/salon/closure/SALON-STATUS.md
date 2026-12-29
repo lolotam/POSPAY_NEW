@@ -1,5 +1,9 @@
 # Status at evidence capture
 
+## 2026-12-29 - Customer verification follow-up
+
+[PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) R7 on 6835ef50: DeepSeek approved. Sol required checking the phone itself rather than its container. The corrected test targets the header bdi. [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) published [635b237e](https://github.com/lolotam/POSPAY_NEW/commit/635b237e9189fc9f5ea5594c4baa1fb37a727d83) after R5. Both replacements require their own review and CI. Neither is integrated. The sibling owner reproduced a pending-count race on 502da9e0 in T077 R7. [Evidence](WORK-LOG.md). Older entries are snapshots.
+
 ## 2026-12-29 - Delivery checkpoint
 
 Captured against [main cf8ed59b](https://github.com/lolotam/POSPAY_NEW/commit/cf8ed59b98a5696f79953ce8cdaced8584232e2b). This dated snapshot supersedes earlier queue descriptions. Historical results below remain bound to their original revisions. See the [test ledger](SALON-TESTING.md) for composition and reruns.
