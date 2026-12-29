@@ -212,7 +212,8 @@ final class PrintProtocol {
             // The registered target must name the presented transport: only a
             // lan: target reaches a socket and only a bt: target a paired device.
             targetRef = targetRaw instanceof String ? (String) targetRaw : null;
-            if (targetRef == null || !targetRef.startsWith(deliver.transport + ":")
+            String prefix = BLUETOOTH.equals(deliver.transport) ? "bt:" : "lan:";
+            if (targetRef == null || !targetRef.startsWith(prefix)
                 || !validTargetRef(targetRef)) throw new JSONException("destination");
         } else {
             if (targetRaw != null && targetRaw != JSONObject.NULL) throw new JSONException("destination");
