@@ -22,11 +22,11 @@ R7, test-only. GLM test owner, PM documentation. R6 stale name/phone false posit
 
 Paths (read-only for frozen or sibling work): `e2e/tests/critical/salon-customer.spec.ts`.
 
-- AC-01 PASS on 666ec242 + spec ef29be3d3d88154159269fa0de4638e42d92c8ccd775a5ad482c5db04a7cfcc7 (fe6273b2). Chromium 4/4. Require zero rows and a visible empty heading before each name/phone result, visible matching header bdi, save and reopen. Negative control hides only the number.
+- AC-01 PASS on 666ec242 + spec ef29be3d3d88154159269fa0de4638e42d92c8ccd775a5ad482c5db04a7cfcc7 (fe6273b2). Chromium 4/4. Require zero rows and a visible empty heading before each name/phone result, visible matching header bdi, save and reopen. The [offline negative control](SALON-TESTING.md) hid only the number. The old assertion passed incorrectly and the corrected assertion failed as expected.
 - AC-02 PASS separately on fixture tree 151d5a3d. Leave/overtime 83/83, booking 27/29 plus both timeouts passed focused without changing the limit. Preserve foreign-key cleanup and transaction barriers.
 - AC-03 PASS for customer persistence and search on the new isolated application. See the request evidence below for the remaining navigation diagnostics. Earlier 19 errors and 221 aborts belong to 666ec242 only. Keep accounting and font controls per [test ledger](SALON-TESTING.md).
 
-IMPLEMENTATION_COMPLETE for test correction. Check final branch diff, CI and review after closing evidence. No assertion that this changes request behavior.
+IMPLEMENTATION_COMPLETE for test correction. R8 on 8899bc15 requested evidence corrections. The updated documentation still requires CI and authorized review of the new revision. No assertion that this changes request behavior.
 
 ### [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567)
 
@@ -42,7 +42,7 @@ Paths (read-only for frozen or sibling work): `src/app/c/[slug]/customers/__test
 - AC-04 PASS. GLM scratch probe 91dbb5cd on 635b237e (hook 0bac2948) verified no abort at 14,999 ms, recovery at 15,000 ms, repeated stall, genuine HTTP 500, loading termination and retry clearing the error. The one simulated error remained observable.
 - AC-05 PASS for role and subscription behavior in independent component probe 685b19e1 (11/11). Billing role, hidden non-billing and revoked role, active, trial, past_due, cancelled and locked, quiet 404 and one warning on 500. An expired string is a defensive input only. Chromium persistence passed, with the console limitation below. [Receipts](WORK-LOG.md).
 
-IMPLEMENTATION_COMPLETE. [CI 52430625774](https://github.com/lolotam/POSPAY_NEW/actions/runs/52430625774) passed all 16 expanded Jest shards and ci-gate. The incremental related job was inapplicable. R5 consumed on f5ae9b71. R6 requires fresh authorization. No merge or production authority.
+R5 corrections passed. R6 reopened request handling on 635b237e. The new regressions are separate from the original [CI 52430625774](https://github.com/lolotam/POSPAY_NEW/actions/runs/52430625774) passed all 16 expanded Jest shards and ci-gate. The incremental related job was inapplicable. R5 consumed on f5ae9b71. R6 requested changes. See the [R6 controls](SALON-DEFECTS.md). No merge or production authority.
 
 **Browser checkpoint for SAL-P02-CAT and SAL-P01-ACCESS.** The isolated build combined main cf8ed59b with 635b237e (tree 06ced587e06964760ff7346a485c68ed7ecba28e) plus the test-only ef29be3d overlay from fe6273b2. Webpack, TypeScript, generation 481/481 and server.js passed using offline fonts. Local PostgreSQL 18.7 and Chromium, no egress. Run req635gate passed SALON-CUST-001 through 004 in 49.4 s. One customer POST, one PUT and 16 customer GETs returned 200. The synthetic count rose from five to six. No HTTP 4xx/5xx. Empty-state checks and visible phone, detail and reload assertions passed.
 
@@ -62,7 +62,7 @@ Paths (read-only for frozen or sibling work): `src/app/api/__tests__/credit-over
 - AC-04 BLOCKED. Verify positive-cost recipe versus untracked nonrecipe on free and paid sales, exact COGS, stock and reversal, no phantom inventory, equal debits and credits.
 - AC-05 NOT_RUN on correction. Compare cash, bank, mixed credit, Customer Advances, commission, liability and D2 native replay. No duplicated effects. Prior 279 and D2 1/1 are baseline controls.
 
-INVESTIGATION in progress. Reproduce by invariant. Align sale, settlement and returns, retest the failed suites and shared split paths on a joint tree.
+The above failures are the R7 baseline. Subsequent correction 99ad7afa passed 334 distinct PGlite checks across twelve suites. The final 158 case rerun overlaps that count. PostgreSQL 18.7 on combined tree 4d13fd11301350990eebac750c2fe6bd60287b15 passed 24 split and one D2 check. The final combined tree d28cd33a5214cac83b72bf776170cc16a60cecf8 differed only in three test files. Four further CI failures remain open in the [finding register](SALON-DEFECTS.md).
 
 ### [PR #564 (SAL-P12-BOOKS / SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/564)
 
@@ -83,7 +83,7 @@ Published a9e64ff0dd4f516ad5261dd86ad29a50ad0137e7 with scoped lint and TypeScri
 
 Heavy P1 | `fix/salon-split-reconcile-lock-order` | baseline `9c08c64d5b94c60ae14689f112dfc99f7b96cd7f` | phase anchors 033:T070, 033:FR-012, 033:FR-013, 003:SC-001, 033:T110.
 
-06.07 R6. Only GLM may edit the native split concurrency test and affected lock observers. Existing writer code read-only. Original deadlock and weak takeaway proxy are distinct. Keep the #564 prerequisite. The guard must be checked against its SQL assignment, not a projection. No replacement of transaction proof with a mock. AC-05 covers stale order-lock observers in `src/lib/pos/__tests__/customer-display-concurrency.pg.test.ts` and `src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts`. The three original suites passed 48/51. After two observer fixes the same three suites passed 50/51. The drawer PUT in `src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts` also takes NO KEY UPDATE. At line 304 the observer missed the lock before status 200. Preserve the lock and 409 checks plus one sale and 2.500 KWD under review.
+06.07 R6 historical test ownership was GLM. A separate Sol tester owns the R7 assertion corrections after the GLM quota interruption. Existing writer code read-only. Original deadlock and weak takeaway proxy are distinct. Keep the #564 prerequisite. The guard must be checked against its SQL assignment, not a projection. No replacement of transaction proof with a mock. AC-05 covers stale order-lock observers in `src/lib/pos/__tests__/customer-display-concurrency.pg.test.ts` and `src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts`. The three original suites passed 48/51. After two observer fixes the same three suites passed 50/51. The drawer PUT in `src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts` also takes NO KEY UPDATE. At line 304 the observer missed the lock before status 200. Preserve the lock and 409 checks plus one sale and 2.500 KWD under review.
 
 Paths (read-only for frozen or sibling work): `src/lib/pos/__tests__/restaurant-bill-split-concurrency.pg.test.ts`.
 
@@ -92,7 +92,7 @@ Paths (read-only for frozen or sibling work): `src/lib/pos/__tests__/restaurant-
 - AC-03 initially FAIL on expanded overlay. Provider first must link 2.250 online to its payment ID, void it and 0.250 cash, reverse posted legs to zero. Void first must leave only voided cash, stored needs_review and no gateway tender or posting. The early 21/24 run had fixture and assertion gaps. On 9c08c64d plus the splitR6redone5 overlay, PostgreSQL 18.7 passed 24/24 with supported delivery PUT and voucher-specific postings. Check the gateway-to-tender ID explicitly on the final overlay.
 - AC-04 NOT_RUN until final combination. The additional split and offline run r6pgfinal2 passed 47/48. The guard and completion observers both matched SQL statement 40. Verify the actual SET targets before accepting their order. Require no 40P01, double settlement or cancellation side effects in both orders.
 
-Test repair in progress. Preserve real PostgreSQL 18.7 transaction and blocked-writer probes. Verify affected shared surfaces with gift branch.
+AC-04 follow-up on joint tree fc3d73e5ae6b6bd8c79c8a91ad3c5d4b2ddb5954 (cf8ed59b + a9e64ff0 + ee7e768d + 38d5bd13) passed 24/24 split and 24/24 offline credit on PostgreSQL 18.7, plus 139/139 adjacent checks. R7 exposed two gaps in the proof. Require per-account reversal identity and uninterrupted transaction ownership through the guard before relying on a new joint run.
 
 ### [PR #565 (SAL-P12-BOOKS / SAL-P06-GIFT)](https://github.com/lolotam/POSPAY_NEW/pull/565)
 

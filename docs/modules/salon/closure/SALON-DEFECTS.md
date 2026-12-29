@@ -1,5 +1,12 @@
 # Finding register
 
+## 2026-12-29 - Review findings on the [published heads](SALON-STATUS.md)
+
+- SAL-P01-ACCESS / SAL-P02-CAT R6 P2. With 15-second polling, successful 20-second reads were repeatedly aborted and an awaiting caller stayed pending at 60 seconds. Never-ending reads still blocked at 90 seconds. In eight more cases a malformed response or rejected fetch in any one customer section discarded all three successful siblings. The two late-error controls passed. Require bounded recovery, a visible genuine failure on exhaustion, retry and isolated section results.
+- SAL-P12-BOOKS R6 P1. The synthetic POST accepted an unsupported reference alongside a valid allocation and returned two reconciliations. Also check an untagged submitted journal debit against the eligible customer source rules. Reject invalid batches without effects. Preserve valid exact replay.
+- 06.07 R7. Synthetic negative controls on ee7e768d showed that a repeated posting in the original direction could pass the voucher check (P1) and a commit between locks and the guard could pass on one backend (P2). These are gaps in the assertions. They do not establish that the production writers performed either action.
+- SAL-P06-GIFT. CI on 99ad7afa reported 400 instead of 200 in two shortage scenarios (cash and KNET), and 500 instead of the expected 400 for a missing return source and a cross-company refusal. Keep both the stock and non-disclosure requirements active during investigation.
+
 ## 2026-12-29 - Delivery checkpoint
 
 [Candidate dispositions](SALON-STATUS.md) supersede prior readiness labels. R7 gift findings to reproduce on 9f3512be: conflicting issuance markers for equal-value lines, restaurant rounding order, and multi-line partial-return preview drift. R5 accounting P1 findings concern unposted or missing journals, amount mismatches and repeated partial-source requests. R5 request findings concern early resolution and previous-customer data on partial failure. R6 split findings concern test coverage. The transient English announcer in the Arabic test is not a confirmed product regression. See [retests](SALON-TESTING.md).

@@ -1,5 +1,20 @@
 # Status at evidence capture
 
+## 2026-12-29 - Review and CI follow-up
+
+This table supersedes the earlier snapshots below for the open revisions. Integration remains on hold. No new staging, production, package or phase acceptance is recorded. The review rounds refer only to the listed revisions. A provider quota failure produced no second verdict for the request and accounting reviews.
+
+| PR and task | Head | Evidence and remaining work |
+|---|---|---|
+| #552 (SAL-P04-CLEAN / SAL-P10-RACE) | 8899bc15 | R8 confirmed the search and phone code. One approval, one evidence correction request. See the [negative control](SALON-TESTING.md). Check CI and review on the documentation update. |
+| #567 (SAL-P01-ACCESS / SAL-P02-CAT) | 635b237e | R6 requested changes. Ten new failures in 31 focused cases. See [findings](SALON-DEFECTS.md). |
+| #553 (SAL-P06-GIFT) | 99ad7afa | R7 corrections published. [Expanded CI](https://github.com/lolotam/POSPAY_NEW/actions/runs/52446857800) failed 4 cases. Resolve the split kitchen and two return paths before review. |
+| #564 (SAL-P12-BOOKS / 06.07) | a9e64ff0 | R6 requested changes on invalid targets and journal eligibility. Confirm full rollback and valid retries. |
+| #563 (06.07) | ee7e768d | R7 requested stronger per-account and same-transaction evidence. Repeat the joint native checks after changes. |
+| #565 (SAL-P12-BOOKS / 06.07) | 38d5bd13 | R3 approvals retained on unchanged scope. Integrate only after #564 and #563 in that order. |
+| #562 (010:T077) | 4b13d2db | Implementation owner reports R8 notification refresh findings following a 503 and an older list response. That session owns the correction. |
+| #555 (033 T069 F5) | d23c3d33 | Phase A staging evidence remains mandatory. |
+
 ## 2026-12-29 - Customer verification follow-up
 
 [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) R7 on 6835ef50: DeepSeek approved. Sol required checking the phone itself rather than its container. The corrected test targets the header bdi. [PR #567 (SAL-P01-ACCESS / SAL-P02-CAT)](https://github.com/lolotam/POSPAY_NEW/pull/567) published [635b237e](https://github.com/lolotam/POSPAY_NEW/commit/635b237e9189fc9f5ea5594c4baa1fb37a727d83) after R5. Both replacements require their own review and CI. Neither is integrated. The sibling owner reproduced a pending-count race on 502da9e0 in T077 R7. [Evidence](WORK-LOG.md). Older entries are snapshots.
