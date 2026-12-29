@@ -325,6 +325,93 @@ describe('the related records of the customers detail panel', () => {
     },
   )
 
+  it.each(['transport', 'JSON body'] as const)(
+    'publishes current sibling collections while the estimates %s hangs and ignores its late result after a switch',
+    async (mode) => {
+      jest.useFakeTimers({ doNotFake: ['performance'] })
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      let releaseEstimate!: () => void
+      const estimateGate = new Promise<void>((resolve) => { releaseEstimate = resolve })
+      const siblingsDecoded = new Set<RelatedEndpoint>()
+      const startedEstimate = jest.fn()
+      let estimateSignal: AbortSignal | null | undefined
+
+      global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.startsWith('/api/customers?')) {
+          return jsonResponse({
+            data: [CUSTOMER_A, CUSTOMER_B],
+            pagination: { page: 1, pageSize: 25, total: 2, totalPages: 1 },
+          })
+        }
+        for (const key of RELATED_KEYS) {
+          if (!url.startsWith(RELATED_ENDPOINTS[key])) continue
+          if (url.includes('customerId=' + CUSTOMER_A.id)) {
+            return jsonResponse([relatedRow(key, A_MARKERS[key], 'a')])
+          }
+          if (!url.includes('customerId=' + CUSTOMER_B.id)) break
+          const rows = [relatedRow(key, B_MARKERS[key], 'b')]
+          if (key === 'estimates') {
+            estimateSignal = init?.signal
+            if (mode === 'transport') {
+              startedEstimate()
+              await estimateGate
+              return jsonResponse(rows)
+            }
+            return {
+              ...jsonResponse(rows),
+              json: async () => {
+                startedEstimate()
+                await estimateGate
+                return rows
+              },
+            }
+          }
+          return {
+            ...jsonResponse(rows),
+            json: async () => {
+              siblingsDecoded.add(key)
+              return rows
+            },
+          }
+        }
+        return jsonResponse({ error: 'Unexpected URL: ' + url }, 404)
+      })
+
+      try {
+        renderWithIntl(
+          <CompanyContextProvider value={COMPANY}><CustomersPage /></CompanyContextProvider>,
+          { locale: 'en' },
+        )
+        const rows = within(await screen.findByRole('table')).getAllByRole('row')
+        await user.click(rows[1])
+        for (const key of RELATED_KEYS) expect(await screen.findByText(A_MARKERS[key])).toBeInTheDocument()
+
+        await user.click(rows[2])
+        expect(screen.getByRole('heading', { name: 'Beta Two' })).toBeInTheDocument()
+        expect(startedEstimate).toHaveBeenCalledTimes(1)
+        expect(estimateSignal?.aborted).toBe(false)
+        const siblings = RELATED_KEYS.filter((key) => key !== 'estimates')
+        for (const key of siblings) expect(await screen.findByText(B_MARKERS[key])).toBeInTheDocument()
+        expect(siblingsDecoded).toEqual(new Set(siblings))
+        expect(screen.queryByText(B_MARKERS.estimates)).not.toBeInTheDocument()
+        for (const key of RELATED_KEYS) expect(screen.queryByText(A_MARKERS[key])).not.toBeInTheDocument()
+
+        await user.click(rows[1])
+        expect(estimateSignal?.aborted).toBe(true)
+        for (const key of RELATED_KEYS) expect(await screen.findByText(A_MARKERS[key])).toBeInTheDocument()
+        await act(async () => { releaseEstimate() })
+        for (const key of RELATED_KEYS) {
+          expect(screen.queryByText(B_MARKERS[key])).not.toBeInTheDocument()
+          expect(screen.getByText(A_MARKERS[key])).toBeInTheDocument()
+        }
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    },
+  )
+
   const failureModes = ['malformed HTTP 200', 'rejected fetch'] as const
   type FailureMode = (typeof failureModes)[number]
   const failureCases = RELATED_KEYS.flatMap((section) =>

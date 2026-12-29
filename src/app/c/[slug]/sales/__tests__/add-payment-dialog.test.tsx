@@ -11,6 +11,8 @@
 import * as React from 'react'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { usePaginatedData } from '@/hooks'
+import type { RealtimeRefreshContext } from '@/hooks/useRealtimeData'
 import { renderWithIntl } from '@/test-utils/intl'
 import SalesPage from '../page'
 
@@ -48,7 +50,7 @@ const PENDING_SALE = {
 }
 
 jest.mock('@/hooks', () => ({
-  usePaginatedData: () => ({
+  usePaginatedData: jest.fn(() => ({
     data: [PENDING_SALE],
     pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     loading: false,
@@ -61,13 +63,22 @@ jest.mock('@/hooks', () => ({
     refresh: jest.fn(),
     isRealtime: false,
     isConnected: false,
-  }),
+  })),
   useDateFormat: () => ({
     fDate: (value: string) => value,
     fDateTime: (value: string) => value,
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
   }),
+}))
+
+const mockRealtimeReads = new Set<(context?: RealtimeRefreshContext) => void>()
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: (refresh: (context?: RealtimeRefreshContext) => void) => {
+    mockRealtimeReads.add(refresh)
+    return { isRealtime: false }
+  },
 }))
 
 jest.mock('@/hooks/useCurrency', () => ({
@@ -312,5 +323,113 @@ describe('the collection of a payment on the list of the sales', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText('Failed to add payment')).not.toBeInTheDocument()
+  })
+})
+
+describe('refreshing the sales list after a recorded payment', () => {
+  const originalFetch = global.fetch
+  const mockedReader = jest.mocked(usePaginatedData)
+  const regularFixture = mockedReader.getMockImplementation()!
+  let errorSpy: jest.SpyInstance
+
+  beforeEach(() => {
+    mockRealtimeReads.clear()
+    mockedReader.mockImplementation(jest.requireActual('@/hooks/usePaginatedData').usePaginatedData)
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    mockedReader.mockImplementation(regularFixture)
+    errorSpy.mockRestore()
+    global.fetch = originalFetch
+    jest.useRealTimers()
+  })
+
+  it('keeps a stale sale unavailable and retries only the list until a valid read arrives', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    const paidSale = { ...PENDING_SALE, status: 'completed', paidAmount: '12.000', balanceDue: '0.000' }
+    const listAnswer = (data: unknown[]) =>
+      answer({ data, pagination: { page: 1, pageSize: 25, total: data.length, totalPages: 1 } })
+    const salesReads: Array<{
+      signal?: AbortSignal | null
+      startedAt: number
+      release: (response: Response) => void
+    }> = []
+    let posts = 0
+    const request = jest.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        expect(url).toBe('/api/sales/sale-2/payments')
+        posts += 1
+        return answer({ success: true })
+      }
+      if (url.startsWith('/api/sales?')) {
+        if (posts === 0) return listAnswer([PENDING_SALE])
+        if (new URL(url, 'https://fixture.example.test').searchParams.get('status') === 'pending') {
+          return listAnswer([])
+        }
+        return new Promise<Response>((release) => {
+          salesReads.push({ release, signal: options?.signal, startedAt: Date.now() })
+        })
+      }
+      return readsOf(url)
+    })
+    global.fetch = request as unknown as typeof fetch
+
+    renderWithIntl(<SalesPage />)
+    const collection = await openTheCollection(user)
+    await user.click(screen.getByRole('button', { name: /^Add Payment - / }))
+    expect(posts).toBe(1)
+    expect(salesReads).toHaveLength(1)
+    const deadline = salesReads[0].startedAt + 60_000
+    await act(async () => { await jest.advanceTimersByTimeAsync(deadline - Date.now() - 1) })
+    expect(salesReads).toHaveLength(3)
+    expect(salesReads.slice(0, 2).every(({ signal }) => signal?.aborted)).toBe(true)
+    expect(collection).toBeVisible()
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(1) })
+    expect(salesReads[2].signal?.aborted).toBe(true)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const staleAction = () => screen.getByRole('button', { name: 'Add payment to sale INV-000016' })
+    const retry = () => screen.getByRole('button', { name: 'Retry list refresh' })
+    const staleNotice = () => screen.getByRole('alert')
+    expect(staleNotice()).toHaveTextContent(/payment was recorded.*sales list could not refresh/i)
+    expect(staleAction()).toBeDisabled()
+    await user.click(staleAction())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500)
+      for (const refresh of mockRealtimeReads) refresh({ source: 'poll', fresh: false })
+    })
+    expect(salesReads).toHaveLength(4)
+    expect(staleNotice()).toBeVisible()
+    expect(staleAction()).toBeDisabled()
+
+    const beforeRetry = request.mock.calls.length
+    await user.click(retry())
+    const retryRequests = request.mock.calls.slice(beforeRetry)
+    expect(retryRequests).toHaveLength(1)
+    expect(retryRequests[0][0]).toMatch(/^\/api\/sales\?/)
+    expect(retryRequests[0][1]?.method ?? 'GET').toBe('GET')
+    expect(salesReads).toHaveLength(5)
+    expect(salesReads[3].signal?.aborted).toBe(true)
+    expect(staleNotice()).toBeVisible()
+    expect(staleAction()).toBeDisabled()
+
+    await act(async () => { salesReads[4].release(answer({ unexpected: true })) })
+    expect(staleNotice()).toBeVisible()
+    expect(staleAction()).toBeDisabled()
+
+    await user.click(retry())
+    expect(salesReads).toHaveLength(6)
+    await act(async () => { salesReads[5].release(listAnswer([paidSale])) })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add payment to sale INV-000016' })).not.toBeInTheDocument()
+
+    await act(async () => { salesReads[3].release(listAnswer([PENDING_SALE])) })
+    expect(screen.queryByRole('button', { name: 'Add payment to sale INV-000016' })).not.toBeInTheDocument()
+    expect(posts).toBe(1)
   })
 })

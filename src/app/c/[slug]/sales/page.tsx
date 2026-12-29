@@ -256,6 +256,7 @@ export default function SalesPage() {
   const [showVoidModal, setShowVoidModal] = useState(false)
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null)
   const [voidingSaleNo, setVoidingSaleNo] = useState<string>('')
+  const [paymentRefresh, setPaymentRefresh] = useState<{ saleId: string; completed: boolean } | null>(null)
 
   // Memoize additionalParams to prevent infinite re-renders
   const additionalParams = useMemo(() => {
@@ -269,6 +270,7 @@ export default function SalesPage() {
     data: sales,
     pagination,
     loading,
+    error: salesError,
     search,
     setSearch,
     setPage,
@@ -304,6 +306,14 @@ export default function SalesPage() {
     setPendingSearch(search)
   }, [search, setPendingSearch])
 
+  const stalePaymentSaleId =
+    paymentRefresh?.completed && salesError ? paymentRefresh.saleId : null
+
+  useEffect(() => {
+    if (!paymentRefresh?.completed || salesError) return
+    setPaymentRefresh(null)
+  }, [paymentRefresh, salesError])
+
   // The collection is dismissed from several places (the X, Cancel, Escape
   // and a press outside), so the state it leaves behind is written once.
   function closePaymentModal() {
@@ -311,6 +321,7 @@ export default function SalesPage() {
   }
 
   async function openPaymentModal(sale: Sale) {
+    if (stalePaymentSaleId !== null) return
     try {
       // Fetch payments for this sale
       const res = await fetch(`/api/sales/${sale.id}/payments`)
@@ -378,8 +389,15 @@ export default function SalesPage() {
       })
 
       if (res.ok) {
+        const paidSaleId = paymentModal.sale.id
+        setPaymentRefresh({ saleId: paidSaleId, completed: false })
         // Refresh sales list
         await fetchSales()
+        setPaymentRefresh(current =>
+          current && current.saleId === paidSaleId && !current.completed
+            ? { ...current, completed: true }
+            : current
+        )
         // The invoice left the pending list: the count of the filter is read again.
         refreshPending()
         closePaymentModal()
@@ -517,6 +535,18 @@ export default function SalesPage() {
         </>
       }
     >
+      {stalePaymentSaleId && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-pp-sm border border-pp-warning bg-pp-warning-soft px-4 py-3 text-sm text-pp-fg">
+          <span>{t('salesList.paymentRefreshStale')}</span>
+          <button
+            type="button"
+            onClick={() => { void fetchSales() }}
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center rounded-pp-sm border border-pp-warning bg-pp-surface px-3 py-1.5 text-xs font-medium text-pp-fg hover:bg-pp-surface-2"
+          >
+            {t('salesList.retryListRefresh')}
+          </button>
+        </div>
+      )}
       <SalesDashboard />
       <div className="bg-pp-surface rounded border flex-1 overflow-auto">
         {sales.length === 0 ? (
@@ -633,8 +663,9 @@ export default function SalesPage() {
                               e.stopPropagation()
                               openPaymentModal(sale)
                             }}
+                            disabled={stalePaymentSaleId !== null}
                             aria-label={t('salesList.addPaymentTo', { invoiceNo: sale.invoiceNo })}
-                            className="px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm rounded hover:bg-pp-primary-hover flex items-center gap-1"
+                            className="px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm rounded hover:bg-pp-primary-hover flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Plus size={16} />
                             {t('salesList.addPayment')}

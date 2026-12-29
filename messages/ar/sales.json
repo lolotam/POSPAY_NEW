@@ -307,6 +307,8 @@
     "addPaymentSubmit": "إضافة دفعة - {currency} {amount}",
     "voidSaleTitle": "إبطال عملية البيع",
     "voidSaleItem": "عملية البيع {invoiceNo}",
+    "paymentRefreshStale": "تم تسجيل الدفعة، لكن تعذّر تحديث قائمة المبيعات وقد تكون غير محدّثة. أعد محاولة تحديث القائمة قبل إضافة دفعة أخرى.",
+    "retryListRefresh": "إعادة محاولة تحديث القائمة",
     "walkInCustomer": "عميل عابر"
   },
   "salesInvoice": {

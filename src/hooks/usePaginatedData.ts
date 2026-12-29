@@ -243,7 +243,6 @@ export function usePaginatedData<T>({
     let watchdogId: ReturnType<typeof setTimeout> | null = null
     const run = (async () => {
       try {
-        setError(null)
         const queryString = buildQueryString()
         const url = `${endpoint}?${queryString}`
 
@@ -289,6 +288,9 @@ export function usePaginatedData<T>({
         } else {
           throw new Error('Unexpected response format')
         }
+        // Keep a prior failure visible while retries are pending; only valid
+        // fresh rows clear it.
+        setError(null)
       } catch (err) {
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return
