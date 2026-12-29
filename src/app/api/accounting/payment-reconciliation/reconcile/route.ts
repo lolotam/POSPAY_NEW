@@ -503,8 +503,15 @@ export async function POST(request: NextRequest) {
           sourcePaymentEntry = pe
         } else if (sourceJeItemId) {
           const sourceJournalStatus = journals.get(sourceLookupKey)?.status
-          // The existing single-line cancelled journal no-op is kept as-is.
-          if (sourceJournalStatus === 'cancelled' && allocations.length === 1) continue
+          // The existing single-line cancelled journal no-op is kept, but a
+          // purchase over-request is still refused before that early exit.
+          if (sourceJournalStatus === 'cancelled' && allocations.length === 1) {
+            if (referenceType === 'purchase') {
+              const excess = purchaseOverpayment(targetPurchase!, allocatedText, currency)
+              if (excess) throw NextResponse.json(excess, { status: 400 })
+            }
+            continue
+          }
           if (sourceJournalStatus !== 'submitted') {
             throw NextResponse.json({ error: 'Journal entry source is not posted' }, { status: 400 })
           }

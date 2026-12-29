@@ -915,6 +915,78 @@ describe('purchase balance due accounting routes (PGlite + RLS)', () => {
         return { purchase, source, allocation, posted }
       }
 
+      it.each([
+        {
+          amount: '0.001',
+          expected: { status: 200, body: { success: true, reconciled: 0 } },
+        },
+        {
+          amount: '0.002',
+          expected: { status: 400, body: { code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '0.001' } },
+        },
+      ])('checks a $amount purchase allocation from a cancelled journal source', async ({ amount, expected }) => {
+        const purchase = await seedPurchase(tenantA, {
+          purchaseNo: 'PI-REC-CANCELLED-SOURCE',
+          total: '10.000',
+          paidAmount: '9.999',
+          status: 'partial',
+        })
+        const [journal] = await db.insert(schema.journalEntries).values({
+          tenantId: tenantA.tenantId,
+          entryNumber: 'JE-REC-CANCELLED-SOURCE',
+          entryType: 'journal',
+          postingDate: POSTING_DATE,
+          totalDebit: '0.002',
+          totalCredit: '0.002',
+          status: 'cancelled',
+          fiscalYearId: tenantA.fiscalYearId,
+          submittedAt: new Date(),
+          submittedBy: tenantA.userId,
+          cancelledAt: new Date(),
+          cancelledBy: tenantA.userId,
+          createdBy: tenantA.userId,
+        }).returning()
+        journalId = journal.id
+
+        const [supplierLine] = await db.insert(schema.journalEntryItems).values([
+          {
+            tenantId: tenantA.tenantId,
+            journalEntryId: journal.id,
+            accountId: tenantA.payableAccountId,
+            debit: '0.002',
+            credit: '0.000',
+            partyType: 'supplier',
+            partyId: tenantA.supplierId,
+          },
+          {
+            tenantId: tenantA.tenantId,
+            journalEntryId: journal.id,
+            accountId: tenantA.bankAccountId,
+            debit: '0.000',
+            credit: '0.002',
+          },
+        ]).returning()
+        journalItemId = supplierLine.id
+
+        const source = { sourceJeItemId: supplierLine.id }
+        const beforePosting = await postingState()
+        const beforePurchase = await purchaseRow(purchase.id)
+        expect(beforePurchase).toMatchObject({ total: '10.000', paidAmount: '9.999', status: 'partial' })
+
+        const result = await reconcile({
+          ...source,
+          referenceType: 'purchase',
+          referenceId: purchase.id,
+          referenceNumber: purchase.purchaseNo,
+          allocatedAmount: amount,
+        })
+
+        expect(await purchaseRow(purchase.id)).toEqual(beforePurchase)
+        expect(await sourceRow(source)).toEqual(supplierLine)
+        expect(await postingState()).toEqual(beforePosting)
+        expect(result).toMatchObject(expected)
+      })
+
       it.each(['payment entry', 'journal source'] as const)(
         'replays an identical %s settlement without another posting or a balance change',
         async (kind) => {
