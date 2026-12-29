@@ -405,7 +405,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
             onClick={() => { void handleRefresh() }}
             disabled={refreshing}
             focusableWhenDisabled
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50 data-disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring data-disabled:opacity-100"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             {t('renderer.refresh')}
