@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { BranchScopeError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -16,6 +17,7 @@ import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import type { LinkedMobileMember } from './company-access'
 import { holdsMobilePermission } from './context'
 import { formatKwdMills, parseKwdMills } from './pos-money'
+import { demoShifts } from './pos-schema'
 
 // The customer domain of the daily management workspace (037-F T040, FR-018).
 // Everything here runs inside the supplied tenant RLS transaction of the
@@ -28,7 +30,7 @@ import { formatKwdMills, parseKwdMills } from './pos-money'
 // The contract is the PosPayManagement v1 surface of
 // e2e/tests/mobile/management-fixture.ts (T036):
 //
-//   readManagementCustomers  â€” the `customers` projection of the state read:
+//   readManagementCustomers  — the `customers` projection of the state read:
 //     [{ customerId, name, phone, balance, advances, updatedAt }], where
 //     balance is the outstanding receivable over the invoices of the caller's
 //     branch scope only and advances is the customer's recorded store credit
@@ -41,26 +43,33 @@ import { formatKwdMills, parseKwdMills } from './pos-money'
 //     edit).
 //   statement({ customerId }) -> { customerId, customerName, phone, balance,
 //     advances, rows: [{ invoiceId, invoiceNo, date, branchId, branchName,
-//     total, paid, due }] } â€” rows and balance cover the caller's branch scope
+//     total, paid, due }] } — rows and balance cover the caller's branch scope
 //     only; a foreign branch never appears.
 //   collect({ operationId, customerId, invoiceId, amount, method,
-//     reviewedRevision? }) â€” the review/confirm collection (manageCustomers +
+//     reviewedRevision? }) — the review/confirm collection (manageCustomers +
 //     createSales). The invoice must belong to the customer and sit inside the
 //     caller's scope with a due above zero (else NOT_FOUND / the
 //     COLLECTION_CHANGED fence); the excess over the due goes to Customer
 //     Advances (customers.balance + one 'overpayment'
 //     customer_credit_transactions row) and never over-reduces the receivable
-//     (FR-013). The answer of one collect step is the frozen terms plus a
+//     (FR-013). The cash of a receipt is attributed once to the collector's
+//     open drawer at the branch of the invoice (FR-011): the open demo shift
+//     is preferred while it is open and the commit raises its expected cash by
+//     the full amount, otherwise the canonical pos_opening_entries shift is
+//     taken and the payment row is linked to it, never both; a cash
+//     collection with neither open shift is SHIFT_NOT_OPEN (409) and a
+//     non-cash receipt touches no drawer. The answer of one collect step is
+//     the frozen terms plus a
 //     JSON-safe snapshot of the reviewed debt and a commit closure: the caller
 //     (the operation registry of the route, NOT this module) owns the whole
-//     operation lifecycle â€” it locks its registry row first (slot 0),
+//     operation lifecycle — it locks its registry row first (slot 0),
 //     fingerprints the business input plus terms plus snapshot, compares the
 //     fingerprint on the confirm (a moved due is COLLECTION_CHANGED), executes
 //     the commit closure once inside the same transaction and stores the
 //     outcome. This module performs no registry write of its own and never
 //     stores a result, so a repeated confirmation replays the stored result
 //     without a second effect.
-//   canReadCollectionOutcome â€” the read-only guard behind outcome(operationId)
+//   canReadCollectionOutcome — the read-only guard behind outcome(operationId)
 //     for a collect operation: it rechecks the live permissions and the
 //     invoice of the frozen terms (existence, customer and branch scope) even
 //     after the invoice is fully paid, so a settled collection stays
@@ -72,12 +81,16 @@ import { formatKwdMills, parseKwdMills } from './pos-money'
 // collection is locked FOR UPDATE (the slot-1 analogue) while the terms are
 // computed, so the fingerprint of the confirm is authoritative, and the commit
 // writes the payment row, the invoice settlement, the advance and its ledger
-// row under that lock and the FOR UPDATE lock of the customer row.
+// row under that lock and the FOR UPDATE lock of the customer row. The open
+// drawer of a cash collection is locked before the invoice (the
+// shift-before-sale order of every financial writer) and its identity is part
+// of the frozen snapshot, so the confirm rechecks it after the wait.
 
 export type ManagementMethod = 'cash' | 'knet' | 'card'
 
 export type ManagementCustomersRefusalCode =
-  | 'INVALID_REQUEST' | 'NOT_FOUND' | 'FORBIDDEN' | 'CUSTOMER_CHANGED' | 'COLLECTION_CHANGED'
+  | 'INVALID_REQUEST' | 'NOT_FOUND' | 'FORBIDDEN' | 'CUSTOMER_CHANGED'
+  | 'COLLECTION_CHANGED' | 'SHIFT_NOT_OPEN'
 
 export type ManagementCustomersAction = 'customerCreate' | 'customerUpdate' | 'statement' | 'collect'
 
@@ -135,7 +148,7 @@ export interface ManagementCollectionTerms {
 /**
  * The JSON-safe snapshot of the reviewed debt: every quantity as a decimal
  * string of bigint mills, so the caller can fingerprint and store it without
- * loss. The commit writes exactly these quantities â€” the fingerprint fence
+ * loss. The commit writes exactly these quantities — the fingerprint fence
  * (the caller's) guarantees the invoice still holds them when it runs.
  */
 export interface ManagementCollectionSnapshot {
@@ -149,6 +162,15 @@ export interface ManagementCollectionSnapshot {
   amountMills: string
   appliedMills: string
   toAdvancesMills: string
+  /**
+   * The kind of the collector's open drawer the cash belongs to (FR-011):
+   * 'demo' for the open demo shift whose expected cash the commit raises,
+   * 'canonical' for the shared pos_opening_entries shift the payment row is
+   * linked to, and '' for a non-cash receipt that touches no drawer.
+   */
+  shiftKind: '' | 'demo' | 'canonical'
+  /** The id of that drawer, or '' when the receipt touches none. */
+  shiftId: string
 }
 
 /** The single receipt of one committed collection, exactly the fixture keys. */
@@ -168,7 +190,7 @@ export interface ManagementCollectionReceipt {
 }
 
 export interface ManagementCollectionCommitResult {
-  /** The canonical result reference â€” the receipt number. */
+  /** The canonical result reference — the receipt number. */
   resultRef: string
   result: ManagementCollectionReceipt
 }
@@ -365,7 +387,7 @@ async function loadScopedReceivables(
 /**
  * The customers projection of the state read: every live customer of the
  * company with the receivable of the caller's branch scope and the recorded
- * advances. A caller without manageCustomers projects an empty list â€” the
+ * advances. A caller without manageCustomers projects an empty list — the
  * route attaches the key only for a holder of the permission.
  */
 export async function readManagementCustomers(
@@ -398,7 +420,7 @@ export async function readManagementCustomers(
 /**
  * The customer statement: the in-scope invoices of one customer, the civil day
  * of each in the tenant zone, sorted by day and invoice number, with the
- * balance equal to the sum of the returned rows â€” the displayed surface and
+ * balance equal to the sum of the returned rows — the displayed surface and
  * its total can never disagree.
  */
 async function runStatement(
@@ -599,6 +621,80 @@ async function runCustomerUpdate(
 // collect (the review/confirm collection of one invoice)
 // ---------------------------------------------------------------------------
 
+/** The columns of the invoice a collection reads, on the plain and the locked path alike. */
+const COLLECTIBLE_SALE_COLUMNS = {
+  id: sales.id,
+  invoiceNo: sales.invoiceNo,
+  customerId: sales.customerId,
+  branchId: sales.branchId,
+  total: sales.total,
+  paidAmount: sales.paidAmount,
+  status: sales.status,
+  isReturn: sales.isReturn,
+}
+
+interface CollectibleSale {
+  id: string
+  invoiceNo: string
+  customerId: string | null
+  branchId: string
+  total: string
+  paidAmount: string
+  status: string
+  isReturn: boolean
+}
+
+/**
+ * The rules an invoice must hold to be a collectible debt of this surface:
+ * the same answer on the plain read (before the drawer is locked) and on the
+ * locked read (after every wait). An invoice the caller must not learn about,
+ * a return and a voided invoice are NOT_FOUND — none of them is a collectible
+ * debt of this surface.
+ */
+function collectibleSaleRefusal(
+  sale: CollectibleSale,
+  customer: { id: string },
+  scope: BranchScope,
+): ManagementRefusal | null {
+  if (sale.customerId !== customer.id || sale.isReturn || sale.status === 'void') {
+    return refuse(404, 'NOT_FOUND')
+  }
+  if (!branchInScope(scope, sale.branchId)) return refuse(404, 'NOT_FOUND')
+  return null
+}
+
+/** The open drawer of the collector the cash belongs to: demo first, then canonical. */
+interface CollectorDrawer {
+  kind: 'demo' | 'canonical'
+  id: string
+}
+
+/**
+ * Locks the open drawer of the collector at the given branch (FR-011): the
+ * open demo shift of the POS drawer first — at most one per collector and
+ * branch — otherwise the canonical pos_opening_entries shift the web finds
+ * with findOpenShiftOfCashier. Both lookups lock the row FOR UPDATE, so the
+ * commit writes the drawer under the lock it was checked on and the recheck
+ * of the confirm is authoritative. Null means no open shift at all.
+ */
+async function lockCollectorDrawer(
+  tx: TenantDb,
+  ctx: ManagementCustomersContext,
+  branchId: string,
+): Promise<CollectorDrawer | null> {
+  const [demo] = await tx.select({ id: demoShifts.id })
+    .from(demoShifts).where(and(
+      eq(demoShifts.tenantId, ctx.tenantId),
+      eq(demoShifts.branchId, branchId),
+      eq(demoShifts.userId, ctx.userId),
+      eq(demoShifts.status, 'open'),
+    )).orderBy(desc(demoShifts.openedAt), desc(demoShifts.id)).limit(1).for('update')
+  if (demo) return { kind: 'demo', id: demo.id }
+  const canonical = await findOpenShiftOfCashier(tx, ctx.tenantId, ctx.userId, branchId, 'update')
+  if (canonical) return { kind: 'canonical', id: canonical.id }
+  return null
+}
+
 /**
  * One collect step of the review/confirm operation. The caller (the operation
  * registry of the route) owns the lifecycle: it presents the whole input on
@@ -608,13 +704,17 @@ async function runCustomerUpdate(
  * fingerprint the caller stores on the reserve and re-computes on the confirm
  * is an authoritative comparison: any movement of the invoice between the two
  * steps (a payment, a refund, an edit) lands in the snapshot and is refused
- * by the caller as COLLECTION_CHANGED. The commit closure performs every
- * write â€” the payment row, the settlement of the invoice and the excess into
- * Customer Advances â€” and is executed by the caller once, inside the same
- * transaction, only on a matching confirm. The reviewedRevision of the input
- * is deliberately not judged here: its comparison against the stored revision
- * of the registry row (REVIEW_STALE) belongs to the caller, exactly like the
- * fixture's operation runner.
+ * by the caller as COLLECTION_CHANGED. The open drawer of a cash collection is
+ * resolved and locked before the invoice, its identity is frozen into the
+ * snapshot, and the confirm re-resolves it after the wait: a drawer that
+ * closed or changed moves the fingerprint, and a cash collection whose drawer
+ * is gone is SHIFT_NOT_OPEN. The commit closure performs every
+ * write — the payment row, the settlement of the invoice, the drawer effect
+ * and the excess into Customer Advances — and is executed by the caller once,
+ * inside the same transaction, only on a matching confirm. The
+ * reviewedRevision of the input is deliberately not judged here: its
+ * comparison against the stored revision of the registry row (REVIEW_STALE)
+ * belongs to the caller, exactly like the fixture's operation runner.
  */
 async function runCollect(
   tx: TenantDb,
@@ -649,30 +749,44 @@ async function runCollect(
   const customer = await readCustomerRecord(tx, ctx, customerId)
   if (!customer) return refuse(404, 'NOT_FOUND')
 
-  // Slot 1: the invoice row FOR UPDATE â€” the fence of the collection. Two
+  // The branch of the invoice is read before any lock: the drawer of the
+  // collector has to be a shift of the branch of the invoice (the web's own
+  // rule). This read locks nothing, so the order of the locks does not change.
+  const [saleView] = await tx.select(COLLECTIBLE_SALE_COLUMNS).from(sales).where(and(
+    eq(sales.tenantId, ctx.tenantId), eq(sales.id, invoiceId),
+  )).limit(1)
+  if (!saleView) return refuse(404, 'NOT_FOUND')
+  const viewRefusal = collectibleSaleRefusal(saleView, customer, scope)
+  if (viewRefusal) return viewRefusal
+
+  // FR-011: the cash of a collection belongs once to the open drawer of the
+  // collector at the branch of the invoice. The open demo shift of the POS
+  // drawer is preferred (the commit raises its expected cash by the full
+  // amount); otherwise the canonical pos_opening_entries shift of the web is
+  // taken and the payment row is linked to it; never both. A cash collection
+  // with neither is refused before any write, and a non-cash receipt touches
+  // no drawer at all.
+  const drawer = method === 'cash'
+    ? await lockCollectorDrawer(tx, ctx, saleView.branchId)
+    : null
+  if (method === 'cash' && !drawer) return refuse(409, 'SHIFT_NOT_OPEN')
+
+  // Slot 1: the invoice row FOR UPDATE — the fence of the collection. Two
   // collections of one invoice serialize here, whoever reserved first; the
-  // second one computes its terms on the settled invoice and is refused.
-  const [sale] = await tx.select({
-    id: sales.id,
-    invoiceNo: sales.invoiceNo,
-    customerId: sales.customerId,
-    branchId: sales.branchId,
-    total: sales.total,
-    paidAmount: sales.paidAmount,
-    status: sales.status,
-    isReturn: sales.isReturn,
-  }).from(sales).where(and(
+  // second one computes its terms on the settled invoice and is refused. The
+  // drawer is locked before the invoice (the shift-before-sale order of every
+  // financial writer), so a collection and a concurrent writer of the same
+  // shift and invoice can never deadlock.
+  const [sale] = await tx.select(COLLECTIBLE_SALE_COLUMNS).from(sales).where(and(
     eq(sales.tenantId, ctx.tenantId), eq(sales.id, invoiceId),
   )).for('update').limit(1)
   if (!sale) return refuse(404, 'NOT_FOUND')
 
-  // An invoice the caller must not learn about, a return and a voided invoice
-  // answer the same NOT_FOUND: none of them is a collectible debt of this
-  // surface.
-  if (sale.customerId !== customer.id || sale.isReturn || sale.status === 'void') {
-    return refuse(404, 'NOT_FOUND')
-  }
-  if (!branchInScope(scope, sale.branchId)) return refuse(404, 'NOT_FOUND')
+  // The locked row is the one the terms are computed on: the same refusal
+  // rules are re-checked authoritatively after every wait.
+  const lockedRefusal = collectibleSaleRefusal(sale, customer, scope)
+  if (lockedRefusal) return lockedRefusal
+  if (drawer && sale.branchId !== saleView.branchId) return refuse(409, 'COLLECTION_CHANGED')
 
   const totalMills = storedMills(sale.total)
   const paidMills = storedMills(sale.paidAmount)
@@ -705,6 +819,8 @@ async function runCollect(
     amountMills: amountMills.toString(),
     appliedMills: appliedMills.toString(),
     toAdvancesMills: toAdvancesMills.toString(),
+    shiftKind: drawer?.kind ?? '',
+    shiftId: drawer?.id ?? '',
   }
 
   return {
@@ -718,13 +834,16 @@ async function runCollect(
 /**
  * The single write of one committed collection, inside the transaction the
  * caller owns: one payments row (the gross amount taken, the part that
- * settled the invoice in applied_amount), the settlement of the invoice
- * (paid_amount and the completed status at the total) and â€” only when the
- * receipt carried more than the due â€” the excess into Customer Advances with
- * one 'overpayment' ledger row, written under the FOR UPDATE lock of the
- * customer row so a concurrent advance of the same customer never loses an
- * update. The receipt number comes from the per-tenant 'RC' series of the
- * shared document counters; the payment row is the receipt's own id.
+ * settled the invoice in applied_amount, and the canonical pos_opening_entries
+ * shift linked when the collection was bound to one), the settlement of the
+ * invoice (paid_amount and the completed status at the total), the full cash
+ * of the receipt added once to the expected cash of an open demo drawer, and
+ * — only when the receipt carried more than the due — the excess into
+ * Customer Advances with one 'overpayment' ledger row, written under the FOR
+ * UPDATE lock of the customer row so a concurrent advance of the same
+ * customer never loses an update. The receipt number comes from the
+ * per-tenant 'RC' series of the shared document counters; the payment row is
+ * the receipt's own id.
  */
 async function commitCollection(
   tx: TenantDb,
@@ -759,9 +878,24 @@ async function commitCollection(
     appliedAmount: kwd(appliedMills),
     method: snapshot.method,
     receivedBy: ctx.userId,
+    // FR-011: a canonical drawer holds this money through the payment row it
+    // is linked to (the drawer reports read cash through the row); a demo
+    // drawer is raised directly below and the row names no shift. Never both.
+    ...(snapshot.shiftKind === 'canonical' ? { posOpeningEntryId: snapshot.shiftId } : {}),
     sortOrder: order.next,
     createdAt,
   }).returning({ id: payments.id })
+
+  // The demo drawer receives the full cash of the receipt — the overpayment
+  // credited to the customer stays in the drawer — added atomically on the
+  // server side, once, on the row the collect step locked FOR UPDATE.
+  if (snapshot.shiftKind === 'demo') {
+    await tx.update(demoShifts).set({
+      expectedCash: sql`${demoShifts.expectedCash} + ${kwd(amountMills)}::numeric`,
+    }).where(and(
+      eq(demoShifts.tenantId, ctx.tenantId), eq(demoShifts.id, snapshot.shiftId),
+    ))
+  }
 
   const [counter] = await tx.insert(documentCounters).values({
     tenantId: ctx.tenantId,
@@ -837,8 +971,8 @@ async function commitCollection(
  * transaction: the step answers the raw value of the fixture contract, the
  * frozen collect operation (terms, snapshot and the commit closure the caller
  * executes once), or the refusal (400 bad body, 403 denied authority or
- * scope, 404 a record the caller must not learn about, 409 a stale profile or
- * a moved collection).
+ * scope, 404 a record the caller must not learn about, 409 a stale profile, a
+ * moved collection or a cash collection without an open drawer).
  */
 export async function runManagementCustomers(
   tx: TenantDb,
@@ -862,7 +996,7 @@ export async function runManagementCustomers(
  * the frozen terms of the registry carry the customer and the invoice, and
  * the caller may read the outcome only while it holds the permissions of a
  * collection and the invoice still exists, still belongs to that customer and
- * still sits inside the branch scope â€” even after it is fully paid, so a
+ * still sits inside the branch scope — even after it is fully paid, so a
  * settled collection stays answerable. Any other shape answers false.
  */
 export async function canReadCollectionOutcome(
