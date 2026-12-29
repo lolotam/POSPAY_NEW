@@ -320,6 +320,9 @@ beforeEach(async () => {
   // The shared records of the demo restaurant tenant: the orders and their
   // kitchen and split children are cleared per test, the seeded tables/menu
   // keep their rows and only the table occupancy resets.
+  await database.query('DELETE FROM restaurant_customer_collection_items WHERE tenant_id = $1', [BETA.id])
+  await database.query('DELETE FROM restaurant_customer_collections WHERE tenant_id = $1', [BETA.id])
+  await database.query('DELETE FROM restaurant_customer_display_readiness WHERE tenant_id = $1', [BETA.id])
   await database.query('DELETE FROM kitchen_order_items WHERE tenant_id = $1', [BETA.id])
   await database.query('DELETE FROM kitchen_station_portions WHERE tenant_id = $1', [BETA.id])
   await database.query('DELETE FROM kitchen_orders WHERE tenant_id = $1', [BETA.id])
@@ -411,7 +414,7 @@ describe('T033 mobile restaurant shared records', () => {
     })
     expect(order.orderId).toMatch(/^[0-9a-f-]{36}$/i)
     expect(order.orderNo.length).toBeGreaterThan(0)
-    expect(order.items).toEqual([
+    expect([...order.items].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
       expect.objectContaining({ name: 'Burger', quantity: 1, price: '3.500', subtotal: '3.500', stationName: 'Grill' }),
       expect.objectContaining({ name: 'Tea', quantity: 2, price: '1.250', subtotal: '2.500', stationName: 'Drinks' }),
     ])

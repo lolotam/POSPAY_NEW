@@ -7,6 +7,7 @@ export const MOBILE_POS_PATH = '/api/mobile/pos'
 export const MOBILE_POS_OPEN_PATH = '/api/mobile/pos/open'
 export const MOBILE_POS_SALE_PATH = '/api/mobile/pos/sale'
 export const MOBILE_POS_CLOSE_PATH = '/api/mobile/pos/close'
+export const MOBILE_RESTAURANT_PATH = '/api/mobile/restaurant'
 export const MOBILE_DRAFTS_BIND_PATH = '/api/mobile/drafts/bind'
 export const MOBILE_OPERATIONS_PATH = '/api/mobile/operations'
 export const MOBILE_RETURNS_PREVIEW_PATH = '/api/mobile/returns/preview'
@@ -45,8 +46,15 @@ export type MobileErrorCode =
   | 'OPERATION_RESOLUTION_REFUSED'
   | 'RETURN_EXCEEDS_REMAINING'
   | 'REFUND_CASH_EXCEEDS_DRAWER'
+  // The refusal codes of the PosPayRestaurant v1 bridge (037-E1 T033): the
+  // codes the shared restaurant fixture contract answers with.
+  | 'FORBIDDEN'
+  | 'ORDER_TYPE_NOT_ALLOWED'
+  | 'TABLE_OCCUPIED'
+  | 'INVALID_STATE'
+  | 'SPLIT_INELIGIBLE'
 
-export type MobileRefusalStatus = 400 | 401 | 403 | 404 | 429 | 503
+export type MobileRefusalStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503
 
 const NO_STORE_HEADERS: Record<string, string> = { 'Cache-Control': 'private, no-store' }
 
@@ -83,7 +91,7 @@ export function mobileIngressRefusal(request: NextRequest, path: string): NextRe
   return null
 }
 
-type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm' | 'return preview' | 'return confirm' | 'return status'
+type MobileOperation = 'sign-in' | 'session validation' | 'sign-out' | 'branch read' | 'context' | 'account' | 'invite delivery' | 'demo catalog' | 'demo shift' | 'demo sale' | 'demo restaurant' | 'operation reserve' | 'operation discovery' | 'operation status' | 'operation close' | 'operation external' | 'operation resolve' | 'operation confirm' | 'return preview' | 'return confirm' | 'return status'
 
 export function mobileValidationUnavailable(operation: MobileOperation) {
   // Database exceptions may include bound values, so log only the fixed operation name.

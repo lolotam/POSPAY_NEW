@@ -96,6 +96,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/work-orders/route.ts', table: 'work_orders', inserts: 1 },
   { file: 'src/lib/mobile/operation-confirm.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/mobile/operation-confirm.ts', table: 'sales', inserts: 1 },
+  { file: 'src/lib/mobile/restaurant.ts', table: 'restaurant_orders', inserts: 1 },
   { file: 'src/lib/mobile/return-confirm.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/mobile/return-confirm.ts', table: 'refunds', inserts: 1 },
   { file: 'src/lib/mobile/return-confirm.ts', table: 'sales', inserts: 1 },
@@ -235,6 +236,10 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrders', mutations: 2 },
   { file: 'src/lib/accounting/payment-entry.ts', table: 'purchases', mutations: 1 },
   { file: 'src/lib/accounting/payment-entry.ts', table: 'sales', mutations: 1 },
+  // The mobile restaurant adapter writes the shared order through the same
+  // writers the web routes use: the priced header of a create, the delivery
+  // step and the two writes of a split confirmation (version, then split).
+  { file: 'src/lib/mobile/restaurant.ts', table: 'restaurantOrders', mutations: 4 },
   // The payment of the customer is applied to the sale: the sale is paid in
   // the same transaction as the payment row.
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
