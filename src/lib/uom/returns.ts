@@ -60,7 +60,7 @@ import {
   sumPriorServiceReversals,
   type OriginalServiceChargeEvidence,
 } from '@/lib/sales/service-charge-return'
-import { invoiceDiscountShares as canonicalInvoiceDiscountShares } from '@/lib/pos/gift-discount'
+import { storedInvoiceDiscountShares as canonicalInvoiceDiscountShares } from '@/lib/pos/gift-discount'
 import { resolveIssuedGiftEvidence } from '@/lib/sales/gift-issuance-evidence'
 import { assertComponents, evidence, money, projectedPrice, type Components } from './cost'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
@@ -1663,6 +1663,13 @@ function attributeReturnLineToSaleStates(
   for (const [sliceIndex, slice] of slices.entries()) {
     const state = slice.state
     const nextReturnedBase = state.returnedBaseMills + slice.baseMills
+    const remainingInvoiceDiscount = maxZero(
+      state.components.invoiceDiscount - state.allocated.invoiceDiscount,
+    )
+    const proposedInvoiceDiscount = invoiceDiscountShares[sliceIndex] ?? ZERO
+    const allocatedInvoiceDiscount = proposedInvoiceDiscount > remainingInvoiceDiscount
+      ? remainingInvoiceDiscount
+      : proposedInvoiceDiscount
     const sliceDerive = (key: ComponentKey, previousAllocated: bigint): bigint => {
       try {
         return allocateReturnEntitlement({
@@ -1687,7 +1694,7 @@ function attributeReturnLineToSaleStates(
       discount: discountShares[sliceIndex],
       tax: taxShares[sliceIndex],
       exclusiveTax: exclusiveAllocation,
-      invoiceDiscount: invoiceDiscountShares[sliceIndex],
+      invoiceDiscount: allocatedInvoiceDiscount,
       cost: costAllocation,
       loyalty: sliceDerive('loyalty', state.allocated.loyalty),
     }
@@ -2060,7 +2067,13 @@ export async function previewSaleReturn(
         const matchedState = matchReturnedState()
         if (!matchedState || matchedState.components.invoiceDiscount <= ZERO) return ZERO
         const returnedBase = absStoredBaseMills(line.baseQuantity ?? line.quantity)
-        return matchedState.components.invoiceDiscount * returnedBase
+        return proratedRefundMinor(
+          matchedState.components.invoiceDiscount,
+          matchedState.baseMills,
+          returnedBase,
+          ZERO,
+          ZERO,
+        )
       })
       const returnDiscountShares = allocateMinorTotal(
         storedMoneyMinor(activeReturn.discountAmount, currency),

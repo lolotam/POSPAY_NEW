@@ -16,7 +16,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type ReplayKeyEvidence } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import {
-  addMoney, allocateDiscount, compareMoney, compareMoneyExact, parseMoneyInput,
+  addMoney, compareMoney, compareMoneyExact, parseMoneyInput,
   percentOf, subMoney, sumMoney, toDbAmount, MoneyRangeError, MoneyScaleError,
 } from '@/lib/money'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -32,7 +32,7 @@ import { assertNoDeliveryAttempt } from './payment-attempts'
 import { lockDeliveryPolicy } from './delivery/locks'
 import { lockKitchenRouting } from './kitchen-stations'
 import type { KitchenRoutingState } from './restaurant-kitchen'
-import { discountableSubtotal } from './gift-discount'
+import { discountableSubtotal, invoiceDiscountShares } from './gift-discount'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
@@ -179,20 +179,10 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
     compareMoney(discount, percentOf(eligibleSubtotal, profile.maxDiscountPercent, currency), currency) > 0)) {
     refuse('Discount not allowed', 403)
   }
-  // Preserve the existing shares algorithm on the eligible ordinary lines:
-  // a gift-card line carries no share and no rounding remainder.
-  const eligibleShares = allocateDiscount(
-    totals.filter((_, index) => !giftFlags[index]),
-    discount,
-    currency,
-  )
-  let eligibleIndex = 0
-  const shares = totals.map((_, index) => {
-    if (giftFlags[index]) return moneyText('0', currency)
-    const share = eligibleShares[eligibleIndex]
-    eligibleIndex += 1
-    return share ?? moneyText('0', currency)
-  })
+  // The restaurant pricing uses the same remaining-total share rule as the
+  // POS checkout, tax, returns and commissions: a gift-card line carries no
+  // share and no rounding remainder.
+  const shares = invoiceDiscountShares(totals, giftFlags, discount, currency)
   const tax = await recalculateDocumentTax(db, tenantId, lines.map((line, i) => ({
     itemId: line.itemId, lineTotal: subMoney(totals[i], shares[i], currency),
   })), { type: 'sales', taxExempt, result: 'exact' })

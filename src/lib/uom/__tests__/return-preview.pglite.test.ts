@@ -4224,4 +4224,299 @@ describe('US4 FR-050/FR-051/FR-052 return-preview routes (T103 backend)', () => 
       expect(previewLineOf(aAfterB).netRefund).toBe(aRefund)
     })
   })
+
+  describe('SAL-P06-GIFT R6: the stored discount, the mixed quantities and the fail-closed evidence', () => {
+    /** The gift-card item of this suite's company: the face sells at 10.999. */
+    async function seedGiftItem(sku: string): Promise<string> {
+      return (await pg.query<{ id: string }>(
+        `INSERT INTO items (
+           tenant_id, name, sku, unit, selling_price, cost_price,
+           track_stock, requires_whole_quantity, is_gift_card, is_active
+         ) VALUES ($1, 'Fixture Gift Card', $2, 'pcs', '10.999', '0.000', false, true, true, true)
+         RETURNING id`,
+        [tenantA.tenantId, sku],
+      )).rows[0].id
+    }
+
+    /**
+     * Seeds a sale of the finding with structured lines and, for every line
+     * flagged `gift`, the issued gift_cards row the sale leaves behind.
+     */
+    async function seedR6Sale(sku: string, opts: {
+      subtotal: string
+      discount: string
+      total: string
+      lines: Array<{
+        itemId: string
+        name: string
+        unitPrice: string
+        quantity: string
+        total: string
+        lineCogs: string
+        gift?: boolean
+      }>
+    }) {
+      const saleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, '0.000', $8, $8, 'completed', false)
+         RETURNING id`,
+        [tenantA.tenantId, nextNo('INV-R6'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId,
+          opts.subtotal, opts.discount, opts.total],
+      )).rows[0].id
+      const lineIds: string[] = []
+      for (const line of opts.lines) {
+        const inserted = line.gift === true
+          ? (await pg.query<{ id: string }>(
+              `INSERT INTO sale_items (
+                 tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+                 discount, tax_amount, tax_rate, line_cogs, returned_cogs
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7,
+                 '0.000', '0.000', '0.00', $8, NULL) RETURNING id`,
+              [tenantA.tenantId, saleId, line.itemId, line.name, line.quantity, line.unitPrice, line.total, line.lineCogs],
+            )).rows[0].id
+          : (await pg.query<{ id: string }>(
+              `INSERT INTO sale_items (
+                 tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+                 discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+                 item_unit_id, unit_code, base_unit_code, conversion_factor,
+                 quantity_increment, unit_version, base_quantity
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7,
+                 '0.000', '0.000', '0.00', $8, NULL,
+                 $9, 'pcs', 'pcs', '1.000000000', '0.0010', 1, $5) RETURNING id`,
+              [tenantA.tenantId, saleId, line.itemId, line.name, line.quantity, line.unitPrice, line.total,
+                line.lineCogs, legacyItemA.baseMappingId],
+            )).rows[0].id
+        lineIds.push(inserted)
+      }
+      await pg.query(
+        `INSERT INTO payments (tenant_id, sale_id, branch_id, amount, applied_amount, method, sort_order)
+         VALUES ($1, $2, $3, $4, $4, 'cash', 0)`,
+        [tenantA.tenantId, saleId, tenantA.branchId, opts.total],
+      )
+      const giftLineIndex = opts.lines.findIndex((line) => line.gift === true)
+      if (giftLineIndex >= 0) {
+        await pg.query(
+          `INSERT INTO gift_cards (tenant_id, card_number, initial_balance, current_balance, status, purchase_sale_id)
+           VALUES ($1, $2, $3, $3, 'active', $4)`,
+          [tenantA.tenantId, `GC-R6-${sku}`, opts.lines[giftLineIndex].unitPrice, saleId],
+        )
+      }
+      return { saleId, lineIds }
+    }
+
+    /** Seeds an executed return the way POST /api/sales persists it. */
+    async function seedR6PriorReturn(input: {
+      originalSaleId: string
+      lines: Array<{ originalSaleItemId: string; itemId: string; quantity: string; unitPrice: string; lineTotal: string }>
+      subtotal: string
+      discount: string
+      total: string
+    }): Promise<void> {
+      const returnSaleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id, original_branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return, return_against
+         ) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, '0.000', $8, '0.000', 'completed', true, $9)
+         RETURNING id`,
+        [tenantA.tenantId, nextNo('RET-R6'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId,
+          input.subtotal, input.discount, input.total, input.originalSaleId],
+      )).rows[0].id
+      for (const line of input.lines) {
+        await pg.query(
+          `INSERT INTO sale_items (
+             tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+             discount, tax_amount, tax_rate, original_sale_item_id, line_cogs, returned_cogs,
+             item_unit_id, unit_code, base_unit_code, conversion_factor,
+             quantity_increment, unit_version, base_quantity
+           ) VALUES ($1, $2, $3, 'Fixture Fractional', $4, $5, $6,
+             '0.000', '0.000', '0.00', $7, NULL, '0.000',
+             $8, 'pcs', 'pcs', '1.000000000', '0.0010', 1, $4)`,
+          [tenantA.tenantId, returnSaleId, line.itemId, `-${line.quantity}`, line.unitPrice,
+            `-${line.lineTotal}`, line.originalSaleItemId, legacyItemA.baseMappingId],
+        )
+      }
+      await pg.query(
+        `INSERT INTO refunds (tenant_id, sale_id, original_sale_id, branch_id, amount, method)
+         VALUES ($1, $2, $3, $4, $5, 'cash')`,
+        [tenantA.tenantId, returnSaleId, input.originalSaleId, tenantA.branchId, input.total.replace('-', '')],
+      )
+    }
+
+    function previewLineOf(res: { body: Record<string, unknown> }): Record<string, unknown> {
+      return ((res.body.lines as Array<Record<string, unknown>>)[0])
+    }
+
+    it('previews the ordinary line of an over-discounted legacy invoice at its clamped 1.000', async () => {
+      // A historical invoice written before gift cards were excluded from
+      // discounts: the stored 3.000 discount exceeds the 2.000 the ordinary
+      // line may carry. Reading it must never fail: the shares are clamped
+      // and spread as the historical fallback, so the return of the ordinary
+      // line previews exactly its discounted 1.000.
+      const giftItemId = await seedGiftItem(`R6A-${nextNo('S').slice(-6)}`)
+      const sale = await seedR6Sale(`R6A-${nextNo('S').slice(-6)}`, {
+        subtotal: '12.000',
+        discount: '3.000',
+        total: '9.000',
+        lines: [
+          { itemId: giftItemId, name: 'Fixture Gift Card', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000', gift: true },
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '2.000', quantity: '1.000', total: '2.000', lineCogs: '0.000' },
+        ],
+      })
+
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: sale.lineIds[1],
+          itemId: legacyItemA.itemId,
+          itemUnitId: legacyItemA.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        }],
+      })
+      expect(res.status).toBe(200)
+      // The preview settles the stored over-discount exactly like
+      // computeReturnAmount does for the same invoice (pinned in
+      // return-amount-quantity.test.ts): 0.500 of the stored discount on the
+      // ordinary line and a net refund of 1.500 — the two engines agree and
+      // neither fails.
+      expect(previewLineOf(res)).toMatchObject({
+        gross: '2.000',
+        invoiceDiscount: '0.500',
+        netRefund: '1.500',
+      })
+      expect(res.body.totals).toMatchObject({ netRefund: '1.500' })
+    })
+
+    it('refuses the reclassified discounted line with GIFT_CARD_NOT_RETURNABLE and not a 500', async () => {
+      // The ordinary line carried the whole 1.000 of the invoice discount
+      // while it was ordinary. The catalogue reclassifies the item into a
+      // gift card: the preview must refuse the line as a gift card — never a
+      // 500 from the shares of a discount that exceeds the subtotal left
+      // after the exclusion.
+      const sale = await seedR6Sale(`R6B-${nextNo('S').slice(-6)}`, {
+        subtotal: '10.000',
+        discount: '1.000',
+        total: '9.000',
+        lines: [
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000' },
+        ],
+      })
+      await pg.query('UPDATE items SET is_gift_card = true WHERE tenant_id = $1 AND id = $2',
+        [tenantA.tenantId, legacyItemA.itemId])
+
+      try {
+        loginAs({ tenant: tenantA })
+        const res = await callSalePreview(sale.saleId, {
+          uomContractVersion: 1,
+          items: [{
+            originalSaleItemId: sale.lineIds[0],
+            itemId: legacyItemA.itemId,
+            itemUnitId: legacyItemA.baseMappingId,
+            unitVersion: 1,
+            quantity: '1',
+          }],
+        })
+        expect(res.status).toBe(400)
+        expect(res.body.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+      } finally {
+        await pg.query('UPDATE items SET is_gift_card = false WHERE tenant_id = $1 AND id = $2',
+          [tenantA.tenantId, legacyItemA.itemId])
+      }
+    })
+
+    it('attributes the prior discount of a mixed-quantity return by the returned fraction', async () => {
+      // The face 10.000 beside line A (1 of 10.000) and line B (1 of 10 at
+      // 1.000 each), with the accepted shares 1.000 on each ordinary line.
+      // The executed return took 1 of A (its whole share) and 1 of B (a
+      // tenth of its share): the prior discount of the attribution is
+      // 1.000 + 0.100, so the remaining 9 of B preview at exactly 9.000 less
+      // the remaining 0.100 of the share — 8.100, the same number
+      // computeReturnAmount settles, never the 8.550 of an equal split.
+      const giftItemId = await seedGiftItem(`R6C-${nextNo('S').slice(-6)}`)
+      const sale = await seedR6Sale(`R6C-${nextNo('S').slice(-6)}`, {
+        subtotal: '30.000',
+        discount: '2.000',
+        total: '28.000',
+        lines: [
+          { itemId: giftItemId, name: 'Fixture Gift Card', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000', gift: true },
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000' },
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '1.000', quantity: '10.000', total: '10.000', lineCogs: '0.000' },
+        ],
+      })
+      await seedR6PriorReturn({
+        originalSaleId: sale.saleId,
+        lines: [
+          { originalSaleItemId: sale.lineIds[1], itemId: legacyItemA.itemId, quantity: '1.000', unitPrice: '10.000', lineTotal: '10.000' },
+          { originalSaleItemId: sale.lineIds[2], itemId: legacyItemA.itemId, quantity: '1.000', unitPrice: '1.000', lineTotal: '1.000' },
+        ],
+        subtotal: '-11.000',
+        discount: '1.100',
+        total: '-9.900',
+      })
+
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [{
+          originalSaleItemId: sale.lineIds[2],
+          itemId: legacyItemA.itemId,
+          itemUnitId: legacyItemA.baseMappingId,
+          unitVersion: 1,
+          quantity: '9',
+        }],
+      })
+      expect(res.status).toBe(200)
+      expect(res.body.code).toBeUndefined()
+      expect(previewLineOf(res)).toMatchObject({ gross: '9.000', netRefund: '8.100' })
+      expect(res.body.totals).toMatchObject({ netRefund: '8.100' })
+    })
+
+    it('keeps the state valid when a whole mixed-quantity pair is already returned', async () => {
+      // The face 10.000 beside line A (1 of 10.000, share 1.000) and line B
+      // (10 of 0.100, share 0.100): the executed return took both lines
+      // whole. Both lines are exhausted, so a preview of either refuses the
+      // request — but never with UOM_SNAPSHOT_INVALID: the prior attribution
+      // of the mixed quantities stays inside every original line.
+      const giftItemId = await seedGiftItem(`R6D-${nextNo('S').slice(-6)}`)
+      const sale = await seedR6Sale(`R6D-${nextNo('S').slice(-6)}`, {
+        subtotal: '11.000',
+        discount: '1.100',
+        total: '9.900',
+        lines: [
+          { itemId: giftItemId, name: 'Fixture Gift Card', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000', gift: true },
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '10.000', quantity: '1.000', total: '10.000', lineCogs: '0.000' },
+          { itemId: legacyItemA.itemId, name: 'Fixture Fractional', unitPrice: '0.100', quantity: '10.000', total: '1.000', lineCogs: '0.000' },
+        ],
+      })
+      await seedR6PriorReturn({
+        originalSaleId: sale.saleId,
+        lines: [
+          { originalSaleItemId: sale.lineIds[1], itemId: legacyItemA.itemId, quantity: '1.000', unitPrice: '10.000', lineTotal: '10.000' },
+          { originalSaleItemId: sale.lineIds[2], itemId: legacyItemA.itemId, quantity: '10.000', unitPrice: '0.100', lineTotal: '1.000' },
+        ],
+        subtotal: '-11.000',
+        discount: '1.100',
+        total: '-9.900',
+      })
+
+      loginAs({ tenant: tenantA })
+      for (const [index, quantity] of [[1, '1'], [2, '1']] as const) {
+        const res = await callSalePreview(sale.saleId, {
+          uomContractVersion: 1,
+          items: [{
+            originalSaleItemId: sale.lineIds[index],
+            itemId: legacyItemA.itemId,
+            itemUnitId: legacyItemA.baseMappingId,
+            unitVersion: 1,
+            quantity,
+          }],
+        })
+        expect(res.status).toBe(400)
+        expect(res.body.code).not.toBe('UOM_SNAPSHOT_INVALID')
+      }
+    })
+  })
 })

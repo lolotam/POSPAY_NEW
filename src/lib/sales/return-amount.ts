@@ -25,7 +25,7 @@ import {
 } from '@/lib/utils/quantity-values'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { normalizePerformers, performersSignature, type PerformerShare } from '@/lib/sales/performers'
-import { invoiceDiscountShares } from '@/lib/pos/gift-discount'
+import { storedInvoiceDiscountShares } from '@/lib/pos/gift-discount'
 
 /** One line of the cart of a sale, as the request carries it. */
 export interface ExpandedCartItem {
@@ -461,7 +461,7 @@ export function computeReturnAmount(input: {
   const excludedGiftSet = new Set(excludedGiftLineStates)
   const hasExcludedGiftLines = excludedGiftLineStates.length > 0
   const giftLineFlags = lineStates.map((state) => excludedGiftSet.has(state))
-  const acceptedDiscountShares = invoiceDiscountShares(
+  const acceptedDiscountShares = storedInvoiceDiscountShares(
     lineStates.map((state) => state.storedLineTotal),
     giftLineFlags,
     storedSaleDiscountText,

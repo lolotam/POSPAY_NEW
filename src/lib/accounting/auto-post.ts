@@ -529,10 +529,12 @@ export async function postSaleToGL(
   // the account of its own method and never touches the cash account, so a
   // company that keeps none can still sell.
   const hasTenderList = Boolean(data.tenders && data.tenders.length > 0)
+  const cashPayment = normalizeMethodKey(data.paymentMethod) === 'cash'
+    && compareMoney(moneyText(data.amountPaid, currency), '0', currency) > 0
   const cashInvolved = data.isReturn
     || (hasTenderList
       ? data.tenders!.some((tender) => normalizeMethodKey(tender.method) === 'cash')
-      : normalizeMethodKey(data.paymentMethod) === 'cash')
+      : cashPayment)
     || compareMoney(moneyText(data.changeAmount ?? '0', currency), '0', currency) > 0
 
   /** The cash account of the company, or the typed refusal when it keeps none. */

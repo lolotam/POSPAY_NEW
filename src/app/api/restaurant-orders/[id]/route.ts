@@ -1562,7 +1562,7 @@ export async function PUT(
               }
               const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
                 const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
-                if (!row || row.isGiftCard) return '0'
+                if (!row || row.isGiftCard || !row.trackStock) return '0'
                 return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
               }
               const cogsText = sumMoney(orderItems.map(costOfLine), currency)

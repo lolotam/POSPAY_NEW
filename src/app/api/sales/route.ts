@@ -3767,11 +3767,6 @@ export async function POST(request: NextRequest) {
               // a gift card applies to the line the return comes from, not only
               // to the item the request names: a request may name a service and
               // point at the line of a gift card.
-              const originalItemIds = Array.from(new Set(
-                originalSaleItems
-                  .map((si) => si.itemId)
-                  .filter((itemId): itemId is string => !!itemId),
-              ))
               // SAL-P06-GIFT: the persisted issuance evidence of the original
               // sale protects its gift-card lines even when the catalogue item
               // is later reclassified. The current catalogue classification is
@@ -3785,22 +3780,22 @@ export async function POST(request: NextRequest) {
                 currency,
               )
               const originalGiftCardItemIds = new Set(originalGiftEvidence.itemIds)
-              for (const itemId of originalItemIds) {
-                if (originalGiftEvidence.itemIds.has(itemId)) originalGiftCardItemIds.add(itemId)
-              }
 
               // Station 4.3 keeps its precedence over station 4.5: the refusal
               // of a gift card is answered before the source-link validation of
               // the salon ledger runs. A return line that points at the line of
               // a gift card is refused as a gift card, whatever the catalog item
               // of the request says about the line it comes from.
-              if (originalGiftCardItemIds.size > 0) {
+              if (originalGiftCardItemIds.size > 0 || originalGiftEvidence.lineIds.size > 0) {
                 for (const cartItem of cartItems) {
                   const sourceLine = cartItem.originalSaleItemId
                     ? originalSaleItems.find((line) => line.id === cartItem.originalSaleItemId)
                     : undefined
                   const blockedItemId = sourceLine ? sourceLine.itemId : cartItem.itemId
-                  if (blockedItemId && originalGiftCardItemIds.has(blockedItemId)) {
+                  const blockedLine = sourceLine
+                    ? originalGiftEvidence.lineIds.has(sourceLine.id)
+                    : false
+                  if (blockedLine || (blockedItemId && originalGiftCardItemIds.has(blockedItemId))) {
                     return {
                       errorResponse: NextResponse.json({
                         error: `Gift card item "${cartItem.name}" cannot be returned`,

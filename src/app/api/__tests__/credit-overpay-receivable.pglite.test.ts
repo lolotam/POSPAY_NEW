@@ -3622,5 +3622,197 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
           .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
       }
     })
+
+    // ─── Sol R6 P1 / Neon R6 P1: the issuance evidence is fail-closed ───
+
+    /**
+     * Seeds the historical mixed invoice of the finding: the named lines at
+     * the same 10.000 face, the issued gift_cards row of the sale and the
+     * cash the sale received. The lines are stored exactly as the route
+     * stores them, with the line cost of every line under test.
+     */
+    async function seedIssuedInvoice(lines: Array<{
+      itemId: string
+      unitPrice: string
+      discount?: string
+      lineCogs: string | null
+    }>, options: { cardBalance?: string } = {}) {
+      const saleId = randomUUID()
+      const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPrice), 0)
+      const total = subtotal - lines.reduce((sum, line) => sum + Number(line.discount ?? 0), 0)
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.sales).values({
+          id: saleId,
+          tenantId: KWD_TENANT_ID,
+          branchId: KWD_BRANCH_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          invoiceNo: `INV-GC-R6-${saleId.slice(0, 8)}`,
+          subtotal: subtotal.toFixed(3),
+          discountAmount: '0.000',
+          taxAmount: '0.000',
+          total: total.toFixed(3),
+          paidAmount: total.toFixed(3),
+          paymentMethod: 'cash',
+          status: 'completed',
+        })
+        for (const line of lines) {
+          await tx.insert(schema.saleItems).values({
+            tenantId: KWD_TENANT_ID,
+            saleId,
+            itemId: line.itemId,
+            itemName: 'Fixture line',
+            quantity: '1.000',
+            unitPrice: line.unitPrice,
+            total: (Number(line.unitPrice) - Number(line.discount ?? 0)).toFixed(3),
+            discount: line.discount ?? '0.000',
+            taxAmount: '0.000',
+            ...(line.lineCogs !== null ? { lineCogs: line.lineCogs } : {}),
+          })
+        }
+        await tx.insert(schema.payments).values({
+          tenantId: KWD_TENANT_ID,
+          saleId,
+          branchId: KWD_BRANCH_ID,
+          amount: total.toFixed(3),
+          appliedAmount: total.toFixed(3),
+          method: 'cash',
+          posOpeningEntryId: KWD_SHIFT_ID,
+          sortOrder: 0,
+        })
+        await tx.insert(schema.giftCards).values({
+          tenantId: KWD_TENANT_ID,
+          cardNumber: `GC-R6-${saleId.slice(0, 10)}`,
+          initialBalance: options.cardBalance ?? '10.000',
+          currentBalance: options.cardBalance ?? '10.000',
+          status: 'active',
+          purchaseSaleId: saleId,
+        })
+      })
+      const linesWithIds = await withoutTenant((tx) => tx
+        .select({ id: schema.saleItems.id, itemId: schema.saleItems.itemId })
+        .from(schema.saleItems)
+        .where(and(eq(schema.saleItems.tenantId, KWD_TENANT_ID), eq(schema.saleItems.saleId, saleId))))
+      const lineFor = (itemId: string) => {
+        const line = linesWithIds.find((entry) => entry.itemId === itemId)
+        if (!line || !line.itemId) throw new Error(`Missing sale line for fixture item ${itemId}`)
+        return { id: line.id, itemId: line.itemId }
+      }
+      return { saleId, lineFor }
+    }
+
+    async function attemptReturn(saleId: string, line: { id: string; itemId: string }, refund: number) {
+      return createSale(saleRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: KWD_WAREHOUSE_ID,
+        isReturn: true,
+        returnAgainst: saleId,
+        refundMethod: 'cash',
+        refundAmount: refund,
+        subtotal: -refund,
+        discount: 0,
+        tax: 0,
+        total: -refund,
+        cartItems: [{
+          itemId: line.itemId,
+          name: 'Fixture line',
+          quantity: -1,
+          unitPrice: '10.000',
+          discount: 0,
+          originalSaleItemId: line.id,
+        }],
+      }, randomUUID()))
+    }
+
+    it('refuses the issued gift card of a mixed invoice whose same-price ordinary line cannot steal the evidence', async () => {
+      // The invoice carries an ordinary non-tracked service (line cost 0.000)
+      // at the same 10.000 face as the issued gift card beside it. With the
+      // catalogue flag of the gift item gone, both zero-cost lines are
+      // candidates for the one issued card: the evidence is ambiguous and is
+      // resolved fail-closed — every candidate is treated as issued, so the
+      // ordinary first line cannot absorb the evidence and let the issued
+      // gift card be refunded.
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+      ])
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const response = await attemptReturn(saleId, giftLine, 10)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
+
+    it('keeps a discounted ordinary line refundable while the issued gift card stays refused', async () => {
+      // A line that carries a discount at the same face is never a candidate
+      // for the issuance evidence: a card is sold at its face without a
+      // discount. The discounted ordinary line stays refundable while the
+      // issued gift card line beside it refuses as a gift card.
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+        { itemId: REGULAR_ITEM_ID, unitPrice: '10.000', discount: '1.000', lineCogs: '0.000' },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+      ])
+      const discountedLine = lineFor(REGULAR_ITEM_ID)
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      try {
+        const giftResponse = await attemptReturn(saleId, giftLine, 10)
+        expect(giftResponse.status).toBe(400)
+        expect(await giftResponse.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+
+        // The discounted line keeps its ordinary refund: the evidence of the
+        // issued card was never stolen by it.
+        const discountedResponse = await attemptReturn(saleId, discountedLine, 9)
+        expect({ status: discountedResponse.status, body: await discountedResponse.json() })
+          .toMatchObject({ status: 200 })
+        const refunds = await withoutTenant((tx) => tx
+          .select({ amount: schema.refunds.amount })
+          .from(schema.refunds)
+          .where(and(eq(schema.refunds.tenantId, KWD_TENANT_ID), eq(schema.refunds.originalSaleId, saleId))))
+        expect(refunds).toEqual([{ amount: '9.000' }])
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
+
+    it('reads a missing line cost as a zero cost when the evidence of the issued card is matched', async () => {
+      // Restaurant lines are stored with line_cogs NULL. The evidence
+      // matcher treats the missing cost as a zero cost (the first tier), so
+      // the same-price ordinary line beside the issued card cannot steal the
+      // evidence here either: the issued gift line refuses.
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: null },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: null },
+      ])
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const response = await attemptReturn(saleId, giftLine, 10)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
   })
 })

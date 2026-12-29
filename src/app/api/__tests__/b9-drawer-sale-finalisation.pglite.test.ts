@@ -939,6 +939,118 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     expect(await stockOfCartItem()).toBe('100.000')
   })
 
+  /**
+   * Sol R6 P1 / Neon R6 P2: an untracked item with a positive costPrice never
+   * posts a cost. The item carries no stock row, so completing its zero bill
+   * writes no stock movement and no ledger line at all: a COGS debit without
+   * the stock leaving the warehouse would desync the perpetual inventory
+   * from `warehouse_stock`.
+   */
+  it('completes a zero bill of an untracked item with no stock move and no cost lines', async () => {
+    const untrackedItemId = '77777777-7777-4777-8777-777777777780'
+    await db.insert(schema.items).values({
+      id: untrackedItemId,
+      tenantId: TENANT_ID,
+      name: 'Untracked item',
+      sku: 'UNTRACKED-1',
+      sellingPrice: '0.000',
+      costPrice: '1.500',
+      trackStock: false,
+      trackSerialNumbers: false,
+    })
+    await db.insert(schema.restaurantOrders).values({
+      id: ORDER_ID,
+      tenantId: TENANT_ID,
+      orderNo: 'RO-000022',
+      branchId: BRANCH_ID,
+      orderType: 'takeaway',
+      status: 'closed',
+      customerId: CUSTOMER_ID,
+      subtotal: '0.000',
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+      total: '0.000',
+      createdBy: USER_ID,
+    })
+    await db.insert(schema.restaurantOrderItems).values({
+      tenantId: TENANT_ID,
+      orderId: ORDER_ID,
+      itemId: untrackedItemId,
+      itemName: 'Untracked item',
+      quantity: 2,
+      unitPrice: '0.000',
+      status: 'served',
+    })
+
+    const response = await completeOrderInDrawer([])
+    expect(response.status).toBe(200)
+
+    expect(await paymentRows()).toHaveLength(0)
+    const movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    expect(movements).toHaveLength(0)
+    const glLines = await db
+      .select({ accountId: schema.glEntries.accountId, debit: schema.glEntries.debit, credit: schema.glEntries.credit })
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    expect(glLines).toHaveLength(0)
+    expect((await saleRow()).total).toBe('0.000')
+  })
+
+  /**
+   * Neon R6 P2: the cost of a tracked zero bill posts without the cash
+   * account of the company configured. The COGS pair needs the cost and the
+   * stock accounts alone — a company without a cash account must still see
+   * its perpetual inventory agree with `warehouse_stock`.
+   */
+  it('posts the cost of a tracked zero bill with no cash account configured', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-000023', unitPrice: '0.000' })
+    await db.update(schema.accountingSettings)
+      .set({ defaultCashAccountId: null })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
+
+    try {
+      const response = await completeOrderInDrawer([])
+      expect(response.status).toBe(200)
+
+      expect(await paymentRows()).toHaveLength(0)
+      expect(await stockOfCartItem()).toBe('98.000')
+      const glLines = await db
+        .select({
+          accountId: schema.glEntries.accountId,
+          debit: schema.glEntries.debit,
+          credit: schema.glEntries.credit,
+          voucherType: schema.glEntries.voucherType,
+          remarks: schema.glEntries.remarks,
+        })
+        .from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, TENANT_ID))
+        .orderBy(schema.glEntries.remarks)
+      expect(glLines).toEqual([
+        {
+          accountId: ACCOUNTS.cogs,
+          debit: '3.000',
+          credit: '0.000',
+          voucherType: 'sale',
+          remarks: 'Cost of goods sold',
+        },
+        {
+          accountId: ACCOUNTS.stock,
+          debit: '0.000',
+          credit: '3.000',
+          voucherType: 'sale',
+          remarks: 'Inventory reduction on sale',
+        },
+      ])
+    } finally {
+      await db.update(schema.accountingSettings)
+        .set({ defaultCashAccountId: ACCOUNTS.cash })
+        .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
+    }
+  })
+
   // ── The order of the locks ───────────────────────────────────────────────
 
   it('locks the shift, then the branch of the open bills, then the order, whatever the tender is', async () => {

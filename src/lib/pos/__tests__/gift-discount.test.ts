@@ -1,4 +1,4 @@
-import { discountedLineTotals, discountableSubtotal } from '@/lib/pos/gift-discount'
+import { discountedLineTotals, discountableSubtotal, invoiceDiscountShares } from '@/lib/pos/gift-discount'
 
 describe('SAL-P06-GIFT: the discountable base excludes gift-card issuance lines', () => {
   it('sums only the ordinary totals into the discountable base', () => {
@@ -48,5 +48,19 @@ describe('SAL-P06-GIFT: the discountable base excludes gift-card issuance lines'
       '0.001',
       'KWD',
     )).toEqual(['10.999', '1.999', '1.000', '1.000'])
+  })
+
+  it('keeps equal ordinary lines on one fil of parity with the return engine (Sol R6 P2 / Neon R6 P3)', () => {
+    // Two equal ordinary lines of 0.011 under a 0.001 invoice discount: the
+    // remaining-total allocation leaves [0.011, 0.010], so the shares are
+    // [0.000, 0.001] — the mill of the discount sits on line B alone, and
+    // restaurant-bill pricing, the commission basis and computeReturnAmount
+    // all read the same allocator. The return of line A refunds the whole
+    // 0.011 and the return of line B refunds exactly 0.010: zero 1-fils
+    // divergence between the bill and the return.
+    expect(discountedLineTotals(['0.011', '0.011'], [false, false], '0.001', 'KWD'))
+      .toEqual(['0.011', '0.010'])
+    expect(invoiceDiscountShares(['0.011', '0.011'], [false, false], '0.001', 'KWD'))
+      .toEqual(['0.000', '0.001'])
   })
 })

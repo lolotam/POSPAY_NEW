@@ -265,3 +265,38 @@ it('refuses a fixed discount above the eligible ordinary net of a taxed mixed bi
   expect(body).toMatchObject({ code: 'DISCOUNT_EXCEEDS_REGULAR_NET' })
 })
 
+/**
+ * Sol R6 P2 / Neon R6 P3: two equal ordinary lines of 0.011 under a 0.001
+ * invoice discount. The bill accepts the mill on line B alone — the exact
+ * shares `invoiceDiscountShares` hands to the return engine — so the bill
+ * and a later return agree down to the fil.
+ */
+it('prices two equal 0.011 lines under a 0.001 discount to a 0.021 bill', async () => {
+  const tenant = f.a.tenantId
+  await pg.query("update tenants set currency='KWD' where id=$1", [tenant])
+  await pg.query(`update items set kind='product',duration_minutes=null,track_stock=true,
+    selling_price=0.011,tax_template_id=null where tenant_id=$1 and id=$2`, [tenant, f.a1.line.itemId])
+  const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      orderType: 'takeaway',
+      posOpeningEntryId: f.openings[0].id,
+      discountType: 'fixed',
+      discountValue: '0.001',
+      discountReason: 'Promotion',
+      items: [
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '0.011', modifiers: [] },
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '0.011', modifiers: [] },
+      ],
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  // The bill carries the whole mill of the discount on one line alone: the
+  // total is 0.022 - 0.001 = 0.021, and the shares it accepted are the ones
+  // `invoiceDiscountShares` computes — the same allocator the return engine
+  // reads, so a later return of either line agrees down to the fil.
+  expect(body).toMatchObject({ discountAmount: '0.001', taxAmount: '0.000', total: '0.021' })
+})
+

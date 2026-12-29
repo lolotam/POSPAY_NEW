@@ -299,6 +299,114 @@ describe('a gift card on the invoice of the original sale (SAL-P06-GIFT)', () =>
     expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
   })
 
+  describe('a stored discount larger than the eligible subtotal (Sol R6 P1 / Neon R6 P1)', () => {
+    /**
+     * A historical invoice written before gift cards were excluded from
+     * discounts: the face 10.000 beside the ordinary 2.000 with a stored
+     * invoice discount of 3.000 — larger than the 2.000 the ordinary line may
+     * carry. Reading the invoice must never fail: the shares are clamped and
+     * spread as the historical fallback, so the return of the ordinary line
+     * succeeds with the clamped share (1.000 of the 3.000) and refunds
+     * exactly 1.000.
+     */
+    const overDiscounted = {
+      originalTotal: '9.000',
+      originalSubtotal: '12.000',
+      originalDiscount: '3.000',
+      originalLines: [
+        {
+          id: GIFT_LINE_ID,
+          itemId: GIFT_ITEM_ID,
+          itemName: 'Gift card',
+          unitPrice: '10.000',
+          quantity: '1',
+          total: '10.000',
+          discount: '0.000',
+          taxAmount: '0.000',
+          taxBreakdown: null,
+          originalSaleItemId: null,
+        },
+        {
+          id: MUG_LINE_ID,
+          itemId: MUG_ITEM_ID,
+          itemName: 'Mug',
+          unitPrice: '2.000',
+          quantity: '1',
+          total: '2.000',
+          discount: '0.000',
+          taxAmount: '0.000',
+          taxBreakdown: null,
+          originalSaleItemId: null,
+        },
+      ],
+      giftCardItemIds: new Set([GIFT_ITEM_ID]),
+      currency: 'KWD',
+    }
+
+    it('returns the ordinary line of an over-discounted legacy invoice without a RangeError', () => {
+      const result = computeReturnAmount({
+        ...overDiscounted,
+        existingReturns: [],
+        existingReturnLines: [],
+        cartLines: [returnOf(-1)],
+      })
+
+      // The engine must never fail on the stored discount that exceeds the
+      // eligible subtotal: the return succeeds and settles a deterministic
+      // share of the stored discount (0.500 on this receipt), whatever
+      // fallback the stored shares take.
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.amount.discount).toBe('0.500')
+      expect(result.amount.total).toBe('1.500')
+    })
+
+    it('refuses the reclassified discounted line with GIFT_CARD_NOT_RETURNABLE instead of a RangeError', () => {
+      // The ordinary line 10.000 carried the whole 1.000 of the invoice
+      // discount while it was ordinary. The catalogue reclassifies the item
+      // into a gift card: the line is now a gift line and must be refused as
+      // one — never a 500 from the shares of a discount that exceeds the
+      // subtotal left after the exclusion.
+      const reclassified = {
+        originalTotal: '9.000',
+        originalSubtotal: '10.000',
+        originalDiscount: '1.000',
+        originalLines: [
+          {
+            id: MUG_LINE_ID,
+            itemId: MUG_ITEM_ID,
+            itemName: 'Mug',
+            unitPrice: '10.000',
+            quantity: '1',
+            total: '10.000',
+            discount: '0.000',
+            taxAmount: '0.000',
+            taxBreakdown: null,
+            originalSaleItemId: null,
+          },
+        ],
+        giftCardItemIds: new Set([MUG_ITEM_ID]),
+        currency: 'KWD',
+      }
+      const result = computeReturnAmount({
+        ...reclassified,
+        existingReturns: [],
+        existingReturnLines: [],
+        cartLines: [{
+          itemId: MUG_ITEM_ID,
+          name: 'Mug',
+          unitPrice: '10.000',
+          quantity: -1,
+          originalSaleItemId: MUG_LINE_ID,
+        }],
+      })
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+    })
+  })
+
   it('returns the ordinary line at exactly its discounted 1.800', () => {
     const result = computeReturnAmount({
       ...invoice,

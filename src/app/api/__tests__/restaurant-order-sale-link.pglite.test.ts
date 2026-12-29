@@ -2105,4 +2105,180 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(persisted.tipAmount).toBe('0.000')
     expect(persisted.total).toBe('10.000')
   })
+
+  /**
+   * Sol R6 P2 / Neon R6 P3: the bill and the return agree on the fil for two
+   * equal ordinary lines of 0.011 under a 0.001 invoice discount. The
+   * accepted mill sits on line B alone (the same `invoiceDiscountShares`
+   * allocator the return engine reads), so the return of line A refunds
+   * 0.011 and the return of line B refunds 0.010 — in both return orders.
+   */
+  describe('the equal-weight mill of a restaurant bill (Sol R6 P2 / Neon R6 P3)', () => {
+    async function seedEqualMillBill(suffix: string) {
+      const [order] = await db.insert(schema.restaurantOrders).values({
+        tenantId: TENANT_A.tenantId,
+        branchId: TENANT_A.branchId,
+        orderNo: `MILL-${suffix}`,
+        customerId: TENANT_A.customerId,
+        orderType: 'takeaway',
+        status: 'closed',
+        subtotal: '0.022',
+        taxAmount: '0.000',
+        tipAmount: '0.000',
+        total: '0.021',
+        discountType: 'fixed',
+        discountValue: '0.001',
+        discountReason: 'Promotion',
+        createdBy: TENANT_A.userId,
+      }).returning()
+      const lines = await db.insert(schema.restaurantOrderItems).values([
+        {
+          tenantId: TENANT_A.tenantId, orderId: order.id, itemId: TENANT_A.itemId,
+          itemName: 'Burger', quantity: 1, unitPrice: '0.011',
+        },
+        {
+          tenantId: TENANT_A.tenantId, orderId: order.id, itemId: TENANT_A.itemId,
+          itemName: 'Burger', quantity: 1, unitPrice: '0.011',
+        },
+      ]).returning()
+      return { order, lines }
+    }
+
+    function millBillBody(order: typeof schema.restaurantOrders.$inferSelect,
+      lines: (typeof schema.restaurantOrderItems.$inferSelect)[]) {
+      return validSaleBody(TENANT_A, {
+        restaurantOrderId: order.id,
+        orderType: order.orderType,
+        expectedUpdatedAt: order.updatedAt.toISOString(),
+        discountType: 'fixed',
+        discountReason: 'Promotion',
+        cartItems: lines.map((line) => ({
+          restaurantOrderItemId: line.id,
+          itemId: line.itemId,
+          name: line.itemName,
+          quantity: 1,
+          unitPrice: line.unitPrice,
+          total: line.unitPrice,
+          discount: '0.000',
+        })),
+        subtotal: '0.022',
+        discount: '0.001',
+        tax: '0.000',
+        total: '0.021',
+        creditAmount: '0.000',
+        paymentMethod: 'cash',
+        amountPaid: '0.021',
+      })
+    }
+
+    async function returnMillLine(saleId: string, line: { id: string; itemId: string; name: string },
+      refund: string, key: string) {
+      const res = await createSale(saleRequest({
+        customerId: TENANT_A.customerId,
+        warehouseId: TENANT_A.warehouseId,
+        isReturn: true,
+        returnAgainst: saleId,
+        refundMethod: 'cash',
+        refundAmount: Number(refund),
+        subtotal: -Number(refund),
+        discount: 0,
+        tax: 0,
+        total: -Number(refund),
+        cartItems: [{
+          itemId: line.itemId,
+          name: line.name,
+          quantity: -1,
+          unitPrice: '0.011',
+          discount: 0,
+          originalSaleItemId: line.id,
+        }],
+      }, key))
+      return res
+    }
+
+    async function refundRowsOf(saleId: string) {
+      return db.select({ amount: schema.refunds.amount })
+        .from(schema.refunds)
+        .where(and(eq(schema.refunds.tenantId, TENANT_A.tenantId), eq(schema.refunds.originalSaleId, saleId)))
+    }
+
+    async function saleLinesOf(saleId: string) {
+      return db.select({
+        id: schema.saleItems.id,
+        restaurantOrderItemId: schema.saleItems.restaurantOrderItemId,
+        itemId: schema.saleItems.itemId,
+        name: schema.saleItems.itemName,
+      })
+        .from(schema.saleItems)
+        .where(and(eq(schema.saleItems.tenantId, TENANT_A.tenantId), eq(schema.saleItems.saleId, saleId)))
+    }
+
+    it('refunds the two equal lines to the fil in both return orders', async () => {
+      // Order one: line A returns first, line B second.
+      const first = await seedEqualMillBill('A')
+      const checkoutA = await createSale(saleRequest(
+        millBillBody(first.order, first.lines),
+        crypto.randomUUID(),
+      ))
+      expect(checkoutA.status).toBe(200)
+      const { id: saleA } = await checkoutA.json() as { id: string }
+      // The lines of the invoice: a return line points at the line of the
+      // original INVOICE, which carries the order line it came from.
+      const saleALines = await saleLinesOf(saleA)
+      const invoiceLine = (orderLineId: string) => {
+        const row = saleALines.find((line) => line.restaurantOrderItemId === orderLineId)
+        expect(row).toBeDefined()
+        return row!
+      }
+
+      const returnA1 = await returnMillLine(saleA, {
+        id: invoiceLine(first.lines[0].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.011', crypto.randomUUID())
+      expect(returnA1.status).toBe(200)
+      const returnB1 = await returnMillLine(saleA, {
+        id: invoiceLine(first.lines[1].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.010', crypto.randomUUID())
+      expect(returnB1.status).toBe(200)
+      expect(await refundRowsOf(saleA)).toEqual(
+        expect.arrayContaining([
+          { amount: '0.011' },
+          { amount: '0.010' },
+        ]),
+      )
+
+      // Order two: line B returns first, line A second.
+      const second = await seedEqualMillBill('B')
+      const checkoutB = await createSale(saleRequest(
+        millBillBody(second.order, second.lines),
+        crypto.randomUUID(),
+      ))
+      expect(checkoutB.status).toBe(200)
+      const { id: saleB } = await checkoutB.json() as { id: string }
+      const saleBLines = await saleLinesOf(saleB)
+      const invoiceLineB = (orderLineId: string) => {
+        const row = saleBLines.find((line) => line.restaurantOrderItemId === orderLineId)
+        expect(row).toBeDefined()
+        return row!
+      }
+
+      const returnB2 = await returnMillLine(saleB, {
+        id: invoiceLineB(second.lines[1].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.010', crypto.randomUUID())
+      expect(returnB2.status).toBe(200)
+      const returnA2 = await returnMillLine(saleB, {
+        id: invoiceLineB(second.lines[0].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.011', crypto.randomUUID())
+      expect(returnA2.status).toBe(200)
+      expect(await refundRowsOf(saleB)).toEqual(
+        expect.arrayContaining([
+          { amount: '0.011' },
+          { amount: '0.010' },
+        ]),
+      )
+    })
+  })
 })

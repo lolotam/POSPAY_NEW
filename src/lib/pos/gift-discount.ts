@@ -94,3 +94,67 @@ export function invoiceDiscountShares(
     gifts[index] ? subMoney(total, total, currency) : subMoney(total, discounted[index], currency),
   )
 }
+
+/**
+ * The per-line shares of a discount already stored on a sale.
+ *
+ * New checkouts stay strict through `invoiceDiscountShares`. A historical
+ * invoice (before gift cards were excluded from discounts) or an item later
+ * reclassified as a gift card can carry a stored discount larger than the
+ * eligible ordinary subtotal. Reading such a sale must never fail: the
+ * discount is clamped to the positive subtotal and spread over all positive
+ * lines as the historical fallback.
+ */
+export function storedInvoiceDiscountShares(
+  totals: readonly string[],
+  gifts: readonly boolean[],
+  discount: string,
+  currency: string,
+): string[]
+export function storedInvoiceDiscountShares(
+  totals: readonly string[],
+  discount: string,
+  currency: string,
+): string[]
+export function storedInvoiceDiscountShares(
+  totals: readonly string[],
+  giftsOrDiscount: readonly boolean[] | string,
+  discountOrCurrency: string,
+  maybeCurrency?: string,
+): string[] {
+  let gifts: readonly boolean[]
+  let discount: string
+  let currency: string
+  if (typeof giftsOrDiscount === 'string') {
+    gifts = totals.map(() => false)
+    discount = giftsOrDiscount
+    currency = discountOrCurrency
+  } else {
+    gifts = giftsOrDiscount
+    discount = discountOrCurrency
+    currency = maybeCurrency as string
+  }
+  assertLineShape(totals, gifts)
+  const eligibleSubtotal = discountableSubtotal(totals, gifts, currency)
+  if (compareMoney(discount, eligibleSubtotal, currency) <= 0) {
+    return invoiceDiscountShares(totals, gifts, discount, currency)
+  }
+
+  const zero = subMoney('0', '0', currency)
+  const positiveSubtotal = sumMoney(
+    totals.filter((total) => compareMoney(total, '0', currency) > 0),
+    currency,
+  )
+  const boundedDiscount = compareMoney(discount, positiveSubtotal, currency) > 0
+    ? positiveSubtotal
+    : discount
+  const fallbackTotals = totals.map((total) =>
+    compareMoney(total, '0', currency) > 0 ? total : zero,
+  )
+  return invoiceDiscountShares(
+    fallbackTotals,
+    fallbackTotals.map(() => false),
+    boundedDiscount,
+    currency,
+  )
+}
