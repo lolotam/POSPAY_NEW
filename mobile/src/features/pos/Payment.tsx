@@ -210,7 +210,9 @@ export function PaymentPanel({ operation, total, customerId, onChange, onCommitt
 
   function reportEvidence() {
     const attempt = operation.attempt
-    const terminal = terminalId.trim()
+    // The started terminal is the evidence terminal: when the attempt
+    // carries it, the input state cannot drift; otherwise the typed one.
+    const terminal = attempt?.terminalId ?? terminalId.trim()
     if (attempt === null || attempt.method === undefined || terminal.length === 0
       || reference.trim().length === 0 || reference.trim().length > INPUT_LIMITS.reference
       || normalizeKwd(observed) === null) {

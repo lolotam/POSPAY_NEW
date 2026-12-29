@@ -276,18 +276,24 @@ export function refuseMobileOperation(result: MobileOperationRefusal): never {
  * state, the accepted revision, the terms fingerprint and the generation
  * after the wait, and re-runs the authorization before it mutates. A writer
  * that already holds a later business lock must never acquire it. The row is
- * addressed by tenant and branch only, so a later authorized reviewer of the
- * same branch can take it for a record another cashier initiated.
+ * addressed by tenant, branch AND the explicit operation kind — `'sale'` for
+ * the close, external start/record, resolve and sale confirm paths, and
+ * `'return'` for the return paths — so a sale endpoint can never lock or
+ * reveal a return operation and vice versa: a foreign kind answers the same
+ * `missing` (404) as an unknown id. A later authorized reviewer of the same
+ * branch can still take the row for a record another cashier initiated.
  */
 export async function lockMobileOperation(
   tx: TenantDb,
   scope: { tenantId: string; branchId: string },
   operationId: string,
+  kind: 'sale' | 'return',
 ): Promise<MobileOperationRow | null> {
   const [row] = await tx.select(OPERATION_COLUMNS).from(mobileOperations).where(and(
     eq(mobileOperations.tenantId, scope.tenantId),
     eq(mobileOperations.branchId, scope.branchId),
     eq(mobileOperations.id, operationId),
+    eq(mobileOperations.kind, kind),
   )).for('update')
   return row ?? null
 }
@@ -637,7 +643,7 @@ export async function closeMobileOperation(
     branchId: input.binding.branchId,
     userId: input.actor.userId,
   }
-  const row = await lockMobileOperation(tx, scope, input.operationId)
+  const row = await lockMobileOperation(tx, scope, input.operationId, 'sale')
   if (!row) return { kind: 'missing' }
   if (row.userId !== input.actor.userId) return { kind: 'missing' }
   const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding)
@@ -890,7 +896,7 @@ export async function startMobileExternalCollection(
     branchId: input.binding.branchId,
     userId: input.actor.userId,
   }
-  const row = await lockMobileOperation(tx, scope, input.operationId)
+  const row = await lockMobileOperation(tx, scope, input.operationId, 'sale')
   if (!row) return { kind: 'missing' }
   if (row.userId !== input.actor.userId) return { kind: 'missing' }
   const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding)
@@ -1018,7 +1024,7 @@ export async function recordMobileExternalResult(
     branchId: input.binding.branchId,
     userId: input.actor.userId,
   }
-  const row = await lockMobileOperation(tx, scope, input.operationId)
+  const row = await lockMobileOperation(tx, scope, input.operationId, 'sale')
   if (!row) return { kind: 'missing' }
   if (row.userId !== input.actor.userId) return { kind: 'missing' }
   const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding)
@@ -1127,7 +1133,7 @@ export async function resolveMobileOperationReview(
     branchId: input.binding.branchId,
     userId: input.actor.userId,
   }
-  const row = await lockMobileOperation(tx, scope, input.operationId)
+  const row = await lockMobileOperation(tx, scope, input.operationId, 'sale')
   if (!row) return { kind: 'missing' }
   const fresh = await reauthorizeMobileOperation(tx, input.session, input.actor, input.binding, 'manageSales')
   if (fresh.kind !== 'ok') return fresh

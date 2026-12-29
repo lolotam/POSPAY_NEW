@@ -526,7 +526,7 @@ export async function confirmMobileOperation(
   // every direct call of the writer.
   requireBranchAccess(scopeOf(input.person), scope.branchId)
   // Slot 0: the scoped operation row, before every other row of the request.
-  const row = await lockMobileOperation(tx, scope, input.operationId)
+  const row = await lockMobileOperation(tx, scope, input.operationId, 'sale')
   if (!row) return { kind: 'missing' }
   if (row.userId !== input.actor.userId) return { kind: 'missing' }
   // The fresh permission read AFTER the slot-0 wait: a member or permission

@@ -414,7 +414,7 @@ async function reserveReturnOperation(
     termsFingerprint: fingerprint,
   }).onConflictDoNothing().returning({ id: mobileOperations.id })
   if (inserted) {
-    const row = await lockMobileOperation(tx, scope, input.operationId)
+    const row = await lockMobileOperation(tx, scope, input.operationId, 'return')
     if (row) return { kind: 'found', row }
     return { kind: 'missing' }
   }
@@ -438,7 +438,7 @@ async function reserveReturnOperation(
     termsFingerprint: fingerprint,
   }).onConflictDoNothing().returning({ id: mobileOperations.id })
   if (retried) {
-    const row = await lockMobileOperation(tx, scope, input.operationId)
+    const row = await lockMobileOperation(tx, scope, input.operationId, 'return')
     if (row) return { kind: 'found', row }
   }
   return { kind: 'conflict' }
@@ -462,7 +462,7 @@ async function readExistingReturnOperation(
   if (existing.kind !== 'return' || existing.workRef !== input.invoiceId) {
     refuseMobileOperation({ kind: 'invalid', code: 'OPERATION_CONFLICT' })
   }
-  const row = await lockMobileOperation(tx, scope, input.operationId)
+  const row = await lockMobileOperation(tx, scope, input.operationId, 'return')
   if (!row) return { kind: 'absent' }
   return { kind: 'found', row }
 }
