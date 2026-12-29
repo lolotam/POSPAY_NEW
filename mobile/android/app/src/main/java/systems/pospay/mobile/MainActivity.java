@@ -87,6 +87,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(PosPaySale.class);
             registerPlugin(PosPayDraft.class);
             registerPlugin(PosPayOperations.class);
+            registerPlugin(PosPayRestaurant.class);
             accountEnabled = true;
         }
         super.load();
@@ -243,6 +244,13 @@ public class MainActivity extends BridgeActivity {
                 case "externalStart": case "externalRecord": case "forget":
                 case "confirm": case "pending":
                 case "returnPrepare": case "returnPreview": case "returnConfirm": case "returnStatus": return true;
+                default: return false;
+            }
+        }
+        if ("PosPayRestaurant".equals(plugin) && method instanceof String) {
+            switch ((String) method) {
+                case "state": case "orderCreate": case "orderSend": case "orderStatus": case "splitOrder":
+                case "kitchenState": case "kitchenAction": case "deliveryUpdate": return true;
                 default: return false;
             }
         }

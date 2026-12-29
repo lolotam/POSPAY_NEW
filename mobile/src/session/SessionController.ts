@@ -1,3 +1,4 @@
+import { newWorkspaceMemory, type WorkspaceMemory } from '../features/restaurant/workspaceMemory'
 import type { BridgeFailure } from '../api/bridge'
 import type { SignInInput } from '../api/protocol'
 import type { SessionBridge } from '../api/session'
@@ -24,6 +25,15 @@ const BOOTING: SessionSnapshot = {
 }
 
 export class SessionController {
+  restaurantMemory = newWorkspaceMemory()
+
+  saveRestaurant(memory: WorkspaceMemory): void {
+    this.restaurantMemory = memory
+  }
+
+  resetRestaurant(): void {
+    this.restaurantMemory = newWorkspaceMemory()
+  }
   private snapshot = BOOTING
   private listeners = new Set<() => void>()
   private revision = 0
@@ -158,6 +168,7 @@ export class SessionController {
   }
 
   private emit(patch: Partial<SessionSnapshot>): void {
+    if (patch.phase && patch.phase !== 'authenticated') this.resetRestaurant()
     this.snapshot = { ...this.snapshot, ...patch, revision: this.revision, inactive: this.hidden }
     for (const listener of this.listeners) listener()
   }

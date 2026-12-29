@@ -37,10 +37,17 @@ final class MobileTransport {
         OPERATION_STATUS(OperationTag.OPERATIONS), OPERATION_CLOSE(OperationTag.OPERATIONS),
         OPERATION_EXTERNAL(OperationTag.OPERATIONS), OPERATION_CONFIRM(OperationTag.OPERATIONS),
         RETURN_PREVIEW(OperationTag.RETURNS), RETURN_CONFIRM(OperationTag.RETURNS),
-        RETURN_STATUS(OperationTag.RETURNS);
+        RETURN_STATUS(OperationTag.RETURNS),
+        RESTAURANT_STATE(RestaurantTag.RESTAURANT), RESTAURANT_ORDER_CREATE(RestaurantTag.RESTAURANT),
+        RESTAURANT_ORDER_SEND(RestaurantTag.RESTAURANT), RESTAURANT_ORDER_STATUS(RestaurantTag.RESTAURANT),
+        RESTAURANT_SPLIT(RestaurantTag.RESTAURANT), RESTAURANT_KITCHEN_STATE(RestaurantTag.RESTAURANT),
+        RESTAURANT_KITCHEN_ACTION(RestaurantTag.RESTAURANT), RESTAURANT_DELIVERY(RestaurantTag.RESTAURANT);
 
         /** Distinguishes the operation-protocol constructors from the draft one. */
         enum OperationTag { OPERATIONS, RETURNS }
+
+        /** Distinguishes the restaurant-protocol constructor from the draft one. */
+        enum RestaurantTag { RESTAURANT }
 
         final String accountPath;
         final boolean protectedAccount;
@@ -49,6 +56,7 @@ final class MobileTransport {
         final boolean saleProtocol;
         final boolean draftProtocol;
         final boolean operationProtocol;
+        final boolean restaurantProtocol;
 
         Action() {
             this(false);
@@ -62,6 +70,7 @@ final class MobileTransport {
             saleProtocol = false;
             this.draftProtocol = draftProtocol;
             operationProtocol = false;
+            restaurantProtocol = false;
         }
 
         Action(OperationTag operation) {
@@ -72,6 +81,18 @@ final class MobileTransport {
             saleProtocol = false;
             draftProtocol = false;
             operationProtocol = true;
+            restaurantProtocol = false;
+        }
+
+        Action(RestaurantTag restaurant) {
+            accountPath = null;
+            protectedAccount = false;
+            accountProtocol = false;
+            salePath = null;
+            saleProtocol = false;
+            draftProtocol = false;
+            operationProtocol = false;
+            restaurantProtocol = true;
         }
 
         Action(String accountPath, boolean protectedAccount) {
@@ -82,6 +103,7 @@ final class MobileTransport {
             saleProtocol = false;
             draftProtocol = false;
             operationProtocol = false;
+            restaurantProtocol = false;
         }
 
         Action(String salePath) {
@@ -92,6 +114,7 @@ final class MobileTransport {
             saleProtocol = true;
             draftProtocol = false;
             operationProtocol = false;
+            restaurantProtocol = false;
         }
 
         static Action accountAction(String name) {
@@ -107,6 +130,7 @@ final class MobileTransport {
     private static final String DRAFTS = "/api/mobile/drafts";
     private static final String OPERATIONS = "/api/mobile/operations";
     private static final String RETURNS = "/api/mobile/returns";
+    private static final String RESTAURANT = "/api/mobile/restaurant";
     private static final String RETURN_PREVIEW_PATH = "/api/mobile/returns/preview";
     private static final String RETURN_CONFIRM_PATH = "/api/mobile/returns/confirm";
     private static final MediaType JSON = MediaType.get("application/json");
@@ -117,6 +141,9 @@ final class MobileTransport {
     private static final int DRAFT_BODY_LIMIT = 16 * 1024;
     // Reserve bodies carry the same cart bound (MOBILE_OPERATION_MAX_BODY_BYTES server-side).
     private static final int OPERATION_BODY_LIMIT = 16 * 1024;
+    // Restaurant bodies carry an order draft of up to 200 short lines; answers
+    // are read with the shared nested limit below.
+    private static final int RESTAURANT_BODY_LIMIT = 16 * 1024;
     private static final int ACCOUNT_RESPONSE_LIMIT = 256 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -286,6 +313,39 @@ final class MobileTransport {
         return CLIENT.newCall(request.build());
     }
 
+    /**
+     * Restaurant transport (037-E1 T033): one enumerated /api/mobile/restaurant
+     * route for all eight actions. The page's method name and its remaining
+     * arguments travel as { action, input } with the version header alone —
+     * the version field never enters the body — and the credential rides the
+     * Authorization header only. Every action is a POST, including the two
+     * stateless reads, whose input is the empty object.
+     */
+    static Call restaurantRequest(Action action, String token, String method, JSONObject input) throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        if (!action.restaurantProtocol || token == null || !MobilePolicy.validToken(token)) {
+            throw new Failure(401, "UNAUTHENTICATED");
+        }
+        String payload;
+        try {
+            payload = new JSONObject().put("action", method).put("input", input).toString();
+        } catch (JSONException malformed) {
+            throw new Failure(400, "INVALID_REQUEST");
+        }
+        if (payload.getBytes(StandardCharsets.UTF_8).length > RESTAURANT_BODY_LIMIT) {
+            throw new Failure(400, "INVALID_REQUEST");
+        }
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + RESTAURANT)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(payload, JSON));
+        return CLIENT.newCall(request.build());
+    }
+
     static JSONObject exchange(Action action, Call request) throws IOException, JSONException {
         try (Response response = request.execute()) {
             int status = response.code();
@@ -301,6 +361,19 @@ final class MobileTransport {
     }
 
     private static boolean allowedError(int status, String code, Action action) {
+        if (action.restaurantProtocol) {
+            switch (status) {
+                case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code);
+                case 401: return "UNAUTHENTICATED".equals(code);
+                case 403: return "BRANCH_DENIED".equals(code) || "FORBIDDEN".equals(code) || "ORDER_TYPE_NOT_ALLOWED".equals(code);
+                case 404: return "NOT_FOUND".equals(code);
+                case 409: return "TABLE_OCCUPIED".equals(code) || "SPLIT_INELIGIBLE".equals(code)
+                    || "INVALID_STATE".equals(code);
+                case 429: return "TOO_MANY_ATTEMPTS".equals(code);
+                case 503: return "VALIDATION_UNAVAILABLE".equals(code);
+                default: return false;
+            }
+        }
         if (action.operationProtocol) {
             switch (status) {
                 case 400: return "MOBILE_VERSION_UNSUPPORTED".equals(code) || "INVALID_REQUEST".equals(code)
@@ -376,7 +449,8 @@ final class MobileTransport {
 
     private static JSONObject readJson(ResponseBody body, Action action, boolean success) throws IOException, JSONException {
         boolean nested = success
-            && (action.accountProtocol || action.saleProtocol || action.draftProtocol || action.operationProtocol);
+            && (action.accountProtocol || action.saleProtocol || action.draftProtocol
+                || action.operationProtocol || action.restaurantProtocol);
         int limit = nested ? ACCOUNT_RESPONSE_LIMIT : LIMIT;
         MediaType type = body == null ? null : body.contentType();
         if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype()) || body.contentLength() > limit) {
@@ -401,6 +475,8 @@ final class MobileTransport {
                 // as doubles and integral ones stored as longs, re-validated afterwards.
                 object = readReturnObject(reader, 0);
             } else if (nested && action.draftProtocol) {
+                object = readNestedObject(reader, 0);
+            } else if (nested && action.restaurantProtocol) {
                 object = readNestedObject(reader, 0);
             } else if (nested) {
                 object = readAccountObject(reader, 0);

@@ -13,7 +13,7 @@ import { ChoiceField } from './AccountFields'
 import { CreateCompanyCard } from './CreateCompanyCard'
 import { TeamInvitations } from './TeamInvitations'
 import { accountError } from './useAccountTask'
-import { PosRegister } from '../pos/PosRegister'
+import { RestaurantGate } from '../restaurant/RestaurantGate'
 import { DraftReview } from '../pos/DraftReview'
 
 export function AccountHome({ preferencePending }: { preferencePending: boolean }) {
@@ -26,6 +26,7 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
   const [success, setSuccess] = useState<MessageKey | null>(null)
 
   function load(selection?: Selection) {
+    if (selection) controller.resetRestaurant()
     setShowTeam(false)
     setContext(null)
     setRequest({ selection })
@@ -92,7 +93,7 @@ export function AccountHome({ preferencePending }: { preferencePending: boolean 
         {signOut}
       </section>
       {success && <Notice tone="success" message={t(success)} />}
-      {landing === 'pos' && branch && <PosRegister />}
+      {branch && <RestaurantGate allowRegister={landing === 'pos'} />}
       <div className="workspace-panels">
         {(companies.length !== 1 || !branch || (company && company.branches.length > 1)) && (
           <Panel title={t('workspace.scope')} description={t('workspace.scopeNote')} icon={<BuildingIcon className="size-6" />}>

@@ -196,6 +196,27 @@ export interface PosPayOperationsPlugin {
   returnStatus(input: Versioned & OperationIdInput): Promise<unknown>
 }
 
+// Restaurant bridge (037-E1 T033). Eight actions over the shared
+// /api/mobile/restaurant route; native strips the version and posts
+// { action, input } so the page never sees the credential or the URL. The
+// reply is the raw method result validated by the client in api/restaurant.ts.
+export interface PosPayRestaurantPlugin {
+  state(input: Versioned): Promise<unknown>
+  orderCreate(input: Versioned & {
+    orderType: 'dine_in' | 'takeaway' | 'delivery'
+    items: Array<{ itemId: string; quantity: number }>
+    tableId?: string
+    deliveryAddress?: string
+    deliveryPhone?: string
+  }): Promise<unknown>
+  orderSend(input: Versioned & { orderId: string }): Promise<unknown>
+  orderStatus(input: Versioned & { orderId: string }): Promise<unknown>
+  splitOrder(input: Versioned & { orderId: string; mode: 'equal'; partCount: number }): Promise<unknown>
+  kitchenState(input: Versioned): Promise<unknown>
+  kitchenAction(input: Versioned & { ticketId: string; action: 'all_ready' | 'mark_served' }): Promise<unknown>
+  deliveryUpdate(input: Versioned & { orderId: string; deliveryStatus: 'dispatched' | 'delivered' }): Promise<unknown>
+}
+
 export const INPUT_LIMITS = {
   email: 254,
   password: 128,

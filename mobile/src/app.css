@@ -545,6 +545,77 @@
   .pos-meta dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
   .pos-total-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; font-size: 1.125rem; font-weight: 700; }
   .pos-money { font-variant-numeric: tabular-nums; font-weight: 650; }
+
+  .restaurant { max-inline-size: 56rem; }
+  .restaurant-types { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .restaurant-type {
+    inline-size: auto;
+    padding: .625rem 1.25rem;
+    border: 1px solid var(--pm-control-border);
+    border-radius: 999px;
+    background: var(--pm-surface);
+    color: var(--pm-fg);
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .restaurant-type:disabled { cursor: default; opacity: .5; }
+  .restaurant-type[data-selected='true'] { background: var(--pm-teal-soft); border-color: var(--pm-teal-fg); }
+  .restaurant-menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
+  .restaurant-item {
+    display: grid;
+    gap: .25rem;
+    justify-items: start;
+    padding: .625rem .75rem;
+    border: 1px solid var(--pm-border);
+    border-radius: .75rem;
+    background: var(--pm-surface-2);
+    color: var(--pm-fg);
+    cursor: pointer;
+    text-align: start;
+  }
+  .restaurant-item:disabled { cursor: default; opacity: .5; }
+  .restaurant-item-price { font-size: .8125rem; color: var(--pm-fg-muted); }
+  .restaurant-tables { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .restaurant-table {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .375rem;
+    padding: .625rem 1rem;
+    border: 1px solid var(--pm-control-border);
+    border-radius: .75rem;
+    background: var(--pm-surface);
+    color: var(--pm-fg);
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .restaurant-table:disabled { cursor: default; opacity: .5; }
+  .restaurant-table[aria-pressed='true'] { background: var(--pm-teal-soft); border-color: var(--pm-teal-fg); }
+  .restaurant-new, .restaurant-detail, .restaurant-delivery, .restaurant-split, .restaurant-delivery-state {
+    display: grid;
+    gap: .75rem;
+    border: 1px solid var(--pm-border);
+    border-radius: .75rem;
+    padding: .75rem;
+    background: var(--pm-surface-2);
+  }
+  .restaurant-line-side { display: inline-flex; align-items: center; gap: .5rem; }
+  .restaurant-order {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    inline-size: 100%;
+    padding: .625rem .75rem;
+    border: 1px solid var(--pm-border);
+    border-radius: .75rem;
+    background: var(--pm-surface-2);
+    color: var(--pm-fg);
+    cursor: pointer;
+    text-align: start;
+  }
+  .restaurant-order-active { border-color: var(--pm-teal-fg); background: var(--pm-teal-soft); }
+  .restaurant-detail-title { margin: 0; font-size: 1rem; font-weight: 700; }
+
   .pos-receipt { max-inline-size: 42rem; }
   .pos-receipt-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
   .pos-demo-tag {
