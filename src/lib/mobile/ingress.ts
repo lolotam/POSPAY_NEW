@@ -27,6 +27,8 @@ const MOBILE_PATHS = new Set([
   '/api/mobile/returns/preview',
   '/api/mobile/returns/confirm',
   '/api/mobile/print-jobs/list',
+  // The first-party Android release manifest (037-H T048, FR-026).
+  '/api/mobile/release-manifest',
 ])
 
 // The draft endpoints of one sealed handle: a lowercase installation UUID

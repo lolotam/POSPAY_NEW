@@ -2,4 +2,8 @@
 <resources>
     <string name="camera_permission_confirmation">هل تريد طلب إذن الكاميرا؟ يمكنك دائماً استخدام الإدخال اليدوي.</string>
     <string name="bluetooth_permission_confirmation">هل تسمح بالطباعة عبر البلوتوث؟ تُستخدم الطابعة المقترنة لمهام طباعتك فقط.</string>
+    <string name="update_notice_title">يتوفر إصدار جديد من PosPay</string>
+    <string name="update_notice_message">تمت الموافقة على الإصدار %1$s للتثبيت. الوردية والمسودات والأعمال المعلّقة لن تتأثر.</string>
+    <string name="update_notice_action">تنزيل التحديث</string>
+    <string name="update_notice_dismiss">تجاهل</string>
 </resources>
