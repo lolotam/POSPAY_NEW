@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import {
@@ -54,6 +54,21 @@ interface StaffFile {
   documents: DocumentSlot[]
 }
 
+/**
+ * The detail the server answered belongs to the member that was requested:
+ * a payload of another member is not a detail of this selection.
+ */
+function isStaffFileOf(body: unknown, userId: string): body is StaffFile {
+  if (!body || typeof body !== 'object') return false
+  const candidate = body as { staff?: { userId?: unknown }; documents?: unknown }
+  return (
+    !!candidate.staff &&
+    typeof candidate.staff === 'object' &&
+    candidate.staff.userId === userId &&
+    Array.isArray(candidate.documents)
+  )
+}
+
 const STATUS_STYLES: Record<DocumentSlot['status'], string> = {
   missing: 'bg-pp-surface-2 text-pp-fg-soft',
   valid: 'bg-pp-success-soft text-pp-success',
@@ -72,7 +87,52 @@ export default function StaffFile() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [file, setFile] = useState<StaffFile | null>(null)
   const [fileLoading, setFileLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The notice of the selection of the staff and the notice of the selected
+  // member keep their own owner: a detail answer never hides a list refusal.
+  const [listError, setListError] = useState<string | null>(null)
+  const [selectionError, setSelectionError] = useState<string | null>(null)
+
+  // The selected member and the lifetime of that selection: a new member or
+  // a definitive refusal advances the generation, so reads and operations
+  // that captured the earlier lifetime can no longer write.
+  const selectionRef = useRef<{ id: string | null; generation: number }>({
+    id: null,
+    generation: 0,
+  })
+  const detailRequestRef = useRef(0)
+  // The list read that owns the loading, rows and notice: an older answer
+  // that settles after a newer read was issued changes nothing.
+  const listRequestRef = useRef(0)
+  const mountedRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      detailRequestRef.current += 1
+    }
+  }, [])
+
+  const isCurrentSelection = useCallback((userId: string, generation: number) => {
+    const current = selectionRef.current
+    return mountedRef.current && current.id === userId && current.generation === generation
+  }, [])
+
+  // One retirement rule for the refusal of the list and the refusal of the
+  // detail: the detail, the local drafts, the picker and the confirmation
+  // leave the screen at once and the lifetime advances. Returns the new
+  // generation, which only the refusing request may use for its own notice
+  // once its optional message body arrives.
+  const retireSelection = useCallback(() => {
+    selectionRef.current = {
+      id: selectionRef.current.id,
+      generation: selectionRef.current.generation + 1,
+    }
+    setFile(null)
+    setPending(null)
+    setExpiresOn({})
+    return selectionRef.current.generation
+  }, [])
 
   // The pages of the selection of the staff: the server answers the page it
   // read and the size of the page, and the screen shows them as they are.
@@ -106,8 +166,11 @@ export default function StaffFile() {
   } | null>(null)
 
   const loadStaff = useCallback(async () => {
+    const request = listRequestRef.current + 1
+    listRequestRef.current = request
+    const ownsList = () => mountedRef.current && listRequestRef.current === request
     setLoading(true)
-    setError(null)
+    setListError(null)
     try {
       const params = new URLSearchParams({
         search,
@@ -116,12 +179,22 @@ export default function StaffFile() {
         pageSize: String(pageSize),
       })
       const response = await fetch(`/api/hr/staff-documents?${params.toString()}`)
-      const body = await response.json()
+      if (!ownsList()) return
       if (!response.ok) {
-        setError(body.code ?? body.reason ?? 'INTERNAL_ERROR')
-        setStaff([])
+        // A definitive refusal acts on the status alone: it retires the
+        // detail, the drafts, the confirmation and the rows even when the
+        // body is absent; a transient list failure leaves them untouched.
+        if (response.status < 500) {
+          retireSelection()
+          setStaff([])
+        }
+        const body = await response.json().catch(() => null)
+        if (!ownsList()) return
+        setListError(body?.code ?? body?.reason ?? 'INTERNAL_ERROR')
         return
       }
+      const body = await response.json()
+      if (!ownsList()) return
       setStaff(body.data ?? [])
       if (body.pagination) {
         setPagination({
@@ -132,40 +205,90 @@ export default function StaffFile() {
         })
       }
     } catch {
-      setError('INTERNAL_ERROR')
+      if (!ownsList()) return
+      setListError('INTERNAL_ERROR')
     } finally {
-      setLoading(false)
+      if (ownsList()) setLoading(false)
     }
-  }, [search, status, page, pageSize])
+  }, [search, status, page, pageSize, retireSelection])
 
   useEffect(() => {
     void loadStaff()
   }, [loadStaff])
 
-  // A change of member of the staff empties the confirmation: it belongs to
-  // the document it names, never to the member that is on the screen now.
-  useEffect(() => {
-    setPending(null)
-  }, [selectedId])
-
-  const loadFile = useCallback(async (userId: string) => {
+  const loadFile = useCallback(async (userId: string, generation: number) => {
+    if (!isCurrentSelection(userId, generation)) return
+    const request = detailRequestRef.current + 1
+    detailRequestRef.current = request
     setFileLoading(true)
-    setError(null)
+    setSelectionError(null)
+    // The request owns its loading until a newer request starts; only the
+    // selection lifetime that issued it owns the detail payload.
+    const ownsRequest = () => mountedRef.current && detailRequestRef.current === request
     try {
       const response = await fetch(`/api/hr/staff-documents/${userId}`)
-      const body = await response.json()
-      if (!response.ok) {
-        setError(body.code ?? body.reason ?? 'INTERNAL_ERROR')
-        setFile(null)
+      // The status decides the refusal before the optional body is read.
+      const transient = response.status >= 500
+      const refused = !response.ok && !transient
+      let refusalGeneration = 0
+      if (refused) {
+        refusalGeneration = ownsRequest() ? retireSelection() : 0
+      }
+      let body: unknown = null
+      let parsed = false
+      try {
+        body = await response.json()
+        parsed = true
+      } catch {
+        parsed = false
+      }
+      if (!refused) {
+        if (!ownsRequest() || !isCurrentSelection(userId, generation)) return
+        if (!parsed) {
+          // An unreadable body is no usable answer: only a transient
+          // server failure keeps the shown detail and the local drafts.
+          if (!transient) retireSelection()
+          setSelectionError('INTERNAL_ERROR')
+          return
+        }
+        if (!response.ok) {
+          const record = (body && typeof body === 'object' ? body : {}) as {
+            code?: string
+            reason?: string
+          }
+          setSelectionError(record.code ?? record.reason ?? 'INTERNAL_ERROR')
+          return
+        }
+        if (!isStaffFileOf(body, userId)) {
+          retireSelection()
+          setSelectionError('INTERNAL_ERROR')
+          return
+        }
+        setFile(body)
         return
       }
-      setFile(body)
+      // A refusal publishes only into the lifetime it retired: a later
+      // deliberate recovery or newer read owns the screen and this notice
+      // is dropped.
+      if (
+        !refusalGeneration ||
+        !ownsRequest() ||
+        !isCurrentSelection(userId, refusalGeneration)
+      ) {
+        return
+      }
+      const record = (parsed && body && typeof body === 'object' ? body : {}) as {
+        code?: string
+        reason?: string
+      }
+      setSelectionError(record.code ?? record.reason ?? 'INTERNAL_ERROR')
     } catch {
-      setError('INTERNAL_ERROR')
+      if (!ownsRequest() || !isCurrentSelection(userId, generation)) return
+      setSelectionError('INTERNAL_ERROR')
     } finally {
-      setFileLoading(false)
+      if (ownsRequest()) setFileLoading(false)
     }
-  }, [])
+  }, [isCurrentSelection, retireSelection])
 
   const upload = useCallback(
     async (target: {
@@ -176,12 +299,13 @@ export default function StaffFile() {
       const input = document.getElementById(`file-${target.documentType}`) as HTMLInputElement | null
       const chosen = input?.files?.[0]
       if (!chosen) {
-        setError('VALIDATION_ERROR')
+        setSelectionError('VALIDATION_ERROR')
         return
       }
 
+      const generation = selectionRef.current.generation
       setUploading(target.documentType)
-      setError(null)
+      setSelectionError(null)
       try {
         const form = new FormData()
         form.set('documentType', target.documentType)
@@ -206,22 +330,22 @@ export default function StaffFile() {
           // that the server answers now, not the state it remembers. The
           // message of the conflict stays after the reload.
           if (code === 'DOCUMENT_CONFLICT') {
-            await loadFile(target.userId)
+            await loadFile(target.userId, generation)
           }
-          setError(code)
+          if (isCurrentSelection(target.userId, generation)) setSelectionError(code)
           return
         }
         toast.success(
           body.operation === 'replaced' ? t('messages.replaced') : t('messages.filed'),
         )
-        await loadFile(target.userId)
+        await loadFile(target.userId, generation)
       } catch {
-        setError('INTERNAL_ERROR')
+        if (isCurrentSelection(target.userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
         setUploading(null)
       }
     },
-    [expiresOn, loadFile, t],
+    [expiresOn, isCurrentSelection, loadFile, t],
   )
 
   /**
@@ -237,8 +361,9 @@ export default function StaffFile() {
       documentType: DocumentType
       documentId: string
     }) => {
+      const generation = selectionRef.current.generation
       setRemoving(target.documentType)
-      setError(null)
+      setSelectionError(null)
       try {
         const response = await fetch(
           `/api/hr/staff-documents/${target.userId}/${target.documentId}`,
@@ -253,21 +378,21 @@ export default function StaffFile() {
           const body = await response.json().catch(() => ({}))
           const code = body.code ?? body.reason ?? 'INTERNAL_ERROR'
           if (code === 'DOCUMENT_CONFLICT') {
-            await loadFile(target.userId)
+            await loadFile(target.userId, generation)
           }
-          setError(code)
+          if (isCurrentSelection(target.userId, generation)) setSelectionError(code)
           return
         }
 
         toast.success(t('messages.removed'))
-        await loadFile(target.userId)
+        await loadFile(target.userId, generation)
       } catch {
-        setError('INTERNAL_ERROR')
+        if (isCurrentSelection(target.userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
         setRemoving(null)
       }
     },
-    [loadFile, t],
+    [isCurrentSelection, loadFile, t],
   )
 
   /**
@@ -278,6 +403,12 @@ export default function StaffFile() {
   const confirmPending = useCallback(async () => {
     const current = pending
     if (!current) return
+    // The confirmation acts only for the member that is selected now: the
+    // dialog of a former member is never confirmed on another one.
+    if (selectionRef.current.id !== current.userId) {
+      setPending(null)
+      return
+    }
     setPending(null)
 
     if (current.action === 'remove') {
@@ -309,15 +440,19 @@ export default function StaffFile() {
     async (slot: DocumentSlot) => {
       if (!file || !slot.document) return
 
+      const userId = file.staff.userId
+      const generation = selectionRef.current.generation
       setDownloading(slot.documentType)
-      setError(null)
+      setSelectionError(null)
       try {
         const response = await fetch(
-          `/api/hr/staff-documents/${file.staff.userId}/${slot.document.id}/download`,
+          `/api/hr/staff-documents/${userId}/${slot.document.id}/download`,
         )
         if (!response.ok) {
           const body = await response.json().catch(() => ({}))
-          setError(body.code ?? body.reason ?? 'INTERNAL_ERROR')
+          if (isCurrentSelection(userId, generation)) {
+            setSelectionError(body.code ?? body.reason ?? 'INTERNAL_ERROR')
+          }
           return
         }
 
@@ -335,39 +470,50 @@ export default function StaffFile() {
         anchor.remove()
         URL.revokeObjectURL(url)
       } catch {
-        setError('INTERNAL_ERROR')
+        if (isCurrentSelection(userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
         setDownloading(null)
       }
     },
-    [file],
+    [file, isCurrentSelection],
   )
 
-  const errorMessage = useMemo(() => {
-    if (!error) return null
-    if (error === 'COMPANY_SCOPE_REQUIRED') return t('messages.scopeRequired')
-    if (error === 'UNAUTHORIZED' || error === 'COMPANY_ACCESS_DENIED') {
-      return t('messages.unauthorized')
-    }
-    if (error === 'PERMISSION_NOT_HELD' || error === 'MODULE_DISABLED') {
-      return t('messages.unauthorized')
-    }
-    if (error === 'FEATURE_UNAVAILABLE') return t('messages.unavailable')
-    if (error === 'VALIDATION_ERROR') return t('messages.validationFailed')
-    if (error === 'DOCUMENT_UNAVAILABLE') return t('messages.documentUnavailable')
-    if (error === 'DOCUMENT_CONFLICT') return t('messages.conflict')
-    if (error === 'FOREIGN_FILE_DEPENDENCIES') return t('messages.foreignDependencies')
-    if (error === 'INVALID_EXPIRY_DATE') return t('messages.invalidExpiryDate')
-    if (error === 'INVALID_DOCUMENT_TYPE') return t('messages.invalidDocumentType')
-    if (error === 'INVALID_FILE_TYPE') return t('messages.invalidFileType')
-    if (error === 'FILE_TYPE_MISMATCH') return t('messages.fileTypeMismatch')
-    if (error === 'EMPTY_FILE') return t('messages.emptyFile')
-    if (error === 'FILE_TOO_LARGE') return t('messages.fileTooLarge')
-    if (error === 'STORAGE_LIMIT') return t('messages.storageLimit')
-    if (error === 'STORAGE_UNAVAILABLE') return t('messages.storageUnavailable')
-    if (error === 'STAFF_INACTIVE') return t('messages.staffInactive')
-    return t('messages.loadFailed')
-  }, [error, t])
+  const translateError = useCallback(
+    (error: string) => {
+      if (error === 'COMPANY_SCOPE_REQUIRED') return t('messages.scopeRequired')
+      if (error === 'UNAUTHORIZED' || error === 'COMPANY_ACCESS_DENIED') {
+        return t('messages.unauthorized')
+      }
+      if (error === 'PERMISSION_NOT_HELD' || error === 'MODULE_DISABLED') {
+        return t('messages.unauthorized')
+      }
+      if (error === 'FEATURE_UNAVAILABLE') return t('messages.unavailable')
+      if (error === 'VALIDATION_ERROR') return t('messages.validationFailed')
+      if (error === 'DOCUMENT_UNAVAILABLE') return t('messages.documentUnavailable')
+      if (error === 'DOCUMENT_CONFLICT') return t('messages.conflict')
+      if (error === 'FOREIGN_FILE_DEPENDENCIES') return t('messages.foreignDependencies')
+      if (error === 'INVALID_EXPIRY_DATE') return t('messages.invalidExpiryDate')
+      if (error === 'INVALID_DOCUMENT_TYPE') return t('messages.invalidDocumentType')
+      if (error === 'INVALID_FILE_TYPE') return t('messages.invalidFileType')
+      if (error === 'FILE_TYPE_MISMATCH') return t('messages.fileTypeMismatch')
+      if (error === 'EMPTY_FILE') return t('messages.emptyFile')
+      if (error === 'FILE_TOO_LARGE') return t('messages.fileTooLarge')
+      if (error === 'STORAGE_LIMIT') return t('messages.storageLimit')
+      if (error === 'STORAGE_UNAVAILABLE') return t('messages.storageUnavailable')
+      if (error === 'STAFF_INACTIVE') return t('messages.staffInactive')
+      return t('messages.loadFailed')
+    },
+    [t],
+  )
+
+  // The refusal of the selection keeps its own alert: a later detail notice
+  // never hides why the list is empty.
+  const listMessage = listError ? translateError(listError) : null
+  const selectionMessage = selectionError ? translateError(selectionError) : null
+
+  // The detail on the screen is shown only when it is the detail of the
+  // member that is selected now.
+  const shownFile = file !== null && selectedId !== null && file.staff.userId === selectedId ? file : null
 
   function formatFileSize(bytes: number) {
     if (bytes < 1024) return `${bytes} ${t('sizeUnits.bytes')}`
@@ -386,9 +532,14 @@ export default function StaffFile() {
         <p className="text-sm text-pp-fg-soft">{t('subtitle')}</p>
       </header>
 
-      {errorMessage ? (
+      {listMessage ? (
         <p role="alert" className="text-sm text-pp-danger">
-          {errorMessage}
+          {listMessage}
+        </p>
+      ) : null}
+      {selectionMessage && selectionMessage !== listMessage ? (
+        <p role="alert" className="text-sm text-pp-danger">
+          {selectionMessage}
         </p>
       ) : null}
 
@@ -442,8 +593,27 @@ export default function StaffFile() {
               <button
                 type="button"
                 onClick={() => {
+                  const previous = selectionRef.current
+                  if (previous.id === row.userId) {
+                    // Pressing the selected member again repeats its read:
+                    // it does not clear the detail or the form on the screen.
+                    void loadFile(row.userId, previous.generation)
+                    return
+                  }
+                  selectionRef.current = {
+                    id: row.userId,
+                    generation: previous.generation + 1,
+                  }
+                  // Earlier reads belong to the former selection from now on,
+                  // and the detail of the former member leaves the screen.
+                  detailRequestRef.current += 1
                   setSelectedId(row.userId)
-                  void loadFile(row.userId)
+                  setFile(null)
+                  setSelectionError(null)
+                  setPending(null)
+                  setExpiresOn({})
+                  setFileLoading(true)
+                  void loadFile(row.userId, previous.generation + 1)
                 }}
                 aria-pressed={selectedId === row.userId}
                 className={`flex min-h-[44px] min-w-[44px] w-full items-center justify-between rounded border px-3 py-2 text-start text-sm ${
@@ -481,14 +651,14 @@ export default function StaffFile() {
 
       {fileLoading ? <p className="text-sm text-pp-fg-soft">{t('loading')}</p> : null}
 
-      {file ? (
-        <section className="flex flex-col gap-3" aria-label={file.staff.fullName}>
-          <h2 className="text-base font-semibold text-pp-fg">{file.staff.fullName}</h2>
+      {shownFile ? (
+        <section className="flex flex-col gap-3" aria-label={shownFile.staff.fullName}>
+          <h2 className="text-base font-semibold text-pp-fg">{shownFile.staff.fullName}</h2>
           <p className="text-xs text-pp-fg-soft">
-            {t('asOf', { date: file.asOfDate })}
+            {t('asOf', { date: shownFile.asOfDate })}
           </p>
 
-          {file.documents.map((slot) => (
+          {shownFile.documents.map((slot) => (
             <article
               key={slot.documentType}
               className="flex flex-col gap-2 rounded border border-pp-border bg-pp-surface p-3"
@@ -531,7 +701,7 @@ export default function StaffFile() {
                       const documentId = slot.document?.id
                       if (!documentId) return
                       setPending({
-                        userId: file.staff.userId,
+                        userId: shownFile.staff.userId,
                         documentId,
                         documentType: slot.documentType,
                         action: 'remove',
@@ -556,11 +726,11 @@ export default function StaffFile() {
                 </dl>
               ) : null}
 
-              {file.staff.isActive ? null : (
+              {shownFile.staff.isActive ? null : (
                 <p className="text-xs text-pp-fg-soft">{t('messages.inactiveStaff')}</p>
               )}
 
-              {file.staff.isActive ? (
+              {shownFile.staff.isActive ? (
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex flex-col gap-1 text-xs text-pp-fg-soft">
                   {t('expiresOn')}
@@ -598,7 +768,7 @@ export default function StaffFile() {
                     // never replaces a revision without asking the person.
                     if (slot.document) {
                       setPending({
-                        userId: file.staff.userId,
+                        userId: shownFile.staff.userId,
                         documentId: slot.document.id,
                         documentType: slot.documentType,
                         action: 'replace',
@@ -606,7 +776,7 @@ export default function StaffFile() {
                       return
                     }
                     await upload({
-                      userId: file.staff.userId,
+                      userId: shownFile.staff.userId,
                       documentType: slot.documentType,
                     })
                   }}
@@ -628,7 +798,7 @@ export default function StaffFile() {
         opened it.
       */}
       <Dialog
-        open={pending !== null && file !== null && pending.userId === file.staff.userId}
+        open={pending !== null && shownFile !== null && pending.userId === shownFile.staff.userId}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setPending(null)
         }}
