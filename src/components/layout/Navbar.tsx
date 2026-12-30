@@ -68,7 +68,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
-  const { mobileOpen, setMobileOpen } = useSidebar()
+  const { mobileDrawerAvailable, mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
   const { scope: resolvedScope } = useMyScope({
     userId: session?.user?.id,
@@ -276,21 +276,21 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
       {canRequestServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission) && <ServiceAppointmentNavigationEvents />}
       {/* Left section: Hamburger + Logo + App Switcher + Company */}
       <div className="flex items-center gap-1 shrink-0 px-3">
-        {/* Mobile sidebar toggle (below lg) */}
-        <button
-          id="mobile-sidebar-toggle"
-          type="button"
-          onClick={handleMobileToggle}
-          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] shrink-0 rounded transition-colors lg:hidden"
-          style={{ color: 'var(--navbar-text-muted)' }}
-          onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
-          onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-          aria-label={t('navbar.toggle')}
-          aria-expanded={mobileOpen}
-          aria-controls="mobile-module-sidebar"
-        >
-          <Menu size={18} aria-hidden="true" />
-        </button>
+        {mobileDrawerAvailable && (
+          <Button
+            id="mobile-sidebar-toggle"
+            type="button"
+            onClick={handleMobileToggle}
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-auto w-auto gap-0 border-0 bg-transparent p-0 shrink-0 rounded transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring lg:hidden"
+            style={{ color: 'var(--navbar-text-muted)' }}
+            aria-label={t('navbar.toggle')}
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-module-sidebar"
+            aria-haspopup="dialog"
+          >
+            <Menu size={18} aria-hidden="true" />
+          </Button>
+        )}
 
         {/* App Switcher Button (Odoo hamburger grid) */}
         <Popover open={appSwitcherOpen} onOpenChange={setAppSwitcherOpen}>

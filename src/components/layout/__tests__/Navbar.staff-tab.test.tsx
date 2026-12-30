@@ -1,6 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -39,6 +38,8 @@ const mockGrants: Record<string, boolean> = {}
 const mockIsModuleEnabled = jest.fn<boolean, [string]>(() => true)
 /** The viewport the Navbar renders in; the compact tests turn it to a phone. */
 const mockIsDesktop = jest.fn(() => true)
+/** The phone viewport (useIsMobile mirrors the breakpoint below md); SidebarProvider reads it. */
+const mockIsMobile = jest.fn(() => false)
 /** The role of the session; the badge tests vary it. */
 const mockSessionRole = { value: 'technician' }
 
@@ -60,31 +61,6 @@ jest.mock('next-auth/react', () => ({
   signOut: jest.fn(),
 }))
 
-jest.mock('../Sidebar', () => {
-  const React = jest.requireActual<typeof import('react')>('react')
-  const SidebarMockContext = React.createContext<{
-    mobileOpen: boolean
-    setMobileOpen: (open: boolean) => void
-  } | null>(null)
-
-  // A stateful stand-in for the context of the sidebar: the hamburger of the
-  // Navbar and the drawer of the ModuleSidebar share one real state, so the
-  // tests assert what a person on a phone sees through the DOM.
-  function SidebarProvider({ children }: { children: ReactNode }) {
-    const [mobileOpen, setMobileOpen] = React.useState(false)
-    return React.createElement(
-      SidebarMockContext.Provider,
-      { value: { mobileOpen, setMobileOpen } },
-      children,
-    )
-  }
-
-  function useSidebar() {
-    return React.useContext(SidebarMockContext) ?? { mobileOpen: false, setMobileOpen: () => {} }
-  }
-
-  return { useSidebar, SidebarProvider }
-})
 jest.mock('../GlobalSearch', () => ({ GlobalSearch: () => null }))
 jest.mock('../CompanySwitcher', () => ({ CompanySwitcher: () => null }))
 jest.mock('../AlertBell', () => ({ AlertBell: () => <div data-testid="alert-bell" /> }))
@@ -95,7 +71,10 @@ jest.mock('@/components/modals/BugReportModal', () => ({ BugReportModal: () => n
 jest.mock('@/lib/stores/chat-store', () => ({
   useChatStore: () => ({ toggleWidget: jest.fn(), totalUnreadCount: 0 }),
 }))
-jest.mock('@/hooks/useResponsive', () => ({ useBreakpoint: () => mockIsDesktop() }))
+jest.mock('@/hooks/useResponsive', () => ({
+  useBreakpoint: () => mockIsDesktop(),
+  useIsMobile: () => mockIsMobile(),
+}))
 jest.mock('@/hooks/useModuleAccess', () => ({
   useModuleAccess: () => ({ isModuleEnabled: mockIsModuleEnabled, loaded: true, loadError: false }),
 }))
@@ -151,6 +130,7 @@ function resetNavigationState(): void {
   mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
   for (const key of Object.keys(mockGrants)) delete mockGrants[key]
   mockIsDesktop.mockReturnValue(true)
+  mockIsMobile.mockReturnValue(false)
   mockSessionRole.value = 'technician'
 }
 
@@ -327,16 +307,6 @@ describe('the panel of the app switcher (station 010, T077)', () => {
     expect(link).toHaveAttribute('href', '/c/acme/hr')
     expect(screen.queryByRole('link', { name: 'HR' })).toBeNull()
   })
-
-  it('gives the phone toggles a target of at least 44 px', () => {
-    renderNavbar()
-
-    // The bell of the notifications carries the same below-desktop target.
-    for (const label of ['Toggle sidebar', 'Open app switcher']) {
-      const trigger = screen.getByLabelText(label)
-      expect(trigger).toHaveClass('min-h-[44px]', 'min-w-[44px]')
-    }
-  })
 })
 
 describe('the grants of the staff file in the Navbar (station 010)', () => {
@@ -385,10 +355,14 @@ describe('the grants of the staff file in the Navbar (station 010)', () => {
 describe('the mobile drawer of the sidebar (station 010, T077)', () => {
   beforeEach(() => {
     resetNavigationState()
+    mockIsDesktop.mockReturnValue(false)
+    mockIsMobile.mockReturnValue(true)
     mockPathname = '/c/acme/hr/staff-documents'
   })
 
   afterEach(() => {
+    mockIsDesktop.mockReturnValue(true)
+    mockIsMobile.mockReturnValue(false)
     mockPathname = '/c/acme/items'
     delete (global as { fetch?: unknown }).fetch
   })
@@ -413,6 +387,17 @@ describe('the mobile drawer of the sidebar (station 010, T077)', () => {
   function drawer(): HTMLElement {
     return screen.getByRole('dialog', { name: 'Module navigation' })
   }
+
+  it('gives the phone toggles of the supported HR drawer a target of at least 44 px', () => {
+    mockGrants.manageStaffDocuments = true
+    renderMobileShell()
+
+    // The bell of the notifications carries the same below-desktop target.
+    for (const label of ['Toggle sidebar', 'Open app switcher']) {
+      const trigger = screen.getByLabelText(label)
+      expect(trigger).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    }
+  })
 
   it('opens the drawer from the hamburger and offers the file of the staff alone', async () => {
     mockGrants.manageStaffDocuments = true
