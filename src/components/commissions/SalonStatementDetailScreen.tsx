@@ -116,6 +116,104 @@ function filenameOf(header: string | null): string {
   return bare ? bare[1].trim() : 'salon-commission-statement.csv'
 }
 
+// The export control of one accepted statement. Its request, lock and object
+// URL belong to this mounted instance, keyed by the statement identity, so a
+// response that lands after the identity changed or after unmount cannot
+// allocate, publish or revoke another identity’s file.
+function StatementExport({ statementId, status }: { statementId: string; status: string }) {
+  const t = useTranslations('commissions')
+  const [exportState, setExportState] = useState<'idle' | 'downloading' | 'ready' | 'failed'>(
+    'idle',
+  )
+  const [file, setFile] = useState<{ url: string; name: string } | null>(null)
+  const downloading = useRef(false)
+  const objectUrl = useRef<string | null>(null)
+  // The lifetime of this instance: cleanup retires it, so pending work that
+  // resumes after unmount neither creates nor publishes a URL.
+  const alive = useRef(true)
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      const url = objectUrl.current
+      objectUrl.current = null
+      if (url && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(url)
+      }
+    }
+  }, [])
+
+  // One request at a time: the file of a statement is read once, whatever the
+  // person presses while it is on its way.
+  const download = useCallback(async () => {
+    if (!statementId || downloading.current) return
+    downloading.current = true
+    setExportState('downloading')
+    setFile(null)
+    try {
+      const response = await fetch(`/api/salon-statements/${statementId}/export`)
+      if (!alive.current) return
+      if (!response.ok) {
+        setExportState('failed')
+        return
+      }
+      const name = filenameOf(response.headers.get('content-disposition'))
+      const blob = await response.blob()
+      if (!alive.current) return
+      const previous = objectUrl.current
+      const url = URL.createObjectURL(blob)
+      objectUrl.current = url
+      if (previous && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(previous)
+      }
+      setFile({ url, name })
+      setExportState('ready')
+    } catch {
+      if (alive.current) setExportState('failed')
+    } finally {
+      downloading.current = false
+    }
+  }, [statementId])
+
+  return (
+    <section className="mt-6">
+      <h2 className="text-lg font-semibold">{t('salonStatements.export.title')}</h2>
+
+      {status === 'DRAFT' && (
+        <p className="mt-1 text-sm text-muted-foreground">{t('salonStatements.export.draft')}</p>
+      )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button
+          className={TOUCH_TARGET}
+          disabled={exportState === 'downloading'}
+          onClick={() => {
+            void download()
+          }}
+        >
+          {t('salonStatements.export.action')}
+        </Button>
+        {exportState === 'downloading' && (
+          <span className="text-sm">{t('salonStatements.export.downloading')}</span>
+        )}
+        {exportState === 'failed' && (
+          <span className="text-sm text-destructive">{t('salonStatements.export.error')}</span>
+        )}
+      </div>
+
+      {file && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button className={TOUCH_TARGET} render={<a href={file.url} download={file.name} />}>
+            {t('salonStatements.export.save')}
+          </Button>
+          <span className="text-sm">{file.name}</span>
+        </div>
+      )}
+    </section>
+  )
+}
+
 // One statement with its evidence. The read is company-only, so the page mounts
 // this component inside <CompanyScopeGuard>.
 export function SalonStatementDetailScreen() {
@@ -125,6 +223,10 @@ export function SalonStatementDetailScreen() {
   const id = params?.id ?? ''
 
   const [detail, setDetail] = useState<StatementDetail | null>(null)
+  // The company and statement the accepted detail was read for. The detail
+  // stays on screen while the next statement loads, so this provenance decides
+  // whether the export control belongs to the detail being shown.
+  const [detailOrigin, setDetailOrigin] = useState<{ slug: string; id: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [state, setState] = useState<ScreenState>('ready')
   // The page of the evidence the screen shows. The evidence of a statement is
@@ -189,6 +291,7 @@ export function SalonStatementDetailScreen() {
       }
 
       setDetail(body)
+      setDetailOrigin({ slug, id })
       // The answer is the authority on the pagination of the evidence.
       setEventsPage(answeredPage)
       setEventsPageSize(body.events?.pageSize ?? targetSize)
@@ -200,7 +303,7 @@ export function SalonStatementDetailScreen() {
     } finally {
       if (answer === request.current) setLoading(false)
     }
-  }, [id])
+  }, [id, slug])
 
   const load = useCallback(
     () => loadPage(eventsPage, eventsPageSize),
@@ -253,42 +356,6 @@ export function SalonStatementDetailScreen() {
     }
     void load()
   }, [load])
-
-  const [exportState, setExportState] = useState<'idle' | 'downloading' | 'ready' | 'failed'>(
-    'idle',
-  )
-  const [file, setFile] = useState<{ url: string; name: string } | null>(null)
-  const downloading = useRef(false)
-  const objectUrl = useRef<string | null>(null)
-
-  // One request at a time: the file of a statement is read once, whatever the
-  // person presses while it is on its way.
-  const download = useCallback(async () => {
-    if (!id || downloading.current) return
-    downloading.current = true
-    setExportState('downloading')
-    setFile(null)
-    try {
-      const response = await fetch(`/api/salon-statements/${id}/export`)
-      if (!response.ok) {
-        setExportState('failed')
-        return
-      }
-      const name = filenameOf(response.headers.get('content-disposition'))
-      const blob = await response.blob()
-      if (objectUrl.current && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(objectUrl.current)
-      }
-      const url = URL.createObjectURL(blob)
-      objectUrl.current = url
-      setFile({ url, name })
-      setExportState('ready')
-    } catch {
-      setExportState('failed')
-    } finally {
-      downloading.current = false
-    }
-  }, [id])
 
   const eventsTotal = detail?.events.total ?? 0
   const eventsSize = Math.max(1, detail?.events.pageSize ?? eventsPageSize)
@@ -535,44 +602,16 @@ export function SalonStatementDetailScreen() {
             </section>
           )}
 
-          <section className="mt-6">
-            <h2 className="text-lg font-semibold">{t('salonStatements.export.title')}</h2>
-
-            {detail.status === 'DRAFT' && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t('salonStatements.export.draft')}
-              </p>
+          {detailOrigin &&
+            detailOrigin.slug === slug &&
+            detailOrigin.id === id &&
+            detailOrigin.id === detail.id && (
+              <StatementExport
+                key={`${detailOrigin.slug}:${detailOrigin.id}`}
+                statementId={detailOrigin.id}
+                status={detail.status}
+              />
             )}
-
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                className={TOUCH_TARGET}
-                disabled={exportState === 'downloading'}
-                onClick={() => {
-                  void download()
-                }}
-              >
-                {t('salonStatements.export.action')}
-              </Button>
-              {exportState === 'downloading' && (
-                <span className="text-sm">{t('salonStatements.export.downloading')}</span>
-              )}
-              {exportState === 'failed' && (
-                <span className="text-sm text-destructive">
-                  {t('salonStatements.export.error')}
-                </span>
-              )}
-            </div>
-
-            {file && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button className={TOUCH_TARGET} render={<a href={file.url} download={file.name} />}>
-                  {t('salonStatements.export.save')}
-                </Button>
-                <span className="text-sm">{file.name}</span>
-              </div>
-            )}
-          </section>
 
           <StatementApproval
             statement={{
