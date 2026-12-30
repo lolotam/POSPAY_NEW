@@ -32,6 +32,9 @@ T4 and T5 share the [Android demo sale contract](contracts/mobile.md#android-dem
 - [ ] Zero unresolved regressions in touched modules.
 
 ### Phase 3: Signed GitHub prerelease
+
+Record the build identity and verification results in the [Android release evidence](release-evidence.md).
+
 **PHASE END GOAL (Continuous Execution Target):**
 > Keep working, verifying, and merging tasks in Phase 3 without stopping until: the signed APK and checksum are published as a prerelease and the downloaded build matches, installs and connects to the demo service.
 

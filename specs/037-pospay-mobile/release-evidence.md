@@ -23,7 +23,7 @@ The local [beta.1 release](https://github.com/lolotam/POSPAY_NEW/releases/tag/an
 ## T042 / T048 / T049 — beta.2 candidate
 
 - Packaged-client Playwright layout suite: 23 cases passed after disambiguating the password label (390, 820, 1024 and 1440 px, English and Arabic).
-- Phone API 37 debug instrumentation: `ReleaseTest` passed 7/7, including reopening isolated draft and pending operation stores. This is not a signed APK upgrade test.
+- Phone API 37 debug instrumentation: `ReleaseTest` passed 10/10, including clicking the dismiss button, checking layout restoration and reopening isolated draft and pending operation stores. This is not a signed APK upgrade test.
 - Release build: `systems.pospay.mobile`, `1.0.0-beta.2`, code `3`. `apksigner verify` passed v2 and v3 with the same signer certificate SHA-256 as beta.1.
-- Candidate `PosPay.apk` SHA-256: `e18d780b9f82d9c2f8137087f0bd48379fe5ad80e5ad084f072bdf963e4dbff0`.
+- Candidate `PosPay.apk` SHA-256: `d9d2ccea82825d08cfdf5e8d913ff8c1f1bad7322eee32174c5b57e887bff745`.
 - Pending: signed clean install, upgrade, launch and demo connection on phone and tablet, and published download verification. Do not treat the candidate as certified.

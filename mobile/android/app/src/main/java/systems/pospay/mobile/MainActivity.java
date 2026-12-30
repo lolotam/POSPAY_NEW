@@ -2,7 +2,10 @@ package systems.pospay.mobile;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
+import androidx.core.graphics.Insets;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -19,6 +22,8 @@ import android.webkit.WebView;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -57,11 +62,15 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean foreground;
     private boolean accountEnabled;
     private volatile boolean updateNoticeShown;
+    private final Object updateCheckLock = new Object();
+    private boolean updateCheckRunning;
+    private boolean updateDismissed;
+    private FrameLayout updateNoticeHost;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         AccountLink link = AccountLink.from(getIntent());
-        setIntent(new Intent(Intent.ACTION_MAIN));
+        setIntent(Intent.makeMainActivity(getComponentName()));
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         PosPayApi session = accountSession();
@@ -195,23 +204,37 @@ public class MainActivity extends BridgeActivity {
      * touches the shift, drafts, operations or the page.
      */
     private void checkForUpdate() {
-        if (!accountEnabled || !MobilePolicy.configured() || updateNoticeShown) return;
+        if (!accountEnabled || !MobilePolicy.configured()) return;
+        synchronized (updateCheckLock) {
+            if (updateNoticeShown || updateDismissed || updateCheckRunning) return;
+            updateCheckRunning = true;
+        }
         Thread check = new Thread(this::loadUpdateNotice, "pospay-update-check");
         check.setDaemon(true);
         check.start();
     }
 
     private void loadUpdateNotice() {
+        String url = null;
+        String versionName = "";
         try {
             JSONObject manifest = readReleaseManifest();
-            if (manifest == null) return;
-            String url = Updates.approvedUrl(manifest,
-                Updates.installedCode(this), Updates.installerSha256(this));
-            if (url == null) return;
-            runOnUiThread(() -> showUpdateNotice(url, manifest.optString("versionName", "")));
+            if (manifest != null) {
+                url = Updates.approvedUrl(manifest,
+                    Updates.installedCode(this), Updates.installerSha256(this));
+                versionName = manifest.optString("versionName", "");
+            }
         } catch (Exception unavailable) {
             // An unavailable, redirecting or malformed manifest never interrupts business use.
+        } finally {
+            synchronized (updateCheckLock) {
+                updateCheckRunning = false;
+            }
         }
+        if (url == null) return;
+        String approvedUrl = url;
+        String approvedVersion = versionName;
+        runOnUiThread(() -> showUpdateNotice(approvedUrl, approvedVersion));
     }
 
     /** The 200 manifest only; 204 answers "no approved update" and any other shape is unavailable. */
@@ -238,17 +261,20 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * The notice is a plain overlay pinned to the bottom of the content: it
-     * never blocks the page (no dialog, no focus capture), offers only the
-     * explicit browser handoff and a dismissal, and either choice leaves the
+     * The notice reserves its measured height at the bottom of the page: the
+     * WebView keeps the whole remaining area, so the page is never covered and
+     * cannot be tapped through the notice. The host sits above the system bar
+     * insets, consumes touches on its own strip, and dismissal removes the
+     * host and restores the page to full height. Either choice leaves the
      * shift, drafts and pending operations untouched. There is no automatic
      * install and no browser unless the user taps the action.
      */
-    private void showUpdateNotice(String url, String versionName) {
-        if (updateNoticeShown || isFinishing() || isDestroyed()) return;
-        updateNoticeShown = true;
+    void showUpdateNotice(String url, String versionName) {
+        if (updateNoticeShown || updateDismissed || isFinishing() || isDestroyed()) return;
         FrameLayout content = findViewById(android.R.id.content);
         if (content == null) return;
+        View contentRoot = content.getChildCount() > 0 ? content.getChildAt(0) : null;
+        if (contentRoot == null || !(contentRoot.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
         float density = getResources().getDisplayMetrics().density;
         int pad = Math.round(16 * density);
         int gap = Math.round(4 * density);
@@ -285,24 +311,115 @@ public class MainActivity extends BridgeActivity {
         Button dismiss = new Button(this, null, android.R.attr.borderlessButtonStyle);
         dismiss.setText(R.string.update_notice_dismiss);
         dismiss.setTextColor(0xFFD9E0E8);
-        dismiss.setOnClickListener(view -> content.removeView(notice));
+        dismiss.setOnClickListener(view -> dismissUpdateNotice());
         actions.addView(dismiss, new LinearLayout.LayoutParams(row));
         notice.addView(actions);
 
-        content.addView(notice, new FrameLayout.LayoutParams(
+        FrameLayout host = new FrameLayout(this);
+        host.setClickable(true);
+        host.setFocusable(false);
+        ViewCompat.setOnApplyWindowInsetsListener(host, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, 0, bars.right, bars.bottom);
+            reserveNoticeSpace(host);
+            return insets;
+        });
+        host.addView(notice, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        notice.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> reserveNoticeSpace(host));
+        updateNoticeHost = host;
+        updateNoticeShown = true;
+        content.addView(host, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        host.requestApplyInsets();
+        host.post(() -> reserveNoticeSpace(host));
     }
 
-    /** Explicit user action only: hand the pinned link to the system browser; the OS owns installation. */
+    private void reserveNoticeSpace(FrameLayout host) {
+        if (updateNoticeHost != host || !(host.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) host.getParent();
+        View page = parent.getChildCount() > 0 && parent.getChildAt(0) != host ? parent.getChildAt(0) : null;
+        View notice = host.getChildCount() == 0 ? null : host.getChildAt(0);
+        if (page == null || notice == null || !(page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        int height = notice.getHeight() > 0 ? notice.getHeight() : notice.getMeasuredHeight();
+        if (height <= 0) return;
+        int hostHeight = height + host.getPaddingTop() + host.getPaddingBottom();
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) page.getLayoutParams();
+        if (params.bottomMargin != hostHeight) {
+            params.bottomMargin = hostHeight;
+            page.setLayoutParams(params);
+        }
+    }
+
+    private void dismissUpdateNotice() {
+        updateDismissed = true;
+        FrameLayout host = updateNoticeHost;
+        updateNoticeHost = null;
+        if (host == null || !(host.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) host.getParent();
+        parent.removeView(host);
+        View page = parent.getChildCount() > 0 ? parent.getChildAt(0) : null;
+        if (page != null && page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) page.getLayoutParams();
+            params.bottomMargin = 0;
+            page.setLayoutParams(params);
+        }
+    }
+
+    /**
+     * Explicit user action only: hand the pinned link to an installed web
+     * browser; the OS owns installation. The link is resolved to a browser
+     * that handles all web data URIs (never an app-specific deep-link handler
+     * with priority over https), and that browser's package is pinned on the
+     * real URL. Without a browser nothing opens and the notice stays.
+     */
     private void openApprovedRelease(String url) {
+        Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"));
+        probe.addCategory(Intent.CATEGORY_BROWSABLE);
+        String browser = browserPackage(getPackageManager()
+            .queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY | PackageManager.GET_RESOLVED_FILTER));
+        if (browser == null) return;
+        Intent intent = browserIntent(url, browser);
         try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addCategory(Intent.CATEGORY_BROWSABLE);
-            intent.setPackage(null);
+            if (getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) == null) return;
             startActivity(intent);
-        } catch (ActivityNotFoundException noBrowser) {
+        } catch (ActivityNotFoundException | SecurityException noBrowser) {
             // Without a browser there is no handoff; the notice stays.
         }
+    }
+
+    /**
+     * The first resolved activity whose filter handles all web data URIs
+     * (http/https with no authority, path or scheme-specific restriction); a
+     * deep-link handler for a specific host or path is never a browser.
+     */
+    static String browserPackage(List<ResolveInfo> candidates) {
+        if (candidates == null) return null;
+        for (ResolveInfo candidate : candidates) {
+            if (candidate == null || candidate.activityInfo == null) continue;
+            String packageName = candidate.activityInfo.packageName;
+            if (packageName == null || packageName.isEmpty()) continue;
+            if (handlesAllWebData(candidate.filter)) return packageName;
+        }
+        return null;
+    }
+
+    static boolean handlesAllWebData(android.content.IntentFilter filter) {
+        if (filter == null || filter.countDataSchemes() == 0) return false;
+        boolean web = false;
+        for (int i = 0; i < filter.countDataSchemes(); i++) {
+            String scheme = filter.getDataScheme(i);
+            if ("http".equals(scheme) || "https".equals(scheme)) web = true;
+        }
+        return web && filter.countDataAuthorities() == 0 && filter.countDataPaths() == 0
+            && filter.countDataSchemeSpecificParts() == 0;
+    }
+
+    static Intent browserIntent(String url, String browserPackage) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+        intent.setPackage(browserPackage);
+        return intent;
     }
 
     static long takeDocument(PluginCall call) {
@@ -355,6 +472,9 @@ public class MainActivity extends BridgeActivity {
         foreground = true;
         super.onResume();
         if (accountEnabled) bridge.triggerDocumentJSEvent("resume");
+        // A check that could not reach the manifest (or was not offered yet)
+        // retries on resume; a shown or dismissed notice is never replaced.
+        checkForUpdate();
     }
 
     @Override

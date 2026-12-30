@@ -39,6 +39,7 @@ final class Updates {
         if (manifest == null) return null;
         try {
             if (!PACKAGE.equals(manifest.optString("packageName", null))) return null;
+            if (installedCode <= 0) return null;
             long offeredCode = offeredCode(manifest.opt("versionCode"));
             if (offeredCode <= 0 || offeredCode <= installedCode) return null;
             String versionName = manifest.optString("versionName", null);
@@ -113,20 +114,28 @@ final class Updates {
         return 0;
     }
 
-    /** Stable dotted-numeric names only: no prerelease suffix, no v prefix. */
+    /**
+     * The server's exact stable shape: three dot-separated numeric parts
+     * ([0-9]+.[0-9]+.[0-9]+), no prerelease suffix, no prefix, no short or
+     * long forms.
+     */
     private static boolean stableVersion(String versionName) {
         int length = versionName.length();
-        if (length == 0 || length > 64 || versionName.charAt(0) == '.' || versionName.charAt(length - 1) == '.') {
-            return false;
-        }
+        if (length == 0 || length > 64) return false;
+        int parts = 0;
         int digits = 0;
         for (int i = 0; i < length; i++) {
             char value = versionName.charAt(i);
-            if (value >= '0' && value <= '9') digits++;
-            else if (value == '.' && digits > 0) digits = 0;
-            else return false;
+            if (value >= '0' && value <= '9') {
+                digits++;
+            } else if (value == '.' && digits > 0 && parts < 2) {
+                parts++;
+                digits = 0;
+            } else {
+                return false;
+            }
         }
-        return digits > 0;
+        return parts == 2 && digits > 0;
     }
 
     /**

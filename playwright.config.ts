@@ -32,7 +32,7 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
-      testIgnore: /workflows\//,
+      testIgnore: [/workflows[\\/]/, /mobile[\\/]layout\.spec\.ts$/],
     },
     {
       name: 'workflows',

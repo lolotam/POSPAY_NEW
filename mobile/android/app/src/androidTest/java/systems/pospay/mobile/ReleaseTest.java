@@ -14,12 +14,22 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ResolveInfo;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -244,6 +254,118 @@ public class ReleaseTest {
             Updates.approvedUrl(new JSONObject().put("packageName", PACKAGE), 1L, SHA_B));
     }
 
+    @Test
+    public void ignoresAnUnknownInstalledVersion() throws Exception {
+        assertNull("zero installed version code must not match any offer",
+            Updates.approvedUrl(approved(2), 0L, SHA_B));
+        assertNull("negative installed version code must not match any offer",
+            Updates.approvedUrl(approved(2), -1L, SHA_B));
+    }
+
+    @Test
+    public void stableVersionMatchesExactlyThreeNumericParts() throws Exception {
+        assertEquals("https://github.com/lolotam/POSPAY_NEW/releases/download/android-v1.2.3/PosPay.apk", Updates.approvedUrl(
+            new JSONObject(approved(2).toString())
+                .put("versionName", "1.2.3").put("tag", "android-v1.2.3")
+                .put("apkUrl", "https://github.com/lolotam/POSPAY_NEW/releases/download/android-v1.2.3/PosPay.apk"),
+            1L, SHA_B));
+        String[] rejected = {"1", "1.0", "1.0.0.0", "v1.0.0", "1.0.0-beta.1", "1..0", ".1.0.0", "1.0.0.", "1.0.a"};
+        for (String version : rejected) {
+            assertNull("version " + version + " must be rejected", Updates.approvedUrl(
+                new JSONObject(approved(2).toString())
+                    .put("versionName", version).put("tag", "android-v" + version)
+                    .put("apkUrl", "https://github.com/lolotam/POSPAY_NEW/releases/download/android-v"
+                        + version + "/PosPay.apk"),
+                1L, SHA_B));
+        }
+    }
+
+    @Test
+    public void browserSelectionTargetsOnlyAWebBrowserAndPinsItsPackage() {
+        ResolveInfo deepLink = resolveInfo("com.example.app", false);
+        ResolveInfo browser = resolveInfo("com.example.browser", true);
+        assertEquals("a deep-link handler must not be chosen",
+            "com.example.browser",
+            MainActivity.browserPackage(Arrays.asList(deepLink, browser)));
+        assertNull("without a browser nothing opens",
+            MainActivity.browserPackage(Collections.singletonList(deepLink)));
+        assertNull("no candidates means no browser", MainActivity.browserPackage(null));
+
+        Intent pinned = MainActivity.browserIntent(APK_URL, "com.example.browser");
+        assertEquals(Intent.ACTION_VIEW, pinned.getAction());
+        assertEquals(APK_URL, pinned.getDataString());
+        assertTrue(pinned.hasCategory(Intent.CATEGORY_BROWSABLE));
+        assertEquals("the browser package is pinned on the real URL", "com.example.browser", pinned.getPackage());
+    }
+
+    private static ResolveInfo resolveInfo(String packageName, boolean webBrowser) {
+        ResolveInfo info = new ResolveInfo();
+        info.activityInfo = new ActivityInfo();
+        info.activityInfo.packageName = packageName;
+        info.filter = new IntentFilter();
+        info.filter.addAction(Intent.ACTION_VIEW);
+        info.filter.addCategory(Intent.CATEGORY_BROWSABLE);
+        info.filter.addCategory(Intent.CATEGORY_DEFAULT);
+        if (webBrowser) {
+            info.filter.addDataScheme("http");
+            info.filter.addDataScheme("https");
+        } else {
+            info.filter.addDataScheme("https");
+            info.filter.addDataAuthority("github.com", null);
+            info.filter.addDataPath("/lolotam/POSPAY_NEW", android.os.PatternMatcher.PATTERN_PREFIX);
+        }
+        return info;
+    }
+
+    private static void dismissNoticeAndCheckLayout(String offered) {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            AtomicReference<View> noticeRef = new AtomicReference<>();
+            scenario.onActivity(activity -> {
+                activity.showUpdateNotice(offered, "1.0.0");
+                ViewGroup root = activity.findViewById(android.R.id.content);
+                View page = root.getChildAt(0);
+                assertNotNull("the page stays under the notice", page);
+                root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, 1080, 1920);
+                View host = root.getChildAt(root.getChildCount() - 1);
+                assertNotNull("a notice host is added", host);
+                assertTrue("the notice host reserves real height", host.getHeight() > 0);
+                assertEquals("the page is reduced by the notice height",
+                    host.getHeight(), ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
+                noticeRef.set(host);
+            });
+            // The notice is dismissed by its real button, not a test-only hook.
+            scenario.onActivity(activity -> {
+                View host = noticeRef.get();
+                View notice = ((ViewGroup) host).getChildAt(0);
+                Button dismiss = findButtonByText((ViewGroup) notice,
+                    activity.getString(R.string.update_notice_dismiss));
+                assertNotNull("the dismiss button must exist", dismiss);
+                dismiss.performClick();
+                ViewGroup root = activity.findViewById(android.R.id.content);
+                assertEquals("the notice is removed", 1, root.getChildCount());
+                View page = root.getChildAt(0);
+                assertEquals("the page is restored to full height",
+                    0, ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
+                activity.showUpdateNotice(offered, "1.0.0");
+                assertEquals("a dismissed notice must not be shown again", 1, root.getChildCount());
+            });
+        }
+    }
+
+    private static Button findButtonByText(ViewGroup parent, String text) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child instanceof Button && text.contentEquals(((Button) child).getText())) return (Button) child;
+            if (child instanceof ViewGroup) {
+                Button found = findButtonByText((ViewGroup) child, text);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     // ---- update deferral and continuity with an active shift and draft ----
 
     private static JSONObject binding() throws Exception {
@@ -284,9 +406,7 @@ public class ReleaseTest {
             // A higher approved version offers a non-blocking notice...
             String offered = Updates.approvedUrl(approved(2), 1L, SHA_B);
             assertEquals(APK_URL, offered);
-            // ...and deferring it (the user ignores the notice) changes nothing.
-            assertNull("the current build must stay quiet after deferral",
-                Updates.approvedUrl(approved(1), 1L, SHA_B));
+            dismissNoticeAndCheckLayout(offered);
 
             JSONObject after = drafts.draft(DRAFT);
             assertNotNull("draft must survive the offered update", after);
