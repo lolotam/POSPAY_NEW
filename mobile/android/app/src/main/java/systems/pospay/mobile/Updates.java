@@ -36,12 +36,15 @@ final class Updates {
      * shortcut.
      */
     static String approvedUrl(JSONObject manifest, long installedCode, String installedSignerSha256) {
+        String url = validatedReleaseUrl(manifest, installedSignerSha256);
+        return url != null && installedCode > 0 && offeredCode(manifest.opt("versionCode")) > installedCode ? url : null;
+    }
+
+    static String validatedReleaseUrl(JSONObject manifest, String installedSignerSha256) {
         if (manifest == null) return null;
         try {
             if (!PACKAGE.equals(manifest.optString("packageName", null))) return null;
-            if (installedCode <= 0) return null;
-            long offeredCode = offeredCode(manifest.opt("versionCode"));
-            if (offeredCode <= 0 || offeredCode <= installedCode) return null;
+            if (offeredCode(manifest.opt("versionCode")) <= 0) return null;
             String versionName = manifest.optString("versionName", null);
             if (versionName == null || !stableVersion(versionName)) return null;
             String tag = manifest.optString("tag", null);

@@ -536,6 +536,8 @@ public class ReleaseTest {
                     assertNotNull("the newer notice has its dismiss button", dismissLater);
                     dismissLater.performClick();
                     assertEquals("the newer notice is removed", 1, root.getChildCount());
+                    activity.offerUpdate(offered, "1.0.0", 2, t0 + 3000);
+                    assertEquals("deferring 3 must not forget the deferral of 2", 1, root.getChildCount());
 
                     // The shift, draft and unresolved operation are untouched by the notice lifecycle.
                     JSONObject after = drafts.draft(DRAFT);
@@ -611,6 +613,30 @@ public class ReleaseTest {
                 assertEquals("a different approved build is not deferred", 2, root.getChildCount());
                 assertEquals("session.instrumentation", SessionVault.storeAlias(activity, "session"));
                 assertEquals("session", SessionVault.storeAlias(target(), "session"));
+            });
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
+    public void currentAndOlderManifestsClearOnlyAfterValidationAndChecksCannotOverlap() throws Exception {
+        File directory = freshIsolatedDirectory();
+        try (ActivityScenario<IsolatedStoreMainActivity> scenario = ActivityScenario.launch(isolatedLaunch(directory))) {
+            onActivity(scenario, activity -> {
+                ViewGroup root = activity.findViewById(android.R.id.content);
+                for (int code : new int[]{2, 1}) {
+                    activity.offerUpdate(laterApproved(3, "1.1.0").getString("apkUrl"), "1.1.0", 3, SystemClock.elapsedRealtime());
+                    assertNull(activity.reconcileOffer(approved(code), 2L, SHA_A, null));
+                    assertEquals("untrusted metadata must not change the offer", 2, root.getChildCount());
+                    assertNull(activity.reconcileOffer(approved(code), 2L, SHA_B, null));
+                    assertEquals("no upgrade remains", 1, root.getChildCount());
+                }
+                activity.offerUpdate(APK_URL, "1.0.0", 2, SystemClock.elapsedRealtime());
+                assertTrue(activity.beginUpdateCheck());
+                assertFalse("an action must not supersede the resume check", activity.beginUpdateCheck());
+                assertNull(activity.reconcileOffer(MainActivity.WITHDRAWN, 1L, SHA_B, null));
+                assertEquals(1, root.getChildCount());
             });
         } finally {
             deleteTree(directory);

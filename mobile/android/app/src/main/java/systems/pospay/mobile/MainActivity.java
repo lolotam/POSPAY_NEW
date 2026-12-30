@@ -71,10 +71,8 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean updateNoticeShown;
     private long updateRequestId;
     private boolean updateCheckRunning;
-    private boolean updateOpenPending;
     static final JSONObject WITHDRAWN = new JSONObject();
-    private long dismissedUpdateCode;
-    private long dismissedUpdateAt;
+    private final java.util.Map<Long, Long> deferrals = new java.util.HashMap<>();
     private FrameLayout updateNoticeHost;
     private android.view.ViewTreeObserver.OnGlobalLayoutListener noticeLayout;
     private LinearLayout updateNoticeContent;
@@ -241,8 +239,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean deferralAllowsOffer(long offeredCode, long now) {
-        if (offeredCode != dismissedUpdateCode) return true;
-        return now - dismissedUpdateAt >= UPDATE_DEFER_COOLDOWN_MILLIS;
+        deferrals.values().removeIf(at -> now - at >= UPDATE_DEFER_COOLDOWN_MILLIS);
+        return !deferrals.containsKey(offeredCode);
     }
 
     /** The 200 manifest only; 204 answers "no approved update" and any other shape is unavailable. */
@@ -389,8 +387,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void dismissUpdateNotice() {
-        dismissedUpdateCode = updateNoticeCode;
-        dismissedUpdateAt = SystemClock.elapsedRealtime();
+        deferrals.put(updateNoticeCode, SystemClock.elapsedRealtime());
         removeUpdateNotice();
     }
 
@@ -505,15 +502,26 @@ public class MainActivity extends BridgeActivity {
      * requires its own explicit tap.
      */
     private void requestApprovedRelease(String url) {
-        if (!foreground || updateNoticeHost == null || url == null || url.isEmpty() || updateOpenPending) return;
+        if (!foreground || updateNoticeHost == null || url == null || url.isEmpty()) return;
         fetchOffer(url);
     }
 
+    boolean beginUpdateCheck() {
+        if (updateCheckRunning) return false;
+        updateCheckRunning = true;
+        if (updateNoticeAction != null) updateNoticeAction.setEnabled(false);
+        return true;
+    }
+
+    private void finishUpdateCheck() {
+        updateCheckRunning = false;
+        if (updateNoticeAction != null) updateNoticeAction.setEnabled(true);
+    }
+
     private void fetchOffer(String url) {
+        if (!beginUpdateCheck()) return;
         FrameLayout requestedHost = updateNoticeHost;
         long requestId = ++updateRequestId;
-        updateCheckRunning = true;
-        updateOpenPending = url != null;
         new Thread(() -> {
             JSONObject response = null;
             try {
@@ -526,8 +534,7 @@ public class MainActivity extends BridgeActivity {
             String signer = Updates.installerSha256(this);
             runOnUiThread(() -> {
                 if (requestId != updateRequestId) return;
-                updateCheckRunning = false;
-                updateOpenPending = false;
+                finishUpdateCheck();
                 if (requestedHost != updateNoticeHost || isFinishing() || isDestroyed()) return;
                 String approved = reconcileOffer(fresh, installedCode, signer, url);
                 if (foreground && approved != null) openApprovedRelease(approved);
@@ -541,8 +548,12 @@ public class MainActivity extends BridgeActivity {
             removeUpdateNotice();
             return null;
         }
-        String replacement = Updates.approvedUrl(fresh, installedCode, signer);
-        if (replacement == null) return null;
+        String replacement = Updates.validatedReleaseUrl(fresh, signer);
+        if (replacement == null || installedCode <= 0) return null;
+        if (fresh.optLong("versionCode") <= installedCode) {
+            removeUpdateNotice();
+            return null;
+        }
         if (fresh.optLong("versionCode") == updateNoticeCode && updateNoticeVersionName.equals(fresh.optString("versionName"))) {
             return revalidatedOffer(fresh, installedCode, signer, tappedUrl);
         }
@@ -678,8 +689,7 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         foreground = false;
         ++updateRequestId;
-        updateCheckRunning = false;
-        updateOpenPending = false;
+        finishUpdateCheck();
         if (updateNoticeHost != null) updateNoticeHost.removeCallbacks(presentationRefresh);
         invalidateDraftRequests();
         invalidateOperationRequests();
