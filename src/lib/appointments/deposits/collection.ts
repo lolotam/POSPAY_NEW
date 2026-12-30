@@ -135,7 +135,8 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
       && (!event.toBranchId || covers(view.scope, event.toBranchId))
   ).filter(event => !['approve', 'waive'].includes(event.kind) || canApprove) : []
   const quote = deposit ? null : await quoteBooking(tx, booking, info.currency)
-  const active = eligible(booking, await bookingClock(tx))
+  const now = await bookingClock(tx)
+  const active = eligible(booking, now)
   const wamdEligible = info.country === 'KW' && info.currency === 'KWD'
   const bankMethods = ['knet', 'card', 'wamd', 'bank_transfer'] as const
   const available = await Promise.all(bankMethods.map(async method =>
@@ -150,6 +151,18 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
     refunded: toMinor(deposit.refunded, deposit.currency), credited: toMinor(deposit.credited, deposit.currency),
     refundReserved: toMinor(deposit.refundReserved, deposit.currency),
   })
+  // The deadline is projected from the one pending attempt inside the unique
+  // pending index, and only while the deposit still waits for its link.
+  let pendingLinkExpiresAt: string | null | undefined
+  if (deposit?.state === 'link_pending') {
+    const [attempt] = await tx.select({ expiresAt: gatewayTransactions.depositExpiresAt })
+      .from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
+        eq(gatewayTransactions.depositId, deposit.id), eq(gatewayTransactions.status, 'pending'),
+        eq(gatewayTransactions.reviewRequired, false)))
+    const expires = attempt?.expiresAt
+    const live = expires && expires > now && !await hasDepositProviderReview(tx, tenantId, deposit.id)
+    pendingLinkExpiresAt = live ? expires.toISOString() : null
+  }
   return bookingSuccess({
     appointmentVersion: booking.version, branchId: booking.branchId,
     deposit: deposit && balance && { id: deposit.id, version: deposit.version, state: deposit.state, currency: deposit.currency,
@@ -158,7 +171,8 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
       reserved: deposit.refundReserved, remaining: fromMinor(balance.remaining, deposit.currency),
       free: fromMinor(balance.free, deposit.currency),
       collected: deposit.collected, collectingBranchId: visibleBranch(collectingBranchId ?? null),
-      earnedBranchId: visibleBranch(earnedBranchId ?? null) },
+      earnedBranchId: visibleBranch(earnedBranchId ?? null),
+      ...(pendingLinkExpiresAt !== undefined && { pendingLinkExpiresAt }) },
     history, canApprove, adjustmentOpenings, currency: info.currency,
     quotedTotal: deposit?.quotedTotal ?? (quote && fromMinor(quote.total, info.currency)),
     salonMobile: collecting && wamdEligible ? info.salonMobile : null,
