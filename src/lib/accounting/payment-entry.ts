@@ -1,9 +1,9 @@
 // Payment Entry business logic
 // Handles GL posting, outstanding calculations, allocation, and submission
 
-import { createGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
-import { accountingSettings, paymentEntries, paymentLedger, paymentSchedules, sales, purchases, modesOfPayment } from '@/lib/db/schema'
-import { and, eq, sql } from 'drizzle-orm'
+import { createGLEntries, GLAccountInvalidError, type GLAccountExpectation, type GLEntryInput } from './gl'
+import { accountingSettings, chartOfAccounts, paymentEntries, paymentLedger, paymentSchedules, sales, purchases, modesOfPayment } from '@/lib/db/schema'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { assertRowFoundInScope, type BranchScope } from '@/lib/branches/scope'
 import { percentOf, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { applyPurchasePayment } from '@/lib/purchases/balance'
@@ -13,6 +13,103 @@ import { toAmountText } from '@/lib/utils/round'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
+
+interface InternalTransferAccountRow {
+  id: string
+  tenantId: string
+  accountType: string
+  isActive: boolean
+  isGroup: boolean
+}
+
+/**
+ * The reason an account cannot be used by an internal transfer, or null when
+ * the account can carry one of its legs or deductions.
+ */
+function internalTransferAccountRefusal(
+  account: InternalTransferAccountRow | null | undefined,
+  tenantId: string,
+): string | null {
+  if (!account) {
+    return 'An account of this internal transfer does not exist in this company.'
+  }
+  if (account.tenantId !== tenantId) {
+    return 'An account of this internal transfer does not belong to this company.'
+  }
+  if (!account.isActive) {
+    return 'An account of this internal transfer is not an active account.'
+  }
+  if (account.isGroup) {
+    return 'An account of this internal transfer is a group of accounts and cannot carry a posting.'
+  }
+  if (account.accountType === 'receivable' || account.accountType === 'payable') {
+    return 'An internal transfer cannot use a receivable or payable account.'
+  }
+  return null
+}
+
+/**
+ * Reads the supplied accounts of an internal transfer with plain reads (no row
+ * locks) and returns the first refusal, or null when every supplied account is
+ * an active posting account of the company that is neither receivable nor
+ * payable.
+ */
+export async function findInternalTransferAccountRefusal(
+  tx: DbOrTx,
+  tenantId: string,
+  accountIds: readonly (string | null | undefined)[],
+): Promise<string | null> {
+  const uniqueIds = [...new Set(
+    accountIds
+      .filter((accountId): accountId is string => typeof accountId === 'string' && accountId.length > 0)
+      .map((accountId) => accountId.toLowerCase()),
+  )]
+  if (uniqueIds.length === 0) return null
+
+  const rows: InternalTransferAccountRow[] = await tx
+    .select({
+      id: chartOfAccounts.id,
+      tenantId: chartOfAccounts.tenantId,
+      accountType: chartOfAccounts.accountType,
+      isActive: chartOfAccounts.isActive,
+      isGroup: chartOfAccounts.isGroup,
+    })
+    .from(chartOfAccounts)
+    .where(and(
+      eq(chartOfAccounts.tenantId, tenantId),
+      inArray(chartOfAccounts.id, uniqueIds),
+    ))
+
+  const byId = new Map(rows.map((row) => [row.id.toLowerCase(), row] as const))
+  for (const accountId of uniqueIds) {
+    const refusal = internalTransferAccountRefusal(byId.get(accountId) ?? null, tenantId)
+    if (refusal) return refusal
+  }
+  return null
+}
+
+/**
+ * The account checks an internal transfer runs on the locked rows of every
+ * account of its voucher, in a fixed order, inside the GL writer.
+ */
+function internalTransferAccountChecks(
+  tenantId: string,
+  accountIds: readonly string[],
+): GLAccountExpectation[] {
+  return [...new Set(
+    accountIds
+      .filter((accountId) => typeof accountId === 'string' && accountId.length > 0)
+      .map((accountId) => accountId.toLowerCase()),
+  )]
+    .sort()
+    .map((accountId) => ({
+      accountId,
+      check: (row) => {
+        const refusal = internalTransferAccountRefusal(row, tenantId)
+        if (refusal) throw new GLAccountInvalidError(refusal)
+      },
+    }))
+}
 
 interface AccountingConfig {
   defaultReceivableAccountId: string | null
@@ -186,14 +283,14 @@ export async function postPaymentEntryToGL(
   } else {
     // Internal Transfer
     entries.push({
-      accountId: data.paidToAccountId,
+      accountId: data.paidToAccountId.toLowerCase(),
       debit: data.receivedAmount,
       paymentTag,
       costCenterId: data.costCenterId || null,
       remarks: `Internal transfer in - ${data.entryNumber}`,
     })
     entries.push({
-      accountId: data.paidFromAccountId,
+      accountId: data.paidFromAccountId.toLowerCase(),
       credit: data.paidAmount,
       paymentTag,
       costCenterId: data.costCenterId || null,
@@ -204,7 +301,9 @@ export async function postPaymentEntryToGL(
   // Deductions (write-off, exchange gain/loss)
   for (const deduction of data.deductions) {
     entries.push({
-      accountId: deduction.accountId,
+      accountId: data.paymentType === 'internal_transfer'
+        ? deduction.accountId.toLowerCase()
+        : deduction.accountId,
       debit: deduction.amount > 0
         ? Number(roundMoney(toAmountText(deduction.amount), currency))
         : 0,
@@ -225,6 +324,10 @@ export async function postPaymentEntryToGL(
     throw new Error(`Payment entry GL imbalance: debits=${totalDebit}, credits=${totalCredit}, diff=${diff}`)
   }
 
+  const accountChecks = data.paymentType === 'internal_transfer'
+    ? internalTransferAccountChecks(data.tenantId, entries.map((entry) => entry.accountId))
+    : null
+
   return createGLEntries(tx, {
     tenantId: data.tenantId,
     postingDate: data.postingDate,
@@ -233,6 +336,7 @@ export async function postPaymentEntryToGL(
     voucherNumber: data.entryNumber,
     fiscalYearId: config?.currentFiscalYearId || null,
     entries,
+    ...(accountChecks ? { accountChecks } : {}),
   })
 }
 
@@ -363,6 +467,7 @@ export async function createPaymentLedgerEntries(
   config: AccountingConfig | null,
   resolvedCurrency?: string
 ): Promise<void> {
+  if (data.paymentType === 'internal_transfer') return
   if (!data.partyType || !data.partyId) return
 
   const currency = resolvedCurrency || (await getTenantCurrency(tx, data.tenantId))

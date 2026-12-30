@@ -8,7 +8,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount, lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { generateEntryNumber } from '@/lib/accounting/payment-entry'
+import { findInternalTransferAccountRefusal, generateEntryNumber } from '@/lib/accounting/payment-entry'
 import { classifyPaymentEntry } from '@/lib/accounting/payment-classification'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation'
@@ -115,6 +115,27 @@ export async function POST(request: NextRequest) {
         deductions = [],
       } = parsed.data
       const tenantId = session.user.tenantId
+
+      if (paymentType === 'internal_transfer' && references.length > 0) {
+        return NextResponse.json(
+          { error: 'Internal transfers cannot carry payment references' },
+          { status: 400 },
+        )
+      }
+
+      if (paymentType === 'internal_transfer') {
+        const transferRefusal = await findInternalTransferAccountRefusal(tx, tenantId, [
+          paidFromAccountId,
+          paidToAccountId,
+          ...deductions.map((deduction) => deduction.accountId),
+        ])
+        if (transferRefusal) {
+          return NextResponse.json(
+            { error: transferRefusal, code: 'GL_ACCOUNT_INVALID' },
+            { status: 400 },
+          )
+        }
+      }
 
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(tx, tenantId)

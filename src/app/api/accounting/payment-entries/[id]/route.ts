@@ -7,6 +7,7 @@ import { and, eq, asc, inArray } from 'drizzle-orm'
 import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { lockTenantUsageForGL, readMoneyAmount } from '@/lib/accounting/gl'
+import { findInternalTransferAccountRefusal } from '@/lib/accounting/payment-entry'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePaymentEntrySchema } from '@/lib/validation/schemas/accounting'
@@ -187,6 +188,56 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         { error: 'Party type must be "supplier" for pay payments' },
         { status: 400 },
       )
+    }
+
+    const effectiveReferenceCount = body.references !== undefined
+      ? body.references.length
+      : effectivePaymentType === 'internal_transfer'
+        ? (await tx.select({ id: paymentEntryReferences.id }).from(paymentEntryReferences).where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            eq(paymentEntryReferences.paymentEntryId, id),
+          ))).length
+        : 0
+    if (effectivePaymentType === 'internal_transfer' && effectiveReferenceCount > 0) {
+      return NextResponse.json(
+        { error: 'Internal transfers cannot carry payment references' },
+        { status: 400 },
+      )
+    }
+
+    if (effectivePaymentType === 'internal_transfer') {
+      const effectivePaidFromAccountId =
+        body.paidFromAccountId !== undefined
+          ? body.paidFromAccountId || null
+          : existing.paidFromAccountId
+      const effectivePaidToAccountId =
+        body.paidToAccountId !== undefined
+          ? body.paidToAccountId || null
+          : existing.paidToAccountId
+      let deductionAccountIds: string[]
+      if (body.deductions !== undefined) {
+        deductionAccountIds = body.deductions.map((deduction) => deduction.accountId)
+      } else {
+        const retainedDeductions: Array<{ accountId: string }> = await tx
+          .select({ accountId: paymentEntryDeductions.accountId })
+          .from(paymentEntryDeductions)
+          .where(and(
+            eq(paymentEntryDeductions.tenantId, session.user.tenantId),
+            eq(paymentEntryDeductions.paymentEntryId, id),
+          ))
+        deductionAccountIds = retainedDeductions.map((deduction) => deduction.accountId)
+      }
+      const transferRefusal = await findInternalTransferAccountRefusal(tx, session.user.tenantId, [
+        effectivePaidFromAccountId,
+        effectivePaidToAccountId,
+        ...deductionAccountIds,
+      ])
+      if (transferRefusal) {
+        return NextResponse.json(
+          { error: transferRefusal, code: 'GL_ACCOUNT_INVALID' },
+          { status: 400 },
+        )
+      }
     }
 
     const editClassification = await classifyPaymentEntry(tx, session.user.tenantId, {

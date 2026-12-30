@@ -128,6 +128,7 @@
     "cancelled": "Journal entry cancelled",
     "cancelFailed": "Failed to cancel journal entry",
     "cancelError": "Error cancelling journal entry",
+    "hasAccountingAllocations": "This journal entry has active accounting allocations. Ask the accountant to release all allocations before cancelling it.",
     "deleted": "Journal entry deleted",
     "deleteFailed": "Failed to delete journal entry",
     "notFound": "Journal entry not found.",
@@ -323,7 +324,10 @@
     "nothingToReconcile": "No allocations to reconcile",
     "reconciled": "{count, plural, one {{countText} allocation reconciled} other {{countText} allocations reconciled}}",
     "reconcileFailed": "Failed to reconcile",
-    "reconcileError": "Error during reconciliation"
+    "reconcileError": "Error during reconciliation",
+    "recoveryPending": "The previous reconciliation result is unconfirmed. Retry sends the same request to confirm it.",
+    "reconcileConflict": "This reconciliation conflicts with an earlier request. Reload the entries and try again.",
+    "manualVerificationRequired": "This reconciliation request is too old to replay safely. Verify the payment entries manually before starting a new reconciliation."
   },
   "paymentRequests": {
     "loading": "Loading payment requests...",

@@ -149,8 +149,21 @@ function JournalEntryDetailPageInner() {
         setShowCancelModal(false)
         fetchEntry()
       } else {
-        const data = await res.json()
-        toast.error(data.error || t('journalEntryDetail.cancelFailed'))
+        const data: unknown = await res.json().catch(() => null)
+        let message = t('journalEntryDetail.cancelFailed')
+        let code: unknown = null
+        if (data && typeof data === 'object') {
+          const body = data as { error?: unknown; code?: unknown }
+          code = body.code
+          if (typeof body.error === 'string' && body.error.trim()) {
+            message = body.error
+          }
+        }
+        if (res.status === 409 && code === 'JOURNAL_HAS_ACCOUNTING_ALLOCATIONS') {
+          toast.error(t('journalEntryDetail.hasAccountingAllocations'))
+        } else {
+          toast.error(message)
+        }
       }
     } catch {
       toast.error(t('journalEntryDetail.cancelError'))

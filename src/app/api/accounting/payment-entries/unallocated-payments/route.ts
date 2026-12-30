@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
       .from(paymentEntries)
       .where(and(
         eq(paymentEntries.partyType, partyType as 'customer' | 'supplier'),
+        eq(paymentEntries.paymentType, partyType === 'customer' ? 'receive' : 'pay'),
         eq(paymentEntries.partyId, partyId),
         eq(paymentEntries.status, 'submitted'),
         sql`CAST(${paymentEntries.unallocatedAmount} AS numeric) > 0`,
