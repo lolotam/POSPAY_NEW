@@ -600,6 +600,28 @@ public class ReleaseTest {
     }
 
     @Test
+    public void replacementRequiresItsOwnTapAndWithdrawalClearsTheNotice() throws Exception {
+        File directory = freshIsolatedDirectory();
+        try (ActivityScenario<IsolatedStoreMainActivity> scenario = ActivityScenario.launch(isolatedLaunch(directory))) {
+            onActivity(scenario, activity -> {
+                ViewGroup root = activity.findViewById(android.R.id.content);
+                activity.offerUpdate(APK_URL, "1.0.0", 2, SystemClock.elapsedRealtime());
+                View original = root.getChildAt(1);
+                JSONObject fresh = laterApproved(3, "1.1.0");
+                assertNull(activity.reconcileOffer(fresh, 1L, SHA_B, APK_URL));
+                assertEquals(2, root.getChildCount());
+                assertTrue(original != root.getChildAt(1));
+                String next = fresh.getString("apkUrl");
+                assertEquals(next, activity.reconcileOffer(fresh, 1L, SHA_B, next));
+                assertNull(activity.reconcileOffer(null, 1L, SHA_B, next));
+                assertEquals(1, root.getChildCount());
+            });
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
     public void noticeFollowsTheLiveWebLanguageDirectionAndResolvedTheme() throws Exception {
         File directory = freshIsolatedDirectory();
         try {
@@ -623,7 +645,6 @@ public class ReleaseTest {
                 // The live page switches to English / LTR / explicit light, as its providers do.
                 evaluate(webView, "document.documentElement.lang='en';document.documentElement.dir='ltr';"
                     + "document.documentElement.setAttribute('data-theme','light');'ok'");
-                scenario.onActivity(MainActivity::refreshNoticePresentation);
                 waitForNotice(scenario, "A new PosPay version is available");
                 scenario.onActivity(activity -> {
                     assertEquals("the notice title follows the live English page",
@@ -639,7 +660,6 @@ public class ReleaseTest {
                 // The page switches to Arabic RTL and dark: the notice follows both.
                 evaluate(webView, "document.documentElement.lang='ar';document.documentElement.dir='rtl';"
                     + "document.documentElement.setAttribute('data-theme','dark');'ok'");
-                scenario.onActivity(MainActivity::refreshNoticePresentation);
                 String arabicTitle = "\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f \u0645\u0646 PosPay";
                 waitForNotice(scenario, arabicTitle);
                 scenario.onActivity(activity -> {

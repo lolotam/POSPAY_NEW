@@ -224,15 +224,16 @@ public class MainActivity extends BridgeActivity {
     private void checkForUpdate() {
         if (!accountEnabled || !MobilePolicy.configured()) return;
         synchronized (updateCheckLock) {
-            if (updateNoticeShown || updateCheckRunning) return;
+            if (updateOpenPending || updateCheckRunning) return;
             updateCheckRunning = true;
         }
-        Thread check = new Thread(this::loadUpdateNotice, "pospay-update-check");
+        FrameLayout previous = updateNoticeHost;
+        Thread check = new Thread(() -> loadUpdateNotice(previous), "pospay-update-check");
         check.setDaemon(true);
         check.start();
     }
 
-    private void loadUpdateNotice() {
+    private void loadUpdateNotice(FrameLayout previous) {
         String url = null;
         String versionName = "";
         long versionCode = 0;
@@ -257,7 +258,14 @@ public class MainActivity extends BridgeActivity {
         String approvedUrl = url;
         String approvedVersion = versionName;
         long approvedCode = versionCode;
-        runOnUiThread(() -> offerUpdate(approvedUrl, approvedVersion, approvedCode, SystemClock.elapsedRealtime()));
+        runOnUiThread(() -> {
+            if (previous != updateNoticeHost || updateOpenPending || isDestroyed() || isFinishing()) return;
+            if (previous != null) {
+                if (approvedCode == updateNoticeCode && approvedVersion.equals(updateNoticeVersionName)) return;
+                removeUpdateNotice();
+            }
+            offerUpdate(approvedUrl, approvedVersion, approvedCode, SystemClock.elapsedRealtime());
+        });
     }
 
     /**
@@ -429,7 +437,12 @@ public class MainActivity extends BridgeActivity {
     private void dismissUpdateNotice() {
         dismissedUpdateCode = updateNoticeCode;
         dismissedUpdateAt = SystemClock.elapsedRealtime();
+        removeUpdateNotice();
+    }
+
+    private void removeUpdateNotice() {
         FrameLayout host = updateNoticeHost;
+        if (host != null) host.removeCallbacks(presentationRefresh);
         updateNoticeHost = null;
         updateNoticeShown = false;
         updateNoticeContent = null;
@@ -478,12 +491,20 @@ public class MainActivity extends BridgeActivity {
         return new NoticePresentation(arabic, arabic, dark);
     }
 
-    void refreshNoticePresentation() {
-        if (!updateNoticeShown || updateNoticeContent == null || bridge == null) return;
+    // In-page preference changes do not trigger Android focus or lifecycle events.
+    private final Runnable presentationRefresh = this::refreshNoticePresentation;
+
+    private void refreshNoticePresentation() {
+        FrameLayout host = updateNoticeHost;
+        if (host == null || !foreground || bridge == null || isDestroyed()) return;
         WebView view = bridge.getWebView();
         if (view == null) return;
+        host.removeCallbacks(presentationRefresh);
         view.evaluateJavascript(PRESENTATION_PROBE, value -> {
-            if (!updateNoticeShown || updateNoticeContent == null || value == null || "null".equals(value)) return;
+            if (host != updateNoticeHost || !foreground || isDestroyed()) return;
+            host.removeCallbacks(presentationRefresh);
+            host.postDelayed(presentationRefresh, 250);
+            if (value == null || "null".equals(value)) return;
             try {
                 JSONObject state = new JSONObject(value);
                 NoticePresentation current = noticePresentation != null ? noticePresentation : devicePresentation();
@@ -492,7 +513,9 @@ public class MainActivity extends BridgeActivity {
                 boolean arabic = "ar".equals(lang) || "en".equals(lang) ? "ar".equals(lang) : current.arabic;
                 boolean rtl = "rtl".equals(dir) || "ltr".equals(dir) ? "rtl".equals(dir) : arabic;
                 boolean dark = state.optBoolean("dark", current.dark);
-                applyNoticePresentation(new NoticePresentation(arabic, rtl, dark));
+                if (arabic != current.arabic || rtl != current.rtl || dark != current.dark) {
+                    applyNoticePresentation(new NoticePresentation(arabic, rtl, dark));
+                }
             } catch (JSONException malformed) {
                 // A malformed probe answer keeps the current presentation.
             }
@@ -522,8 +545,8 @@ public class MainActivity extends BridgeActivity {
      * Explicit user action only: before any handoff the same approved offer is
      * revalidated against a fresh manifest read, off the main thread, and the
      * browser opens only while the app is still in the foreground and only
-     * when the fresh answer names the exact same approved link. Anything else
-     * fails closed and the notice stays.
+     * when the fresh answer names the exact same approved link. A replacement
+     * requires its own explicit tap.
      */
     private void requestApprovedRelease(String url) {
         FrameLayout requestedHost = updateNoticeHost;
@@ -533,22 +556,35 @@ public class MainActivity extends BridgeActivity {
             updateOpenPending = true;
         }
         new Thread(() -> {
-            String revalidated = null;
+            JSONObject response = null;
             try {
-                revalidated = revalidatedOffer(readReleaseManifest(),
-                    Updates.installedCode(this), Updates.installerSha256(this), url);
+                response = readReleaseManifest();
             } catch (Exception unavailable) {
-                // Fail closed: an unavailable manifest opens nothing.
+                // An unavailable manifest opens nothing.
             }
-            String approved = revalidated;
+            JSONObject fresh = response;
+            long installedCode = Updates.installedCode(this);
+            String signer = Updates.installerSha256(this);
             runOnUiThread(() -> {
                 synchronized (updateCheckLock) {
                     updateOpenPending = false;
                 }
-                if (approved == null || requestedHost != updateNoticeHost || !foreground || isFinishing() || isDestroyed()) return;
-                openApprovedRelease(approved);
+                if (requestedHost != updateNoticeHost || isFinishing() || isDestroyed()) return;
+                String approved = reconcileOffer(fresh, installedCode, signer, url);
+                if (foreground && approved != null) openApprovedRelease(approved);
             });
         }, "pospay-update-open").start();
+    }
+
+    String reconcileOffer(JSONObject fresh, long installedCode, String signer, String tappedUrl) {
+        String approved = revalidatedOffer(fresh, installedCode, signer, tappedUrl);
+        if (approved != null && fresh.optLong("versionCode") == updateNoticeCode) return approved;
+        removeUpdateNotice();
+        String replacement = Updates.approvedUrl(fresh, installedCode, signer);
+        if (replacement != null) {
+            offerUpdate(replacement, fresh.optString("versionName"), fresh.optLong("versionCode"), SystemClock.elapsedRealtime());
+        }
+        return null;
     }
 
     /** The fresh manifest must still approve the exact offer the user tapped. */
