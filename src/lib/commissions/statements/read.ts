@@ -111,8 +111,8 @@ async function totalsOf(db: TenantDb, tenantId: string, ids: string[]): Promise<
     db,
     sql`
       SELECT l.payout_id,
-             COALESCE(SUM(e.commission_amount), 0)::text AS net,
-             COALESCE(SUM(c.total_amount), 0)::text AS carry_in
+             COALESCE(SUM(e.commission_amount), 0.000)::text AS net,
+             COALESCE(SUM(c.total_amount), 0.000)::text AS carry_in
         FROM salon_statement_lines l
         LEFT JOIN salon_commission_entries e
           ON e.tenant_id = l.tenant_id AND e.id = l.event_id
@@ -440,9 +440,9 @@ export async function readSalonStatement(
               FROM commission_payouts
              WHERE tenant_id = ${tenantId} AND origin = 'salon' AND id = ${id}
              LIMIT 1) h),
-        'gross', (SELECT COALESCE(SUM(CASE WHEN kind = 'earn' THEN amount::numeric END), 0)::text FROM membership),
+        'gross', (SELECT COALESCE(SUM(CASE WHEN kind = 'earn' THEN amount::numeric END), 0.000)::text FROM membership),
         'deductions', (SELECT COALESCE(SUM(CASE WHEN kind <> 'earn' THEN amount::numeric END), 0)::text FROM membership),
-        'net', (SELECT COALESCE(SUM(amount::numeric), 0)::text FROM membership),
+        'net', (SELECT COALESCE(SUM(amount::numeric), 0.000)::text FROM membership),
         'eventCount', (SELECT count(*)::int FROM membership),
         'digestEvents', (SELECT COALESCE(json_agg(json_build_object('id', id, 'amount', amount, 'postingZone', posting_zone) ORDER BY posted_at_sort, id), '[]'::json) FROM membership),
         'carrySources', (SELECT COALESCE(json_agg(to_jsonb(c) ORDER BY c.period_start, c.edition, c.id), '[]'::json) FROM carry c),
