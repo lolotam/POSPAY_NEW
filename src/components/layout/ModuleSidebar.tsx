@@ -1,5 +1,6 @@
 'use client'
 
+import { useLayoutEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -26,7 +27,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
-  const { mobileOpen, setMobileOpen } = useSidebar()
+  const { mobileOpen, setMobileOpen, registerMobileDrawer } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
   // The permissions of the company, when they are read: the map of the
   // company decides alone, so a role that the company granted a permission
@@ -57,20 +58,14 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   const canOpenServiceAppointments = useServiceAppointmentNavigation(company, scope, sellingEnabled, hasBookingPermission)
   const bookingEvents = canRequestServiceAppointmentNavigation(company, scope, sellingEnabled, hasBookingPermission)
     ? <ServiceAppointmentNavigationEvents /> : null
-  const attendance = useAttendanceNavigation(company, !!scope && currentModule === 'hr' && !isDetailPage(pathname))
+  const detailPage = isDetailPage(pathname)
+  const attendance = useAttendanceNavigation(company, !!scope && currentModule === 'hr' && !detailPage)
+  const sidebarModule = currentModule && currentModule !== 'dashboard' && !detailPage ? currentModule : null
 
-  // Dashboard and detail pages have no sidebar
-  if (!currentModule || currentModule === 'dashboard' || isDetailPage(pathname)) {
-    return bookingEvents
-  }
-
-  // Get sidebar sections for this module, filtered by role and module access
-  // (and by the customer display guard of 021 AC-081 / FR-072, which removes
-  // the entry unless the effective permissions are present, resolved, fresh
-  // and grant manageRestaurantOrders literally).
-  const sections = applyCustomerDisplayNavigationGuard(
+  // The customer display guard also removes sections it leaves empty (021 AC-081 / FR-072).
+  const sections = sidebarModule ? applyCustomerDisplayNavigationGuard(
     getModuleSidebar(
-      currentModule,
+      sidebarModule,
       businessType,
       userRole,
       isModuleEnabled,
@@ -81,11 +76,15 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
     loading,
     stale,
     failed,
-  )
+  ) : []
 
-  if (sections.length === 0) {
-    return null
-  }
+  const hasSections = sections.length > 0
+  useLayoutEffect(() => {
+    return hasSections ? registerMobileDrawer?.(pathname) : undefined
+  }, [hasSections, pathname, registerMobileDrawer])
+
+  if (!sidebarModule) return bookingEvents
+  if (!hasSections) return null
 
   const sidebarContent = (
     <nav className="sidebar-nav flex-1 overflow-y-auto py-3 px-3">
@@ -181,7 +180,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
             {/* Mobile close button */}
             <DrawerClose
               type="button"
-              className="inline-flex min-h-[44px] min-w-[44px] h-auto w-auto items-center justify-center gap-0 rounded-md border-0 bg-transparent p-1 transition-colors"
+              className="inline-flex min-h-[44px] min-w-[44px] h-auto w-auto items-center justify-center gap-0 rounded-md border-0 bg-transparent p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring"
               style={{ color: 'var(--sidebar-text-muted)' }}
               aria-label={tNav('moduleSidebar.close')}
             >
