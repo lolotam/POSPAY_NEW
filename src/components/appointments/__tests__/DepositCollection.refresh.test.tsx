@@ -126,3 +126,79 @@ it('offers newly eligible Cash without preselecting a method or opening', async 
   expect(within(method()).getByText(messages.choose)).toBeVisible()
   await selectCash()
 })
+
+it('requires a new choice when the previously selected opening returns', async () => {
+  const refresh = await start([first, second])
+  await selectCash()
+  await refresh([second])
+  expect(collect()).toBeDisabled()
+  expect(within(shift()).getByText(messages.choose)).toBeVisible()
+  await refresh([first, second])
+  expect(collect()).toBeDisabled()
+  expect(within(shift()).getByText(messages.choose)).toBeVisible()
+  await select(shift(), first.name)
+  expect(collect()).toBeEnabled()
+})
+
+it('does not restore a choice made from the previous list as the refresh resolves', async () => {
+  const remaining = { id: 'east-3', profileId: 'register-east-3', name: 'East till three' }
+  const refresh = await start([first, second, remaining])
+  await selectCash()
+
+  const request = jest.mocked(bookingRequest)
+  const read = request.getMockImplementation()
+  if (!read) throw new Error('Missing fixture reader')
+  const gate = Promise.withResolvers<void>()
+  let response: Promise<unknown> | undefined
+  request.mockImplementation((url, init) => {
+    const result = read(url, init)
+    if (url !== `${path}/deposit`) return result
+    response = gate.promise.then(() => result)
+    return response
+  })
+  await refresh([remaining])
+  request.mockImplementation(read)
+  expect(response).toBeDefined()
+
+  const trigger = shift()
+  act(() => trigger.focus())
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  await screen.findByRole('option', { name: second.name })
+  await act(async () => {
+    // The card subscribed first, so its detail update is queued before the click.
+    gate.resolve()
+    await response
+    const option = screen.getByRole('option', { name: second.name })
+    expect(option).toBeVisible()
+    expect(option).toBeEnabled()
+    expect(option).not.toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(option)
+  })
+  expect(collect()).toBeDisabled()
+  await refresh([second, remaining])
+  expect(collect()).toBeDisabled()
+  expect(within(shift()).getByText(messages.choose)).toBeVisible()
+  await select(shift(), second.name)
+  expect(collect()).toBeEnabled()
+})
+
+it('starts the deposit amount empty and accepts an edit without saving', async () => {
+  jest.mocked(bookingRequest).mockImplementation(async (url, init) => {
+    if (init?.method || init?.body) throw new Error('Only detail reads are allowed')
+    if (url === path) return {
+      id, version: 1, branchId: 'east', canSeeDeposit: true, blockedUntil: '2026-12-30T12:00:00Z',
+      actions: [], lines: [], events: [], nextCursor: null, needsResolution: false,
+    }
+    if (url === `${path}/deposit`) return {
+      appointmentVersion: 1, branchId: 'east', currency: 'KWD', quotedTotal: '8.000',
+      canAgree: true, deposit: null, salonMobile: null, methods: [], openings: [],
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  render(panel(0))
+  const amount = await screen.findByRole('textbox', { name: labels.amount })
+  expect(amount).toHaveValue('')
+  fireEvent.input(amount, { target: { value: '2.000' } })
+  expect(amount).toHaveValue('2.000')
+  expect(bookingWrite).not.toHaveBeenCalled()
+})

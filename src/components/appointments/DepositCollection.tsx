@@ -29,14 +29,24 @@ function eligibleMethods(detail: Detail) {
     || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
 }
 
+type Choices = { detail?: Detail; method: string; openingId: string }
+
+function settle(current: Choices, detail: Detail): Choices {
+  const methods = eligibleMethods(detail)
+  return {
+    detail,
+    method: methods.some(value => value === current.method) ? current.method : '',
+    openingId: (detail.openings ?? []).some(row => row.id === current.openingId) ? current.openingId : '',
+  }
+}
+
 export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit`
-  const [detail, setDetail] = useState<Detail>()
+  const [state, setState] = useState<Choices>({ method: '', openingId: '' })
+  const { detail, method, openingId } = state
   const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('')
-  const [openingId, setOpeningId] = useState('')
   const [reference, setReference] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
@@ -52,10 +62,7 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     let active = true
     bookingRequest<Detail>(path).then(value => {
       if (!active) return
-      setDetail(value)
-      const methods = eligibleMethods(value)
-      setMethod(current => methods.includes(current as Method) ? current : '')
-      setOpeningId(current => (value.openings ?? []).some(row => row.id === current) ? current : '')
+      setState(current => settle(current, value))
     }, () => {
       if (active) setError(t('deposit.loadFailed'))
     })
@@ -93,9 +100,10 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
       const result = await bookingRequest<{ version?: number; amount?: string }>(current.display ? path + '/collect' : path,
         bookingWrite(current.display ? 'POST' : 'PUT', current.body, current.key))
       clear(current)
-      if (current.display && deposit) setDetail(detail => detail && ({ ...detail, methods: [],
-        deposit: { ...deposit, state: 'held', remaining: result.amount ?? deposit.agreedAmount,
-          version: result.version ?? deposit.version } }))
+      if (current.display && deposit) setState(previous => previous.detail ? { ...previous,
+        detail: { ...previous.detail, methods: [],
+          deposit: { ...deposit, state: 'held', remaining: result.amount ?? deposit.agreedAmount,
+            version: result.version ?? deposit.version } } } : previous)
       else reload(value => value + 1)
     } catch (cause) {
       setError(describe(cause))
@@ -128,10 +136,17 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     </div>}
     {deposit && ['awaiting', 'link_pending'].includes(deposit.state) && methods.length > 0 && <div className="grid gap-2">
       <BookingSelect label={t('deposit.method')} rows={methods.map(value => ({ id: value, label: label(value) }))}
-        value={method} setValue={value => { setMethod(value); setReference(''); setConfirmed(false) }} disabled={busy || uncertain} />
+        value={method} setValue={value => {
+          if (!state.detail || !eligibleMethods(state.detail).some(option => option === value)) return
+          setState(current => current.detail && eligibleMethods(current.detail).some(option => option === value)
+            ? { ...current, method: value } : current)
+          setReference(''); setConfirmed(false)
+        }} disabled={busy || uncertain} />
       {method && !manual && <BookingSelect label={t('deposit.shift')}
         rows={openings.map(row => ({ id: row.id, label: row.name }))}
-        value={openingId} setValue={setOpeningId} disabled={busy || uncertain} />}
+        value={openingId} setValue={value => setState(current => current.detail
+          && (current.detail.openings ?? []).some(row => row.id === value)
+          ? { ...current, openingId: value } : current)} disabled={busy || uncertain} />}
       {manual && <div className="grid gap-2">
         {method === 'wamd' && <p><bdi>{detail.salonMobile}</bdi></p>}
         <Input className={control} aria-label={t('deposit.reference')} value={reference}
