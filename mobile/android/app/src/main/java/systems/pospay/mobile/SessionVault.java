@@ -21,13 +21,22 @@ import javax.crypto.spec.GCMParameterSpec;
 
 final class SessionVault {
     private static final String PROVIDER = "AndroidKeyStore";
-    private static final String ALIAS = "pospay.mobile.session.v1";
+    private final String alias;
+
+    static String storeAlias(Context context, String name) {
+        // Debug fixtures redirect files, but AndroidKeyStore is shared by the UID.
+        if (BuildConfig.DEBUG && !context.getNoBackupFilesDir().equals(context.getApplicationContext().getNoBackupFilesDir())) {
+            return name + ".instrumentation";
+        }
+        return name;
+    }
     private static final int IV_BYTES = 12;
     private static final int TAG_BYTES = 16;
     private final AtomicFile file;
     private boolean discarded;
 
     SessionVault(Context context) {
+        alias = storeAlias(context, "pospay.mobile.session.v1");
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), "mobile-session.v1"));
     }
 
@@ -53,7 +62,7 @@ final class SessionVault {
             input.readFully(iv);
             input.readFully(sealed);
             if (input.read() != -1) throw new IOException();
-            SecretKey key = (SecretKey) keys().getKey(ALIAS, null);
+            SecretKey key = (SecretKey) keys().getKey(alias, null);
             if (key == null) return null;
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BYTES * Byte.SIZE, iv));
@@ -73,10 +82,10 @@ final class SessionVault {
 
     void save(Credential credential) throws IOException, GeneralSecurityException {
         KeyStore keys = keys();
-        SecretKey key = (SecretKey) keys.getKey(ALIAS, null);
+        SecretKey key = (SecretKey) keys.getKey(alias, null);
         if (key == null) {
             KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER);
-            generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
@@ -112,7 +121,7 @@ final class SessionVault {
         discarded = true;
         File base = file.getBaseFile();
         try {
-            keys().deleteEntry(ALIAS);
+            keys().deleteEntry(alias);
         } catch (GeneralSecurityException | IOException | RuntimeException unavailable) {
             file.delete();
             if (base.exists() || new File(base + ".bak").exists() || new File(base + ".new").exists()) throw unavailable;

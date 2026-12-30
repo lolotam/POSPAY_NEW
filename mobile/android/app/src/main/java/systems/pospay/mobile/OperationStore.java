@@ -57,13 +57,14 @@ final class OperationStore {
     static final String STATE_COMMITTED = "committed";
     static final String STATE_CLOSED_NO_EFFECT = "closed_no_effect";
     private static final String PROVIDER = "AndroidKeyStore";
-    private static final String ALIAS = "pospay.mobile.operations.v1";
+    private final String alias;
     private static final int IV_BYTES = 12;
     private static final int TAG_BYTES = 16;
     private final AtomicFile file;
     private JSONObject root;
 
     OperationStore(Context context) {
+        alias = SessionVault.storeAlias(context, "pospay.mobile.operations.v1");
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), "mobile-operations.v1"));
     }
 
@@ -129,10 +130,10 @@ final class OperationStore {
 
     private SecretKey key(boolean generate) throws IOException, GeneralSecurityException {
         KeyStore keys = keys();
-        SecretKey key = (SecretKey) keys.getKey(ALIAS, null);
+        SecretKey key = (SecretKey) keys.getKey(alias, null);
         if (key != null || !generate) return key;
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER);
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)

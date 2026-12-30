@@ -69,12 +69,14 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean foreground;
     private boolean accountEnabled;
     private volatile boolean updateNoticeShown;
-    private final Object updateCheckLock = new Object();
+    private long updateRequestId;
     private boolean updateCheckRunning;
     private boolean updateOpenPending;
+    static final JSONObject WITHDRAWN = new JSONObject();
     private long dismissedUpdateCode;
     private long dismissedUpdateAt;
     private FrameLayout updateNoticeHost;
+    private android.view.ViewTreeObserver.OnGlobalLayoutListener noticeLayout;
     private LinearLayout updateNoticeContent;
     private TextView updateNoticeTitle;
     private TextView updateNoticeMessageView;
@@ -223,49 +225,7 @@ public class MainActivity extends BridgeActivity {
      */
     private void checkForUpdate() {
         if (!accountEnabled || !MobilePolicy.configured()) return;
-        synchronized (updateCheckLock) {
-            if (updateOpenPending || updateCheckRunning) return;
-            updateCheckRunning = true;
-        }
-        FrameLayout previous = updateNoticeHost;
-        Thread check = new Thread(() -> loadUpdateNotice(previous), "pospay-update-check");
-        check.setDaemon(true);
-        check.start();
-    }
-
-    private void loadUpdateNotice(FrameLayout previous) {
-        String url = null;
-        String versionName = "";
-        long versionCode = 0;
-        try {
-            JSONObject manifest = readReleaseManifest();
-            if (manifest != null) {
-                url = Updates.approvedUrl(manifest,
-                    Updates.installedCode(this), Updates.installerSha256(this));
-                versionName = manifest.optString("versionName", "");
-                Object offered = manifest.opt("versionCode");
-                if (offered instanceof Integer) versionCode = (Integer) offered;
-                else if (offered instanceof Long) versionCode = (Long) offered;
-            }
-        } catch (Exception unavailable) {
-            // An unavailable, redirecting or malformed manifest never interrupts business use.
-        } finally {
-            synchronized (updateCheckLock) {
-                updateCheckRunning = false;
-            }
-        }
-        if (url == null || versionCode <= 0) return;
-        String approvedUrl = url;
-        String approvedVersion = versionName;
-        long approvedCode = versionCode;
-        runOnUiThread(() -> {
-            if (previous != updateNoticeHost || updateOpenPending || isDestroyed() || isFinishing()) return;
-            if (previous != null) {
-                if (approvedCode == updateNoticeCode && approvedVersion.equals(updateNoticeVersionName)) return;
-                removeUpdateNotice();
-            }
-            offerUpdate(approvedUrl, approvedVersion, approvedCode, SystemClock.elapsedRealtime());
-        });
+        if (!updateCheckRunning) fetchOffer(null);
     }
 
     /**
@@ -281,8 +241,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean deferralAllowsOffer(long offeredCode, long now) {
-        if (dismissedUpdateCode == 0) return true;
-        if (offeredCode > dismissedUpdateCode) return true;
+        if (offeredCode != dismissedUpdateCode) return true;
         return now - dismissedUpdateAt >= UPDATE_DEFER_COOLDOWN_MILLIS;
     }
 
@@ -290,6 +249,7 @@ public class MainActivity extends BridgeActivity {
     private static JSONObject readReleaseManifest() throws IOException {
         try (Response response = MobileTransport.releaseManifestRequest().execute()) {
             int status = response.code();
+            if (status == 204) return WITHDRAWN;
             if (status != 200) return null;
             ResponseBody body = response.body();
             MediaType type = body == null ? null : body.contentType();
@@ -365,24 +325,18 @@ public class MainActivity extends BridgeActivity {
         FrameLayout host = new FrameLayout(this);
         host.setClickable(true);
         host.setFocusable(false);
-        ViewCompat.setOnApplyWindowInsetsListener(host, (view, insets) -> {
+        // The WebView can consume insets before they reach a sibling, especially on API 26–29.
+        noticeLayout = () -> {
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(content);
+            if (insets == null || host != updateNoticeHost) return;
+            boolean typing = insets.isVisible(WindowInsetsCompat.Type.ime());
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-            if (ime.bottom > 0) {
-                // The keyboard owns the bottom of the screen: hide the host
-                // and give the page its full height back.
-                view.setPadding(0, 0, 0, 0);
-                if (notice.getVisibility() != View.GONE) notice.setVisibility(View.GONE);
-                if (view.getVisibility() != View.GONE) view.setVisibility(View.GONE);
-                releaseNoticeSpace(host);
-            } else {
-                view.setPadding(bars.left, 0, bars.right, bars.bottom);
-                if (notice.getVisibility() != View.VISIBLE) notice.setVisibility(View.VISIBLE);
-                if (view.getVisibility() != View.VISIBLE) view.setVisibility(View.VISIBLE);
-                reserveNoticeSpace(host);
-            }
-            return insets;
-        });
+            host.setPadding(bars.left, 0, bars.right, bars.bottom);
+            host.setVisibility(typing ? View.GONE : View.VISIBLE);
+            if (typing) releaseNoticeSpace(host);
+            else reserveNoticeSpace(host);
+        };
+        content.getViewTreeObserver().addOnGlobalLayoutListener(noticeLayout);
         host.addView(notice, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         notice.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> reserveNoticeSpace(host));
@@ -410,7 +364,7 @@ public class MainActivity extends BridgeActivity {
         View page = parent.getChildCount() > 0 && parent.getChildAt(0) != host ? parent.getChildAt(0) : null;
         View notice = host.getChildCount() == 0 ? null : host.getChildAt(0);
         if (page == null || notice == null || !(page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
-        if (notice.getVisibility() != View.VISIBLE) {
+        if (host.getVisibility() != View.VISIBLE || notice.getVisibility() != View.VISIBLE) {
             setPageBottomMargin(page, 0);
             return;
         }
@@ -455,6 +409,8 @@ public class MainActivity extends BridgeActivity {
         noticePresentation = null;
         if (host == null || !(host.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) host.getParent();
+        if (noticeLayout != null) parent.getViewTreeObserver().removeOnGlobalLayoutListener(noticeLayout);
+        noticeLayout = null;
         parent.removeView(host);
         View page = parent.getChildCount() > 0 ? parent.getChildAt(0) : null;
         if (page != null && page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) setPageBottomMargin(page, 0);
@@ -549,12 +505,15 @@ public class MainActivity extends BridgeActivity {
      * requires its own explicit tap.
      */
     private void requestApprovedRelease(String url) {
+        if (!foreground || updateNoticeHost == null || url == null || url.isEmpty() || updateOpenPending) return;
+        fetchOffer(url);
+    }
+
+    private void fetchOffer(String url) {
         FrameLayout requestedHost = updateNoticeHost;
-        if (!foreground || requestedHost == null || url == null || url.isEmpty()) return;
-        synchronized (updateCheckLock) {
-            if (updateOpenPending) return;
-            updateOpenPending = true;
-        }
+        long requestId = ++updateRequestId;
+        updateCheckRunning = true;
+        updateOpenPending = url != null;
         new Thread(() -> {
             JSONObject response = null;
             try {
@@ -566,9 +525,9 @@ public class MainActivity extends BridgeActivity {
             long installedCode = Updates.installedCode(this);
             String signer = Updates.installerSha256(this);
             runOnUiThread(() -> {
-                synchronized (updateCheckLock) {
-                    updateOpenPending = false;
-                }
+                if (requestId != updateRequestId) return;
+                updateCheckRunning = false;
+                updateOpenPending = false;
                 if (requestedHost != updateNoticeHost || isFinishing() || isDestroyed()) return;
                 String approved = reconcileOffer(fresh, installedCode, signer, url);
                 if (foreground && approved != null) openApprovedRelease(approved);
@@ -577,13 +536,18 @@ public class MainActivity extends BridgeActivity {
     }
 
     String reconcileOffer(JSONObject fresh, long installedCode, String signer, String tappedUrl) {
-        String approved = revalidatedOffer(fresh, installedCode, signer, tappedUrl);
-        if (approved != null && fresh.optLong("versionCode") == updateNoticeCode) return approved;
-        removeUpdateNotice();
-        String replacement = Updates.approvedUrl(fresh, installedCode, signer);
-        if (replacement != null) {
-            offerUpdate(replacement, fresh.optString("versionName"), fresh.optLong("versionCode"), SystemClock.elapsedRealtime());
+        if (fresh == null) return null;
+        if (fresh == WITHDRAWN) {
+            removeUpdateNotice();
+            return null;
         }
+        String replacement = Updates.approvedUrl(fresh, installedCode, signer);
+        if (replacement == null) return null;
+        if (fresh.optLong("versionCode") == updateNoticeCode && updateNoticeVersionName.equals(fresh.optString("versionName"))) {
+            return revalidatedOffer(fresh, installedCode, signer, tappedUrl);
+        }
+        removeUpdateNotice();
+        offerUpdate(replacement, fresh.optString("versionName"), fresh.optLong("versionCode"), SystemClock.elapsedRealtime());
         return null;
     }
 
@@ -713,6 +677,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         foreground = false;
+        ++updateRequestId;
+        updateCheckRunning = false;
+        updateOpenPending = false;
+        if (updateNoticeHost != null) updateNoticeHost.removeCallbacks(presentationRefresh);
         invalidateDraftRequests();
         invalidateOperationRequests();
         // Print is not invalidated here: the system print UI, the share sheet

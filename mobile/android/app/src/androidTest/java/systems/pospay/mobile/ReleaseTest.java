@@ -514,19 +514,6 @@ public class ReleaseTest {
                     assertEquals("the page is reduced by the notice height",
                         hostView.getHeight(), ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
 
-                    // While the keyboard is visible the host hides and the page keeps its full height.
-                    ViewCompat.dispatchApplyWindowInsets(hostView, new WindowInsetsCompat.Builder()
-                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300)).build());
-                    assertEquals("the host hides under the keyboard", View.GONE, hostView.getVisibility());
-                    assertEquals("the page regains its full height under the keyboard",
-                        0, ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
-                    ViewCompat.dispatchApplyWindowInsets(hostView, new WindowInsetsCompat.Builder()
-                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 0)).build());
-                    assertEquals("the host returns after the keyboard", View.VISIBLE, hostView.getVisibility());
-                    measureRoot(root);
-                    assertTrue("the page is reduced again after the keyboard",
-                        ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin > 0);
-
                     // Dismiss with the real button: the host is removed and the page is restored.
                     Button dismiss = findDismissButton((ViewGroup) hostView, DISMISS_EN, DISMISS_AR,
                         activity.getString(R.string.update_notice_dismiss));
@@ -614,11 +601,59 @@ public class ReleaseTest {
                 String next = fresh.getString("apkUrl");
                 assertEquals(next, activity.reconcileOffer(fresh, 1L, SHA_B, next));
                 assertNull(activity.reconcileOffer(null, 1L, SHA_B, next));
+                assertEquals("network loss keeps retry available", 2, root.getChildCount());
+                assertNull(activity.reconcileOffer(MainActivity.WITHDRAWN, 1L, SHA_B, null));
                 assertEquals(1, root.getChildCount());
+                activity.offerUpdate(next, "1.1.0", 3, SystemClock.elapsedRealtime());
+                findDismissButton((ViewGroup) root.getChildAt(1), DISMISS_EN, DISMISS_AR,
+                    activity.getString(R.string.update_notice_dismiss)).performClick();
+                activity.offerUpdate(APK_URL, "1.0.0", 2, SystemClock.elapsedRealtime());
+                assertEquals("a different approved build is not deferred", 2, root.getChildCount());
+                assertEquals("session.instrumentation", SessionVault.storeAlias(activity, "session"));
+                assertEquals("session", SessionVault.storeAlias(target(), "session"));
             });
         } finally {
             deleteTree(directory);
         }
+    }
+
+    @Test
+    public void systemKeyboardHidesAndRestoresOffer() throws Exception {
+        File directory = freshIsolatedDirectory();
+        try (ActivityScenario<IsolatedStoreMainActivity> scenario = ActivityScenario.launch(isolatedLaunch(directory))) {
+            scenario.onActivity(activity -> {
+                activity.offerUpdate(APK_URL, "1.0.0", 2, SystemClock.elapsedRealtime());
+                android.widget.EditText editor = new android.widget.EditText(activity);
+                ViewGroup root = activity.findViewById(android.R.id.content);
+                root.addView(editor, 300, 140);
+                editor.requestFocus();
+                editor.post(() -> new androidx.core.view.WindowInsetsControllerCompat(activity.getWindow(), editor)
+                    .show(WindowInsetsCompat.Type.ime()));
+            });
+            awaitKeyboard(scenario, true);
+            scenario.onActivity(activity -> new androidx.core.view.WindowInsetsControllerCompat(
+                activity.getWindow(), activity.findViewById(android.R.id.content)).hide(WindowInsetsCompat.Type.ime()));
+            awaitKeyboard(scenario, false);
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    private static void awaitKeyboard(ActivityScenario<IsolatedStoreMainActivity> scenario, boolean visible) {
+        long deadline = SystemClock.elapsedRealtime() + 8000;
+        AtomicReference<Boolean> matched = new AtomicReference<>(false);
+        while (SystemClock.elapsedRealtime() < deadline) {
+            scenario.onActivity(activity -> {
+                ViewGroup root = activity.findViewById(android.R.id.content);
+                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(root);
+                matched.set(insets != null && insets.isVisible(WindowInsetsCompat.Type.ime()) == visible
+                    && root.getChildAt(1).getVisibility() == (visible ? View.GONE : View.VISIBLE)
+                    && (((ViewGroup.MarginLayoutParams) root.getChildAt(0).getLayoutParams()).bottomMargin == 0) == visible);
+            });
+            if (matched.get()) return;
+            SystemClock.sleep(50);
+        }
+        throw new AssertionError("Expected system IME visible=" + visible + " and opposite notice visibility");
     }
 
     @Test
