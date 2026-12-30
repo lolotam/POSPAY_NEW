@@ -1,7 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { startTransition, useEffect, useLayoutEffect, useState } from 'react'
 import { SalonStatementDetailScreen } from '@/components/commissions/SalonStatementDetailScreen'
 
-let mockStatementId: 'A' | 'B'
+const STATEMENT_UUID = '37a1d6b0-94c8-4efb-8abc-25bd7f09c1ad'
+const OTHER_UUID = '37a1d6b0-94c8-4efb-8abc-25bd7f09c1ae'
+const UPPERCASE_UUID = STATEMENT_UUID.toUpperCase()
+let mockStatementId: string
+let uuidDetailId: string
 
 jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'fixture-shop', id: mockStatementId }),
@@ -37,7 +42,7 @@ function response(overrides: Partial<FixtureResponse> = {}): FixtureResponse {
   }
 }
 
-function detail(id: 'A' | 'B') {
+function detail(id: string) {
   return response({
     json: async () => ({
       id,
@@ -94,6 +99,7 @@ let restore: Array<() => void>
 
 beforeEach(() => {
   mockStatementId = 'A'
+  uuidDetailId = STATEMENT_UUID
   detailB = deferred<FixtureResponse>()
   exportA.mockReset().mockResolvedValue(csv('A.csv'))
   exportB.mockReset().mockResolvedValue(csv('B.csv'))
@@ -107,6 +113,10 @@ beforeEach(() => {
       case '/api/salon-statements/B?page=1&pageSize=25': return detailB.promise
       case '/api/salon-statements/A/export': return exportA()
       case '/api/salon-statements/B/export': return exportB()
+      case `/api/salon-statements/${UPPERCASE_UUID}?page=1&pageSize=25`:
+      case `/api/salon-statements/${STATEMENT_UUID}?page=1&pageSize=25`: return detail(uuidDetailId)
+      case `/api/salon-statements/${UPPERCASE_UUID}/export`:
+      case `/api/salon-statements/${STATEMENT_UUID}/export`: return exportA()
       default: throw new Error(`Unexpected fixture request: ${path}`)
     }
   }
@@ -256,4 +266,82 @@ it('allows only one in-flight request for the same statement and can retry a fai
   await exportAFile()
   expect(exportA).toHaveBeenCalledTimes(2)
   expect(screen.queryByText('salonStatements.export.error')).not.toBeInTheDocument()
+})
+
+it('exports when the uppercase route and lowercase detail identify the same UUID', async () => {
+  mockStatementId = UPPERCASE_UUID
+  render(<SalonStatementDetailScreen />)
+  await screen.findByText(`statement-${STATEMENT_UUID}`)
+
+  const button = screen.queryByRole('button', { name: 'salonStatements.export.action' })
+  expect(button).toBeEnabled()
+  await exportAFile()
+  expect(exportA).toHaveBeenCalledTimes(1)
+})
+
+it('offers no export when the returned detail identifies a different UUID', async () => {
+  mockStatementId = UPPERCASE_UUID
+  uuidDetailId = OTHER_UUID
+  await act(async () => { render(<SalonStatementDetailScreen />) })
+
+  expect(screen.queryByText('salonStatements.loading')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'salonStatements.export.action' })).not.toBeInTheDocument()
+  expect(saveControl()).not.toBeInTheDocument()
+})
+
+it('does not allocate a URL for a blob released at the commit that removes detail', async () => {
+  const blob = deferred<Blob>()
+  const readBlob = jest.fn(() => blob.promise)
+  exportA.mockResolvedValueOnce(csv('A.csv', readBlob))
+  const destinationPassive = deferred<void>()
+  let passiveRan = false
+  let allocationsBeforePassive = 0
+  let retiredAtRelease = false
+
+  createUrl.mockImplementation(() => {
+    if (!passiveRan) allocationsBeforePassive += 1
+    return 'blob:fixture-1'
+  })
+
+  function Destination() {
+    useLayoutEffect(() => {
+      retiredAtRelease = !oldButton.isConnected
+      blob.resolve(new Blob(['late fixture']))
+    }, [])
+    useEffect(() => {
+      passiveRan = true
+      destinationPassive.resolve()
+    }, [])
+    return <h1>Other page</h1>
+  }
+
+  function NavigationFixture() {
+    const [showDetail, setShowDetail] = useState(true)
+    if (!showDetail) return <Destination />
+    return (
+      <>
+        <button type="button" onClick={() => startTransition(() => setShowDetail(false))}>Leave detail</button>
+        <SalonStatementDetailScreen />
+      </>
+    )
+  }
+
+  render(<NavigationFixture />)
+  await screen.findByText('statement-A')
+  const oldButton = exportButton()
+  fireEvent.click(oldButton)
+  await waitFor(() => expect(readBlob).toHaveBeenCalledTimes(1))
+
+  const leaveDetail = screen.getByRole('button', { name: 'Leave detail' })
+  await waitFor(async () => {
+    // An act-wrapped click could flush passive work before the blob continuation has a chance to run.
+    leaveDetail.click()
+    await destinationPassive.promise
+  })
+  expect(retiredAtRelease).toBe(true)
+  expect(screen.getByRole('heading', { name: 'Other page' })).toBeInTheDocument()
+  expect({ allocations: createUrl.mock.calls.length, allocationsBeforePassive }).toEqual({
+    allocations: 0,
+    allocationsBeforePassive: 0,
+  })
 })

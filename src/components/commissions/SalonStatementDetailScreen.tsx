@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -116,6 +116,18 @@ function filenameOf(header: string | null): string {
   return bare ? bare[1].trim() : 'salon-commission-statement.csv'
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The identity of a statement for comparison and keying. The route and the
+ * returned detail may spell the same UUID in different case; they identify
+ * the same statement, so a UUID compares in lowercase. Any other identifier
+ * is compared exactly as it was given.
+ */
+function statementIdentity(value: string): string {
+  return UUID_PATTERN.test(value) ? value.toLowerCase() : value
+}
+
 // The export control of one accepted statement. Its request, lock and object
 // URL belong to this mounted instance, keyed by the statement identity, so a
 // response that lands after the identity changed or after unmount cannot
@@ -128,11 +140,12 @@ function StatementExport({ statementId, status }: { statementId: string; status:
   const [file, setFile] = useState<{ url: string; name: string } | null>(null)
   const downloading = useRef(false)
   const objectUrl = useRef<string | null>(null)
-  // The lifetime of this instance: cleanup retires it, so pending work that
-  // resumes after unmount neither creates nor publishes a URL.
+  // The lifetime of this instance: a layout cleanup retires it as soon as the
+  // commit removes the export control, so pending work that resumes during the
+  // commit or its passive window neither creates nor publishes a URL.
   const alive = useRef(true)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true
     return () => {
       alive.current = false
@@ -604,10 +617,10 @@ export function SalonStatementDetailScreen() {
 
           {detailOrigin &&
             detailOrigin.slug === slug &&
-            detailOrigin.id === id &&
-            detailOrigin.id === detail.id && (
+            statementIdentity(detailOrigin.id) === statementIdentity(id) &&
+            statementIdentity(detailOrigin.id) === statementIdentity(detail.id) && (
               <StatementExport
-                key={`${detailOrigin.slug}:${detailOrigin.id}`}
+                key={`${detailOrigin.slug}:${statementIdentity(detailOrigin.id)}`}
                 statementId={detailOrigin.id}
                 status={detail.status}
               />
