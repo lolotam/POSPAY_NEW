@@ -6,7 +6,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -16,19 +18,30 @@ import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ResolveInfo;
-import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.TextView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.File;
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -282,26 +295,42 @@ public class ReleaseTest {
 
     @Test
     public void browserSelectionTargetsOnlyAWebBrowserAndPinsItsPackage() {
-        ResolveInfo deepLink = resolveInfo("com.example.app", false);
-        ResolveInfo browser = resolveInfo("com.example.browser", true);
+        ResolveInfo deepLink = resolveInfo("com.example.app", "com.example.app.DeepLink", false);
+        ResolveInfo browser = resolveInfo("com.example.browser", "com.example.browser.Main", true);
+        ResolveInfo chosen = MainActivity.updateBrowser(Arrays.asList(deepLink, browser));
+        assertNotNull("a browser must be chosen", chosen);
         assertEquals("a deep-link handler must not be chosen",
-            "com.example.browser",
-            MainActivity.browserPackage(Arrays.asList(deepLink, browser)));
+            "com.example.browser.Main", chosen.activityInfo.name);
         assertNull("without a browser nothing opens",
-            MainActivity.browserPackage(Collections.singletonList(deepLink)));
-        assertNull("no candidates means no browser", MainActivity.browserPackage(null));
+            MainActivity.updateBrowser(Collections.singletonList(deepLink)));
+        assertNull("no candidates means no browser", MainActivity.updateBrowser(null));
 
-        Intent pinned = MainActivity.browserIntent(APK_URL, "com.example.browser");
+        Intent pinned = MainActivity.browserIntent(APK_URL, chosen);
         assertEquals(Intent.ACTION_VIEW, pinned.getAction());
         assertEquals(APK_URL, pinned.getDataString());
         assertTrue(pinned.hasCategory(Intent.CATEGORY_BROWSABLE));
-        assertEquals("the browser package is pinned on the real URL", "com.example.browser", pinned.getPackage());
+        assertEquals("the exact browser activity is pinned on the real URL",
+            new ComponentName("com.example.browser", "com.example.browser.Main"), pinned.getComponent());
     }
 
-    private static ResolveInfo resolveInfo(String packageName, boolean webBrowser) {
+    @Test
+    public void openingAnOfferRequiresTheFreshManifestToApproveTheExactSameLink() throws Exception {
+        assertEquals(APK_URL, MainActivity.revalidatedOffer(approved(2), 1L, SHA_B, APK_URL));
+        assertNull("a different approved link is not the same offer",
+            MainActivity.revalidatedOffer(approved(2), 1L, SHA_B, LATEST_APK));
+        assertNull("a withdrawn offer opens nothing",
+            MainActivity.revalidatedOffer(approved(1), 1L, SHA_B, APK_URL));
+        assertNull("an unrelated signer opens nothing",
+            MainActivity.revalidatedOffer(approved(2), 1L, SHA_A, APK_URL));
+        assertNull("an unavailable manifest opens nothing",
+            MainActivity.revalidatedOffer(null, 1L, SHA_B, APK_URL));
+    }
+
+    private static ResolveInfo resolveInfo(String packageName, String activityName, boolean webBrowser) {
         ResolveInfo info = new ResolveInfo();
         info.activityInfo = new ActivityInfo();
         info.activityInfo.packageName = packageName;
+        info.activityInfo.name = activityName;
         info.filter = new IntentFilter();
         info.filter.addAction(Intent.ACTION_VIEW);
         info.filter.addCategory(Intent.CATEGORY_BROWSABLE);
@@ -317,41 +346,23 @@ public class ReleaseTest {
         return info;
     }
 
-    private static void dismissNoticeAndCheckLayout(String offered) {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            AtomicReference<View> noticeRef = new AtomicReference<>();
-            scenario.onActivity(activity -> {
-                activity.showUpdateNotice(offered, "1.0.0");
-                ViewGroup root = activity.findViewById(android.R.id.content);
-                View page = root.getChildAt(0);
-                assertNotNull("the page stays under the notice", page);
-                root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
-                root.layout(0, 0, 1080, 1920);
-                View host = root.getChildAt(root.getChildCount() - 1);
-                assertNotNull("a notice host is added", host);
-                assertTrue("the notice host reserves real height", host.getHeight() > 0);
-                assertEquals("the page is reduced by the notice height",
-                    host.getHeight(), ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
-                noticeRef.set(host);
-            });
-            // The notice is dismissed by its real button, not a test-only hook.
-            scenario.onActivity(activity -> {
-                View host = noticeRef.get();
-                View notice = ((ViewGroup) host).getChildAt(0);
-                Button dismiss = findButtonByText((ViewGroup) notice,
-                    activity.getString(R.string.update_notice_dismiss));
-                assertNotNull("the dismiss button must exist", dismiss);
-                dismiss.performClick();
-                ViewGroup root = activity.findViewById(android.R.id.content);
-                assertEquals("the notice is removed", 1, root.getChildCount());
-                View page = root.getChildAt(0);
-                assertEquals("the page is restored to full height",
-                    0, ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
-                activity.showUpdateNotice(offered, "1.0.0");
-                assertEquals("a dismissed notice must not be shown again", 1, root.getChildCount());
-            });
-        }
+    // ---- isolated-store launch of the real activity and its plugins ----
+
+    private static Intent isolatedLaunch(File directory) {
+        return Intent.makeMainActivity(new ComponentName(target(), IsolatedStoreMainActivity.class))
+            .putExtra(IsolatedStoreMainActivity.EXTRA_STORE_DIR, directory.getAbsolutePath());
+    }
+
+    private static File freshIsolatedDirectory() throws Exception {
+        return new File(java.nio.file.Files.createTempDirectory(
+            target().getCacheDir().toPath(), "release-test-").toFile().getAbsolutePath());
+    }
+
+    private static void deleteTree(File file) {
+        if (file == null || !file.exists()) return;
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteTree(child);
+        file.delete();
     }
 
     private static Button findButtonByText(ViewGroup parent, String text) {
@@ -364,6 +375,29 @@ public class ReleaseTest {
             }
         }
         return null;
+    }
+
+    private static void measureRoot(ViewGroup root) {
+        root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1080, 1920);
+    }
+
+    private interface ActivityCheck {
+        void run(IsolatedStoreMainActivity activity) throws Exception;
+    }
+
+    private static void onActivity(ActivityScenario<IsolatedStoreMainActivity> scenario, ActivityCheck check)
+            throws Exception {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        scenario.onActivity(activity -> {
+            try {
+                check.run(activity);
+            } catch (Throwable error) {
+                failure.set(error);
+            }
+        });
+        if (failure.get() != null) throw new AssertionError(failure.get());
     }
 
     // ---- update deferral and continuity with an active shift and draft ----
@@ -386,55 +420,282 @@ public class ReleaseTest {
             .put("itemId", ITEM).put("quantity", 2).put("price", "1.500"));
     }
 
+    private static JSONObject laterApproved(long versionCode, String versionName) throws Exception {
+        return new JSONObject(approved(versionCode).toString())
+            .put("versionName", versionName)
+            .put("tag", "android-v" + versionName)
+            .put("apkUrl", "https://github.com/lolotam/POSPAY_NEW/releases/download/android-v" + versionName + "/PosPay.apk");
+    }
+
+    private static DraftStore pluginDraftStore(IsolatedStoreMainActivity activity) {
+        PosPayDraft draft = (PosPayDraft) activity.getBridge().getPlugin("PosPayDraft").getInstance();
+        return draft.draftStore();
+    }
+
+    private static OperationStore pluginOperationStore(IsolatedStoreMainActivity activity) throws Exception {
+        PosPayOperations operations =
+            (PosPayOperations) activity.getBridge().getPlugin("PosPayOperations").getInstance();
+        Field index = PosPayOperations.class.getDeclaredField("index");
+        index.setAccessible(true);
+        return (OperationStore) index.get(operations);
+    }
+
+    private static Button findDismissButton(ViewGroup container, String... labels) {
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View child = container.getChildAt(i);
+            if (child instanceof Button) {
+                String text = String.valueOf(((Button) child).getText());
+                for (String label : labels) if (label.contentEquals(text)) return (Button) child;
+            }
+            if (child instanceof ViewGroup) {
+                Button found = findDismissButton((ViewGroup) child, labels);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static final String DISMISS_EN = "Dismiss";
+    private static final String DISMISS_AR = "\u062a\u062c\u0627\u0647\u0644";
+
     @Test
     public void offeredUpdateAndItsDeferralLeaveTheShiftDraftAndOperationIntact() throws Exception {
-        Context context = isolated();
-        DraftStore drafts = new DraftStore(context);
-        OperationStore operations = new OperationStore(context);
+        File directory = freshIsolatedDirectory();
+        File realStore = target().getNoBackupFilesDir();
+        File realDrafts = new File(realStore, "mobile-drafts.v1");
+        File realOperations = new File(realStore, "mobile-operations.v1");
+        boolean realDraftsExisted = realDrafts.exists();
+        boolean realOperationsExisted = realOperations.exists();
         try {
-            drafts.saveInstallation(INSTALLATION, binding());
-            DraftStore.SaveResult saved = drafts.save(DRAFT, SHIFT, null, lines(), 3);
-            assertNotNull("fixture draft must save", saved);
-            assertTrue("fixture operation must propose",
-                operations.propose(OPERATION, DRAFT, 3, "synthetic-terms", scope()));
-            operations.canonicalize(OPERATION, OPERATION, OperationStore.STATE_RESERVED, 3, 1);
-
-            JSONObject before = new JSONObject(drafts.draft(DRAFT).toString());
-            assertEquals(SHIFT, before.getString("shiftId"));
-            assertEquals(3, before.getInt("revision"));
-
-            // A higher approved version offers a non-blocking notice...
             String offered = Updates.approvedUrl(approved(2), 1L, SHA_B);
             assertEquals(APK_URL, offered);
-            dismissNoticeAndCheckLayout(offered);
+            String laterUrl = "https://github.com/lolotam/POSPAY_NEW/releases/download/android-v1.1.0/PosPay.apk";
+            String laterVersion = "1.1.0";
+            assertEquals(laterUrl, Updates.approvedUrl(laterApproved(3, laterVersion), 1L, SHA_B));
 
-            JSONObject after = drafts.draft(DRAFT);
-            assertNotNull("draft must survive the offered update", after);
-            assertEquals(before.getString("shiftId"), after.getString("shiftId"));
-            assertEquals(before.getInt("revision"), after.getInt("revision"));
-            assertEquals(before.getString("digest"), after.getString("digest"));
-            assertEquals(before.getJSONArray("lines").toString(), after.getJSONArray("lines").toString());
-            assertEquals(DraftStore.STATE_EDITABLE, after.getString("state"));
+            // The real activity, its bridge and its plugins run against the isolated directory.
+            try (ActivityScenario<IsolatedStoreMainActivity> scenario =
+                     ActivityScenario.launch(isolatedLaunch(directory))) {
+                // Dismissal timestamps use the same monotonic clock the activity reads.
+                final long t0 = SystemClock.elapsedRealtime();
+                onActivity(scenario, activity -> {
+                    assertEquals("the activity resolves the isolated store directory",
+                        directory.getCanonicalFile(), activity.getNoBackupFilesDir().getCanonicalFile());
+                    assertTrue("the draft plugin receives this activity as its context",
+                        ((PosPayDraft) activity.getBridge().getPlugin("PosPayDraft").getInstance()).getContext() == activity);
+                    assertTrue("the operations plugin receives this activity as its context",
+                        activity.getBridge().getPlugin("PosPayOperations").getInstance().getContext() == activity);
 
-            JSONArray pending = operations.pendingEntries(scope());
-            assertEquals("the unresolved operation must survive the offered update", 1, pending.length());
-            assertEquals(OPERATION, pending.getJSONObject(0).getString("operationId"));
-            assertEquals(DRAFT, pending.getJSONObject(0).getString("workRef"));
-            assertEquals(OperationStore.STATE_RESERVED, pending.getJSONObject(0).getString("state"));
+                    DraftStore drafts = pluginDraftStore(activity);
+                    OperationStore operations = pluginOperationStore(activity);
+                    drafts.saveInstallation(INSTALLATION, binding());
+                    assertNotNull("fixture draft must save into the plugin store",
+                        drafts.save(DRAFT, SHIFT, null, lines(), 3));
+                    assertTrue("fixture operation must propose",
+                        operations.propose(OPERATION, DRAFT, 3, "synthetic-terms", scope()));
+                    operations.canonicalize(OPERATION, OPERATION, OperationStore.STATE_RESERVED, 3, 1);
+                    assertTrue("the plugin draft store lives in the isolated directory",
+                        new File(directory, "mobile-drafts.v1").isFile());
+                    assertTrue("the plugin operation store lives in the isolated directory",
+                        new File(directory, "mobile-operations.v1").isFile());
 
-            // A fresh process reads the same encrypted stores: continuity across the upgrade path.
-            DraftStore reopenedDrafts = new DraftStore(context);
-            OperationStore reopenedOperations = new OperationStore(context);
+                    JSONObject before = new JSONObject(drafts.draft(DRAFT).toString());
+                    assertEquals(SHIFT, before.getString("shiftId"));
+                    assertEquals(3, before.getInt("revision"));
+
+                    // A higher approved version is offered.
+                    activity.offerUpdate(offered, "1.0.0", 2, t0);
+                    ViewGroup root = activity.findViewById(android.R.id.content);
+                    assertEquals("the notice is added", 2, root.getChildCount());
+                    measureRoot(root);
+                    View page = root.getChildAt(0);
+                    View hostView = root.getChildAt(1);
+                    assertTrue("the notice host reserves real height", hostView.getHeight() > 0);
+                    assertEquals("the page is reduced by the notice height",
+                        hostView.getHeight(), ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
+
+                    // While the keyboard is visible the host hides and the page keeps its full height.
+                    ViewCompat.dispatchApplyWindowInsets(hostView, new WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300)).build());
+                    assertEquals("the host hides under the keyboard", View.GONE, hostView.getVisibility());
+                    assertEquals("the page regains its full height under the keyboard",
+                        0, ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
+                    ViewCompat.dispatchApplyWindowInsets(hostView, new WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 0)).build());
+                    assertEquals("the host returns after the keyboard", View.VISIBLE, hostView.getVisibility());
+                    measureRoot(root);
+                    assertTrue("the page is reduced again after the keyboard",
+                        ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin > 0);
+
+                    // Dismiss with the real button: the host is removed and the page is restored.
+                    Button dismiss = findDismissButton((ViewGroup) hostView, DISMISS_EN, DISMISS_AR,
+                        activity.getString(R.string.update_notice_dismiss));
+                    assertNotNull("the dismiss button must exist", dismiss);
+                    dismiss.performClick();
+                    assertEquals("the notice is removed", 1, root.getChildCount());
+                    assertEquals("the page is restored to full height",
+                        0, ((ViewGroup.MarginLayoutParams) page.getLayoutParams()).bottomMargin);
+
+                    // Deferred: the same version stays quiet during the cooldown.
+                    activity.offerUpdate(offered, "1.0.0", 2, t0 + 1000);
+                    assertEquals("a deferred version is not offered again during its cooldown",
+                        1, root.getChildCount());
+
+                    // A newer approved version is never suppressed by an older deferral.
+                    activity.offerUpdate(laterUrl, laterVersion, 3, t0 + 2000);
+                    assertEquals("a newer approved version is offered", 2, root.getChildCount());
+                    Button dismissLater = findDismissButton((ViewGroup) root.getChildAt(1),
+                        DISMISS_EN, DISMISS_AR, activity.getString(R.string.update_notice_dismiss));
+                    assertNotNull("the newer notice has its dismiss button", dismissLater);
+                    dismissLater.performClick();
+                    assertEquals("the newer notice is removed", 1, root.getChildCount());
+
+                    // The shift, draft and unresolved operation are untouched by the notice lifecycle.
+                    JSONObject after = drafts.draft(DRAFT);
+                    assertNotNull("draft must survive the offered update", after);
+                    assertEquals(before.getString("shiftId"), after.getString("shiftId"));
+                    assertEquals(before.getInt("revision"), after.getInt("revision"));
+                    assertEquals(before.getString("digest"), after.getString("digest"));
+                    assertEquals(before.getJSONArray("lines").toString(), after.getJSONArray("lines").toString());
+                    assertEquals(DraftStore.STATE_EDITABLE, after.getString("state"));
+                    JSONArray pending = operations.pendingEntries(scope());
+                    assertEquals("the unresolved operation must survive the offered update", 1, pending.length());
+                    assertEquals(OPERATION, pending.getJSONObject(0).getString("operationId"));
+                    assertEquals(DRAFT, pending.getJSONObject(0).getString("workRef"));
+                    assertEquals(OperationStore.STATE_RESERVED, pending.getJSONObject(0).getString("state"));
+                });
+
+                // A deferral survives a pause/resume cycle of the same activity.
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+                onActivity(scenario, activity -> {
+                    ViewGroup root = activity.findViewById(android.R.id.content);
+                    long resumedAt = SystemClock.elapsedRealtime();
+                    activity.offerUpdate(laterUrl, laterVersion, 3, resumedAt);
+                    assertEquals("the cooldown survives resume and never nags", 1, root.getChildCount());
+                    activity.offerUpdate(laterUrl, laterVersion, 3, resumedAt + MainActivity.UPDATE_DEFER_COOLDOWN_MILLIS);
+                    assertEquals("the deferred offer returns after the cooldown", 2, root.getChildCount());
+                });
+            }
+
+            // A fresh process reads the same isolated stores: continuity across the upgrade path.
+            Context isolated = new android.content.ContextWrapper(target()) {
+                @Override public File getNoBackupFilesDir() { return directory; }
+            };
+            DraftStore reopenedDrafts = new DraftStore(isolated);
+            OperationStore reopenedOperations = new OperationStore(isolated);
             JSONObject reopened = reopenedDrafts.draft(DRAFT);
             assertNotNull("draft must survive a restart", reopened);
             assertEquals(SHIFT, reopened.getString("shiftId"));
             assertEquals(3, reopened.getInt("revision"));
             assertEquals(1, reopenedOperations.pendingEntries(scope()).length());
+
+            assertFalse("the isolated run must not create the production draft store",
+                !realDraftsExisted && realDrafts.exists());
+            assertFalse("the isolated run must not create the production operation store",
+                !realOperationsExisted && realOperations.exists());
         } finally {
-            java.io.File directory = context.getNoBackupFilesDir();
-            java.io.File[] files = directory.listFiles();
-            if (files != null) for (java.io.File file : files) file.delete();
-            directory.delete();
+            deleteTree(directory);
         }
+    }
+
+    @Test
+    public void noticeFollowsTheLiveWebLanguageDirectionAndResolvedTheme() throws Exception {
+        File directory = freshIsolatedDirectory();
+        try {
+            try (ActivityScenario<IsolatedStoreMainActivity> scenario =
+                     ActivityScenario.launch(isolatedLaunch(directory))) {
+                AtomicReference<WebView> webViewRef = new AtomicReference<>();
+                scenario.onActivity(activity -> webViewRef.set(activity.getBridge().getWebView()));
+                WebView webView = webViewRef.get();
+                assertNotNull("the packaged page renders in the WebView", webView);
+
+                long deadline = System.currentTimeMillis() + 20000L;
+                while (System.currentTimeMillis() < deadline) {
+                    String ready = evaluate(webView, "document.readyState");
+                    if (ready != null && ready.contains("complete")) break;
+                    Thread.sleep(100);
+                }
+
+                final long now = 1_000_000L;
+                scenario.onActivity(activity -> activity.offerUpdate(APK_URL, "1.0.0", 2, now));
+
+                // The live page switches to English / LTR / explicit light, as its providers do.
+                evaluate(webView, "document.documentElement.lang='en';document.documentElement.dir='ltr';"
+                    + "document.documentElement.setAttribute('data-theme','light');'ok'");
+                scenario.onActivity(MainActivity::refreshNoticePresentation);
+                waitForNotice(scenario, "A new PosPay version is available");
+                scenario.onActivity(activity -> {
+                    assertEquals("the notice title follows the live English page",
+                        "A new PosPay version is available", noticeTitle(activity));
+                    ViewGroup root = activity.findViewById(android.R.id.content);
+                    View noticeView = ((ViewGroup) root.getChildAt(1)).getChildAt(0);
+                    assertEquals("the notice is LTR as the live page",
+                        View.LAYOUT_DIRECTION_LTR, noticeView.getLayoutDirection());
+                    assertEquals("the notice uses the app light token surface",
+                        0xFFFFFFFF, noticeBackground(noticeView));
+                });
+
+                // The page switches to Arabic RTL and dark: the notice follows both.
+                evaluate(webView, "document.documentElement.lang='ar';document.documentElement.dir='rtl';"
+                    + "document.documentElement.setAttribute('data-theme','dark');'ok'");
+                scenario.onActivity(MainActivity::refreshNoticePresentation);
+                String arabicTitle = "\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f \u0645\u0646 PosPay";
+                waitForNotice(scenario, arabicTitle);
+                scenario.onActivity(activity -> {
+                    assertEquals("the notice title follows the live Arabic page", arabicTitle, noticeTitle(activity));
+                    ViewGroup root = activity.findViewById(android.R.id.content);
+                    View noticeView = ((ViewGroup) root.getChildAt(1)).getChildAt(0);
+                    assertEquals("the notice is RTL as the live page",
+                        View.LAYOUT_DIRECTION_RTL, noticeView.getLayoutDirection());
+                    assertEquals("the notice uses the app dark token surface",
+                        0xFF142835, noticeBackground(noticeView));
+                });
+            }
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    private static void waitForNotice(ActivityScenario<IsolatedStoreMainActivity> scenario, String title)
+            throws Exception {
+        long deadline = System.currentTimeMillis() + 10000L;
+        while (System.currentTimeMillis() < deadline) {
+            AtomicReference<String> current = new AtomicReference<>("");
+            scenario.onActivity(activity -> current.set(noticeTitle(activity)));
+            if (title.equals(current.get())) return;
+            Thread.sleep(50);
+        }
+        AtomicReference<String> last = new AtomicReference<>("");
+        scenario.onActivity(activity -> last.set(noticeTitle(activity)));
+        assertEquals("the notice title did not follow the live page", title, last.get());
+    }
+
+    private static String noticeTitle(IsolatedStoreMainActivity activity) {
+        ViewGroup root = activity.findViewById(android.R.id.content);
+        if (root.getChildCount() < 2) return "";
+        ViewGroup host = (ViewGroup) root.getChildAt(1);
+        ViewGroup notice = (ViewGroup) host.getChildAt(0);
+        View title = notice.getChildAt(0);
+        return title instanceof TextView ? String.valueOf(((TextView) title).getText()) : "";
+    }
+
+    private static int noticeBackground(View notice) {
+        android.graphics.drawable.Drawable background = notice.getBackground();
+        if (background instanceof android.graphics.drawable.ColorDrawable) {
+            return ((android.graphics.drawable.ColorDrawable) background).getColor();
+        }
+        return 0;
+    }
+
+    private static String evaluate(WebView webView, String script) throws Exception {
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicReference<String> raw = new AtomicReference<>();
+        new Handler(Looper.getMainLooper()).post(() -> webView.evaluateJavascript(script, value -> {
+            raw.set(value);
+            latch.countDown();
+        }));
+        assertTrue("WebView evaluation timed out", latch.await(10, TimeUnit.SECONDS));
+        return raw.get();
     }
 }

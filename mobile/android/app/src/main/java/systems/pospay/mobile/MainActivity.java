@@ -1,14 +1,18 @@
 package systems.pospay.mobile;
 
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import androidx.core.graphics.Insets;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -47,6 +51,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import okhttp3.MediaType;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
@@ -57,6 +62,8 @@ public class MainActivity extends BridgeActivity {
     private static final String DOCUMENT = "_pospayNativeDocument";
     // A manifest is a small fixed-shape object; a larger answer is unavailable.
     private static final int MANIFEST_LIMIT = 4096;
+    // How long a deferred version stays quiet before it is offered again on resume.
+    static final long UPDATE_DEFER_COOLDOWN_MILLIS = 24L * 60 * 60 * 1000;
     private long nextDocument;
     private volatile long document;
     private volatile boolean foreground;
@@ -64,8 +71,18 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean updateNoticeShown;
     private final Object updateCheckLock = new Object();
     private boolean updateCheckRunning;
-    private boolean updateDismissed;
+    private boolean updateOpenPending;
+    private long dismissedUpdateCode;
+    private long dismissedUpdateAt;
     private FrameLayout updateNoticeHost;
+    private LinearLayout updateNoticeContent;
+    private TextView updateNoticeTitle;
+    private TextView updateNoticeMessageView;
+    private Button updateNoticeAction;
+    private Button updateNoticeDismissButton;
+    private String updateNoticeVersionName = "";
+    private long updateNoticeCode;
+    private NoticePresentation noticePresentation;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -201,12 +218,13 @@ public class MainActivity extends BridgeActivity {
      * Update check (037-H T048, FR-026): one quiet background read of the
      * first-party manifest; a higher approved version raises a localized
      * non-blocking notice, everything else stays silent and nothing here
-     * touches the shift, drafts, operations or the page.
+     * touches the shift, drafts, operations or the page. Rechecked on resume
+     * after a dismissal, where the offer decision is version-scoped.
      */
     private void checkForUpdate() {
         if (!accountEnabled || !MobilePolicy.configured()) return;
         synchronized (updateCheckLock) {
-            if (updateNoticeShown || updateDismissed || updateCheckRunning) return;
+            if (updateNoticeShown || updateCheckRunning) return;
             updateCheckRunning = true;
         }
         Thread check = new Thread(this::loadUpdateNotice, "pospay-update-check");
@@ -217,12 +235,16 @@ public class MainActivity extends BridgeActivity {
     private void loadUpdateNotice() {
         String url = null;
         String versionName = "";
+        long versionCode = 0;
         try {
             JSONObject manifest = readReleaseManifest();
             if (manifest != null) {
                 url = Updates.approvedUrl(manifest,
                     Updates.installedCode(this), Updates.installerSha256(this));
                 versionName = manifest.optString("versionName", "");
+                Object offered = manifest.opt("versionCode");
+                if (offered instanceof Integer) versionCode = (Integer) offered;
+                else if (offered instanceof Long) versionCode = (Long) offered;
             }
         } catch (Exception unavailable) {
             // An unavailable, redirecting or malformed manifest never interrupts business use.
@@ -231,10 +253,29 @@ public class MainActivity extends BridgeActivity {
                 updateCheckRunning = false;
             }
         }
-        if (url == null) return;
+        if (url == null || versionCode <= 0) return;
         String approvedUrl = url;
         String approvedVersion = versionName;
-        runOnUiThread(() -> showUpdateNotice(approvedUrl, approvedVersion));
+        long approvedCode = versionCode;
+        runOnUiThread(() -> offerUpdate(approvedUrl, approvedVersion, approvedCode, SystemClock.elapsedRealtime()));
+    }
+
+    /**
+     * An approved higher version is offered unless the user deferred that same
+     * version and its cooldown has not elapsed. A newer approved version is
+     * never suppressed, and once the cooldown elapses the deferred offer comes
+     * back so the user can choose again.
+     */
+    void offerUpdate(String url, String versionName, long versionCode, long now) {
+        if (url == null || url.isEmpty() || versionCode <= 0) return;
+        if (!deferralAllowsOffer(versionCode, now)) return;
+        showUpdateNotice(url, versionName, versionCode, now);
+    }
+
+    private boolean deferralAllowsOffer(long offeredCode, long now) {
+        if (dismissedUpdateCode == 0) return true;
+        if (offeredCode > dismissedUpdateCode) return true;
+        return now - dismissedUpdateAt >= UPDATE_DEFER_COOLDOWN_MILLIS;
     }
 
     /** The 200 manifest only; 204 answers "no approved update" and any other shape is unavailable. */
@@ -264,13 +305,16 @@ public class MainActivity extends BridgeActivity {
      * The notice reserves its measured height at the bottom of the page: the
      * WebView keeps the whole remaining area, so the page is never covered and
      * cannot be tapped through the notice. The host sits above the system bar
-     * insets, consumes touches on its own strip, and dismissal removes the
-     * host and restores the page to full height. Either choice leaves the
-     * shift, drafts and pending operations untouched. There is no automatic
-     * install and no browser unless the user taps the action.
+     * insets, consumes touches on its own strip, hides and gives the space
+     * back while the keyboard (IME) is visible, and dismissal removes the host
+     * and restores the page to full height. Its language, direction and
+     * resolved light/dark follow the live web page (mobile/src/i18n and
+     * app.css), with the device as fallback. Either choice leaves the shift,
+     * drafts and pending operations untouched. There is no automatic install
+     * and no browser unless the user taps the action.
      */
-    void showUpdateNotice(String url, String versionName) {
-        if (updateNoticeShown || updateDismissed || isFinishing() || isDestroyed()) return;
+    private void showUpdateNotice(String url, String versionName, long versionCode, long now) {
+        if (updateNoticeShown || isFinishing() || isDestroyed()) return;
         FrameLayout content = findViewById(android.R.id.content);
         if (content == null) return;
         View contentRoot = content.getChildCount() > 0 ? content.getChildAt(0) : null;
@@ -282,19 +326,16 @@ public class MainActivity extends BridgeActivity {
         LinearLayout notice = new LinearLayout(this);
         notice.setOrientation(LinearLayout.VERTICAL);
         notice.setPadding(pad, pad, pad, pad);
-        notice.setBackgroundColor(0xFF222A35);
         notice.setElevation(8 * density);
 
         TextView title = new TextView(this);
         title.setText(R.string.update_notice_title);
-        title.setTextColor(0xFFFFFFFF);
         title.setTextSize(16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         notice.addView(title);
 
         TextView message = new TextView(this);
         message.setText(getString(R.string.update_notice_message, versionName));
-        message.setTextColor(0xFFD9E0E8);
         message.setTextSize(14);
         message.setPadding(0, gap, 0, gap);
         notice.addView(message);
@@ -305,12 +346,10 @@ public class MainActivity extends BridgeActivity {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         Button update = new Button(this, null, android.R.attr.borderlessButtonStyle);
         update.setText(R.string.update_notice_action);
-        update.setTextColor(0xFF8AB4F8);
-        update.setOnClickListener(view -> openApprovedRelease(url));
+        update.setOnClickListener(view -> requestApprovedRelease(url));
         actions.addView(update, row);
         Button dismiss = new Button(this, null, android.R.attr.borderlessButtonStyle);
         dismiss.setText(R.string.update_notice_dismiss);
-        dismiss.setTextColor(0xFFD9E0E8);
         dismiss.setOnClickListener(view -> dismissUpdateNotice());
         actions.addView(dismiss, new LinearLayout.LayoutParams(row));
         notice.addView(actions);
@@ -320,19 +359,41 @@ public class MainActivity extends BridgeActivity {
         host.setFocusable(false);
         ViewCompat.setOnApplyWindowInsetsListener(host, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(bars.left, 0, bars.right, bars.bottom);
-            reserveNoticeSpace(host);
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            if (ime.bottom > 0) {
+                // The keyboard owns the bottom of the screen: hide the host
+                // and give the page its full height back.
+                view.setPadding(0, 0, 0, 0);
+                if (notice.getVisibility() != View.GONE) notice.setVisibility(View.GONE);
+                if (view.getVisibility() != View.GONE) view.setVisibility(View.GONE);
+                releaseNoticeSpace(host);
+            } else {
+                view.setPadding(bars.left, 0, bars.right, bars.bottom);
+                if (notice.getVisibility() != View.VISIBLE) notice.setVisibility(View.VISIBLE);
+                if (view.getVisibility() != View.VISIBLE) view.setVisibility(View.VISIBLE);
+                reserveNoticeSpace(host);
+            }
             return insets;
         });
         host.addView(notice, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         notice.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> reserveNoticeSpace(host));
         updateNoticeHost = host;
+        updateNoticeContent = notice;
+        updateNoticeTitle = title;
+        updateNoticeMessageView = message;
+        updateNoticeAction = update;
+        updateNoticeDismissButton = dismiss;
+        updateNoticeVersionName = versionName;
+        updateNoticeCode = versionCode;
         updateNoticeShown = true;
+        noticePresentation = null;
+        applyNoticePresentation(devicePresentation());
         content.addView(host, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         host.requestApplyInsets();
         host.post(() -> reserveNoticeSpace(host));
+        refreshNoticePresentation();
     }
 
     private void reserveNoticeSpace(FrameLayout host) {
@@ -341,42 +402,172 @@ public class MainActivity extends BridgeActivity {
         View page = parent.getChildCount() > 0 && parent.getChildAt(0) != host ? parent.getChildAt(0) : null;
         View notice = host.getChildCount() == 0 ? null : host.getChildAt(0);
         if (page == null || notice == null || !(page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        if (notice.getVisibility() != View.VISIBLE) {
+            setPageBottomMargin(page, 0);
+            return;
+        }
         int height = notice.getHeight() > 0 ? notice.getHeight() : notice.getMeasuredHeight();
         if (height <= 0) return;
-        int hostHeight = height + host.getPaddingTop() + host.getPaddingBottom();
+        setPageBottomMargin(page, height + host.getPaddingTop() + host.getPaddingBottom());
+    }
+
+    private void releaseNoticeSpace(FrameLayout host) {
+        if (updateNoticeHost != host || !(host.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) host.getParent();
+        View page = parent.getChildCount() > 0 && parent.getChildAt(0) != host ? parent.getChildAt(0) : null;
+        if (page != null && page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) setPageBottomMargin(page, 0);
+    }
+
+    private static void setPageBottomMargin(View page, int bottom) {
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) page.getLayoutParams();
-        if (params.bottomMargin != hostHeight) {
-            params.bottomMargin = hostHeight;
+        if (params.bottomMargin != bottom) {
+            params.bottomMargin = bottom;
             page.setLayoutParams(params);
         }
     }
 
     private void dismissUpdateNotice() {
-        updateDismissed = true;
+        dismissedUpdateCode = updateNoticeCode;
+        dismissedUpdateAt = SystemClock.elapsedRealtime();
         FrameLayout host = updateNoticeHost;
         updateNoticeHost = null;
+        updateNoticeShown = false;
+        updateNoticeContent = null;
+        updateNoticeTitle = null;
+        updateNoticeMessageView = null;
+        updateNoticeAction = null;
+        updateNoticeDismissButton = null;
+        updateNoticeVersionName = "";
+        updateNoticeCode = 0;
+        noticePresentation = null;
         if (host == null || !(host.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) host.getParent();
         parent.removeView(host);
         View page = parent.getChildCount() > 0 ? parent.getChildAt(0) : null;
-        if (page != null && page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) page.getLayoutParams();
-            params.bottomMargin = 0;
-            page.setLayoutParams(params);
+        if (page != null && page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) setPageBottomMargin(page, 0);
+    }
+
+    private static final class NoticePresentation {
+        final boolean arabic;
+        final boolean rtl;
+        final boolean dark;
+
+        NoticePresentation(boolean arabic, boolean rtl, boolean dark) {
+            this.arabic = arabic;
+            this.rtl = rtl;
+            this.dark = dark;
         }
     }
 
+    // Read-only probe of the web page's resolved presentation: the locale and
+    // direction its i18n provider set on the root, and the resolved color
+    // scheme from app.css (explicit data-theme, else the system preference).
+    private static final String PRESENTATION_PROBE =
+        "(function(){try{var r=document.documentElement;var t=r.getAttribute('data-theme')||'';"
+        + "var s='';try{s=String(getComputedStyle(r).colorScheme||'')}catch(e){}"
+        + "var d=t==='dark';if(t!=='dark'&&t!=='light'){d=s.indexOf('dark')>=0"
+        + "||(s===''&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)}"
+        + "return {lang:String(r.lang||''),dir:String(r.dir||''),dark:!!d}}catch(e){return null}})()";
+
+    private NoticePresentation devicePresentation() {
+        Configuration configuration = getResources().getConfiguration();
+        String language = configuration.getLocales().isEmpty()
+            ? "" : configuration.getLocales().get(0).getLanguage();
+        boolean arabic = "ar".equals(language);
+        boolean dark = (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return new NoticePresentation(arabic, arabic, dark);
+    }
+
+    void refreshNoticePresentation() {
+        if (!updateNoticeShown || updateNoticeContent == null || bridge == null) return;
+        WebView view = bridge.getWebView();
+        if (view == null) return;
+        view.evaluateJavascript(PRESENTATION_PROBE, value -> {
+            if (!updateNoticeShown || updateNoticeContent == null || value == null || "null".equals(value)) return;
+            try {
+                JSONObject state = new JSONObject(value);
+                NoticePresentation current = noticePresentation != null ? noticePresentation : devicePresentation();
+                String lang = state.optString("lang", "");
+                String dir = state.optString("dir", "");
+                boolean arabic = "ar".equals(lang) || "en".equals(lang) ? "ar".equals(lang) : current.arabic;
+                boolean rtl = "rtl".equals(dir) || "ltr".equals(dir) ? "rtl".equals(dir) : arabic;
+                boolean dark = state.optBoolean("dark", current.dark);
+                applyNoticePresentation(new NoticePresentation(arabic, rtl, dark));
+            } catch (JSONException malformed) {
+                // A malformed probe answer keeps the current presentation.
+            }
+        });
+    }
+
+    // Colors are the app.css tokens for each resolved scheme.
+    private void applyNoticePresentation(NoticePresentation presentation) {
+        noticePresentation = presentation;
+        if (updateNoticeContent == null) return;
+        Configuration configuration = new Configuration(getResources().getConfiguration());
+        configuration.setLocale(presentation.arabic ? new Locale("ar") : Locale.ENGLISH);
+        Context localized = createConfigurationContext(configuration);
+        updateNoticeTitle.setText(localized.getString(R.string.update_notice_title));
+        updateNoticeMessageView.setText(localized.getString(R.string.update_notice_message, updateNoticeVersionName));
+        updateNoticeAction.setText(localized.getString(R.string.update_notice_action));
+        updateNoticeDismissButton.setText(localized.getString(R.string.update_notice_dismiss));
+        updateNoticeContent.setBackgroundColor(presentation.dark ? 0xFF142835 : 0xFFFFFFFF);
+        updateNoticeTitle.setTextColor(presentation.dark ? 0xFFF0F7FA : 0xFF142E3E);
+        updateNoticeMessageView.setTextColor(presentation.dark ? 0xFFC1D3DC : 0xFF415967);
+        updateNoticeAction.setTextColor(presentation.dark ? 0xFF83E0D1 : 0xFF076F69);
+        updateNoticeDismissButton.setTextColor(presentation.dark ? 0xFFF0F7FA : 0xFF142E3E);
+        updateNoticeContent.setLayoutDirection(presentation.rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+    }
+
     /**
-     * Explicit user action only: hand the pinned link to an installed web
-     * browser; the OS owns installation. The link is resolved to a browser
-     * that handles all web data URIs (never an app-specific deep-link handler
-     * with priority over https), and that browser's package is pinned on the
-     * real URL. Without a browser nothing opens and the notice stays.
+     * Explicit user action only: before any handoff the same approved offer is
+     * revalidated against a fresh manifest read, off the main thread, and the
+     * browser opens only while the app is still in the foreground and only
+     * when the fresh answer names the exact same approved link. Anything else
+     * fails closed and the notice stays.
+     */
+    private void requestApprovedRelease(String url) {
+        FrameLayout requestedHost = updateNoticeHost;
+        if (!foreground || requestedHost == null || url == null || url.isEmpty()) return;
+        synchronized (updateCheckLock) {
+            if (updateOpenPending) return;
+            updateOpenPending = true;
+        }
+        new Thread(() -> {
+            String revalidated = null;
+            try {
+                revalidated = revalidatedOffer(readReleaseManifest(),
+                    Updates.installedCode(this), Updates.installerSha256(this), url);
+            } catch (Exception unavailable) {
+                // Fail closed: an unavailable manifest opens nothing.
+            }
+            String approved = revalidated;
+            runOnUiThread(() -> {
+                synchronized (updateCheckLock) {
+                    updateOpenPending = false;
+                }
+                if (approved == null || requestedHost != updateNoticeHost || !foreground || isFinishing() || isDestroyed()) return;
+                openApprovedRelease(approved);
+            });
+        }, "pospay-update-open").start();
+    }
+
+    /** The fresh manifest must still approve the exact offer the user tapped. */
+    static String revalidatedOffer(JSONObject manifest, long installedCode, String installedSignerSha256, String offeredUrl) {
+        String approved = Updates.approvedUrl(manifest, installedCode, installedSignerSha256);
+        return approved != null && approved.equals(offeredUrl) ? approved : null;
+    }
+
+    /**
+     * Hand the revalidated pinned link to an installed web browser; the OS
+     * owns installation. The link is resolved to a browser that handles all
+     * web data URIs (never an app-specific deep-link handler with priority
+     * over https), and that browser activity is pinned by exact component on
+     * the real URL. Without a browser nothing opens and the notice stays.
      */
     private void openApprovedRelease(String url) {
         Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"));
         probe.addCategory(Intent.CATEGORY_BROWSABLE);
-        String browser = browserPackage(getPackageManager()
+        ResolveInfo browser = updateBrowser(getPackageManager()
             .queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY | PackageManager.GET_RESOLVED_FILTER));
         if (browser == null) return;
         Intent intent = browserIntent(url, browser);
@@ -393,13 +584,12 @@ public class MainActivity extends BridgeActivity {
      * (http/https with no authority, path or scheme-specific restriction); a
      * deep-link handler for a specific host or path is never a browser.
      */
-    static String browserPackage(List<ResolveInfo> candidates) {
+    static ResolveInfo updateBrowser(List<ResolveInfo> candidates) {
         if (candidates == null) return null;
         for (ResolveInfo candidate : candidates) {
             if (candidate == null || candidate.activityInfo == null) continue;
-            String packageName = candidate.activityInfo.packageName;
-            if (packageName == null || packageName.isEmpty()) continue;
-            if (handlesAllWebData(candidate.filter)) return packageName;
+            if (candidate.activityInfo.packageName == null || candidate.activityInfo.name == null) continue;
+            if (handlesAllWebData(candidate.filter)) return candidate;
         }
         return null;
     }
@@ -415,10 +605,10 @@ public class MainActivity extends BridgeActivity {
             && filter.countDataSchemeSpecificParts() == 0;
     }
 
-    static Intent browserIntent(String url, String browserPackage) {
+    static Intent browserIntent(String url, ResolveInfo browser) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         intent.addCategory(Intent.CATEGORY_BROWSABLE);
-        intent.setPackage(browserPackage);
+        intent.setComponent(new ComponentName(browser.activityInfo.packageName, browser.activityInfo.name));
         return intent;
     }
 
@@ -472,9 +662,16 @@ public class MainActivity extends BridgeActivity {
         foreground = true;
         super.onResume();
         if (accountEnabled) bridge.triggerDocumentJSEvent("resume");
-        // A check that could not reach the manifest (or was not offered yet)
-        // retries on resume; a shown or dismissed notice is never replaced.
+        // Revalidate on resume: a check that could not reach the manifest
+        // retries, and a deferred offer returns once its cooldown elapsed.
         checkForUpdate();
+        refreshNoticePresentation();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) refreshNoticePresentation();
     }
 
     @Override
