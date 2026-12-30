@@ -87,7 +87,7 @@ function RefundCard({ refund, openings, reload }: { refund: Refund; openings: Op
           onClick={() => submit('confirm', { version: refund.version, confirmed: true })}>{t('refund.creditConfirm')}</Button>
       </> : <>
       {refund.method === 'cash' && (openings.length ? <BookingSelect label={t('deposit.shift')} disabled={disabled}
-        rows={openings.map(row => ({ id: row.id, label: row.name }))} value={openingId} setValue={setOpeningId} />
+        rows={openings.map(row => ({ id: row.id, label: row.name }))} value={opening?.id ?? ''} setValue={setOpeningId} />
         : <p>{t('refund.noDrawer')}</p>)}
       <Input aria-label={t('refund.proof')} value={reference} onValueChange={setReference} disabled={disabled} className={control} />
       <label className="flex min-h-[44px] items-center gap-2"><Checkbox checked={confirmed}
