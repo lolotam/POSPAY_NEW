@@ -202,3 +202,71 @@ it('starts the deposit amount empty and accepts an edit without saving', async (
   expect(amount).toHaveValue('2.000')
   expect(bookingWrite).not.toHaveBeenCalled()
 })
+
+const reference = () => screen.getByRole<HTMLInputElement>('textbox', { name: labels.reference })
+const confirmation = () => screen.getByRole('checkbox', { name: labels.verified })
+const draftReference = 'fixture-reference'
+
+async function startBankDraft() {
+  const refresh = await start([first], ['cash', 'bank_transfer'])
+  await select(method(), labels.bankTransfer)
+  fireEvent.input(reference(), { target: { value: draftReference } })
+  fireEvent.click(confirmation())
+  expect(reference()).toHaveValue(draftReference)
+  expect(confirmation()).toBeChecked()
+  expect(collect()).toBeEnabled()
+  return refresh
+}
+
+it('keeps the bank draft when a queued refresh rejects a stale Cash choice', async () => {
+  const refresh = await startBankDraft()
+  const request = jest.mocked(bookingRequest)
+  const read = request.getMockImplementation()
+  if (!read) throw new Error('Missing fixture reader')
+  const gate = Promise.withResolvers<void>()
+  let response: Promise<unknown> | undefined
+  request.mockImplementation((url, init) => {
+    const result = read(url, init)
+    if (url !== `${path}/deposit`) return result
+    response = gate.promise.then(() => result)
+    return response
+  })
+  await refresh([])
+  request.mockImplementation(read)
+  expect(response).toBeDefined()
+
+  const trigger = method()
+  act(() => trigger.focus())
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  await screen.findByRole('option', { name: labels.cash })
+  await act(async () => {
+    gate.resolve()
+    await response
+    const option = screen.getByRole('option', { name: labels.cash })
+    expect(option).toBeVisible()
+    expect(option).toBeEnabled()
+    expect(option).not.toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(option)
+  })
+
+  expect(within(method()).getByText(labels.bankTransfer)).toBeVisible()
+  expect({
+    reference: reference().value,
+    confirmed: confirmation().matches(':checked, [aria-checked="true"]'),
+    disabled: collect().matches(':disabled, [aria-disabled="true"]'),
+  }).toEqual({ reference: draftReference, confirmed: true, disabled: false })
+})
+
+it('clears the bank draft after an accepted change to Cash and back', async () => {
+  const refresh = await startBankDraft()
+  await refresh([{ ...first }])
+  expect(reference()).toHaveValue(draftReference)
+  expect(confirmation()).toBeChecked()
+  expect(collect()).toBeEnabled()
+  await select(method(), labels.cash)
+  expect(within(shift()).getByText(messages.choose)).toBeVisible()
+  await select(method(), labels.bankTransfer)
+  expect(reference()).toHaveValue('')
+  expect(confirmation()).not.toBeChecked()
+  expect(collect()).toBeDisabled()
+})

@@ -29,26 +29,30 @@ function eligibleMethods(detail: Detail) {
     || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
 }
 
-type Choices = { detail?: Detail; method: string; openingId: string }
+type Choices = { detail?: Detail; method: string; openingId: string; reference: string; confirmed: boolean }
 
 function settle(current: Choices, detail: Detail): Choices {
   const methods = eligibleMethods(detail)
+  const method = methods.some(value => value === current.method) ? current.method : ''
+  const kept = method === current.method
   return {
     detail,
-    method: methods.some(value => value === current.method) ? current.method : '',
+    method,
     openingId: (detail.openings ?? []).some(row => row.id === current.openingId) ? current.openingId : '',
+    reference: kept ? current.reference : '',
+    confirmed: kept && current.confirmed,
   }
 }
+
+const EMPTY: Choices = { method: '', openingId: '', reference: '', confirmed: false }
 
 export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit`
-  const [state, setState] = useState<Choices>({ method: '', openingId: '' })
-  const { detail, method, openingId } = state
+  const [state, setState] = useState<Choices>(EMPTY)
+  const { detail, method, openingId, reference, confirmed } = state
   const [amount, setAmount] = useState('')
-  const [reference, setReference] = useState('')
-  const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [revision, reload] = useState(0)
@@ -136,12 +140,9 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     </div>}
     {deposit && ['awaiting', 'link_pending'].includes(deposit.state) && methods.length > 0 && <div className="grid gap-2">
       <BookingSelect label={t('deposit.method')} rows={methods.map(value => ({ id: value, label: label(value) }))}
-        value={method} setValue={value => {
-          if (!state.detail || !eligibleMethods(state.detail).some(option => option === value)) return
-          setState(current => current.detail && eligibleMethods(current.detail).some(option => option === value)
-            ? { ...current, method: value } : current)
-          setReference(''); setConfirmed(false)
-        }} disabled={busy || uncertain} />
+        value={method} setValue={value => setState(current => current.detail
+          && eligibleMethods(current.detail).some(option => option === value)
+          ? { ...current, method: value, reference: '', confirmed: false } : current)} disabled={busy || uncertain} />
       {method && !manual && <BookingSelect label={t('deposit.shift')}
         rows={openings.map(row => ({ id: row.id, label: row.name }))}
         value={openingId} setValue={value => setState(current => current.detail
@@ -150,9 +151,12 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
       {manual && <div className="grid gap-2">
         {method === 'wamd' && <p><bdi>{detail.salonMobile}</bdi></p>}
         <Input className={control} aria-label={t('deposit.reference')} value={reference}
-          onValueChange={setReference} disabled={busy || uncertain} />
+          onValueChange={value => setState(current => current.method === 'wamd' || current.method === 'bank_transfer'
+            ? { ...current, reference: value } : current)} disabled={busy || uncertain} />
         <label className="flex min-h-[44px] items-center gap-2">
-          <Checkbox checked={confirmed} onCheckedChange={value => setConfirmed(value === true)}
+          <Checkbox checked={confirmed} onCheckedChange={value => setState(current =>
+            current.method === 'wamd' || current.method === 'bank_transfer'
+              ? { ...current, confirmed: value === true } : current)}
             disabled={busy || uncertain} className="size-5 rounded border border-pp-border">
             <CheckboxIndicator>✓</CheckboxIndicator>
           </Checkbox>
