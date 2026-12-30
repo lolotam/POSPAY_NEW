@@ -1,7 +1,9 @@
 package systems.pospay.mobile;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.ConsoleMessage;
@@ -14,7 +16,13 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.webkit.WebViewFeature;
@@ -28,15 +36,27 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginHandle;
 import com.getcapacitor.ServerPath;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import okhttp3.MediaType;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final String DOCUMENT = "_pospayNativeDocument";
+    // A manifest is a small fixed-shape object; a larger answer is unavailable.
+    private static final int MANIFEST_LIMIT = 4096;
     private long nextDocument;
     private volatile long document;
     private volatile boolean foreground;
     private boolean accountEnabled;
+    private volatile boolean updateNoticeShown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -165,6 +185,124 @@ public class MainActivity extends BridgeActivity {
                 return asset == null ? blocked() : asset;
             }
         });
+        checkForUpdate();
+    }
+
+    /**
+     * Update check (037-H T048, FR-026): one quiet background read of the
+     * first-party manifest; a higher approved version raises a localized
+     * non-blocking notice, everything else stays silent and nothing here
+     * touches the shift, drafts, operations or the page.
+     */
+    private void checkForUpdate() {
+        if (!accountEnabled || !MobilePolicy.configured() || updateNoticeShown) return;
+        Thread check = new Thread(this::loadUpdateNotice, "pospay-update-check");
+        check.setDaemon(true);
+        check.start();
+    }
+
+    private void loadUpdateNotice() {
+        try {
+            JSONObject manifest = readReleaseManifest();
+            if (manifest == null) return;
+            String url = Updates.approvedUrl(manifest,
+                Updates.installedCode(this), Updates.installerSha256(this));
+            if (url == null) return;
+            runOnUiThread(() -> showUpdateNotice(url, manifest.optString("versionName", "")));
+        } catch (Exception unavailable) {
+            // An unavailable, redirecting or malformed manifest never interrupts business use.
+        }
+    }
+
+    /** The 200 manifest only; 204 answers "no approved update" and any other shape is unavailable. */
+    private static JSONObject readReleaseManifest() throws IOException {
+        try (Response response = MobileTransport.releaseManifestRequest().execute()) {
+            int status = response.code();
+            if (status != 200) return null;
+            ResponseBody body = response.body();
+            MediaType type = body == null ? null : body.contentType();
+            if (type == null || !"application".equals(type.type()) || !"json".equals(type.subtype())
+                || body.contentLength() > MANIFEST_LIMIT) return null;
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            try (InputStream input = body.byteStream()) {
+                byte[] buffer = new byte[512];
+                for (int count; (count = input.read(buffer)) != -1;) {
+                    if (data.size() + count > MANIFEST_LIMIT) return null;
+                    data.write(buffer, 0, count);
+                }
+            }
+            return new JSONObject(new String(data.toByteArray(), StandardCharsets.UTF_8));
+        } catch (JSONException malformed) {
+            return null;
+        }
+    }
+
+    /**
+     * The notice is a plain overlay pinned to the bottom of the content: it
+     * never blocks the page (no dialog, no focus capture), offers only the
+     * explicit browser handoff and a dismissal, and either choice leaves the
+     * shift, drafts and pending operations untouched. There is no automatic
+     * install and no browser unless the user taps the action.
+     */
+    private void showUpdateNotice(String url, String versionName) {
+        if (updateNoticeShown || isFinishing() || isDestroyed()) return;
+        updateNoticeShown = true;
+        FrameLayout content = findViewById(android.R.id.content);
+        if (content == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * density);
+        int gap = Math.round(4 * density);
+
+        LinearLayout notice = new LinearLayout(this);
+        notice.setOrientation(LinearLayout.VERTICAL);
+        notice.setPadding(pad, pad, pad, pad);
+        notice.setBackgroundColor(0xFF222A35);
+        notice.setElevation(8 * density);
+
+        TextView title = new TextView(this);
+        title.setText(R.string.update_notice_title);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        notice.addView(title);
+
+        TextView message = new TextView(this);
+        message.setText(getString(R.string.update_notice_message, versionName));
+        message.setTextColor(0xFFD9E0E8);
+        message.setTextSize(14);
+        message.setPadding(0, gap, 0, gap);
+        notice.addView(message);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        Button update = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        update.setText(R.string.update_notice_action);
+        update.setTextColor(0xFF8AB4F8);
+        update.setOnClickListener(view -> openApprovedRelease(url));
+        actions.addView(update, row);
+        Button dismiss = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        dismiss.setText(R.string.update_notice_dismiss);
+        dismiss.setTextColor(0xFFD9E0E8);
+        dismiss.setOnClickListener(view -> content.removeView(notice));
+        actions.addView(dismiss, new LinearLayout.LayoutParams(row));
+        notice.addView(actions);
+
+        content.addView(notice, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+    }
+
+    /** Explicit user action only: hand the pinned link to the system browser; the OS owns installation. */
+    private void openApprovedRelease(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            intent.setPackage(null);
+            startActivity(intent);
+        } catch (ActivityNotFoundException noBrowser) {
+            // Without a browser there is no handoff; the notice stays.
+        }
     }
 
     static long takeDocument(PluginCall call) {

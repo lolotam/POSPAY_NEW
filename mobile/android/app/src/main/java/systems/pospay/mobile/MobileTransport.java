@@ -218,6 +218,7 @@ final class MobileTransport {
     private static final String SERVICES = "/api/mobile/services";
     private static final String MANAGEMENT = "/api/mobile/management";
     private static final String PRINT_JOBS = "/api/mobile/print-jobs";
+    private static final String RELEASE_MANIFEST = "/api/mobile/release-manifest";
     private static final String RETURN_PREVIEW_PATH = "/api/mobile/returns/preview";
     private static final String RETURN_CONFIRM_PATH = "/api/mobile/returns/confirm";
     private static final MediaType JSON = MediaType.get("application/json");
@@ -539,6 +540,25 @@ final class MobileTransport {
             .header("Accept", "application/json")
             .header("Authorization", "Bearer " + token)
             .post(RequestBody.create(payload, JSON));
+        return CLIENT.newCall(request.build());
+    }
+
+    /**
+     * Release-manifest transport (037-H T048, FR-026): one first-party GET on
+     * the configured origin only, with the contract version header and no
+     * credential, cookies or redirects — authority comes from the approved
+     * metadata alone, so a 200 carries the exact manifest and a 204 answers
+     * "no approved update".
+     */
+    static Call releaseManifestRequest() throws Failure {
+        if (!MobilePolicy.configured()) throw new Failure(0, "VALIDATION_UNAVAILABLE");
+        Request.Builder request = new Request.Builder()
+            .url(BuildConfig.POSPAY_MOBILE_API_ORIGIN + RELEASE_MANIFEST)
+            .tag(AtomicBoolean.class, new AtomicBoolean())
+            .header("X-PosPay-Mobile-Version", "1")
+            .header("Cache-Control", "no-store")
+            .header("Accept", "application/json")
+            .get();
         return CLIENT.newCall(request.build());
     }
 

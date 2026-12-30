@@ -55,9 +55,16 @@ public class ReleaseTest {
         return InstrumentationRegistry.getInstrumentation().getTargetContext();
     }
 
-    /** The test APK's own context: its no-backup dir and Keystore stay separate from the app's stores. */
-    private static Context isolated() {
-        return InstrumentationRegistry.getInstrumentation().getContext();
+    private static Context isolated() throws java.io.IOException {
+        // Instrumentation runs under the target UID, not the test APK's UID.
+        Context app = target();
+        java.io.File directory = java.nio.file.Files.createTempDirectory(
+            app.getCacheDir().toPath(), "release-test-").toFile();
+        return new android.content.ContextWrapper(app) {
+            @Override public java.io.File getNoBackupFilesDir() {
+                return directory;
+            }
+        };
     }
 
     private static JSONObject approved(Object versionCode) throws Exception {
@@ -260,9 +267,6 @@ public class ReleaseTest {
     @Test
     public void offeredUpdateAndItsDeferralLeaveTheShiftDraftAndOperationIntact() throws Exception {
         Context context = isolated();
-        // The test APK's own no-backup store: start from an empty fixture each run.
-        new java.io.File(context.getNoBackupFilesDir(), "mobile-drafts.v1").delete();
-        new java.io.File(context.getNoBackupFilesDir(), "mobile-operations.v1").delete();
         DraftStore drafts = new DraftStore(context);
         OperationStore operations = new OperationStore(context);
         try {
@@ -307,9 +311,10 @@ public class ReleaseTest {
             assertEquals(3, reopened.getInt("revision"));
             assertEquals(1, reopenedOperations.pendingEntries(scope()).length());
         } finally {
-            drafts.remove(DRAFT);
-            drafts.clearBinding();
-            operations.forget(OPERATION, scope());
+            java.io.File directory = context.getNoBackupFilesDir();
+            java.io.File[] files = directory.listFiles();
+            if (files != null) for (java.io.File file : files) file.delete();
+            directory.delete();
         }
     }
 }

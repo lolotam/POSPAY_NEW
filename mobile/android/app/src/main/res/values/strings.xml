@@ -6,4 +6,8 @@
     <string name="custom_url_scheme">systems.pospay.mobile</string>
     <string name="camera_permission_confirmation">Request camera permission? Manual entry is always available.</string>
     <string name="bluetooth_permission_confirmation">Allow Bluetooth printing? The paired printer is only used for your print jobs.</string>
+    <string name="update_notice_title">A new PosPay version is available</string>
+    <string name="update_notice_message">Version %1$s is approved for install. Your shift, drafts and pending work are unaffected.</string>
+    <string name="update_notice_action">Download update</string>
+    <string name="update_notice_dismiss">Dismiss</string>
 </resources>
