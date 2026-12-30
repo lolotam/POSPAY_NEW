@@ -18,6 +18,9 @@ export interface Item {
   pluCode?: string | null
   coreCharge?: string | null
   taxTemplateId?: string | null
+  // Gift-card issuance: the item is classified from the tenant catalogue. Its
+  // line is never a discount base and is not returnable.
+  isGiftCard?: boolean
   // Station 4.2: a service is an item of kind 'service'. The POS shows the
   // picker of the performers on the lines of a service.
   kind?: 'product' | 'service'
@@ -92,6 +95,9 @@ export interface CartItem {
   // from, because the server copies the performers of that exact line.
   performers?: PerformerShare[]
   itemKind?: 'product' | 'service'
+  // The authoritative gift-card classification of the catalogue item of the
+  // line. A gift-card issuance line is excluded from invoice discounts.
+  isGiftCard?: boolean
   originalSaleItemId?: string
   quantityShare?:{numerator:string;denominator:string}
   splitDisplayQuantity?:number

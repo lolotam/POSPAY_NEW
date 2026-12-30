@@ -16,6 +16,7 @@
  */
 
 import { absMoney, addMoney, allocate, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountFromMinor, minorFromAmount } from '@/lib/uom/money'
 import { moneyNumber, moneyText, proratedRefundMills } from '@/lib/utils/money-values'
 import {
   parseQuantityMills,
@@ -25,6 +26,7 @@ import {
 } from '@/lib/utils/quantity-values'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { normalizePerformers, performersSignature, type PerformerShare } from '@/lib/sales/performers'
+import { allocateCappedMinorTotal, storedInvoiceDiscountShares, type InvoiceDiscountPolicy } from '@/lib/pos/gift-discount'
 
 /** One line of the cart of a sale, as the request carries it. */
 export interface ExpandedCartItem {
@@ -171,6 +173,10 @@ interface SaleLineRefundState {
   refundedLineTotal: string
   refundedLineDiscount: string
   refundedLineTax: string
+  /** The exact accepted share of the invoice discount of this line. */
+  originalInvoiceDiscount: string
+  /** The part of originalInvoiceDiscount already returned. */
+  refundedLineInvoiceDiscount: string
 }
 
 /** The lines of the original sale, with the quantity that was sold on each. */
@@ -190,6 +196,8 @@ function buildLineStates(
     refundedLineTotal: zero,
     refundedLineDiscount: zero,
     refundedLineTax: zero,
+    originalInvoiceDiscount: zero,
+    refundedLineInvoiceDiscount: zero,
   }))
 }
 
@@ -384,6 +392,10 @@ export function computeReturnAmount(input: {
    * names: a request may name a service and point at the line of a gift card.
    */
   giftCardItemIds?: ReadonlySet<string>
+  /** Sale line ids that issued gift cards, when the issuance evidence names lines. */
+  giftCardLineIds?: ReadonlySet<string>
+  /** The pricing allocation origin of the original sale; defaults to retail. */
+  discountPolicy?: InvoiceDiscountPolicy
   currency: string
 }): { ok: true; amount: ReturnAmount; allOriginalLinesReturned: boolean } | { ok: false; error: ReturnAmountError } {
   const { currency } = input
@@ -445,7 +457,72 @@ export function computeReturnAmount(input: {
     currency,
   ) > 0
 
+  const giftCardItemIds = input.giftCardItemIds
+  const giftCardLineIds = input.giftCardLineIds
+  const excludedGiftLineStates = lineStates.filter((state) =>
+    (typeof state.item.itemId === 'string' && giftCardItemIds?.has(state.item.itemId) === true) ||
+    (typeof state.item.id === 'string' && giftCardLineIds?.has(state.item.id) === true),
+  )
+  const excludedGiftSet = new Set(excludedGiftLineStates)
+  const hasExcludedGiftLines = excludedGiftLineStates.length > 0
+  const giftLineFlags = lineStates.map((state) => excludedGiftSet.has(state))
+  const acceptedDiscountShares = storedInvoiceDiscountShares(
+    lineStates.map((state) => state.storedLineTotal),
+    giftLineFlags,
+    storedSaleDiscountText,
+    currency,
+    input.discountPolicy ?? 'retail',
+  )
+  lineStates.forEach((state, index) => {
+    state.originalInvoiceDiscount = acceptedDiscountShares[index] ?? zero
+  })
+
+  const alreadyRefundedSaleDiscountText = sumMoney(
+    input.existingReturns.map((ret) => absMoney(ret.discountAmount || '0', currency)),
+    currency,
+  )
+  const remainingSaleDiscountRaw = subMoney(
+    storedSaleDiscountText,
+    alreadyRefundedSaleDiscountText,
+    currency,
+  )
+  const remainingSaleDiscountText =
+    compareMoney(remainingSaleDiscountRaw, zero, currency) > 0
+      ? remainingSaleDiscountRaw
+      : zero
+
+  // The prior returns took their invoice discount from the same accepted
+  // per-line shares. The persisted headers keep the exact amount already
+  // refunded; it is attributed across the lines by their accepted shares so a
+  // later return of a line starts from the share that line really carries.
+  if (compareMoney(alreadyRefundedSaleDiscountText, zero, currency) > 0) {
+    const tentative = lineStates.map((state) => {
+      if (state.returnedQty <= 0 || compareMoney(state.originalInvoiceDiscount, zero, currency) <= 0) {
+        return zero
+      }
+      if (state.returnedQty >= state.origQty) return state.originalInvoiceDiscount
+      return proratedRefundMills(
+        state.originalInvoiceDiscount,
+        state.origQty,
+        state.returnedQty,
+        zero,
+        0,
+        currency,
+      )
+    })
+    const priorAllocationsMinor = allocateCappedMinorTotal(
+      minorFromAmount(alreadyRefundedSaleDiscountText, currency),
+      tentative.map((amount) => minorFromAmount(amount, currency)),
+      lineStates.map((state) => minorFromAmount(state.originalInvoiceDiscount, currency)),
+      currency,
+    )
+    lineStates.forEach((state, index) => {
+      state.refundedLineInvoiceDiscount = amountFromMinor(priorAllocationsMinor[index] ?? BigInt(0), currency)
+    })
+  }
+
   const resolvedLines: ReturnLineResult[] = []
+  let returnedInvoiceDiscountText = zero
 
   for (const [cartIndex, cartItem] of input.cartLines.entries()) {
     const returnQty = Math.abs(parseQuantityMills(cartItem.quantity))
@@ -507,7 +584,11 @@ export function computeReturnAmount(input: {
     // item the request names: a request may name a service and point at the
     // line of a gift card.
     const originalItemId = matchedState.item.itemId
-    if (originalItemId && input.giftCardItemIds?.has(originalItemId)) {
+    const originalLineId = matchedState.item.id
+    if (
+      (originalItemId && input.giftCardItemIds?.has(originalItemId)) ||
+      (originalLineId && input.giftCardLineIds?.has(originalLineId))
+    ) {
       return {
         ok: false,
         error: {
@@ -588,11 +669,25 @@ export function computeReturnAmount(input: {
       matchedState.returnedQty,
       currency,
     )
+    const lineInvoiceDiscountRefund = proratedRefundMills(
+      matchedState.originalInvoiceDiscount,
+      matchedState.origQty,
+      returnQty,
+      matchedState.refundedLineInvoiceDiscount,
+      matchedState.returnedQty,
+      currency,
+    )
 
     matchedState.returnedQty += returnQty
     matchedState.refundedLineTotal = addMoney(matchedState.refundedLineTotal, lineTotalRefund, currency)
     matchedState.refundedLineDiscount = addMoney(matchedState.refundedLineDiscount, lineDiscountRefund, currency)
     matchedState.refundedLineTax = addMoney(matchedState.refundedLineTax, lineTaxRefund, currency)
+    matchedState.refundedLineInvoiceDiscount = addMoney(
+      matchedState.refundedLineInvoiceDiscount,
+      lineInvoiceDiscountRefund,
+      currency,
+    )
+    returnedInvoiceDiscountText = addMoney(returnedInvoiceDiscountText, lineInvoiceDiscountRefund, currency)
 
     const lineTaxBreakdown: TaxBreakdownItem[] = matchedState.storedBreakdown.map((component) => ({
       ...component,
@@ -670,38 +765,25 @@ export function computeReturnAmount(input: {
     currency,
   )
 
-  const alreadyRefundedSaleDiscountText = sumMoney(
-    input.existingReturns.map((ret) => absMoney(ret.discountAmount || '0', currency)),
-    currency,
-  )
-  const remainingSaleDiscountRaw = subMoney(
-    storedSaleDiscountText,
-    alreadyRefundedSaleDiscountText,
-    currency,
-  )
-  const remainingSaleDiscountText =
-    compareMoney(remainingSaleDiscountRaw, zero, currency) > 0
-      ? remainingSaleDiscountRaw
-      : zero
+  // SAL-P06-GIFT: the gift-card issuance lines of the original sale. They stay
+  // in the line states: they are never returnable, so the return of the last
+  // ordinary line is never a full return while a gift line remains, and it
+  // must not settle the remaining balance of the sale (which still carries the
+  // gift face) as cash of the ordinary lines.
+  const allOriginalLinesReturned =
+    !hasExcludedGiftLines &&
+    lineStates.every((state) => state.returnedQty >= state.origQty)
 
-  const allOriginalLinesReturned = lineStates.every((state) => state.returnedQty >= state.origQty)
-  let returnSaleDiscountText = zero
+  let returnSaleDiscountText = returnedInvoiceDiscountText
   if (allOriginalLinesReturned) {
     returnSaleDiscountText = remainingSaleDiscountText
-  } else if (
-    compareMoney(storedSaleSubtotalText, zero, currency) > 0 &&
-    compareMoney(storedSaleDiscountText, zero, currency) > 0
-  ) {
-    const proratedDiscount = mulDivMoney(
-      storedSaleDiscountText,
-      returnSubtotalText,
-      storedSaleSubtotalText,
-      currency,
-    )
-    returnSaleDiscountText =
-      compareMoney(proratedDiscount, remainingSaleDiscountText, currency) > 0
-        ? remainingSaleDiscountText
-        : proratedDiscount
+  } else {
+    if (compareMoney(returnSaleDiscountText, remainingSaleDiscountText, currency) > 0) {
+      returnSaleDiscountText = remainingSaleDiscountText
+    }
+    if (compareMoney(returnSaleDiscountText, returnSubtotalText, currency) > 0) {
+      returnSaleDiscountText = returnSubtotalText
+    }
   }
 
   const remainingOriginalTotalRaw = subMoney(

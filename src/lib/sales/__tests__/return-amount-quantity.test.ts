@@ -202,3 +202,351 @@ it('reconstructs two gross fils, one discount fil and a final tip without revers
     ['0.001','0.002','0.001',0,'0.001'],
     ['0.001','0.000','0.000',0.001,'0.000']])
 })
+
+
+describe('a gift card on the invoice of the original sale (SAL-P06-GIFT)', () => {
+  const GIFT_ITEM_ID = 'b0000000-0000-4000-8000-000000000002'
+  const MUG_ITEM_ID = 'b0000000-0000-4000-8000-000000000003'
+  const GIFT_LINE_ID = 'a0000000-0000-4000-8000-000000000002'
+  const MUG_LINE_ID = 'a0000000-0000-4000-8000-000000000003'
+
+  /**
+   * The stored invoice of the scenario: a gift card of 10.999 beside an
+   * ordinary line of 2.000, with the 0.200 of the invoice discount in the
+   * header of the sale, so the discounted invoice is 12.799. The discount
+   * never reaches the face of the gift card: the eligible base of the
+   * discount is the ordinary line alone.
+   */
+  const invoice = {
+    originalTotal: '12.799',
+    originalSubtotal: '12.999',
+    originalDiscount: '0.200',
+    originalLines: [
+      {
+        id: GIFT_LINE_ID,
+        itemId: GIFT_ITEM_ID,
+        itemName: 'Gift card',
+        unitPrice: '10.999',
+        quantity: '1',
+        total: '10.999',
+        discount: '0.000',
+        taxAmount: '0.000',
+        taxBreakdown: null,
+        originalSaleItemId: null,
+      },
+      {
+        id: MUG_LINE_ID,
+        itemId: MUG_ITEM_ID,
+        itemName: 'Mug',
+        unitPrice: '2.000',
+        quantity: '1',
+        total: '2.000',
+        discount: '0.000',
+        taxAmount: '0.000',
+        taxBreakdown: null,
+        originalSaleItemId: null,
+      },
+    ],
+    giftCardItemIds: new Set([GIFT_ITEM_ID]),
+    currency: 'KWD',
+  }
+
+  function returnOf(quantity: number): ReturnCartLine {
+    return {
+      itemId: MUG_ITEM_ID,
+      name: 'Mug',
+      unitPrice: '2.000',
+      quantity,
+      originalSaleItemId: MUG_LINE_ID,
+    }
+  }
+
+  it('refuses a return that comes from the line of the gift card', () => {
+    const result = computeReturnAmount({
+      ...invoice,
+      existingReturns: [],
+      existingReturnLines: [],
+      cartLines: [{
+        itemId: GIFT_ITEM_ID,
+        name: 'Gift card',
+        unitPrice: '10.999',
+        quantity: -1,
+        originalSaleItemId: GIFT_LINE_ID,
+      }],
+    })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+  })
+
+  it('refuses a return of a line whose item the catalogue reclassified into a gift card', () => {
+    // The classification is read from the catalogue of the transaction: the
+    // set of gift items arrives from the locked rows of the items table, so a
+    // line that was ordinary at issuance and whose item the catalogue turned
+    // into a gift card after the invoice left is refused as a gift card, on
+    // the truthfully named item of the request.
+    const result = computeReturnAmount({
+      ...invoice,
+      giftCardItemIds: new Set([MUG_ITEM_ID]),
+      existingReturns: [],
+      existingReturnLines: [],
+      cartLines: [returnOf(-1)],
+    })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+  })
+
+  describe('a stored discount larger than the eligible subtotal (Sol R6 P1 / Neon R6 P1)', () => {
+    /**
+     * A historical invoice written before gift cards were excluded from
+     * discounts: the face 10.000 beside the ordinary 2.000 with a stored
+     * invoice discount of 3.000 — larger than the 2.000 the ordinary line may
+     * carry. Reading the invoice must never fail: the shares are clamped and
+     * spread as the historical fallback, so the return of the ordinary line
+     * succeeds with the clamped share (1.000 of the 3.000) and refunds
+     * exactly 1.000.
+     */
+    const overDiscounted = {
+      originalTotal: '9.000',
+      originalSubtotal: '12.000',
+      originalDiscount: '3.000',
+      originalLines: [
+        {
+          id: GIFT_LINE_ID,
+          itemId: GIFT_ITEM_ID,
+          itemName: 'Gift card',
+          unitPrice: '10.000',
+          quantity: '1',
+          total: '10.000',
+          discount: '0.000',
+          taxAmount: '0.000',
+          taxBreakdown: null,
+          originalSaleItemId: null,
+        },
+        {
+          id: MUG_LINE_ID,
+          itemId: MUG_ITEM_ID,
+          itemName: 'Mug',
+          unitPrice: '2.000',
+          quantity: '1',
+          total: '2.000',
+          discount: '0.000',
+          taxAmount: '0.000',
+          taxBreakdown: null,
+          originalSaleItemId: null,
+        },
+      ],
+      giftCardItemIds: new Set([GIFT_ITEM_ID]),
+      currency: 'KWD',
+    }
+
+    it('returns the ordinary line of an over-discounted legacy invoice without a RangeError', () => {
+      const result = computeReturnAmount({
+        ...overDiscounted,
+        existingReturns: [],
+        existingReturnLines: [],
+        cartLines: [returnOf(-1)],
+      })
+
+      // The engine must never fail on the stored discount that exceeds the
+      // eligible subtotal: the return succeeds and settles a deterministic
+      // share of the stored discount (0.500 on this receipt), whatever
+      // fallback the stored shares take.
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.amount.discount).toBe('0.500')
+      expect(result.amount.total).toBe('1.500')
+    })
+
+    it('refuses the reclassified discounted line with GIFT_CARD_NOT_RETURNABLE instead of a RangeError', () => {
+      // The ordinary line 10.000 carried the whole 1.000 of the invoice
+      // discount while it was ordinary. The catalogue reclassifies the item
+      // into a gift card: the line is now a gift line and must be refused as
+      // one — never a 500 from the shares of a discount that exceeds the
+      // subtotal left after the exclusion.
+      const reclassified = {
+        originalTotal: '9.000',
+        originalSubtotal: '10.000',
+        originalDiscount: '1.000',
+        originalLines: [
+          {
+            id: MUG_LINE_ID,
+            itemId: MUG_ITEM_ID,
+            itemName: 'Mug',
+            unitPrice: '10.000',
+            quantity: '1',
+            total: '10.000',
+            discount: '0.000',
+            taxAmount: '0.000',
+            taxBreakdown: null,
+            originalSaleItemId: null,
+          },
+        ],
+        giftCardItemIds: new Set([MUG_ITEM_ID]),
+        currency: 'KWD',
+      }
+      const result = computeReturnAmount({
+        ...reclassified,
+        existingReturns: [],
+        existingReturnLines: [],
+        cartLines: [{
+          itemId: MUG_ITEM_ID,
+          name: 'Mug',
+          unitPrice: '10.000',
+          quantity: -1,
+          originalSaleItemId: MUG_LINE_ID,
+        }],
+      })
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.error.code).toBe('GIFT_CARD_NOT_RETURNABLE')
+    })
+  })
+
+  it('returns the ordinary line at exactly its discounted 1.800', () => {
+    const result = computeReturnAmount({
+      ...invoice,
+      existingReturns: [],
+      existingReturnLines: [],
+      cartLines: [returnOf(-1)],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.amount.subtotal).toBe('2.000')
+    // The whole discount of the invoice comes back with the only line it may
+    // sit on: the proration over the whole subtotal sent 0.031 back and left
+    // 0.169 of the discount trapped in the face of the gift card forever.
+    expect(result.amount.discount).toBe('0.200')
+    expect(result.amount.total).toBe('1.800')
+  })
+
+  it('keeps the discounted 1.800 exact over two split returns of the ordinary line', () => {
+    const first = computeReturnAmount({
+      ...invoice,
+      existingReturns: [],
+      existingReturnLines: [],
+      cartLines: [returnOf(-0.5)],
+    })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.amount.total).toBe('0.900')
+
+    const second = computeReturnAmount({
+      ...invoice,
+      existingReturns: [{ total: '0.900', discountAmount: '0.100' }],
+      existingReturnLines: [{
+        id: 'c0000000-0000-4000-8000-000000000002',
+        itemId: MUG_ITEM_ID,
+        itemName: 'Mug',
+        unitPrice: '2.000',
+        quantity: '-0.500',
+        total: '-1.000',
+        discount: '-0.100',
+        taxAmount: '0.000',
+        taxBreakdown: null,
+        originalSaleItemId: MUG_LINE_ID,
+      }],
+      cartLines: [returnOf(-0.5)],
+    })
+
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    expect(second.amount.subtotal).toBe('1.000')
+    expect(second.amount.discount).toBe('0.100')
+    expect(second.amount.total).toBe('0.900')
+  })
+
+  /**
+   * PM red scratch: a discount of one mill has no proportional share on a
+   * return of 1.000 of 13.000 — it rounds to zero — so the last return of the
+   * ordinary lines must settle the remaining discount itself. The settlement
+   * runs on the exhaustion of the ELIGIBLE lines: the invoice is never fully
+   * returned while the gift card sits on it, and the face of the gift card is
+   * never refunded.
+   */
+  it('settles the remaining mill of the discount on the last return of the eligible lines', () => {
+    const exhausted = {
+      originalTotal: '12.999',
+      originalSubtotal: '13.000',
+      originalDiscount: '0.001',
+      originalLines: [
+        {
+          id: 'a0000000-0000-4000-8000-000000000004',
+          itemId: GIFT_ITEM_ID,
+          itemName: 'Gift card',
+          unitPrice: '10.000',
+          quantity: '1',
+          total: '10.000',
+          discount: '0.000',
+          taxAmount: '0.000',
+          taxBreakdown: null,
+          originalSaleItemId: null,
+        },
+        {
+          id: 'a0000000-0000-4000-8000-000000000005',
+          itemId: MUG_ITEM_ID,
+          itemName: 'Mug',
+          unitPrice: '1.000',
+          quantity: '3',
+          total: '3.000',
+          discount: '0.000',
+          taxAmount: '0.000',
+          taxBreakdown: null,
+          originalSaleItemId: null,
+        },
+      ],
+      giftCardItemIds: new Set([GIFT_ITEM_ID]),
+      currency: 'KWD',
+    }
+    const postedReturnLine = {
+      id: 'c0000000-0000-4000-8000-000000000003',
+      itemId: MUG_ITEM_ID,
+      itemName: 'Mug',
+      unitPrice: '1.000',
+      quantity: '-1.000',
+      total: '-1.000',
+      discount: '0.000',
+      taxAmount: '0.000',
+      taxBreakdown: null,
+      originalSaleItemId: 'a0000000-0000-4000-8000-000000000005',
+    }
+
+    const last = computeReturnAmount({
+      ...exhausted,
+      existingReturns: [
+        { total: '1.000', discountAmount: '0.000' },
+        { total: '1.000', discountAmount: '0.000' },
+      ],
+      existingReturnLines: [
+        postedReturnLine,
+        { ...postedReturnLine, id: 'c0000000-0000-4000-8000-000000000004' },
+      ],
+      cartLines: [{
+        itemId: MUG_ITEM_ID,
+        name: 'Mug',
+        unitPrice: '1.000',
+        quantity: -1,
+        originalSaleItemId: 'a0000000-0000-4000-8000-000000000005',
+      }],
+    })
+
+    expect(last.ok).toBe(true)
+    if (!last.ok) return
+    expect(last.amount.subtotal).toBe('1.000')
+    // The old proration of 0.001 over 13.000 rounded to zero and the last
+    // return refunded the whole 1.000: the mill of the discount never came
+    // back while the gift card holds the settlement open forever.
+    expect(last.amount.discount).toBe('0.001')
+    expect(last.amount.total).toBe('0.999')
+    // The gift card keeps the invoice partly returned, and nothing of its
+    // face is in the lines of the return.
+    expect(last.allOriginalLinesReturned).toBe(false)
+    expect(last.amount.lines.map((line) => line.expanded.itemId)).toEqual([MUG_ITEM_ID])
+    expect(last.amount.lines.map((line) => line.expanded.total)).toEqual([-1])
+  })
+})

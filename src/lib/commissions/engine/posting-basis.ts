@@ -36,7 +36,6 @@
  */
 
 import {
-  allocate,
   allocateInclusiveTaxes,
   currencyDecimals,
   percentOf,
@@ -45,6 +44,7 @@ import {
   sumMoney,
   toMinor,
 } from '@/lib/money';
+import { directDiscountShares, invoiceDiscountShares, type InvoiceDiscountPolicy } from '@/lib/pos/gift-discount';
 
 import { assertMoney } from './domain';
 import { allocateInvoiceDiscount } from './invoice-discount';
@@ -110,6 +110,10 @@ export interface BasisLineInput {
    * before exclusive tax, as decimal text.
    */
   readonly gross: string;
+  /** True when the line issues a gift card: it carries no invoice discount weight. */
+  readonly giftCard?: boolean;
+  /** Alias accepted for callers that mirror the catalogue column name. */
+  readonly isGiftCard?: boolean;
   readonly taxFacts: BasisTaxFacts;
   readonly clientTax?: ClientTaxEvidence | null;
 }
@@ -374,6 +378,8 @@ export function computeCommissionBasis(input: {
   readonly invoiceDiscount: string;
   /** The separately recorded redeemed loyalty value (E1); it changes no base. */
   readonly loyaltyRedeemed?: string;
+  /** The pricing allocation origin of the sale; defaults to retail. */
+  readonly discountPolicy?: InvoiceDiscountPolicy;
   readonly lines: readonly BasisLineInput[];
 }): CommissionBasis {
   const { currency } = input;
@@ -408,30 +414,32 @@ export function computeCommissionBasis(input: {
   }
   const loyaltyRedeemed = roundMoney(input.loyaltyRedeemed ?? '0', currency);
 
-  // Step 1: the gross weights and the gross allocation of D.
+  // Step 1: the gross weights and the gross allocation of D. Gift-card lines
+  // stay out of the discount weights: the invoice discount can reach only the
+  // ordinary merchandise, and a gift line never carries a share of it.
+  const giftFlags = ordered.map((line) => line.giftCard === true || line.isGiftCard === true);
   const grossTexts = ordered.map((line) => roundMoney(line.gross, currency));
-  const positiveGross = grossTexts.filter((gross) => toMinor(gross, currency) > ZERO);
+  const positiveGross = grossTexts.filter(
+    (gross, index) => !giftFlags[index] && toMinor(gross, currency) > ZERO,
+  );
   const grossTotal = sumMoney(positiveGross, currency);
   if (toMinor(invoiceDiscount, currency) > toMinor(grossTotal, currency)) {
     throw new CommissionBasisError(
       'COMMISSION_BASIS_INVALID',
-      'The invoice discount of a basis cannot exceed the gross of its lines',
+      'The invoice discount of a basis cannot exceed the gross of its eligible lines',
     );
   }
 
+  // The gross distribution is the exact per-line distribution the sale
+  // accepted: restaurant/offline sales use the direct allocateDiscount rule
+  // in persisted checkout ordinal order, retail sales keep the remaining-total
+  // allocation. It is never a second independent rounding of the discount.
   const grossAllocations = new Map<string, string>();
-  const allocatedParts = positiveGross.length > 0
-    ? allocate(invoiceDiscount, positiveGross, currency)
-    : [];
-  let positiveIndex = 0;
+  const shareTexts = input.discountPolicy === 'restaurant'
+    ? directDiscountShares(grossTexts, giftFlags, invoiceDiscount, currency)
+    : invoiceDiscountShares(grossTexts, giftFlags, invoiceDiscount, currency);
   for (const [index, line] of ordered.entries()) {
-    if (toMinor(grossTexts[index], currency) > ZERO) {
-      grossAllocations.set(line.lineId, allocatedParts[positiveIndex]);
-      positiveIndex += 1;
-    } else {
-      // A nonpositive weight carries no share of the proportion.
-      grossAllocations.set(line.lineId, roundMoney('0', currency));
-    }
+    grossAllocations.set(line.lineId, shareTexts[index] ?? roundMoney('0', currency));
   }
 
   // Steps 2 and 3: the net before and after the gross allocation, and Dnet.
@@ -461,13 +469,21 @@ export function computeCommissionBasis(input: {
 
   const dnetText = sumMoney(netDifferences, currency);
 
-  // Step 4: one Q1 allocation over the pre-discount net weights, in thousandths.
+  // Step 4: one Q1 allocation over the pre-discount net weights of the
+  // ordinary lines only, in thousandths. Gift-card net weights are excluded.
   const netMinors = netTexts.map((net) => toMills(net, currency));
   const dnetMinor = toMills(dnetText, currency);
   let allocations: Map<string, bigint>;
   try {
     allocations = allocateInvoiceDiscount(
-      ordered.map((line, index) => ({ lineId: line.lineId, netMinor: netMinors[index] })),
+      ordered
+        .map((line, index) => ({
+          lineId: line.lineId,
+          netMinor: netMinors[index],
+          gift: giftFlags[index],
+        }))
+        .filter((line) => !line.gift)
+        .map(({ lineId, netMinor }) => ({ lineId, netMinor })),
       dnetMinor,
     );
   } catch (error) {

@@ -51,6 +51,9 @@ export function DiscountModal({
   }, [isOpen, currentDiscount])
 
   const numericValue = parseFloat(value) || 0
+  // Only the ordinary lines of the cart are a discount base: a gift-card-only
+  // cart (subtotal 0) cannot carry a discount and the controls stay disabled.
+  const canDiscount = allowDiscount && subtotal > 0
 
   const calculatedAmount = type === 'percentage'
     ? (subtotal * numericValue) / 100
@@ -73,7 +76,7 @@ export function DiscountModal({
       setError(t('discount.errors.percentOver100'))
       return false
     }
-    if (type === 'fixed' && numericValue > subtotal) {
+    if (type === 'fixed' && (subtotal <= 0 || numericValue > subtotal)) {
       setError(t('discount.errors.exceedsSubtotal'))
       return false
     }
@@ -130,7 +133,7 @@ export function DiscountModal({
             type="button"
             variant="default"
             onClick={handleApply}
-            disabled={!allowDiscount || numericValue <= 0}
+            disabled={!canDiscount || numericValue <= 0}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50 active:bg-pp-primary-hover"
           >
             {t('common.apply')}
@@ -152,7 +155,7 @@ export function DiscountModal({
             <button
               type="button"
               onClick={() => { setType('percentage'); setValue(''); setError('') }}
-              disabled={!allowDiscount}
+              disabled={!canDiscount}
               className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                 type === 'percentage'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
@@ -165,7 +168,7 @@ export function DiscountModal({
             <button
               type="button"
               onClick={() => { setType('fixed'); setValue(''); setError('') }}
-              disabled={!allowDiscount}
+              disabled={!canDiscount}
               className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                 type === 'fixed'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
@@ -193,7 +196,7 @@ export function DiscountModal({
               max={type === 'percentage' ? maxDiscountPercent : subtotal}
               value={value}
               onChange={(e) => { setValue(e.target.value); setError('') }}
-              disabled={!allowDiscount}
+              disabled={!canDiscount}
               placeholder={type === 'percentage' ? '0' : moneyText(0, currencyCode)}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-3 text-lg sm:text-lg font-bold border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
             />
@@ -225,7 +228,7 @@ export function DiscountModal({
             type="text"
             value={reason}
             onChange={(e) => { setReason(e.target.value); setError('') }}
-            disabled={!allowDiscount}
+            disabled={!canDiscount}
             placeholder={t('discount.reasonPlaceholder')}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-2.5 border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
           />

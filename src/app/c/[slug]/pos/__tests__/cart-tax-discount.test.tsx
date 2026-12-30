@@ -148,6 +148,50 @@ jest.mock('@/components/pos', () => {
         >
           add-line-four
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            onAddToCart({
+              id: 'item-gift',
+              name: 'Gift card',
+              sku: null,
+              barcode: null,
+              sellingPrice: '10.999',
+              currentStock: '100.000',
+              reservedStock: '0',
+              availableStock: '100.000',
+              trackStock: false,
+              alternatePartNumbers: null,
+              categoryId: null,
+              kind: 'product',
+              isGiftCard: true,
+            })
+          }
+        >
+          add-gift-line
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onAddToCart({
+              id: 'item-regular',
+              name: 'Regular item',
+              sku: null,
+              barcode: null,
+              sellingPrice: '2.000',
+              currentStock: '100.000',
+              reservedStock: '0',
+              availableStock: '100.000',
+              trackStock: true,
+              alternatePartNumbers: null,
+              categoryId: null,
+              kind: 'product',
+              isGiftCard: false,
+            })
+          }
+        >
+          add-regular-line
+        </button>
       </div>
     ),
     CartPanel: ({
@@ -156,12 +200,16 @@ jest.mock('@/components/pos', () => {
       discountAmount,
       tax,
       total,
+      cart,
+      onRemoveFromCart,
     }: {
       onOpenPayment: () => void
       subtotal: number
       discountAmount: number
       tax: number
       total: number
+      cart?: Array<{ cartLineId: string; itemId: string }>
+      onRemoveFromCart?: (cartLineId: string) => void
     }) => (
       <div>
         <span data-testid="cart-subtotal">{displayMoney(subtotal, 'KWD')}</span>
@@ -171,12 +219,21 @@ jest.mock('@/components/pos', () => {
         <button type="button" onClick={onOpenPayment}>
           open-payment
         </button>
+        {(cart ?? []).map((line) => (
+          <button
+            key={line.cartLineId}
+            type="button"
+            onClick={() => onRemoveFromCart?.(line.cartLineId)}
+          >
+            remove-{line.itemId}
+          </button>
+        ))}
       </div>
     ),
     DiscountModal: ({ onApply }: { onApply: (discount: unknown) => void }) => (
       <button
         type="button"
-        onClick={() => onApply({ type: 'fixed', value: discountState.value, reason: 'test' })}
+        onClick={() => onApply({ type: discountState.type, value: discountState.value, reason: 'test' })}
       >
         apply-discount
       </button>
@@ -227,7 +284,7 @@ const SHIFT = {
 /** The rate of the template and the discount the suite applies. */
 const taxState = { rate: '15' }
 let scopeMode: 'company' | 'scoped'
-const discountState = { value: 0.038 }
+const discountState = { type: 'fixed' as 'fixed' | 'percentage', value: 0.038 }
 
 /** The default template of the tenant: the rate of the suite, added to the price. */
 function taxTemplates() {
@@ -289,6 +346,7 @@ beforeEach(() => {
   __resetMyScopeCacheForTests()
   scopeMode = 'company'
   taxState.rate = '15'
+  discountState.type = 'fixed'
   discountState.value = 0.038
   fetchMock.mockReset()
   ;(quickPrint as jest.Mock).mockClear()
@@ -461,5 +519,140 @@ describe('the tax of a cart that carries a discount (station 2.7d)', () => {
     expect(screen.getByTestId('cart-total')).toHaveTextContent('0.010')
     // The tax of the old share was a fil too much.
     expect(screen.queryByText('0.002')).toBeNull()
+  })
+})
+
+/**
+ * SAL-P06-GIFT (owner decision, 2026-12-28): the discount of a cart that
+ * carries a gift card.
+ *
+ * The face of a gift card is never a base for the discount of the invoice:
+ * the percentage is worked out on the eligible ordinary lines only, the gift
+ * line carries no share of the discount, and a positive discount on a cart of
+ * gift cards alone has no base to sit on, so the cart keeps a discount of
+ * zero. The tax reads the same eligible amounts: the face of the gift card
+ * keeps its whole tax.
+ */
+describe('the discount of a cart that carries a gift card (SAL-P06-GIFT)', () => {
+  it('prices the percentage on the ordinary line only and leaves the face of the gift card whole', async () => {
+    const user = userEvent.setup({ delay: null })
+    discountState.type = 'percentage'
+    discountState.value = 10
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-regular-line' }))
+    await user.click(screen.getByRole('button', { name: 'add-gift-line' }))
+    await user.click(screen.getByRole('button', { name: 'apply-discount' }))
+
+    // 10% of the eligible 2.000 of the ordinary line: the face of 10.999 of
+    // the gift card is not a base, so the discount is 0.200 and never the
+    // 1.300 the whole-subtotal percentage of the old code took.
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.200')
+    })
+    expect(screen.queryByText('1.300')).toBeNull()
+
+    // The same eligible amounts carry the tax: 15% of 1.800 on the ordinary
+    // line and the whole 15% of 10.999 on the face of the gift card.
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-tax')).toHaveTextContent('1.920')
+    })
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('14.719')
+    expect(screen.queryByText('1.755')).toBeNull()
+
+    // The request the screen really sends: the discount of the body is the
+    // eligible 0.200 and the total is what the route of the sale computes
+    // from that very body.
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: 'Complete Sale' }))
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === '/api/sales' && (init as RequestInit)?.method === 'POST',
+        ),
+      ).toBe(true)
+    })
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) => url === '/api/sales' && (init as RequestInit)?.method === 'POST',
+    ) as [string, RequestInit]
+    const body = JSON.parse(String(postCall[1].body))
+
+    expect(body.subtotal).toBe('12.999')
+    expect(body.discount).toBe('0.200')
+    const routeTotal = computePosTotal(
+      subMoney(body.subtotal, toAmountText(body.discount), 'KWD'),
+      body.taxBreakdown ?? [],
+      'KWD',
+    )
+    expect(body.total).toBe(routeTotal)
+    expect(routeTotal).toBe('14.719')
+    expect(computePosExclusiveTax(body.taxBreakdown ?? [], 'KWD')).toBe(body.tax)
+  })
+
+  it('recomputes the discount when a line leaves and refuses a discount on a cart of gift cards alone', async () => {
+    const user = userEvent.setup({ delay: null })
+    discountState.type = 'percentage'
+    discountState.value = 10
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-regular-line' }))
+    await user.click(screen.getByRole('button', { name: 'add-gift-line' }))
+    await user.click(screen.getByRole('button', { name: 'apply-discount' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.200')
+    })
+
+    // The gift card leaves the cart: the eligible base is still the ordinary
+    // 2.000, so the discount stays 0.200, and only the tax of the face is
+    // gone with it.
+    await user.click(screen.getByRole('button', { name: 'remove-item-gift' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-tax')).toHaveTextContent('0.270')
+    })
+    expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.200')
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('2.070')
+
+    // The gift card comes back: the eligible base and the whole pricing of
+    // the cart come back with it.
+    await user.click(screen.getByRole('button', { name: 'add-gift-line' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-tax')).toHaveTextContent('1.920')
+    })
+    expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.200')
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('14.719')
+
+    // The ordinary line leaves: a cart of gift cards alone has no eligible
+    // base, so the discount is taken away and the face of 10.999 travels
+    // whole, with its own tax.
+    await user.click(screen.getByRole('button', { name: 'remove-item-regular' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.000')
+    })
+    expect(screen.getByTestId('cart-tax')).toHaveTextContent('1.650')
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('12.649')
+
+    // A discount attempted on the gift card alone is refused: the cart keeps
+    // a discount of zero and not a fil leaves the face.
+    await user.click(screen.getByRole('button', { name: 'apply-discount' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.000')
+    })
+    expect(screen.getByTestId('cart-tax')).toHaveTextContent('1.650')
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('12.649')
   })
 })

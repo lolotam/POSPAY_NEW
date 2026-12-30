@@ -26,6 +26,12 @@ Every invariant below is MUST-level. A change that weakens one is `Heavy` under 
 - Rounding is half-up, per line. The server computes every total and refuses a client total that does not match. Display goes through [format.ts](../../src/lib/money/format.ts) (`displayMoney`).
 - A money fix ships with a test that reproduces the wrong amount on the old code.
 
+### Gift-card issuance discounts · SAL-P06-GIFT (owner decision, 2026-12-28)
+
+- Reject a discount on a gift-card issuance line. Classify the item from the tenant catalogue. A gift card used as payment is a separate operation.
+- Exclude the full issuance amount from invoice discount eligibility. Compute percentages and limits on eligible ordinary lines after their line discounts. Refuse an amount over that base, including a positive discount on a gift-only cart. Allocate no discount or rounding remainder to a gift line.
+- Preserve the face value and matching gift liability. Use the same eligible amounts for tax, commission and return calculations. Preserve currency precision, permissions, tender reconciliation and the normal tax rules. No historical journal rewrite.
+
 ## INV-4 Cash, shifts and refunds
 
 - A cash movement is counted once in the drawer and posted at most once in the ledger — exactly once when the tenant's `autoPostSales` setting is on ([accounting/auto-post.ts](../../src/lib/accounting/auto-post.ts), [post-if-enabled.ts](../../src/lib/accounting/post-if-enabled.ts)).

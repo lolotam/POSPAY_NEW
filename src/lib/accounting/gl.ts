@@ -704,6 +704,13 @@ export async function createGLEntries(
     // Skip zero entries
     if (isZeroMoney(debit, currency) && isZeroMoney(credit, currency)) continue
 
+    // A negative leg reverses the movement of the account while keeping the
+    // voucher balanced (debit -1 and credit -1): refuse it instead of writing
+    // a negative amount to the ledger.
+    if (compareMoney(debit, '0', currency) < 0 || compareMoney(credit, '0', currency) < 0) {
+      throw new Error(`GL entry for account ${entry.accountId} carries a negative amount (debit ${debit}, credit ${credit}).`)
+    }
+
     // Validate debit XOR credit (not both on same entry)
     if (compareMoney(debit, '0', currency) > 0 && compareMoney(credit, '0', currency) > 0) {
       throw new Error(`GL entry for account ${entry.accountId} has both debit (${debit}) and credit (${credit}). Each entry must have only one.`)

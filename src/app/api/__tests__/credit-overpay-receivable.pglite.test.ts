@@ -9,6 +9,10 @@
  * requested credit is never consumed and the sale receivable never turns
  * negative. This suite covers both FR-012 (the legacy single-tender credit
  * cap) and FR-013 (mixed gift-card retained excess).
+ *
+ * It also covers SAL-P06-GIFT (docs/pospay/handoff/04-SALON.md, "Gift-card-only
+ * overpayment"): a sale of gift-card items alone has regularTotal === 0 and
+ * must still post its retained cash excess to Customer Advances exactly once.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -17,6 +21,8 @@ import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { storedInvoiceDiscountShares } from '@/lib/pos/gift-discount'
+import { parseSaleReturnPreviewRequest, previewSaleReturn } from '@/lib/uom/returns'
 
 type QueryConfig = string | { text: string; values?: unknown[]; rowMode?: 'array' }
 
@@ -139,9 +145,13 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { withoutTenant, type TenantDb } from '@/lib/db'
+import { withoutTenant, withTenant, type TenantDb } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { postSaleToGL } from '@/lib/accounting/auto-post'
+import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
+import { reserveFixture } from '@/lib/appointments/booking/test-support/fixtures'
+import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createSale } from '@/app/api/sales/route'
 
@@ -429,6 +439,23 @@ async function expectVoucherReversed(voucherType: 'sale', voucherId: string) {
 describe('033 T070 / FR-012: a legacy single-tender sale caps applied store credit (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
+  /**
+   * The fixtures of the deposit tests (SAL-P06-GIFT): their collected deposits
+   * carry the id of the sale that applied them, so the shared reset deletes
+   * their rows before it deletes the sales.
+   */
+  const depositFixture: {
+    company?: Awaited<ReturnType<typeof seedDepositCompany>>
+    warehouseId?: string
+    giftItemId?: string
+    regularItemId?: string
+    giftAppointmentId?: string
+    mixedAppointmentId?: string
+    incomeAccountId?: string
+    receivableAccountId?: string
+    giftLiabilityAccountId?: string
+  } = {}
+
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     const basePool = pgliteAsPool(pglite)
@@ -651,6 +678,15 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
     await withoutTenant(async (tx) => {
+      // The deposits of the deposit tests name their sale and their events
+      // name it too: their rows go first, so the reset of the sales never
+      // meets a live reference. The events themselves are never edited.
+      if (depositFixture.company) {
+        await tx.delete(schema.serviceDepositEvents)
+          .where(eq(schema.serviceDepositEvents.tenantId, depositFixture.company.tenantId))
+        await tx.delete(schema.serviceDeposits)
+          .where(eq(schema.serviceDeposits.tenantId, depositFixture.company.tenantId))
+      }
       await tx.delete(schema.stockMovements)
       await tx.delete(schema.warehouseStock)
       await tx.update(schema.items).set({ trackStock: false })
@@ -672,6 +708,11 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
       await tx.delete(schema.loyaltyTransactions)
       await tx.delete(schema.customerCreditTransactions)
       await tx.delete(schema.payments)
+      // The commission ledger of the salon fixtures points at the lines of
+      // the sale: its rows go before the lines, or the reset of a suite that
+      // ends after a salon sale fails on the foreign key of the entries.
+      await tx.delete(schema.salonCommissionEntries)
+      await tx.delete(schema.saleItemPerformers)
       await tx.delete(schema.saleItems)
       await tx.delete(schema.giftCardTransactions)
       await tx.delete(schema.giftCards)
@@ -1481,6 +1522,2558 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
 
       await expectVoucherNetZero('sale', saleId)
       await expectVoucherNetZero('gift_card_sale', saleId)
+    })
+  })
+
+  describe('SAL-P06-GIFT: a gift-card-only sale posts its retained cash excess', () => {
+    /** Every GL row of the sale, whatever voucher it was booked on. */
+    function allVoucherRowsOfSale(saleId: string, tenantId: string = KWD_TENANT_ID) {
+      return withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.tenantId, tenantId),
+          eq(schema.glEntries.voucherId, saleId),
+        )))
+    }
+
+    function requestGiftCardOnlySale(idempotencyKey?: string) {
+      return requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      }, idempotencyKey)
+    }
+
+    /**
+     * SAL-P06-GIFT (docs/pospay/handoff/04-SALON.md, "Gift-card-only
+     * overpayment"): on a sale whose cart is gift-card items alone,
+     * regularTotal is 0, so the posting branch skipped postSaleToGL and the
+     * wallet rose by the retained cash excess without the cash-to-Customer-
+     * Advances entry both reviewers required on PR #449. FR-013 and the money
+     * principle of the constitution (II) require the excess in the ledger
+     * exactly once when auto-posting is on: the whole 11.235 of cash posted,
+     * the gift-card liability kept at 10.999, a single 0.236 Customer
+     * Advances credit, no receivable or income movement, and an idempotent
+     * replay with no second posting. The excess may be booked on either
+     * voucher of the sale, so the assertions are made over every GL row of
+     * the sale instead of one voucher type.
+     */
+    it('books the 0.236 gift-card-only excess once and replays idempotently', async () => {
+      // Fixture guard: the customer opens with exactly the seeded 15.000.
+      expect(await customerBalanceOf()).toBe('15.000')
+
+      const idempotencyKey = randomUUID()
+      const first = await requestGiftCardOnlySale(idempotencyKey)
+      expect(first.status).toBe(200)
+      const { id: saleId } = (await first.json()) as { id: string }
+
+      // The drawer kept the whole 11.235 and nothing came back as change.
+      expect(await saleRecord(saleId)).toMatchObject({ changeAmount: '0.000' })
+      expect(await paymentsOfSale(saleId)).toEqual([
+        { method: 'cash', amount: '11.235', appliedAmount: '10.999' },
+      ])
+
+      // The wallet rose by the retained excess alone, exactly once.
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      // The issued card keeps its full 10.999 value.
+      const cards = await withoutTenant((tx) => tx
+        .select({
+          initialBalance: schema.giftCards.initialBalance,
+          currentBalance: schema.giftCards.currentBalance,
+          status: schema.giftCards.status,
+        })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      expect(cards).toHaveLength(1)
+      expect(cards[0]).toMatchObject({
+        initialBalance: '10.999',
+        currentBalance: '10.999',
+        status: 'active',
+      })
+
+      // The ledger: every voucher of the sale balances on its own, the whole
+      // 11.235 of cash is posted once, the card liability stays at 10.999 and
+      // the excess is a single 0.236 Customer Advances credit with no
+      // receivable and no income on a cart of gift cards alone.
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const voucherType of new Set(rows.map((row) => row.voucherType))) {
+        const voucherRows = rows.filter((row) => row.voucherType === voucherType)
+        expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+      }
+
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(debitOf(rows, cash)).toBe('11.235')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual([])
+      expect(linesOf(rows, receivable, 'credit')).toEqual([])
+      expect(netOf(rows, income)).toBe('0.000')
+
+      // The replay of the same request is the same sale with no second
+      // posting, wallet row or payment.
+      const replayed = await requestGiftCardOnlySale(idempotencyKey)
+      expect(replayed.status).toBe(200)
+      const replayedBody = (await replayed.json()) as { id: string }
+      expect(replayedBody.id).toBe(saleId)
+
+      const firstSale = await withoutTenant((tx) => tx
+        .select({ id: schema.sales.id })
+        .from(schema.sales)
+        .where(eq(schema.sales.tenantId, KWD_TENANT_ID)))
+      expect(firstSale).toHaveLength(1)
+      expect(firstSale[0]?.id).toBe(saleId)
+
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await paymentsOfSale(saleId)).toHaveLength(1)
+      expect(await customerBalanceOf()).toBe('15.236')
+      const replayedRows = await allVoucherRowsOfSale(saleId)
+      expect(replayedRows).toHaveLength(rows.length)
+      expect(linesOf(replayedRows, advance, 'credit')).toEqual(['0.236'])
+    })
+
+    /** The reversal of a voucher is complete and leaves every account at zero. */
+    async function expectVoucherNetZero(voucherType: 'sale' | 'gift_card_sale', voucherId: string) {
+      const rows = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.tenantId, KWD_TENANT_ID),
+          eq(schema.glEntries.voucherType, voucherType),
+          eq(schema.glEntries.voucherId, voucherId),
+        )))
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter((row) => row.remarks?.startsWith('Reversal:')).length).toBeGreaterThan(0)
+      for (const accountId of new Set(rows.map((row) => row.accountId))) {
+        expect(netOf(rows, accountId)).toBe('0.000')
+      }
+    }
+
+    async function giftCardsOfSaleCount(saleId: string) {
+      const cards = await withoutTenant((tx) => tx
+        .select({ id: schema.giftCards.id })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      return cards.length
+    }
+
+    it('writes no ledger entries for the gift-card-only excess when auto-posting is off', async () => {
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: false })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+
+      const response = await requestGiftCardOnlySale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      // The wallet still keeps the retained excess; with auto-posting off the
+      // tenant writes no voucher at all, not even the voucher of the gift
+      // cards.
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const glRows = await withoutTenant((tx) => tx.select().from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)))
+      expect(glRows).toHaveLength(0)
+    })
+
+    it('rolls back the gift-card-only sale when the Customer Advances account is missing', async () => {
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: true, defaultAdvanceReceivedAccountId: null })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+
+      const response = await requestGiftCardOnlySale(randomUUID())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'GL_ACCOUNTS_MISSING' })
+      expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      expect(await customerBalanceOf()).toBe('15.000')
+      const cardsAfter = await withoutTenant((tx) => tx
+        .select({ id: schema.giftCards.id })
+        .from(schema.giftCards)
+        .where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)))
+      expect(cardsAfter).toHaveLength(0)
+    })
+
+    it('gives the 0.236 gift-card-only excess back as change with no wallet or advance posting', async () => {
+      const response = await requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: false,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await saleRecord(saleId)).toMatchObject({ changeAmount: '0.236' })
+      expect(await paymentsOfSale(saleId)).toEqual([
+        { method: 'cash', amount: '11.235', appliedAmount: '10.999' },
+      ])
+      expect(await walletRowsOfSale(saleId)).toEqual([])
+      expect(await customerBalanceOf()).toBe('15.000')
+
+      // Nothing is booked as an advance and the card liability stays 10.999.
+      // The cash of the ledger equals the cash of the drawer after the change
+      // left it, whatever voucher carries the change line after the fix.
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      const { receivable, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(creditOf(rows, advance)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(subMoney(debitOf(rows, cash), creditOf(rows, cash), 'KWD')).toBe('10.999')
+    })
+
+    /**
+     * Red on the unposted implementation for the same root cause as the
+     * booking test: the sale voucher does not exist to be reversed, so the
+     * reversal of both vouchers is only provable after the fix lands.
+     */
+    it('voids the gift-card-only sale: restores credit, closes the card and reverses both vouchers', async () => {
+      const response = await requestGiftCardOnlySale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const voidResponse = await voidSale(
+        new NextRequest('http://localhost/api/sales', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ voidReason: 'Test void' }),
+        }),
+        { params: Promise.resolve({ id: saleId }) },
+      )
+      expect(voidResponse.status).toBe(200)
+      expect(await customerBalanceOf()).toBe('15.000')
+      expect(await giftCardsOfSaleCount(saleId)).toBe(1)
+
+      const cards = await withoutTenant((tx) => tx
+        .select({ status: schema.giftCards.status })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      expect(cards[0]).toMatchObject({ status: 'inactive' })
+
+      await expectVoucherNetZero('sale', saleId)
+      await expectVoucherNetZero('gift_card_sale', saleId)
+    })
+
+    // ─── Review round 1 of PR #553 (SAL-P06-GIFT): funding and isolation ───
+
+    const TAXED_GIFT_ITEM_ID = '77777777-7777-4777-8777-777777777771'
+
+    /** Raw SQL over the disposable PGlite instance, for the appointment fixtures. */
+    function depositQuery(text: string, params?: unknown[]) {
+      return pglite.query(text, params as never[]) as unknown as Promise<{ rows: Record<string, unknown>[] }>
+    }
+
+    beforeAll(async () => {
+      const company = await seedDepositCompany(depositQuery as never, { country: 'KW', currency: 'KWD', autoPost: true })
+      const [incomeAccountId, receivableAccountId, giftLiabilityAccountId] =
+        [randomUUID(), randomUUID(), randomUUID()]
+      const [giftItemId, regularItemId] = [randomUUID(), randomUUID()]
+      await depositQuery(`INSERT INTO chart_of_accounts (id,tenant_id,account_number,name,root_type,account_type,currency)
+        VALUES ($2,$1,'4000','Sales','income','income_account',$5),($3,$1,'1100','Receivable','asset','receivable',$5),
+          ($4,$1,'2400','Gift Card Liability','liability','current_liability',$5)`,
+      [company.tenantId, incomeAccountId, receivableAccountId, giftLiabilityAccountId, 'KWD'])
+      await depositQuery(`UPDATE accounting_settings SET default_income_account_id=$2, default_receivable_account_id=$3,
+        default_gift_card_liability_account_id=$4 WHERE tenant_id=$1`,
+      [company.tenantId, incomeAccountId, receivableAccountId, giftLiabilityAccountId])
+      const fiscalYearId = randomUUID()
+      // The same wide 2020-2035 range the main fixture uses: a checkout that
+      // settles on any simulated day of that range posts inside it.
+      await depositQuery(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
+        VALUES ($1,$2,'2020-2035','2020-01-01'::date,'2035-12-31'::date,false)`, [fiscalYearId, company.tenantId])
+      await depositQuery('UPDATE accounting_settings SET current_fiscal_year_id=$2 WHERE tenant_id=$1',
+        [company.tenantId, fiscalYearId])
+      await depositQuery(`INSERT INTO items (id, tenant_id, name, sku, kind, duration_minutes, selling_price, cost_price, is_gift_card, track_stock)
+        VALUES ($1,$2,'Gift card','DG-GIFT','service',30,10.999,0,true,false),($3,$2,'Regular item','DG-REG','service',30,2.000,0.001,false,false)`,
+      [giftItemId, company.tenantId, regularItemId])
+      await depositQuery(`INSERT INTO salon_commission_activations (tenant_id, epoch, activated_at, writer_version, pool_zone)
+        VALUES ($1, 1, now(), 'salon-4-5/1', 'UTC')`, [company.tenantId])
+      for (const itemId of [giftItemId, regularItemId]) {
+        await depositQuery(`INSERT INTO commission_service_overrides (id,tenant_id,user_id,service_id,rule_kind,effective_from,created_by)
+          VALUES ($1,$2,$3,$4,'ZERO','2026-01-01'::date,$5)`,
+        [randomUUID(), company.tenantId, company.staff, itemId, company.actor])
+      }
+
+      const warehouseRows = await depositQuery('SELECT id FROM warehouses WHERE tenant_id=$1 AND branch_id=$2',
+        [company.tenantId, company.east])
+      const warehouseId = warehouseRows.rows[0].id as string
+
+      /** An appointment of the company whose booked lines carry the given items. */
+      const seedAppointmentWithLines = async (appointmentId: string, lineItemIds: string[], day: string) => {
+        await reserveFixture(depositQuery as never, company, { id: appointmentId, day })
+        await depositQuery(`INSERT INTO service_appointment_events
+          (tenant_id,appointment_id,version,actor_id,branch_id,staff_user_id,status,starts_at,blocked_until,kind)
+          SELECT tenant_id, id, version, created_by, branch_id, staff_user_id, status, starts_at, blocked_until, 'created'
+          FROM service_appointments WHERE tenant_id = $1 AND id = $2`, [company.tenantId, appointmentId])
+        await depositQuery("UPDATE service_appointments SET status='arrived' WHERE id=$1", [appointmentId])
+        for (const [index, itemId] of lineItemIds.entries()) {
+          await depositQuery(`INSERT INTO service_appointment_lines
+            (tenant_id,appointment_id,item_id,position,service_name,duration_minutes,buffer_minutes)
+            VALUES ($1,$2,$3,$4,'Fixture service',30,10)`, [company.tenantId, appointmentId, itemId, index + 1])
+        }
+      }
+      const giftAppointmentId = randomUUID()
+      const mixedAppointmentId = randomUUID()
+      await seedAppointmentWithLines(giftAppointmentId, [giftItemId], '2099-05-01')
+      await seedAppointmentWithLines(mixedAppointmentId, [giftItemId, regularItemId], '2099-05-02')
+
+      depositFixture.company = company
+      depositFixture.warehouseId = warehouseId
+      depositFixture.giftItemId = giftItemId
+      depositFixture.regularItemId = regularItemId
+      depositFixture.giftAppointmentId = giftAppointmentId
+      depositFixture.mixedAppointmentId = mixedAppointmentId
+      depositFixture.incomeAccountId = incomeAccountId
+      depositFixture.receivableAccountId = receivableAccountId
+      depositFixture.giftLiabilityAccountId = giftLiabilityAccountId
+    }, 120_000)
+
+    /**
+     * A collected 2.000 deposit of one appointment, built the way the salon
+     * builds it. Every deposit test seeds its own deposit, because the shared
+     * reset of the suite clears the deposit rows of the tenant between tests
+     * so the sales delete never meets a live reference.
+     */
+    async function seedCollectedDepositOf(depositId: string, appointmentId: string, receiptReference: string) {
+      const company = depositFixture.company!
+      await depositQuery(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+        agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',$5,$5,$6,'awaiting',$7)`,
+      [depositId, company.tenantId, appointmentId, company.customer, '2.000', 'KWD', company.actor])
+      await withTenant({ user: { id: company.actor, tenantId: company.tenantId } } as never, async tx => {
+        await appendDepositEvent(tx, {
+          id: randomUUID(), tenantId: company.tenantId, depositId, sequence: 1,
+          operationId: randomUUID(), kind: 'collect', amount: '2.000',
+          currency: 'KWD', branchId: company.east, actorId: company.actor, actorKind: 'staff',
+          method: 'bank_transfer', tenderAccountId: company.bank, transferReference: receiptReference,
+          postingState: 'posted', advanceAccountId: company.advance, occurredAt: new Date(),
+        }, {
+          appointmentId, customerId: company.customer, collectingBranchId: company.east,
+          currentBookingBranchId: company.east, initiatorId: company.actor, purpose: 'collection',
+          status: 'collected', beforeLiability: '0.000', afterLiability: '2.000',
+        }, { date: '2026-12-20', tenderAccountId: company.bank, originalAdvanceAccountId: company.advance })
+        await tx.update(schema.serviceDeposits)
+          .set({ collected: '2.000', state: 'held', collectingBranchId: company.east })
+          .where(and(
+            eq(schema.serviceDeposits.tenantId, company.tenantId),
+            eq(schema.serviceDeposits.id, depositId),
+          ))
+      })
+    }
+
+    /** The row counts of one tenant, read back as plain numbers for snapshots. */
+    async function depositTenantCounts(tenantId: string) {
+      const result = await depositQuery(`SELECT
+        (SELECT count(*) FROM sales WHERE tenant_id=$1) AS sales,
+        (SELECT count(*) FROM payments WHERE tenant_id=$1) AS payments,
+        (SELECT count(*) FROM gl_entries WHERE tenant_id=$1) AS gl_entries,
+        (SELECT count(*) FROM gift_cards WHERE tenant_id=$1) AS gift_cards,
+        (SELECT count(*) FROM customer_credit_transactions WHERE tenant_id=$1) AS credit_transactions`, [tenantId])
+      const row = result.rows[0]
+      return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)]))
+    }
+
+    async function depositRowOf(depositId: string) {
+      const result = await depositQuery(
+        'SELECT state, collected, applied, sale_id, version FROM service_deposits WHERE id=$1', [depositId])
+      return result.rows[0]
+    }
+
+    function depositSession() {
+      const company = depositFixture.company!
+      return {
+        user: {
+          id: company.actor,
+          tenantId: company.tenantId,
+          tenantSlug: company.tenantId,
+          role: 'manager',
+          businessType: 'salon',
+        },
+      }
+    }
+
+    it('keeps the inclusive 5% tax of the gift face off the excess voucher', async () => {
+      // The template is attached to its own gift item, so no other test of this
+      // suite posts with tax.
+      const taxAccountId = randomUUID()
+      const templateId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values({ id: templateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' })
+        await tx.insert(schema.taxTemplateItems).values({
+          tenantId: KWD_TENANT_ID,
+          taxTemplateId: templateId,
+          taxName: 'VAT',
+          rate: '5.00',
+          accountId: taxAccountId,
+          includedInPrice: true,
+        })
+        await tx.insert(schema.items).values({
+          id: TAXED_GIFT_ITEM_ID,
+          tenantId: KWD_TENANT_ID,
+          name: 'Taxed gift card',
+          sku: 'GIFT-VAT',
+          sellingPrice: '10.999',
+          isGiftCard: true,
+          trackStock: false,
+          taxTemplateId: templateId,
+        })
+      })
+
+      // 10.999 gross carries 0.524 of inclusive VAT; the retained excess is 0.236.
+      const response = await requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        tax: 0.524,
+        cartItems: [
+          { itemId: TAXED_GIFT_ITEM_ID, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const voucherType of new Set(rows.map((row) => row.voucherType))) {
+        const voucherRows = rows.filter((row) => row.voucherType === voucherType)
+        expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+      }
+
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(debitOf(rows, cash)).toBe('11.235')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      // The face keeps its full gross value, tax included.
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The excess voucher carries no tax, no revenue and no receivable: the
+      // whole face, its tax included, is the liability of the gift card.
+      expect(netOf(rows, taxAccountId)).toBe('0.000')
+      expect(linesOf(rows, taxAccountId, 'credit')).toEqual([])
+      expect(netOf(rows, income)).toBe('0.000')
+      expect(linesOf(rows, income, 'credit')).toEqual([])
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual([])
+      expect(linesOf(rows, receivable, 'credit')).toEqual([])
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+    })
+
+    /**
+     * A free regular line rides along the taxed gift face: it adds no money,
+     * so regularTotal stays 0 and the settlement is excess-only. The embedded
+     * VAT of the face belongs inside the gift-card liability and no revenue
+     * exists for a line that was given away — the settlement voucher carries
+     * neither a tax nor a revenue movement, whatever the shape of the cart.
+     */
+    it('keeps the settlement clean when a free regular line rides the taxed gift face', async () => {
+      const taxAccountId = randomUUID()
+      const templateId = randomUUID()
+      const taxedGiftItemId = randomUUID()
+      const freeItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values({ id: templateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' })
+        await tx.insert(schema.taxTemplateItems).values({
+          tenantId: KWD_TENANT_ID,
+          taxTemplateId: templateId,
+          taxName: 'VAT',
+          rate: '5.00',
+          accountId: taxAccountId,
+          includedInPrice: true,
+        })
+        await tx.insert(schema.items).values([
+          {
+            id: taxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed gift card',
+            sku: 'GIFT-VAT-FREE',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+            taxTemplateId: templateId,
+          },
+          {
+            id: freeItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Free regular line',
+            sku: 'FREE-0',
+            sellingPrice: '0.000',
+            costPrice: '0.000',
+            trackStock: false,
+          },
+        ])
+      })
+
+      const response = await requestCustomerSale(10.999, {
+        amountPaid: 11.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        tax: 0.524,
+        cartItems: [
+          { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+          { itemId: freeItemId, name: 'Free regular line', quantity: 1, unitPrice: 0 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const voucherType of new Set(rows.map((row) => row.voucherType))) {
+        const voucherRows = rows.filter((row) => row.voucherType === voucherType)
+        expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+      }
+
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(debitOf(rows, cash)).toBe('11.235')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The embedded VAT of the face is not a tax of the company and the free
+      // line books no revenue: no tax and no revenue movement at all.
+      expect(netOf(rows, taxAccountId)).toBe('0.000')
+      expect(linesOf(rows, taxAccountId, 'credit')).toEqual([])
+      expect(netOf(rows, income)).toBe('0.000')
+      expect(linesOf(rows, income, 'credit')).toEqual([])
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual([])
+      expect(linesOf(rows, receivable, 'credit')).toEqual([])
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+    })
+
+    /**
+     * A priced regular line taxed on the same VAT account carries REAL tax of
+     * the company: its exclusive VAT posts once on the shared account while
+     * the embedded VAT of the gift face stays inside its liability.
+     */
+    it('posts the real VAT of a priced regular line while the taxed gift face stays a liability', async () => {
+      const taxAccountId = randomUUID()
+      const inclusiveTemplateId = randomUUID()
+      const exclusiveTemplateId = randomUUID()
+      const taxedGiftItemId = randomUUID()
+      const taxedRegularItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values([
+          { id: inclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' },
+          { id: exclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 exclusive' },
+        ])
+        await tx.insert(schema.taxTemplateItems).values([
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: inclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: true,
+          },
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: exclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: false,
+          },
+        ])
+        await tx.insert(schema.items).values([
+          {
+            id: taxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed gift card',
+            sku: 'GIFT-VAT-MIXED',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+            taxTemplateId: inclusiveTemplateId,
+          },
+          {
+            id: taxedRegularItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed regular line',
+            sku: 'REG-VAT',
+            sellingPrice: '2.000',
+            costPrice: '0.100',
+            trackStock: false,
+            taxTemplateId: exclusiveTemplateId,
+          },
+        ])
+      })
+
+      // 10.999 of face (its 0.524 VAT embedded) plus 2.000 of regular goods
+      // plus 0.100 of exclusive VAT: the subtotal is the line totals, the total
+      // adds the exclusive VAT, and 13.099 is paid in full, nothing retained.
+      const response = await requestCustomerSale(13.099, {
+        subtotal: 12.999,
+        amountPaid: 13.099,
+        creditAmount: 0,
+        tax: 0.624,
+        total: 13.099,
+        cartItems: [
+          { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+          { itemId: taxedRegularItemId, name: 'Taxed regular line', quantity: 1, unitPrice: 2 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([])
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      // The real VAT of the regular line survives on the shared VAT account,
+      // and only that VAT: the embedded VAT of the face never leaves it.
+      expect(creditOf(rows, taxAccountId)).toBe('0.100')
+      expect(debitOf(rows, taxAccountId)).toBe('0.000')
+      // The regular revenue is the regular line net of its own VAT.
+      expect(creditOf(rows, income)).toBe('2.000')
+      // The face keeps its full gross value inside the liability.
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The drawer took the whole 13.099 and no receivable is left open.
+      expect(debitOf(rows, cash)).toBe('13.099')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(netOf(rows, advance)).toBe('0.000')
+    })
+
+    /**
+     * The two vouchers of one settlement are one money event of one day: the
+     * settlement date is resolved once, so a clock that passes UTC midnight
+     * after the first voucher cannot date the second one differently.
+     */
+    it('posts both vouchers of a retained gift-only settlement on one date across midnight', async () => {
+      const preMidnight = new Date('2026-12-31T23:59:59.500Z')
+      const postMidnight = new Date('2027-01-01T00:00:00.500Z')
+      jest.useFakeTimers({
+        now: preMidnight.getTime(),
+        doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'],
+      })
+      const realConnect = testPool.connect
+      let glInserts = 0
+      let clockAdvanced = false
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            if (text.trim().toLowerCase().startsWith('insert into "gl_entries"')) {
+              glInserts += 1
+              if (glInserts === 1) {
+                // The clock passes UTC midnight right after the first voucher
+                // wrote: the second voucher must still date the settlement
+                // with the one date the request settled on.
+                jest.setSystemTime(postMidnight.getTime())
+                clockAdvanced = true
+              }
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await requestGiftCardOnlySale()
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        // The control fired mid-request: the clock really moved past midnight
+        // between the two vouchers, so a one-date answer is never vacuous.
+        expect(clockAdvanced).toBe(true)
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const saleRows = rows.filter((row) => row.voucherType === 'sale')
+        const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+        expect(saleRows.length).toBeGreaterThan(0)
+        expect(giftRows.length).toBeGreaterThan(0)
+        const settlementDates = new Set(rows.map((row) => String(row.postingDate)))
+        expect(settlementDates).toEqual(new Set(['2026-12-31']))
+        expect(String(saleRows[0].postingDate)).toBe('2026-12-31')
+        expect(String(giftRows[0].postingDate)).toBe('2026-12-31')
+      } finally {
+        testPool.connect = realConnect
+        jest.useRealTimers()
+      }
+    })
+
+    /**
+     * R4 P1: a retained mixed sale on a custom bank_transfer mapping settles
+     * both vouchers on the mapped bank account — the account the request
+     * resolved once and prepared for both vouchers.
+     */
+    let customBankMappings = 0
+    /** The custom bank_transfer mapping of one test: a fresh bank account per
+     * call — the accounts survive the shared reset of the suite, so every call
+     * takes its own account number — mapped on the mode of payment of bank
+     * transfers. Returns the mapped account id. */
+    async function seedCustomBankMapping() {
+      const bankAccountId = randomUUID()
+      const accountNumber = `13${String(++customBankMappings).padStart(2, '0')}`
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: bankAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Delivery Bank',
+          accountNumber,
+          rootType: 'asset',
+          accountType: 'bank',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.modesOfPayment).values({
+          tenantId: KWD_TENANT_ID,
+          name: 'Bank transfer',
+          type: 'bank',
+          methodKey: 'bank_transfer',
+          defaultAccountId: bankAccountId,
+          isEnabled: true,
+        })
+      })
+      return bankAccountId
+    }
+
+    it('settles a retained mixed sale on its custom bank_transfer mapping', async () => {
+      const bankAccountId = await seedCustomBankMapping()
+      try {
+        const response = await requestCustomerSale(12.999, {
+          amountPaid: 13.235,
+          creditAmount: 0,
+          addOverpaymentToCredit: true,
+          paymentMethod: 'bank_transfer',
+          cartItems: [
+            { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: REGULAR_ITEM_ID, name: 'Regular item', quantity: 1, unitPrice: 2 },
+          ],
+        })
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        // The drawer took the whole 13.235 and nothing came back as change.
+        expect(await paymentsOfSale(saleId)).toEqual([
+          { method: 'bank_transfer', amount: '13.235', appliedAmount: '12.999' },
+        ])
+        const { giftCard, advance, income, receivable } = KWD_LEDGER.accounts
+        expect(await walletRowsOfSale(saleId)).toEqual([
+          { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+        ])
+        expect(await customerBalanceOf()).toBe('15.236')
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const saleRows = rows.filter((row) => row.voucherType === 'sale')
+        const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+        expect(saleRows.length).toBeGreaterThan(0)
+        expect(giftRows.length).toBeGreaterThan(0)
+        for (const voucherRows of [saleRows, giftRows]) {
+          expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+        }
+        // Both vouchers settle on the mapped bank account: the face 10.999 on
+        // the voucher of the gift cards and the regular part plus the retained
+        // excess 2.236 on the voucher of the sale.
+        expect(debitOf(giftRows, bankAccountId)).toBe('10.999')
+        expect(creditOf(giftRows, giftCard)).toBe('10.999')
+        expect(debitOf(saleRows, bankAccountId)).toBe('2.236')
+        expect(creditOf(saleRows, advance)).toBe('0.236')
+        expect(debitOf(saleRows, advance)).toBe('0.000')
+        expect(creditOf(saleRows, income)).toBe('2.000')
+        expect(netOf(saleRows, receivable)).toBe('0.000')
+        expect(debitOf(rows, bankAccountId)).toBe('13.235')
+      } finally {
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * R4 P1: the prepared payment account is validated when it is read, but
+     * the row can change between that valid read and the ledger lock. The
+     * writer must judge the account it debits on the LOCKED row: a mapping
+     * reclassified after its valid non-locking read refuses the settlement
+     * with GL_ACCOUNT_INVALID and leaves nothing behind.
+     */
+    it('rejects the settlement when the mapped bank account is reclassified after its valid read', async () => {
+      const bankAccountId = await seedCustomBankMapping()
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+
+      // Test-only instrumentation at the pool boundary: the FIRST read of the
+      // mapped account inside the request is the valid non-locking check of
+      // the gift tender resolution. The reclassification lands right after it
+      // and before the ledger lock, inside the transaction of the sale, so the
+      // writer judges the account on the row its lock holds.
+      const realConnect = testPool.connect
+      let reclassified = false
+      /** The id the guarded repointing returned: proof a row really changed. */
+      const flipReturned: string[] = []
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            const configValues = typeof queryOrText === 'object' && queryOrText !== null && 'values' in queryOrText
+              ? ((queryOrText as { values?: unknown[] }).values ?? [])
+              : []
+            // The triggered query must be the VALID NON-LOCKING read of the
+            // mapped account: it selects account_type and carries no row lock.
+            // The ledger lock itself reads account_type FOR NO KEY UPDATE and
+            // must never trigger the reclassification.
+            const lowerText = text.toLowerCase()
+            const isNonLockingAccountRead = text.includes('chart_of_accounts')
+              && text.includes('account_type')
+              && !lowerText.includes('for update')
+              && !lowerText.includes('for no key update')
+              && !lowerText.includes('for key share')
+              && [...(values ?? []), ...configValues].includes(bankAccountId)
+            if (!reclassified && isNonLockingAccountRead) {
+              reclassified = true
+              const repointed = await pglite.query(
+                "UPDATE chart_of_accounts SET account_type='current_asset' WHERE tenant_id=$1 AND id=$2 AND account_type='bank' RETURNING id",
+                [KWD_TENANT_ID, bankAccountId],
+              )
+              for (const row of ((repointed as { rows?: Array<{ id?: string }> }).rows) ?? []) {
+                if (row.id !== undefined) flipReturned.push(String(row.id))
+              }
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await requestCustomerSale(12.999, {
+          amountPaid: 13.235,
+          creditAmount: 0,
+          addOverpaymentToCredit: true,
+          paymentMethod: 'bank_transfer',
+          cartItems: [
+            { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: REGULAR_ITEM_ID, name: 'Regular item', quantity: 1, unitPrice: 2 },
+          ],
+        })
+
+        // The reclassification fired after the valid read and before the lock.
+        expect(reclassified).toBe(true)
+        // The repointing provably matched the mapped row and moved it.
+        expect(flipReturned).toEqual([bankAccountId])
+        // The writer judged the account on its locked row: an account that is
+        // no longer an active bank account of this company refuses the
+        // settlement with the typed code of the registry.
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GL_ACCOUNT_INVALID' })
+
+        // Nothing of the refused settlement is kept, and the account itself is
+        // what the rollback of the transaction restored.
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+        // The wallet of the customer is what the rollback restored.
+        expect(await customerBalanceOf()).toBe('15.000')
+        const [account] = await withoutTenant((tx) => tx
+          .select({ accountType: schema.chartOfAccounts.accountType })
+          .from(schema.chartOfAccounts)
+          .where(and(
+            eq(schema.chartOfAccounts.tenantId, KWD_TENANT_ID),
+            eq(schema.chartOfAccounts.id, bankAccountId),
+          )))
+        expect(account).toMatchObject({ accountType: 'bank' })
+        const cards = await withoutTenant((tx) => tx
+          .select({ id: schema.giftCards.id })
+          .from(schema.giftCards)
+          .where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)))
+        expect(cards).toHaveLength(0)
+      } finally {
+        testPool.connect = realConnect
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    // ─── Owner decision 2026-12-28: discounts never touch gift-card issuance ───
+
+    it('rejects a discount on the gift line whatever the client names it', async () => {
+      const before = await tenantWrites(KWD_TENANT_ID)
+      const response = await requestCustomerSale(9.999, {
+        amountPaid: 9.999,
+        creditAmount: 0,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Ordinary item', quantity: 1, unitPrice: 10.999, discount: 1 },
+        ],
+      })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'GIFT_LINE_DISCOUNT' })
+      expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      expect(await customerBalanceOf()).toBe('15.000')
+    })
+
+    it('rejects an invoice discount above the ordinary net of a mixed sale', async () => {
+      const before = await tenantWrites(KWD_TENANT_ID)
+      const response = await requestCustomerSale(10.499, {
+        subtotal: 12.999,
+        amountPaid: 10.499,
+        creditAmount: 0,
+        discount: 2.500,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+          { itemId: REGULAR_ITEM_ID, name: 'Regular item', quantity: 1, unitPrice: 2 },
+        ],
+      })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'DISCOUNT_EXCEEDS_REGULAR_NET' })
+      expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      expect(await customerBalanceOf()).toBe('15.000')
+    })
+
+    it('rejects an invoice discount on a sale of gift cards alone', async () => {
+      const before = await tenantWrites(KWD_TENANT_ID)
+      const response = await requestCustomerSale(10.499, {
+        subtotal: 10.999,
+        amountPaid: 10.499,
+        creditAmount: 0,
+        discount: 0.500,
+        cartItems: [
+          { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+        ],
+      })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'DISCOUNT_EXCEEDS_REGULAR_NET' })
+      expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      expect(await customerBalanceOf()).toBe('15.000')
+    })
+
+    /**
+     * The ordinary line is discounted and the face is not: the proration lands
+     * the whole discount on the ordinary base (its own VAT follows it), the
+     * embedded VAT of the face stays stripped from the voucher and the
+     * liability carries the full face.
+     */
+    it('discounts only the ordinary line and keeps the taxed face whole', async () => {
+      const taxAccountId = randomUUID()
+      const inclusiveTemplateId = randomUUID()
+      const exclusiveTemplateId = randomUUID()
+      const taxedGiftItemId = randomUUID()
+      const taxedRegularItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values([
+          { id: inclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' },
+          { id: exclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 exclusive' },
+        ])
+        await tx.insert(schema.taxTemplateItems).values([
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: inclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: true,
+          },
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: exclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: false,
+          },
+        ])
+        await tx.insert(schema.items).values([
+          {
+            id: taxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed gift card',
+            sku: 'GIFT-VAT-DISC',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+            taxTemplateId: inclusiveTemplateId,
+          },
+          {
+            id: taxedRegularItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed regular line',
+            sku: 'REG-VAT-DISC',
+            sellingPrice: '2.000',
+            costPrice: '0.100',
+            trackStock: false,
+            taxTemplateId: exclusiveTemplateId,
+          },
+        ])
+      })
+
+      // 10.999 of taxed face plus 2.000 of ordinary goods: the 1.000 discount
+      // lands on the ordinary line alone (its VAT follows to 0.050) and
+      // 12.049 is paid in full.
+      const response = await requestCustomerSale(12.049, {
+        subtotal: 12.999,
+        amountPaid: 12.049,
+        creditAmount: 0,
+        tax: 0.574,
+        discount: 1,
+        total: 12.049,
+        cartItems: [
+          { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+          { itemId: taxedRegularItemId, name: 'Taxed regular line', quantity: 1, unitPrice: 2 },
+        ],
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await walletRowsOfSale(saleId)).toEqual([])
+
+      const rows = await allVoucherRowsOfSale(saleId)
+      const { receivable, income, cash, advance, giftCard } = KWD_LEDGER.accounts
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      // The proration lands the whole discount on the ordinary line: its VAT
+      // follows to 0.050 on the shared account and only that VAT posts.
+      expect(creditOf(rows, taxAccountId)).toBe('0.050')
+      expect(debitOf(rows, taxAccountId)).toBe('0.000')
+      // The ordinary revenue is the discounted ordinary line net of its VAT.
+      expect(creditOf(rows, income)).toBe('1.000')
+      // The face keeps its full gross value inside the liability.
+      expect(creditOf(rows, giftCard)).toBe('10.999')
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      // The drawer took the whole 12.049 and no receivable is left open.
+      expect(debitOf(rows, cash)).toBe('12.049')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(netOf(rows, advance)).toBe('0.000')
+    })
+
+    it('resolves one payment account for the gift voucher and the sale voucher', async () => {
+      const modeAccountId = randomUUID()
+      const alternateAccountId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values([
+          {
+            id: modeAccountId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Main Drawer B',
+            accountNumber: '1205',
+            rootType: 'asset',
+            accountType: 'cash',
+            currency: 'KWD',
+          },
+          {
+            id: alternateAccountId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Alternate Drawer',
+            accountNumber: '1206',
+            rootType: 'asset',
+            accountType: 'cash',
+            currency: 'KWD',
+          },
+        ])
+        await tx.insert(schema.modesOfPayment).values({
+          tenantId: KWD_TENANT_ID,
+          name: 'Cash',
+          type: 'cash',
+          methodKey: 'cash',
+          defaultAccountId: modeAccountId,
+          isEnabled: true,
+        })
+      })
+
+      // Test-only instrumentation at the pool boundary: after the FIRST read
+      // of the mode of payment inside the request, the row is repointed at the
+      // alternate account. Any second read — a voucher that resolved the
+      // account again instead of reusing the prepared one — would settle on
+      // the alternate account and fail the assertions below. The proxy is
+      // removed and the mode row deleted even when the test fails.
+      const realConnect = testPool.connect
+      let modeReads = 0
+      const instrumentation = {
+        /** The account ids the FIRST mode read of the request resolved. */
+        firstReadAccounts: [] as string[],
+        /** The row the repointing returned: proof the alternate mapping took effect. */
+        flipReturned: [] as string[],
+      }
+      /** The account ids of a query result, whatever row mode answered it: the
+       * drizzle session of the pool reads arrays, a direct pglite query reads
+       * named objects. */
+      function accountIdsOf(result: unknown) {
+        const values: string[] = []
+        for (const row of ((result as { rows?: unknown[] }).rows) ?? []) {
+          if (Array.isArray(row)) {
+            if (row[0] !== null && row[0] !== undefined) values.push(String(row[0]))
+          } else if (row && typeof row === 'object' &&
+            (row as { default_account_id?: unknown }).default_account_id !== undefined) {
+            values.push(String((row as { default_account_id: unknown }).default_account_id))
+          }
+        }
+        return values
+      }
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            if (text.includes('modes_of_payment')) {
+              modeReads += 1
+              if (modeReads === 1) {
+                instrumentation.firstReadAccounts.push(...accountIdsOf(result))
+                const repointed = await pglite.query(
+                  'UPDATE modes_of_payment SET default_account_id=$2 WHERE tenant_id=$1 AND method_key=$3 RETURNING default_account_id',
+                  [KWD_TENANT_ID, alternateAccountId, 'cash'],
+                )
+                instrumentation.flipReturned.push(...accountIdsOf(repointed))
+              }
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await requestGiftCardOnlySale()
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+        const saleRows = rows.filter((row) => row.voucherType === 'sale')
+        const { cash, advance, giftCard } = KWD_LEDGER.accounts
+        // Both vouchers settle the cash on the account the request resolved
+        // once: the face carries 10.999 and the retained excess 0.236, each on
+        // its own voucher, and neither the alternate account the mode was
+        // repointed at nor the default cash account is ever touched.
+        expect(debitOf(giftRows, modeAccountId)).toBe('10.999')
+        expect(debitOf(saleRows, modeAccountId)).toBe('0.236')
+        expect(debitOf(rows, alternateAccountId)).toBe('0.000')
+        expect(debitOf(rows, cash)).toBe('0.000')
+        expect(creditOf(rows, giftCard)).toBe('10.999')
+        expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+        expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+        expect(await walletRowsOfSale(saleId)).toEqual([
+          { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+        ])
+        expect(await customerBalanceOf()).toBe('15.236')
+        // The instrumentation is not vacuous: exactly one read of the mode of
+        // payment happened inside the request, that single read resolved the
+        // prepared account, and the repointing provably matched its row and
+        // moved it to the alternate account.
+        expect(modeReads).toBe(1)
+        expect(instrumentation.firstReadAccounts).toEqual([modeAccountId])
+        expect(instrumentation.flipReturned).toEqual([alternateAccountId])
+      } finally {
+        testPool.connect = realConnect
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    it('keeps a tenant A gift-card-only sale away from every tenant B row', async () => {
+      const beforeB = await tenantWrites(SAR_TENANT_ID)
+      const sarGiftCards = await withoutTenant((tx) => tx
+        .select({ id: schema.giftCards.id })
+        .from(schema.giftCards)
+        .where(eq(schema.giftCards.tenantId, SAR_TENANT_ID)))
+      expect(sarGiftCards).toHaveLength(0)
+      expect(await customerBalanceOf(SAR_CUSTOMER_ID)).toBe('25.000')
+
+      const response = await requestGiftCardOnlySale(randomUUID())
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await customerBalanceOf()).toBe('15.236')
+      expect(linesOf(await allVoucherRowsOfSale(saleId), KWD_LEDGER.accounts.advance, 'credit')).toEqual(['0.236'])
+      expect((await tenantWrites(KWD_TENANT_ID)).sales).toHaveLength(1)
+
+      expect(await tenantWrites(SAR_TENANT_ID)).toEqual(beforeB)
+      expect(await customerBalanceOf(SAR_CUSTOMER_ID)).toBe('25.000')
+      expect(await depositTenantCounts(SAR_TENANT_ID)).toMatchObject({ gift_cards: 0 })
+    })
+
+    it('refuses the direct posting without the advances account and posts once with it', async () => {
+      const saleId = randomUUID()
+      const postingInput = {
+        saleId,
+        invoiceNumber: 'GIFT-ONLY-EXCESS-01',
+        saleDate: '2026-12-28',
+        subtotal: '0',
+        tax: '0',
+        discount: '0',
+        total: '0',
+        amountPaid: '0.236',
+        creditAmount: '0',
+        overpaymentCredit: '0.236',
+        costOfGoodsSold: '0',
+        paymentMethod: 'cash',
+      }
+      const { cash, advance, income, receivable } = KWD_LEDGER.accounts
+
+      // Enabled auto-posting, no Customer Advances account: the direct posting
+      // fails closed before a line is written. The refusal carries the typed
+      // code of the registry (GLAccountsMissingError), never the sentence.
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: true, defaultAdvanceReceivedAccountId: null })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+      await expect(withoutTenant((tx) => postSaleToGL(tx, KWD_TENANT_ID, postingInput)))
+        .rejects.toMatchObject({ code: 'GL_ACCOUNTS_MISSING' })
+      expect(await allVoucherRowsOfSale(saleId)).toHaveLength(0)
+
+      // With the account the retained excess posts once: cash in, advance out,
+      // no receivable and no revenue on a cart of gift cards alone.
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ defaultAdvanceReceivedAccountId: advance })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+      await withoutTenant((tx) => postSaleToGL(tx, KWD_TENANT_ID, postingInput))
+      const rows = await allVoucherRowsOfSale(saleId)
+      expect(debitOf(rows, cash)).toBe('0.236')
+      expect(creditOf(rows, cash)).toBe('0.000')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(netOf(rows, income)).toBe('0.000')
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+    })
+
+    it('refuses an appointment deposit that would fund the face of the new gift card', async () => {
+      const company = depositFixture.company!
+      mockAuthWithCompany.mockResolvedValue(depositSession())
+      mockResolveUserIdRequired.mockResolvedValue(company.actor)
+
+      const giftDepositId = randomUUID()
+      const mixedDepositId = randomUUID()
+      await seedCollectedDepositOf(giftDepositId, depositFixture.giftAppointmentId!, 'receipt-gift-0')
+      await seedCollectedDepositOf(mixedDepositId, depositFixture.mixedAppointmentId!, 'receipt-mixed-0')
+
+      const before = {
+        counts: await depositTenantCounts(company.tenantId),
+        giftDeposit: await depositRowOf(giftDepositId),
+        mixedDeposit: await depositRowOf(mixedDepositId),
+      }
+      expect(before.giftDeposit).toMatchObject({ state: 'held', sale_id: null })
+
+      const response = await createSale(saleRequest({
+        appointment: { id: depositFixture.giftAppointmentId!, version: 1, depositVersion: 1 },
+        customerId: company.customer,
+        warehouseId: depositFixture.warehouseId!,
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [
+          { itemId: depositFixture.giftItemId!, name: 'Gift card', quantity: 1, unitPrice: 10.999,
+            performers: [{ userId: company.staff, shareBps: 10000 }] },
+        ],
+        subtotal: 10.999,
+        discount: 0,
+        tax: 0,
+        total: 10.999,
+        paymentMethod: 'cash',
+        amountPaid: 8.999,
+      }, randomUUID()))
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'GIFT_CARD_TENDER_IS_LIABILITY' })
+      expect(await depositTenantCounts(company.tenantId)).toEqual(before.counts)
+      expect(await depositRowOf(giftDepositId)).toEqual(before.giftDeposit)
+      expect(await depositRowOf(mixedDepositId)).toEqual(before.mixedDeposit)
+    })
+
+    it('lets the appointment deposit settle only the regular items of a mixed gift-card cart', async () => {
+      const company = depositFixture.company!
+      mockAuthWithCompany.mockResolvedValue(depositSession())
+      mockResolveUserIdRequired.mockResolvedValue(company.actor)
+
+      const mixedDepositId = randomUUID()
+      await seedCollectedDepositOf(mixedDepositId, depositFixture.mixedAppointmentId!, 'receipt-mixed-0')
+
+      const response = await createSale(saleRequest({
+        appointment: { id: depositFixture.mixedAppointmentId!, version: 1, depositVersion: 1 },
+        customerId: company.customer,
+        warehouseId: depositFixture.warehouseId!,
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [
+          { itemId: depositFixture.giftItemId!, name: 'Gift card', quantity: 1, unitPrice: 10.999,
+            performers: [{ userId: company.staff, shareBps: 10000 }] },
+          { itemId: depositFixture.regularItemId!, name: 'Regular item', quantity: 1, unitPrice: 2,
+            performers: [{ userId: company.staff, shareBps: 10000 }] },
+        ],
+        subtotal: 12.999,
+        discount: 0,
+        tax: 0,
+        total: 12.999,
+        paymentMethod: 'cash',
+        amountPaid: 10.999,
+      }, randomUUID()))
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      const rows = await allVoucherRowsOfSale(saleId, company.tenantId)
+      const {
+        cash: cashAccountId,
+        advance: advanceAccountId,
+        income: incomeAccountId,
+        receivable: receivableAccountId,
+        giftCard: giftLiabilityAccountId,
+      } = {
+        cash: company.cash,
+        advance: company.advance,
+        income: depositFixture.incomeAccountId!,
+        receivable: depositFixture.receivableAccountId!,
+        giftCard: depositFixture.giftLiabilityAccountId!,
+      }
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      // The face is funded by the cash tender, never by the deposit.
+      expect(creditOf(rows, giftLiabilityAccountId)).toBe('10.999')
+      expect(debitOf(rows, giftLiabilityAccountId)).toBe('0.000')
+      expect(debitOf(rows, cashAccountId)).toBe('10.999')
+      // The deposit settles the regular 2.000 exactly once, on the advance.
+      expect(debitOf(rows, advanceAccountId)).toBe('2.000')
+      expect(creditOf(rows, advanceAccountId)).toBe('0.000')
+      expect(linesOf(rows, incomeAccountId, 'credit')).toEqual(['2.000'])
+      expect(netOf(rows, receivableAccountId)).toBe('0.000')
+
+      const paymentRows = await depositQuery(
+        'SELECT method, amount, applied_amount FROM payments WHERE tenant_id=$1 AND sale_id=$2 ORDER BY sort_order',
+        [company.tenantId, saleId])
+      expect(paymentRows.rows).toEqual([
+        { method: 'cash', amount: '10.999', applied_amount: '10.999' },
+      ])
+      const walletRows = await depositQuery(
+        'SELECT count(*) AS n FROM customer_credit_transactions WHERE tenant_id=$1 AND customer_id=$2',
+        [company.tenantId, company.customer])
+      expect(Number(walletRows.rows[0].n)).toBe(0)
+
+      // The deposit was applied to this sale once and nothing else took it.
+      // Its rows keep the reference to the sale: the shared reset of the suite
+      // clears the deposit rows before it clears the sales, and the immutable
+      // events are never edited.
+      const appliedDepositRow = await depositRowOf(mixedDepositId)
+      expect(appliedDepositRow).toMatchObject({ state: 'settled', sale_id: saleId })
+      expect(Number(appliedDepositRow.applied)).toBe(2)
+    })
+
+    // ─── SAL-P06-GIFT R5 regression: the mixed money of one invoice ───
+
+    /**
+     * The taxed mixed cart of the owner decision: the face 10.999 carries its
+     * 5% VAT inside the price, the ordinary line 2.000 carries 5% on top, and
+     * an invoice discount of 1.000 can reach the ordinary line alone. The
+     * tenders carry the exact 12.049 with no excess, and one voucher books the
+     * tax 0.050, the revenue 1.000 and the liability 10.999 of the face.
+     */
+    async function seedTaxedMixedCartItems(skuSuffix: string) {
+      const taxAccountId = randomUUID()
+      const inclusiveTemplateId = randomUUID()
+      const exclusiveTemplateId = randomUUID()
+      const taxedGiftItemId = randomUUID()
+      const taxedRegularItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values({
+          id: taxAccountId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Tax Payable',
+          accountNumber: '2200',
+          rootType: 'liability',
+          accountType: 'payable',
+          currency: 'KWD',
+        })
+        await tx.insert(schema.taxTemplates).values([
+          { id: inclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 inclusive' },
+          { id: exclusiveTemplateId, tenantId: KWD_TENANT_ID, name: 'VAT 5 exclusive' },
+        ])
+        await tx.insert(schema.taxTemplateItems).values([
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: inclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: true,
+          },
+          {
+            tenantId: KWD_TENANT_ID,
+            taxTemplateId: exclusiveTemplateId,
+            taxName: 'VAT',
+            rate: '5.00',
+            accountId: taxAccountId,
+            includedInPrice: false,
+          },
+        ])
+        await tx.insert(schema.items).values([
+          {
+            id: taxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed gift card',
+            sku: `GIFT-VAT-${skuSuffix}`,
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+            taxTemplateId: inclusiveTemplateId,
+          },
+          {
+            id: taxedRegularItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Taxed regular line',
+            sku: `REG-VAT-${skuSuffix}`,
+            sellingPrice: '2.000',
+            costPrice: '0.100',
+            trackStock: false,
+            taxTemplateId: exclusiveTemplateId,
+          },
+        ])
+      })
+      return { taxAccountId, taxedGiftItemId, taxedRegularItemId }
+    }
+
+    it('books the discounted taxed mixed cart of an exact tender list on one balanced voucher', async () => {
+      const bankAccountId = await seedCustomBankMapping()
+      const { taxAccountId, taxedGiftItemId, taxedRegularItemId } = await seedTaxedMixedCartItems('TENDERS')
+      try {
+        const response = await createSale(saleRequest({
+          customerId: CUSTOMER_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          subtotal: 12.999,
+          discount: 1,
+          tax: 0.574,
+          total: 12.049,
+          cartItems: [
+            { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: taxedRegularItemId, name: 'Taxed regular line', quantity: 1, unitPrice: 2 },
+          ],
+          payments: [
+            { method: 'cash', amount: '1.050' },
+            { method: 'bank_transfer', amount: '10.999' },
+          ],
+        }))
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        // The tenders settle the invoice exactly once, with no excess and no
+        // credit of the customer touched.
+        expect(await paymentsOfSale(saleId)).toEqual([
+          { method: 'cash', amount: '1.050', appliedAmount: '1.050' },
+          { method: 'bank_transfer', amount: '10.999', appliedAmount: '10.999' },
+        ])
+        expect(await walletRowsOfSale(saleId)).toEqual([])
+        expect(await customerBalanceOf()).toBe('15.000')
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        // One voucher carries the whole invoice: a list of tenders never
+        // splits the face into its own gift voucher.
+        expect(new Set(rows.map((row) => row.voucherType))).toEqual(new Set(['sale']))
+        const { cash, income, receivable, advance, giftCard } = KWD_LEDGER.accounts
+        expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+        // Every tender lands on the account of its own method: the drawer for
+        // the cash and the mapped bank account for the bank transfer.
+        expect(debitOf(rows, cash)).toBe('1.050')
+        expect(creditOf(rows, cash)).toBe('0.000')
+        expect(debitOf(rows, bankAccountId)).toBe('10.999')
+        expect(creditOf(rows, bankAccountId)).toBe('0.000')
+        // The discount lands on the ordinary line alone: its exclusive VAT
+        // posts at 0.050, the revenue is the discounted 1.000, and the
+        // embedded VAT of the face stays inside the liability.
+        expect(creditOf(rows, taxAccountId)).toBe('0.050')
+        expect(debitOf(rows, taxAccountId)).toBe('0.000')
+        expect(creditOf(rows, income)).toBe('1.000')
+        expect(debitOf(rows, income)).toBe('0.000')
+        expect(creditOf(rows, giftCard)).toBe('10.999')
+        expect(debitOf(rows, giftCard)).toBe('0.000')
+        expect(netOf(rows, receivable)).toBe('0.000')
+        expect(netOf(rows, advance)).toBe('0.000')
+      } finally {
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * A 100% invoice discount on the merchandise: the ordinary line goes to
+     * zero and books no revenue, but the goods still left the company, so the
+     * voucher carries their cost of goods sold on the tender-list path.
+     */
+    it('accounts the cost of goods sold of merchandise discounted at 100 percent', async () => {
+      const cogsAccountId = randomUUID()
+      const stockAccountId = randomUUID()
+      const untaxedGiftItemId = randomUUID()
+      const untaxedRegularItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values([
+          {
+            id: cogsAccountId,
+            tenantId: KWD_TENANT_ID,
+            currency: 'KWD',
+            name: 'Cost of Goods Sold',
+            accountNumber: '5100',
+            rootType: 'expense',
+            accountType: 'cost_of_goods_sold',
+          },
+          {
+            id: stockAccountId,
+            tenantId: KWD_TENANT_ID,
+            currency: 'KWD',
+            name: 'Stock / Inventory',
+            accountNumber: '1300',
+            rootType: 'asset',
+            accountType: 'stock',
+          },
+        ])
+        await tx.update(schema.accountingSettings)
+          .set({ defaultCOGSAccountId: cogsAccountId, defaultStockAccountId: stockAccountId })
+          .where(eq(schema.accountingSettings.tenantId, KWD_TENANT_ID))
+        await tx.insert(schema.items).values([
+          {
+            id: untaxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Gift card',
+            sku: 'GIFT-FREE-COGS',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+          },
+          {
+            id: untaxedRegularItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Regular line',
+            sku: 'REG-FREE-COGS',
+            sellingPrice: '2.000',
+            costPrice: '0.400',
+            trackStock: true,
+          },
+        ])
+        await tx.insert(schema.warehouseStock).values({
+          tenantId: KWD_TENANT_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          itemId: untaxedRegularItemId,
+          currentStock: '10.000',
+        })
+      })
+
+      try {
+        const response = await createSale(saleRequest({
+          customerId: CUSTOMER_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          subtotal: 12.999,
+          discount: 2,
+          tax: 0,
+          total: 10.999,
+          cartItems: [
+            { itemId: untaxedGiftItemId, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: untaxedRegularItemId, name: 'Regular line', quantity: 1, unitPrice: 2 },
+          ],
+          payments: [{ method: 'cash', amount: '10.999' }],
+        }))
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const { cash, income, receivable, advance, giftCard } = KWD_LEDGER.accounts
+        expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+        // The given-away merchandise still costs the company its cost, and
+        // the stock that left carries it.
+        expect(debitOf(rows, cogsAccountId)).toBe('0.400')
+        expect(creditOf(rows, cogsAccountId)).toBe('0.000')
+        expect(creditOf(rows, stockAccountId)).toBe('0.400')
+        expect(debitOf(rows, stockAccountId)).toBe('0.000')
+        // No revenue and no tax: the discount consumed the whole ordinary
+        // line, and the face is the liability of the gift card alone.
+        expect(creditOf(rows, income)).toBe('0.000')
+        expect(debitOf(rows, income)).toBe('0.000')
+        expect(creditOf(rows, giftCard)).toBe('10.999')
+        expect(debitOf(rows, giftCard)).toBe('0.000')
+        expect(debitOf(rows, cash)).toBe('10.999')
+        expect(creditOf(rows, cash)).toBe('0.000')
+        expect(netOf(rows, receivable)).toBe('0.000')
+        expect(netOf(rows, advance)).toBe('0.000')
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.accountingSettings)
+          .set({ defaultCOGSAccountId: null, defaultStockAccountId: null })
+          .where(eq(schema.accountingSettings.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * The same 100% discount paid as one legacy cash tender: the voucher of
+     * the sale must still carry the cost of the merchandise it gave away.
+     * R5 gap probe: the posting gate at the route keeps the sale voucher for
+     * a positive regular total, so this pins the cost line on the legacy
+     * path too.
+     */
+    it('accounts the cost of goods sold of a 100 percent discount paid as one legacy tender', async () => {
+      const cogsAccountId = randomUUID()
+      const stockAccountId = randomUUID()
+      const untaxedGiftItemId = randomUUID()
+      const untaxedRegularItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.chartOfAccounts).values([
+          {
+            id: cogsAccountId,
+            tenantId: KWD_TENANT_ID,
+            currency: 'KWD',
+            name: 'Cost of Goods Sold',
+            accountNumber: '5101',
+            rootType: 'expense',
+            accountType: 'cost_of_goods_sold',
+          },
+          {
+            id: stockAccountId,
+            tenantId: KWD_TENANT_ID,
+            currency: 'KWD',
+            name: 'Stock / Inventory',
+            accountNumber: '1301',
+            rootType: 'asset',
+            accountType: 'stock',
+          },
+        ])
+        await tx.update(schema.accountingSettings)
+          .set({ defaultCOGSAccountId: cogsAccountId, defaultStockAccountId: stockAccountId })
+          .where(eq(schema.accountingSettings.tenantId, KWD_TENANT_ID))
+        await tx.insert(schema.items).values([
+          {
+            id: untaxedGiftItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Gift card',
+            sku: 'GIFT-FREE-COGS-L',
+            sellingPrice: '10.999',
+            isGiftCard: true,
+            trackStock: false,
+          },
+          {
+            id: untaxedRegularItemId,
+            tenantId: KWD_TENANT_ID,
+            name: 'Regular line',
+            sku: 'REG-FREE-COGS-L',
+            sellingPrice: '2.000',
+            costPrice: '0.400',
+            trackStock: true,
+          },
+        ])
+        await tx.insert(schema.warehouseStock).values({
+          tenantId: KWD_TENANT_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          itemId: untaxedRegularItemId,
+          currentStock: '10.000',
+        })
+      })
+
+      try {
+        const response = await requestCustomerSale(10.999, {
+          subtotal: 12.999,
+          amountPaid: 10.999,
+          creditAmount: 0,
+          tax: 0,
+          discount: 2,
+          total: 10.999,
+          cartItems: [
+            { itemId: untaxedGiftItemId, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: untaxedRegularItemId, name: 'Regular line', quantity: 1, unitPrice: 2 },
+          ],
+        })
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const { cash, giftCard } = KWD_LEDGER.accounts
+        expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+        // The cost of the given-away merchandise posts on the legacy path too.
+        expect(debitOf(rows, cogsAccountId)).toBe('0.400')
+        expect(creditOf(rows, cogsAccountId)).toBe('0.000')
+        expect(creditOf(rows, stockAccountId)).toBe('0.400')
+        expect(debitOf(rows, stockAccountId)).toBe('0.000')
+        expect(creditOf(rows, giftCard)).toBe('10.999')
+        expect(debitOf(rows, cash)).toBe('10.999')
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.accountingSettings)
+          .set({ defaultCOGSAccountId: null, defaultStockAccountId: null })
+          .where(eq(schema.accountingSettings.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * The legacy single-tender settlement of the same mixed invoice without
+     * any excess: the bank_transfer tender lands on its mapped bank account
+     * across both vouchers, the face on the voucher of the gift cards and the
+     * discounted ordinary part on the voucher of the sale.
+     */
+    it('settles an exact legacy bank_transfer sale of the taxed mixed cart on the mapped bank account', async () => {
+      const bankAccountId = await seedCustomBankMapping()
+      const { taxAccountId, taxedGiftItemId, taxedRegularItemId } = await seedTaxedMixedCartItems('LEGACY')
+      try {
+        const response = await createSale(saleRequest({
+          customerId: CUSTOMER_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          subtotal: 12.999,
+          discount: 1,
+          tax: 0.574,
+          total: 12.049,
+          cartItems: [
+            { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: taxedRegularItemId, name: 'Taxed regular line', quantity: 1, unitPrice: 2 },
+          ],
+          paymentMethod: 'bank_transfer',
+          amountPaid: 12.049,
+          creditAmount: 0,
+        }))
+        expect(response.status).toBe(200)
+        const { id: saleId } = (await response.json()) as { id: string }
+        expect(await walletRowsOfSale(saleId)).toEqual([])
+
+        const rows = await allVoucherRowsOfSale(saleId)
+        const saleRows = rows.filter((row) => row.voucherType === 'sale')
+        const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+        expect(saleRows.length).toBeGreaterThan(0)
+        expect(giftRows.length).toBeGreaterThan(0)
+        for (const voucherRows of [saleRows, giftRows]) {
+          expect(sumColumn(voucherRows, 'debit')).toBe(sumColumn(voucherRows, 'credit'))
+        }
+        // The face 10.999 settles on the voucher of the gift cards and the
+        // discounted ordinary part 1.050 (its VAT included) on the voucher of
+        // the sale: both on the mapped bank account, 12.049 in total.
+        expect(debitOf(giftRows, bankAccountId)).toBe('10.999')
+        expect(creditOf(giftRows, KWD_LEDGER.accounts.giftCard)).toBe('10.999')
+        expect(debitOf(giftRows, KWD_LEDGER.accounts.giftCard)).toBe('0.000')
+        expect(debitOf(saleRows, bankAccountId)).toBe('1.050')
+        expect(creditOf(saleRows, taxAccountId)).toBe('0.050')
+        expect(debitOf(saleRows, taxAccountId)).toBe('0.000')
+        expect(creditOf(saleRows, KWD_LEDGER.accounts.income)).toBe('1.000')
+        expect(debitOf(saleRows, KWD_LEDGER.accounts.income)).toBe('0.000')
+        expect(debitOf(rows, bankAccountId)).toBe('12.049')
+        expect(netOf(rows, KWD_LEDGER.accounts.receivable)).toBe('0.000')
+        expect(netOf(rows, KWD_LEDGER.accounts.advance)).toBe('0.000')
+      } finally {
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * R5: the mapped bank account of a settlement without excess is judged
+     * again at posting time. A mapping that is repointed at an account that is
+     * not an active bank account of the company between the mode read and the
+     * posting refuses the sale with GL_ACCOUNT_INVALID and writes nothing —
+     * on the tender list the same way the retained excess already does.
+     */
+    it('rejects an exact tender-list sale whose mapped bank account stops being a bank account', async () => {
+      const bankAccountId = await seedCustomBankMapping()
+      const { taxedGiftItemId, taxedRegularItemId } = await seedTaxedMixedCartItems('RECLASS')
+      const before = await tenantWrites(KWD_TENANT_ID)
+
+      const realConnect = testPool.connect
+      let reclassified = false
+      /** The id the guarded repointing returned: proof a row really changed. */
+      const flipReturned: string[] = []
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            const configValues = typeof queryOrText === 'object' && queryOrText !== null && 'values' in queryOrText
+              ? ((queryOrText as { values?: unknown[] }).values ?? [])
+              : []
+            // The trigger is the read of the mode of payment of the bank
+            // transfer, the read that resolves the mapped account before its
+            // validity is judged. The flip lands after it and before the
+            // account row itself is judged.
+            const lowerText = text.toLowerCase()
+            const isModeRead = text.includes('modes_of_payment')
+              && !lowerText.includes('for update')
+              && !lowerText.includes('for no key update')
+              && [...(values ?? []), ...configValues].includes('bank_transfer')
+            if (!reclassified && isModeRead) {
+              reclassified = true
+              const repointed = await pglite.query(
+                "UPDATE chart_of_accounts SET account_type='current_asset' WHERE tenant_id=$1 AND id=$2 AND account_type='bank' RETURNING id",
+                [KWD_TENANT_ID, bankAccountId],
+              )
+              for (const row of ((repointed as { rows?: Array<{ id?: string }> }).rows) ?? []) {
+                if (row.id !== undefined) flipReturned.push(String(row.id))
+              }
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await createSale(saleRequest({
+          customerId: CUSTOMER_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          subtotal: 12.999,
+          discount: 1,
+          tax: 0.574,
+          total: 12.049,
+          cartItems: [
+            { itemId: taxedGiftItemId, name: 'Taxed gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: taxedRegularItemId, name: 'Taxed regular line', quantity: 1, unitPrice: 2 },
+          ],
+          payments: [
+            { method: 'cash', amount: '1.050' },
+            { method: 'bank_transfer', amount: '10.999' },
+          ],
+        }))
+
+        // The reclassification provably matched the mapped row and moved it.
+        expect(reclassified).toBe(true)
+        expect(flipReturned).toEqual([bankAccountId])
+        // The posting judged the account it was about to debit: an account
+        // that is not an active bank account of this company refuses the
+        // settlement with the typed code of the registry.
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GL_ACCOUNT_INVALID' })
+
+        // Nothing of the refused sale is kept, and the rollback of the
+        // transaction restored the account itself.
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+        expect(await customerBalanceOf()).toBe('15.000')
+        const [account] = await withoutTenant((tx) => tx
+          .select({ accountType: schema.chartOfAccounts.accountType })
+          .from(schema.chartOfAccounts)
+          .where(and(
+            eq(schema.chartOfAccounts.tenantId, KWD_TENANT_ID),
+            eq(schema.chartOfAccounts.id, bankAccountId),
+          )))
+        expect(account).toMatchObject({ accountType: 'bank' })
+        const cards = await withoutTenant((tx) => tx
+          .select({ id: schema.giftCards.id })
+          .from(schema.giftCards)
+          .where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)))
+        expect(cards).toHaveLength(0)
+      } finally {
+        testPool.connect = realConnect
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * R5: the same refusal on the legacy single-tender settlement without
+     * excess. The voucher of the sale and the voucher of the gift cards share
+     * one mapped bank account; a mapping that stops pointing at an active
+     * bank account of the company refuses both.
+     */
+    it('rejects an exact legacy bank_transfer sale whose mapped account stops being a bank account', async () => {
+      const bankAccountId = await seedCustomBankMapping()
+      const before = await tenantWrites(KWD_TENANT_ID)
+
+      const realConnect = testPool.connect
+      let reclassified = false
+      testPool.connect = async () => {
+        const client = await realConnect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const result = await client.query(queryOrText, values)
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            const configValues = typeof queryOrText === 'object' && queryOrText !== null && 'values' in queryOrText
+              ? ((queryOrText as { values?: unknown[] }).values ?? [])
+              : []
+            const lowerText = text.toLowerCase()
+            const isModeRead = text.includes('modes_of_payment')
+              && !lowerText.includes('for update')
+              && !lowerText.includes('for no key update')
+              && [...(values ?? []), ...configValues].includes('bank_transfer')
+            if (!reclassified && isModeRead) {
+              reclassified = true
+              await pglite.query(
+                "UPDATE chart_of_accounts SET account_type='current_asset' WHERE tenant_id=$1 AND id=$2 AND account_type='bank'",
+                [KWD_TENANT_ID, bankAccountId],
+              )
+            }
+            return result
+          },
+        }
+      }
+      try {
+        const response = await requestCustomerSale(11.999, {
+          subtotal: 12.999,
+          amountPaid: 11.999,
+          creditAmount: 0,
+          tax: 0,
+          discount: 1,
+          total: 11.999,
+          paymentMethod: 'bank_transfer',
+          cartItems: [
+            { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+            { itemId: REGULAR_ITEM_ID, name: 'Regular item', quantity: 1, unitPrice: 2 },
+          ],
+        })
+
+        expect(reclassified).toBe(true)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GL_ACCOUNT_INVALID' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+        expect(await customerBalanceOf()).toBe('15.000')
+        const [account] = await withoutTenant((tx) => tx
+          .select({ accountType: schema.chartOfAccounts.accountType })
+          .from(schema.chartOfAccounts)
+          .where(and(
+            eq(schema.chartOfAccounts.tenantId, KWD_TENANT_ID),
+            eq(schema.chartOfAccounts.id, bankAccountId),
+          )))
+        expect(account).toMatchObject({ accountType: 'bank' })
+      } finally {
+        testPool.connect = realConnect
+        await withoutTenant((tx) => tx.delete(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, KWD_TENANT_ID)))
+      }
+    })
+
+    /**
+     * R5: the item the catalogue reclassified into a gift card after its
+     * issuance cannot be refunded. The classification of the return is read
+     * from the catalogue of the transaction, so a row that flipped after the
+     * invoice left blocks the return of its line with
+     * GIFT_CARD_NOT_RETURNABLE and writes nothing.
+     */
+    it('refuses the return of an item the catalogue reclassified into a gift card after its issuance', async () => {
+      const reclassifiedItemId = randomUUID()
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.items).values({
+          id: reclassifiedItemId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Later gift card',
+          sku: 'LATER-GIFT',
+          sellingPrice: '2.000',
+          costPrice: '0.000',
+          trackStock: false,
+          isGiftCard: false,
+        })
+      })
+      try {
+        const issued = await requestCustomerSale(2, {
+          cartItems: [{ itemId: reclassifiedItemId, name: 'Later gift card', quantity: 1, unitPrice: 2 }],
+        }, randomUUID())
+        expect(issued.status).toBe(200)
+        const { id: saleId } = (await issued.json()) as { id: string }
+        const [line] = await withoutTenant((tx) => tx.select({ id: schema.saleItems.id })
+          .from(schema.saleItems)
+          .where(and(
+            eq(schema.saleItems.tenantId, KWD_TENANT_ID),
+            eq(schema.saleItems.saleId, saleId),
+          )))
+
+        // The catalogue flips the item into a gift card after the invoice.
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, reclassifiedItemId))))
+
+        const before = await tenantWrites(KWD_TENANT_ID)
+        const returnResponse = await createSale(saleRequest({
+          customerId: CUSTOMER_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          isReturn: true,
+          returnAgainst: saleId,
+          refundMethod: 'cash',
+          refundAmount: 2,
+          subtotal: -2,
+          discount: 0,
+          tax: 0,
+          total: -2,
+          cartItems: [{
+            itemId: reclassifiedItemId,
+            name: 'Later gift card',
+            quantity: -1,
+            unitPrice: 2,
+            discount: 0,
+            originalSaleItemId: line.id,
+          }],
+        }, randomUUID()))
+
+        expect(returnResponse.status).toBe(400)
+        expect(await returnResponse.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        // The refusal writes nothing: the money and the ledger stay as they were.
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, reclassifiedItemId))))
+      }
+    })
+
+    /**
+     * Sol R5 P1 #3 (reverse direction): the gift card that was ISSUED cannot
+     * be refunded by reclassifying its catalogue item afterwards. The sale
+     * issues a real gift_cards row pointing at the sale; flipping
+     * items.is_gift_card to false must not turn the issued line refundable —
+     * the refusal binds to the persisted issuance evidence, so the return of
+     * the issued gift line still refuses with GIFT_CARD_NOT_RETURNABLE and
+     * writes nothing.
+     */
+    it('refuses the return of an issued gift card whose item the catalogue reclassified into an ordinary item', async () => {
+      const issued = await requestCustomerSale(10.999, {
+        amountPaid: 10.999,
+        creditAmount: 0,
+        cartItems: [{ itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 }],
+      }, randomUUID())
+      expect(issued.status).toBe(200)
+      const { id: saleId } = (await issued.json()) as { id: string }
+      const [line] = await withoutTenant((tx) => tx.select({ id: schema.saleItems.id, itemId: schema.saleItems.itemId })
+        .from(schema.saleItems)
+        .where(and(
+          eq(schema.saleItems.tenantId, KWD_TENANT_ID),
+          eq(schema.saleItems.saleId, saleId),
+        )))
+      // The sale really issued the card: the persisted evidence exists before
+      // the catalogue row changes.
+      const cards = await withoutTenant((tx) => tx
+        .select({ initialBalance: schema.giftCards.initialBalance, purchaseSaleId: schema.giftCards.purchaseSaleId })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+      expect(cards).toEqual([{ initialBalance: '10.999', purchaseSaleId: saleId }])
+
+      // The catalogue reclassifies the item into an ordinary item AFTER the
+      // issuance, so the current classification alone can no longer name the
+      // line a gift card.
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const returnResponse = await createSale(saleRequest({
+          customerId: CUSTOMER_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          isReturn: true,
+          returnAgainst: saleId,
+          refundMethod: 'cash',
+          refundAmount: 10.999,
+          subtotal: -10.999,
+          discount: 0,
+          tax: 0,
+          total: -10.999,
+          cartItems: [{
+            itemId: GIFT_CARD_ITEM_ID,
+            name: 'Gift card',
+            quantity: -1,
+            unitPrice: 10.999,
+            discount: 0,
+            originalSaleItemId: line.id,
+          }],
+        }, randomUUID()))
+
+        expect(returnResponse.status).toBe(400)
+        expect(await returnResponse.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        // The refusal writes nothing: the money and the ledger stay as they were.
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
+
+    // ─── Sol R6 P1 / Neon R6 P1: the issuance evidence is fail-closed ───
+
+    /**
+     * Seeds the historical mixed invoice of the finding: the named lines at
+     * the same 10.000 face, the issued gift_cards row of the sale and the
+     * cash the sale received. The lines are stored exactly as the route
+     * stores them, with the line cost of every line under test.
+     */
+    async function seedIssuedInvoice(lines: Array<{
+      itemId: string
+      unitPrice: string
+      discount?: string
+      lineCogs: string | null
+    }>, options: { cardBalance?: string } = {}) {
+      const saleId = randomUUID()
+      const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPrice), 0)
+      const total = subtotal - lines.reduce((sum, line) => sum + Number(line.discount ?? 0), 0)
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.sales).values({
+          id: saleId,
+          tenantId: KWD_TENANT_ID,
+          branchId: KWD_BRANCH_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          invoiceNo: `INV-GC-R6-${saleId.slice(0, 8)}`,
+          subtotal: subtotal.toFixed(3),
+          discountAmount: '0.000',
+          taxAmount: '0.000',
+          total: total.toFixed(3),
+          paidAmount: total.toFixed(3),
+          paymentMethod: 'cash',
+          status: 'completed',
+        })
+        for (const line of lines) {
+          await tx.insert(schema.saleItems).values({
+            tenantId: KWD_TENANT_ID,
+            saleId,
+            itemId: line.itemId,
+            itemName: 'Fixture line',
+            quantity: '1.000',
+            unitPrice: line.unitPrice,
+            total: (Number(line.unitPrice) - Number(line.discount ?? 0)).toFixed(3),
+            discount: line.discount ?? '0.000',
+            taxAmount: '0.000',
+            ...(line.lineCogs !== null ? { lineCogs: line.lineCogs } : {}),
+          })
+        }
+        await tx.insert(schema.payments).values({
+          tenantId: KWD_TENANT_ID,
+          saleId,
+          branchId: KWD_BRANCH_ID,
+          amount: total.toFixed(3),
+          appliedAmount: total.toFixed(3),
+          method: 'cash',
+          posOpeningEntryId: KWD_SHIFT_ID,
+          sortOrder: 0,
+        })
+        await tx.insert(schema.giftCards).values({
+          tenantId: KWD_TENANT_ID,
+          cardNumber: `GC-R6-${saleId.slice(0, 10)}`,
+          initialBalance: options.cardBalance ?? '10.000',
+          currentBalance: options.cardBalance ?? '10.000',
+          status: 'active',
+          purchaseSaleId: saleId,
+        })
+      })
+      const linesWithIds = await withoutTenant((tx) => tx
+        .select({ id: schema.saleItems.id, itemId: schema.saleItems.itemId })
+        .from(schema.saleItems)
+        .where(and(eq(schema.saleItems.tenantId, KWD_TENANT_ID), eq(schema.saleItems.saleId, saleId))))
+      const lineFor = (itemId: string) => {
+        const line = linesWithIds.find((entry) => entry.itemId === itemId)
+        if (!line || !line.itemId) throw new Error(`Missing sale line for fixture item ${itemId}`)
+        return { id: line.id, itemId: line.itemId }
+      }
+      return { saleId, lineFor }
+    }
+
+    async function attemptReturn(saleId: string, line: { id: string; itemId: string }, refund: number) {
+      return createSale(saleRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: KWD_WAREHOUSE_ID,
+        isReturn: true,
+        returnAgainst: saleId,
+        refundMethod: 'cash',
+        refundAmount: refund,
+        subtotal: -refund,
+        discount: 0,
+        tax: 0,
+        total: -refund,
+        cartItems: [{
+          itemId: line.itemId,
+          name: 'Fixture line',
+          quantity: -1,
+          unitPrice: '10.000',
+          discount: 0,
+          originalSaleItemId: line.id,
+        }],
+      }, randomUUID()))
+    }
+
+    it('refuses the issued gift card of a mixed invoice whose same-price ordinary line cannot steal the evidence', async () => {
+      // The invoice carries an ordinary non-tracked service (line cost 0.000)
+      // at the same 10.000 face as the issued gift card beside it. With the
+      // catalogue flag of the gift item gone, both zero-cost lines are
+      // candidates for the one issued card: the evidence is ambiguous and is
+      // resolved fail-closed — every candidate is treated as issued, so the
+      // ordinary first line cannot absorb the evidence and let the issued
+      // gift card be refunded.
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+      ])
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const response = await attemptReturn(saleId, giftLine, 10)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
+
+    it('keeps a discounted ordinary line refundable while the issued gift card stays refused', async () => {
+      // A line that carries a discount at the same face is never a candidate
+      // for the issuance evidence: a card is sold at its face without a
+      // discount. The discounted ordinary line stays refundable while the
+      // issued gift card line beside it refuses as a gift card.
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+        { itemId: REGULAR_ITEM_ID, unitPrice: '10.000', discount: '1.000', lineCogs: '0.000' },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+      ])
+      const discountedLine = lineFor(REGULAR_ITEM_ID)
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      try {
+        const giftResponse = await attemptReturn(saleId, giftLine, 10)
+        expect(giftResponse.status).toBe(400)
+        expect(await giftResponse.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+
+        // The discounted line keeps its ordinary refund: the evidence of the
+        // issued card was never stolen by it.
+        const discountedResponse = await attemptReturn(saleId, discountedLine, 9)
+        expect({ status: discountedResponse.status, body: await discountedResponse.json() })
+          .toMatchObject({ status: 200 })
+        const refunds = await withoutTenant((tx) => tx
+          .select({ amount: schema.refunds.amount })
+          .from(schema.refunds)
+          .where(and(eq(schema.refunds.tenantId, KWD_TENANT_ID), eq(schema.refunds.originalSaleId, saleId))))
+        expect(refunds).toEqual([{ amount: '9.000' }])
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
+
+    it('reads a missing line cost as a zero cost when the evidence of the issued card is matched', async () => {
+      // Restaurant lines are stored with line_cogs NULL. The evidence
+      // matcher treats the missing cost as a zero cost (the first tier), so
+      // the same-price ordinary line beside the issued card cannot steal the
+      // evidence here either: the issued gift line refuses.
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: null },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: null },
+      ])
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: false })
+        .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const response = await attemptReturn(saleId, giftLine, 10)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+      } finally {
+        await withoutTenant((tx) => tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID))))
+      }
+    })
+
+    // ─── Sol R7 P1/P2 red baseline: the three findings at head 9f3512be ───
+
+    /**
+     * Sol R7 P1 — RED baseline. The invoice carries the issued gift card and
+     * a same-face ordinary line. Moving the catalogue flag from the gift item
+     * to the ordinary item makes the ordinary line absorb the issuance
+     * evidence (step 1 of the evidence matcher marks and consumes it before
+     * the issued gift line is ever examined), so the issued card becomes
+     * refundable and its balance stays live. The desired behavior: the
+     * return of the issued gift line still refuses with
+     * GIFT_CARD_NOT_RETURNABLE, nothing is written, and the card keeps its
+     * balance.
+     */
+    it('red: refuses the issued gift card when the flag moves to the same-face ordinary line', async () => {
+      const { saleId, lineFor } = await seedIssuedInvoice([
+        { itemId: KWD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+        { itemId: GIFT_CARD_ITEM_ID, unitPrice: '10.000', lineCogs: '0.000' },
+      ])
+      const giftLine = lineFor(GIFT_CARD_ITEM_ID)
+
+      await withoutTenant(async (tx) => {
+        await tx.update(schema.items).set({ isGiftCard: false })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID)))
+        await tx.update(schema.items).set({ isGiftCard: true })
+          .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, KWD_ITEM_ID)))
+      })
+
+      const before = await tenantWrites(KWD_TENANT_ID)
+      try {
+        const response = await attemptReturn(saleId, giftLine, 10)
+        const body = await response.json()
+        const [card] = await withoutTenant((tx) => tx
+          .select({ currentBalance: schema.giftCards.currentBalance })
+          .from(schema.giftCards)
+          .where(and(eq(schema.giftCards.tenantId, KWD_TENANT_ID), eq(schema.giftCards.purchaseSaleId, saleId))))
+
+        // Desired (post-fix) behavior:
+        expect(response.status).toBe(400)
+        expect(body).toMatchObject({ code: 'GIFT_CARD_NOT_RETURNABLE' })
+        expect(await tenantWrites(KWD_TENANT_ID)).toEqual(before)
+        expect(String(card?.currentBalance ?? '')).toBe('10.000')
+      } finally {
+        await withoutTenant(async (tx) => {
+          await tx.update(schema.items).set({ isGiftCard: true })
+            .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, GIFT_CARD_ITEM_ID)))
+          await tx.update(schema.items).set({ isGiftCard: false })
+            .where(and(eq(schema.items.tenantId, KWD_TENANT_ID), eq(schema.items.id, KWD_ITEM_ID)))
+        })
+      }
+    })
+
+    /**
+     * Sol R7 P2 — RED baseline (execution + preview identity). Lines A (2 x
+     * 0.006, share 0.001) and B (2 x 0.010, share 0.002) under a 0.003
+     * invoice discount, with line C left open. The executed refunds are the
+     * correct 0.005 / 0.015 / 0.009 — but the preview of B's last unit
+     * recomputes the prior attribution from zero, loses the fil the earlier
+     * return consumed on A, and previews 0.008. Desired: the preview reads
+     * the same 0.009 the execution writes (sale -> preview -> write
+     * identity).
+     */
+    async function seedReturnSequenceInvoice() {
+      const saleId = randomUUID()
+      const itemCId = randomUUID()
+      const baseMapIdFor = async (tx: TenantDb, itemId: string): Promise<string> => {
+        // The company may already keep a base mapping for the item (earlier
+        // tests of this suite create one through the routes): reuse it.
+        const [existing] = await tx.select({ id: schema.itemUnits.id })
+          .from(schema.itemUnits)
+          .where(and(eq(schema.itemUnits.tenantId, KWD_TENANT_ID), eq(schema.itemUnits.itemId, itemId)))
+          .limit(1)
+        if (existing) return existing.id
+        const code = `pcs-${itemId.slice(0, 8)}`
+        await tx.insert(schema.unitsOfMeasure).values({
+          id: randomUUID(), tenantId: KWD_TENANT_ID, code, nameEn: 'pcs', nameAr: 'pcs',
+        }).onConflictDoNothing()
+        const [unit] = await tx.select({ id: schema.unitsOfMeasure.id })
+          .from(schema.unitsOfMeasure)
+          .where(and(eq(schema.unitsOfMeasure.tenantId, KWD_TENANT_ID), eq(schema.unitsOfMeasure.code, code)))
+          .limit(1)
+        const mapId = randomUUID()
+        await tx.insert(schema.itemUnits).values({
+          id: mapId, tenantId: KWD_TENANT_ID, itemId, unitId: unit.id,
+          conversionFactor: '1', quantityIncrement: '1.0000', isBase: true, allowPurchase: true,
+          allowSale: true, allowConsumption: true, isDefaultPurchase: false, isDefaultSale: true,
+          isActive: true, version: 1,
+        })
+        return mapId
+      }
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.items).values({
+          id: itemCId,
+          tenantId: KWD_TENANT_ID,
+          name: 'Line C item',
+          sku: `R7-C-${saleId.slice(0, 8)}`,
+          sellingPrice: '0.001',
+          costPrice: '0.000',
+          trackStock: false,
+          trackSerialNumbers: false,
+        })
+        const kwdMapId = await baseMapIdFor(tx, KWD_ITEM_ID)
+        const regMapId = await baseMapIdFor(tx, REGULAR_ITEM_ID)
+        const cMapId = await baseMapIdFor(tx, itemCId)
+        await tx.insert(schema.sales).values({
+          id: saleId,
+          tenantId: KWD_TENANT_ID,
+          branchId: KWD_BRANCH_ID,
+          warehouseId: KWD_WAREHOUSE_ID,
+          invoiceNo: `INV-R7-${saleId.slice(0, 8)}`,
+          subtotal: '0.033',
+          discountAmount: '0.003',
+          taxAmount: '0.000',
+          total: '0.030',
+          paidAmount: '0.030',
+          paymentMethod: 'cash',
+          status: 'completed',
+        })
+        const lines = [
+          { itemId: KWD_ITEM_ID, name: 'Line A', unitPrice: '0.006', quantity: '2.000', total: '0.012', unitMapId: kwdMapId },
+          { itemId: REGULAR_ITEM_ID, name: 'Line B', unitPrice: '0.010', quantity: '2.000', total: '0.020', unitMapId: regMapId },
+          { itemId: itemCId, name: 'Line C', unitPrice: '0.001', quantity: '1.000', total: '0.001', unitMapId: cMapId },
+        ]
+        for (const line of lines) {
+          await tx.insert(schema.saleItems).values({
+            tenantId: KWD_TENANT_ID,
+            saleId,
+            itemId: line.itemId,
+            itemName: line.name,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            total: line.total,
+            discount: '0.000',
+            taxAmount: '0.000',
+            lineCogs: '0.000',
+            itemUnitId: line.unitMapId,
+            unitCode: 'pcs',
+            baseUnitCode: 'pcs',
+            conversionFactor: '1.000000000',
+            quantityIncrement: '1.0000',
+            unitVersion: 1,
+            baseQuantity: line.quantity,
+          })
+        }
+        await tx.insert(schema.payments).values({
+          tenantId: KWD_TENANT_ID,
+          saleId,
+          branchId: KWD_BRANCH_ID,
+          amount: '0.030',
+          appliedAmount: '0.030',
+          method: 'cash',
+          posOpeningEntryId: KWD_SHIFT_ID,
+          sortOrder: 0,
+        })
+      })
+      const lines = await withoutTenant((tx) => tx
+        .select({ id: schema.saleItems.id, name: schema.saleItems.itemName, itemUnitId: schema.saleItems.itemUnitId })
+        .from(schema.saleItems)
+        .where(and(eq(schema.saleItems.tenantId, KWD_TENANT_ID), eq(schema.saleItems.saleId, saleId)))
+        .orderBy(schema.saleItems.itemName))
+      return {
+        saleId,
+        lineA: lines.find((line) => line.name === 'Line A')!,
+        lineB: lines.find((line) => line.name === 'Line B')!,
+      }
+    }
+
+    async function executeReturn(input: {
+      saleId: string
+      lines: Array<{ id: string; itemId: string; name: string; quantity: number; unitPrice: string }>
+      refund: string
+    }) {
+      return createSale(saleRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: KWD_WAREHOUSE_ID,
+        isReturn: true,
+        returnAgainst: input.saleId,
+        refundMethod: 'cash',
+        refundAmount: Number(input.refund),
+        subtotal: -Number(input.refund),
+        discount: 0,
+        tax: 0,
+        total: -Number(input.refund),
+        cartItems: input.lines.map((line) => ({
+          itemId: line.itemId,
+          name: line.name,
+          quantity: -line.quantity,
+          unitPrice: line.unitPrice,
+          discount: 0,
+          originalSaleItemId: line.id,
+        })),
+      }, randomUUID()))
+    }
+
+    it('red: execution refunds are exact but the preview of the last unit of B loses a fil', async () => {
+      const { saleId, lineA, lineB } = await seedReturnSequenceInvoice()
+
+      // Canonical accepted shares on [A .012, B .020, C .001] with discount
+      // .003: A .001, B .002, C .000 (largest-remainder over the proportional
+      // mills [1.09, 1.82, 0.09] hands the leftover fil to B).
+      expect(storedInvoiceDiscountShares(['0.012', '0.020', '0.001'], [false, false, false], '0.003', 'KWD'))
+        .toEqual(['0.001', '0.002', '0.000'])
+
+      // Return 1: one unit of A consumes its whole 0.001 share.
+      const ret1 = await executeReturn({
+        saleId, refund: '0.005',
+        lines: [{ id: lineA.id, itemId: KWD_ITEM_ID, name: 'Line A', quantity: 1, unitPrice: '0.006' }],
+      })
+      expect(ret1.status).toBe(200)
+
+      // Return 2: the last unit of A together with the first unit of B.
+      const ret2 = await executeReturn({
+        saleId, refund: '0.015',
+        lines: [
+          { id: lineA.id, itemId: KWD_ITEM_ID, name: 'Line A', quantity: 1, unitPrice: '0.006' },
+          { id: lineB.id, itemId: REGULAR_ITEM_ID, name: 'Line B', quantity: 1, unitPrice: '0.010' },
+        ],
+      })
+      expect(ret2.status).toBe(200)
+
+      // The preview of the last unit of B: desired 0.009 (the execution's own
+      // number: gross 0.010 less the remaining 0.001 of B's share).
+      const [sale] = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.sales)
+        .where(and(eq(schema.sales.tenantId, KWD_TENANT_ID), eq(schema.sales.id, saleId))))
+      const preview = await withoutTenant((tx) => previewSaleReturn(tx, {
+        tenantId: KWD_TENANT_ID,
+        scope: { mode: 'scoped', branchIds: [KWD_BRANCH_ID] },
+        sale,
+        request: parseSaleReturnPreviewRequest({
+          uomContractVersion: 1,
+          items: [{
+            originalSaleItemId: lineB.id,
+            itemId: REGULAR_ITEM_ID,
+            itemUnitId: lineB.itemUnitId,
+            unitVersion: 1,
+            quantity: '1',
+          }],
+        }),
+      }))
+
+      // Desired (post-fix) behavior: sale -> preview -> write identity.
+      expect(preview.lines[0]?.netRefund).toBe('0.009')
+      expect(preview.totals?.netRefund).toBe('0.009')
+
+      // The execution itself writes the correct 0.009 for the last unit of B.
+      const ret3 = await executeReturn({
+        saleId, refund: '0.009',
+        lines: [{ id: lineB.id, itemId: REGULAR_ITEM_ID, name: 'Line B', quantity: 1, unitPrice: '0.010' }],
+      })
+      expect(ret3.status).toBe(200)
+      const refunds = await withoutTenant((tx) => tx
+        .select({ amount: schema.refunds.amount })
+        .from(schema.refunds)
+        .where(and(eq(schema.refunds.tenantId, KWD_TENANT_ID), eq(schema.refunds.originalSaleId, saleId)))
+        .orderBy(schema.refunds.amount))
+      expect(refunds.map((row) => row.amount)).toEqual(['0.005', '0.009', '0.015'])
     })
   })
 })

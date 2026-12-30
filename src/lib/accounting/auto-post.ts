@@ -83,7 +83,7 @@ export function accountingConfigFromSettings(
 /**
  * Fetch accounting settings for a tenant. Returns null if not configured.
  */
-async function getAccountingConfig(
+export async function getAccountingConfig(
   tx: DbOrTx,
   tenantId: string
 ): Promise<AccountingConfig | null> {
@@ -95,6 +95,36 @@ async function getAccountingConfig(
   if (!settings) return null
 
   return accountingConfigFromSettings(settings)
+}
+
+/**
+ * Post-lock revalidation of a prepared bank account (SAL-P06-GIFT R4).
+ *
+ * The prepared account was only read before the voucher locked its accounts.
+ * For a card or bank transfer it must still be an active bank account of the
+ * company when the locked row is read; the seller keeps the prepared ID and
+ * never re-resolves the mapping.
+ */
+function bankAccountCheck(tenantId: string, accountId: string): GLAccountExpectation {
+  return {
+    accountId,
+    check(account) {
+      if (!account || account.tenantId !== tenantId || account.accountType !== 'bank' ||
+          account.isGroup || !account.isActive) {
+        throw new GLAccountInvalidError('The gift card payment account must be an active bank account of this company.')
+      }
+    },
+  }
+}
+
+function preparedBankAccountCheck(
+  tenantId: string,
+  paymentMethod: string,
+  accountId: string | null | undefined,
+): GLAccountExpectation | null {
+  const method = normalizeMethodKey(paymentMethod)
+  if (!accountId || (method !== 'card' && method !== 'bank_transfer')) return null
+  return bankAccountCheck(tenantId, accountId)
 }
 
 /**
@@ -347,6 +377,18 @@ interface SalePostingData {
    */
   creditAllocations?: { accountId: string; amount: MoneyInput }[]
   overpaymentCredit?: MoneyInput
+  /**
+   * Internal (SAL-P06-GIFT): settle only the retained excess of a gift-card-only
+   * sale. Its face is posted on the gift_card_sale voucher, so this voucher
+   * carries only the retained tender and the customer advance — never tax,
+   * revenue, receivable, discount or cost lines.
+   */
+  excessSettlement?: boolean
+  /**
+   * Internal: the payment account already resolved from the same configuration
+   * and planned on this transaction (legacy single-tender settlement).
+   */
+  preparedPaymentAccountId?: string
   costOfGoodsSold: MoneyInput // Total cost of items sold (for COGS entry)
   paymentMethod: string
   customerId?: string | null
@@ -487,10 +529,12 @@ export async function postSaleToGL(
   // the account of its own method and never touches the cash account, so a
   // company that keeps none can still sell.
   const hasTenderList = Boolean(data.tenders && data.tenders.length > 0)
+  const cashPayment = normalizeMethodKey(data.paymentMethod) === 'cash'
+    && compareMoney(moneyText(data.amountPaid, currency), '0', currency) > 0
   const cashInvolved = data.isReturn
     || (hasTenderList
       ? data.tenders!.some((tender) => normalizeMethodKey(tender.method) === 'cash')
-      : normalizeMethodKey(data.paymentMethod) === 'cash')
+      : cashPayment)
     || compareMoney(moneyText(data.changeAmount ?? '0', currency), '0', currency) > 0
 
   /** The cash account of the company, or the typed refusal when it keeps none. */
@@ -512,7 +556,7 @@ export async function postSaleToGL(
   }
   const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
   let deliveryFeePosting: { accountId: string; amount: string } | undefined
-  if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
+  if (!data.isReturn && !data.excessSettlement && compareMoney(deliveryFee, '0', currency) > 0) {
     let accountId: string | null = config.deliveryRevenueAccountId
     if (!accountId) {
       const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
@@ -558,6 +602,7 @@ export async function postSaleToGL(
     }
   }
   const entries: GLEntryInput[] = []
+  const fundingBankAccountIds = new Set<string>()
 
   if(data.splitInvoice || data.strictAccounts){
     const needsCost=compareMoney(data.costOfGoodsSold,'0',currency)>0
@@ -588,7 +633,7 @@ export async function postSaleToGL(
   // float on the way.
   const taxEntries: { accountId: string; amount: string; remark: string }[] = []
 
-  if (data.taxBreakdown && data.taxBreakdown.length > 0) {
+  if (!data.excessSettlement && data.taxBreakdown && data.taxBreakdown.length > 0) {
     // Group breakdown items by accountId (fallback to defaultTaxAccountId).
     // The payload holds numbers (written before the money module) or decimal text.
     // The group totals are exact: they are added at the currency's decimals.
@@ -603,7 +648,7 @@ export async function postSaleToGL(
     for (const [acctId, amount] of byAccount) {
       taxEntries.push({ accountId: acctId, amount, remark: 'Tax collected on sale' })
     }
-  } else if (compareMoney(data.tax, '0', currency) > 0 && config.defaultTaxAccountId) {
+  } else if (!data.excessSettlement && compareMoney(data.tax, '0', currency) > 0 && config.defaultTaxAccountId) {
     // Legacy single-account fallback
     taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyText(data.tax, currency), remark: 'Tax collected on sale' })
   }
@@ -646,7 +691,7 @@ export async function postSaleToGL(
   const rawService = moneyText(data.serviceAmount ?? '0', currency)
   const effectiveService = compareMoney(rawService, '0', currency) > 0 ? rawService : moneyText('0', currency)
   const hasService = compareMoney(effectiveService, '0', currency) > 0
-  const restaurantContext = data.serviceAmount !== undefined || hasService
+  const restaurantContext = !data.excessSettlement && (data.serviceAmount !== undefined || hasService)
   const ordinaryRevenue = subMoney(adjustedNetRevenue, effectiveService, currency)
   const originalServicePosting = data.originalServicePosting ?? null
   const serviceRevenueAccountId = data.isReturn && originalServicePosting
@@ -826,14 +871,16 @@ export async function postSaleToGL(
   } else {
     // Normal sale
     // Dr Accounts Receivable for full amount
-    entries.push({
-      accountId: config.defaultReceivableAccountId,
-      debit: data.total,
-      partyType: data.customerId ? 'customer' : null,
-      partyId: data.customerId || null,
-      costCenterId,
-      remarks: 'Sale receivable',
-    })
+    if (!data.excessSettlement) {
+      entries.push({
+        accountId: config.defaultReceivableAccountId,
+        debit: data.total,
+        partyType: data.customerId ? 'customer' : null,
+        partyId: data.customerId || null,
+        costCenterId,
+        remarks: 'Sale receivable',
+      })
+    }
 
     // Cr Sales Revenue (adjusted so credits always balance against total)
     if (restaurantContext) {
@@ -857,7 +904,7 @@ export async function postSaleToGL(
           lineKind: 'goods',
         })
       }
-    } else {
+    } else if (!data.excessSettlement) {
       entries.push({
         accountId: config.defaultIncomeAccountId,
         ...(feeMakesRevenueNegative
@@ -872,7 +919,7 @@ export async function postSaleToGL(
     // gift cards. The liability is credited in the voucher of the sale, so
     // the tenders of the sale are posted once, on the account of their own
     // method.
-    if (compareMoney(giftCardItemAmount, '0', currency) > 0) {
+    if (!data.excessSettlement && compareMoney(giftCardItemAmount, '0', currency) > 0) {
       if (!config.defaultGiftCardLiabilityAccountId) {
         throw new Error('GL_ACCOUNTS_MISSING: Cannot post a sale with gift card items — missing Gift Card Liability account. Configure in Settings → Accounting.')
       }
@@ -895,9 +942,12 @@ export async function postSaleToGL(
     }
 
     const advanceAccountId = config.defaultAdvanceReceivedAccountId
-    const overpaymentCredit = data.overpaymentCredit ?? '0'
+    const overpaymentCredit = moneyText(data.overpaymentCredit ?? '0', currency)
+    if (compareMoney(overpaymentCredit, '0', currency) > 0 && !advanceAccountId) {
+      throw new GLAccountsMissingError('Cannot post a sale with customer overpayment — missing Customer Advances account. Configure in Settings → Accounting.')
+    }
     const overpayment = advanceAccountId && compareMoney(overpaymentCredit, '0', currency) > 0
-      ? moneyText(overpaymentCredit, currency)
+      ? overpaymentCredit
       : moneyText('0', currency)
     // The overpayment that was credited to the customer is never more than the
     // money that was handed over.
@@ -958,6 +1008,13 @@ export async function postSaleToGL(
         const giftCardAccountId = compareMoney(giftCardPart, '0', currency) > 0
           ? await resolveGiftCardTenderAccount(tx, tenantId, tender.method, config)
           : null
+        // A card or bank transfer that funds a gift card must still be an
+        // active bank account of the company on the LOCKED row, whether or not
+        // the sale retained an excess.
+        const fundingMethod = normalizeMethodKey(tender.method)
+        if (giftCardAccountId && (fundingMethod === 'card' || fundingMethod === 'bank_transfer')) {
+          fundingBankAccountIds.add(giftCardAccountId)
+        }
         const ordinaryAccountId = compareMoney(ordinaryPart, '0', currency) > 0
           ? await resolveTenderAccount(tx, tenantId, spendsGiftCard ? 'gift_card' : tender.method, config)
           : null
@@ -1010,7 +1067,13 @@ export async function postSaleToGL(
       // If payment received immediately (cash/card/gift_card), settle the receivable
       let resolvedPaymentAccountId: string
 
-      if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
+      if (data.preparedPaymentAccountId) {
+        // The retained tender and the gift-card face were resolved from one
+        // accounting configuration and planned together; use that same
+        // account instead of re-reading the mode mapping after the first
+        // voucher has written.
+        resolvedPaymentAccountId = data.preparedPaymentAccountId
+      } else if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
         // Gift card payment: reduce the liability (someone previously bought this card)
         resolvedPaymentAccountId = config.defaultGiftCardLiabilityAccountId
       } else if (isKnet(data.paymentMethod)) {
@@ -1043,6 +1106,12 @@ export async function postSaleToGL(
       // account.
       if (!resolvedPaymentAccountId) {
         throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
+      }
+      if (compareMoney(giftCardItemAmount, '0', currency) > 0) {
+        const method = normalizeMethodKey(data.paymentMethod)
+        if (method === 'card' || method === 'bank_transfer') {
+          fundingBankAccountIds.add(resolvedPaymentAccountId)
+        }
       }
 
       const receivableCredit = subMoney(data.amountPaid, cashOverpayment, currency)
@@ -1091,7 +1160,7 @@ export async function postSaleToGL(
     // account is refused with GL_ACCOUNTS_MISSING, exactly the way a return
     // to the store credit is refused above: the line is never skipped
     // silently (fix round 1, item 1).
-    if (compareMoney(data.creditAmount, '0', currency) > 0) {
+    if (!data.excessSettlement && compareMoney(data.creditAmount, '0', currency) > 0) {
       // The accounts the advance was credited to: the accounts the caller
       // names, or the account of the company when it names none.
       const creditAllocations = data.creditAllocations && data.creditAllocations.length > 0
@@ -1140,7 +1209,7 @@ export async function postSaleToGL(
 
     // COGS entries: Dr Cost of Goods Sold, Cr Stock/Inventory
     // Only post if both accounts are configured and they are different accounts
-    if (compareMoney(data.costOfGoodsSold, '0', currency) > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
+    if (!data.excessSettlement && compareMoney(data.costOfGoodsSold, '0', currency) > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
         && config.defaultCOGSAccountId !== config.defaultStockAccountId) {
       entries.push({
         accountId: config.defaultCOGSAccountId,
@@ -1158,6 +1227,19 @@ export async function postSaleToGL(
   }
 
   const accountChecks: GLAccountExpectation[] = []
+  const preparedBankCheck = preparedBankAccountCheck(
+    tenantId,
+    data.paymentMethod,
+    data.preparedPaymentAccountId,
+  )
+  if (preparedBankCheck && entries.some((entry) => entry.accountId === preparedBankCheck.accountId)) {
+    accountChecks.push(preparedBankCheck)
+  }
+  for (const accountId of fundingBankAccountIds) {
+    if (accountChecks.some((check) => check.accountId === accountId)) continue
+    if (!entries.some((entry) => entry.accountId === accountId)) continue
+    accountChecks.push(bankAccountCheck(tenantId, accountId))
+  }
   if (!data.isReturn && deliveryFeePosting) {
     accountChecks.push({
       accountId: deliveryFeePosting.accountId,
@@ -2125,6 +2207,23 @@ async function resolveGiftCardTenderAccount(
   return paymentAccountId
 }
 
+/**
+ * The accounts of the gift-card sale voucher for one configuration: the
+ * payment account of the tender and the liability of the gift cards.
+ */
+export async function resolveGiftCardSaleAccountIds(
+  tx: DbOrTx,
+  tenantId: string,
+  paymentMethod: string,
+  config: AccountingConfig,
+): Promise<{ paymentAccountId: string; liabilityAccountId: string }> {
+  if (!config.defaultGiftCardLiabilityAccountId) throw new GLAccountsMissingError()
+  return {
+    paymentAccountId: await resolveGiftCardTenderAccount(tx, tenantId, paymentMethod, config),
+    liabilityAccountId: config.defaultGiftCardLiabilityAccountId,
+  }
+}
+
 interface GiftCardSalePostingData {
   saleId: string
   invoiceNumber: string
@@ -2133,6 +2232,10 @@ interface GiftCardSalePostingData {
   paymentMethod: string
   customerId?: string | null
   costCenterId?: string | null
+  /** Caller-supplied configuration snapshot; omitted callers keep existing lookup behavior. */
+  accountingConfig?: AccountingConfig | null
+  /** Internal: accounts already resolved from the same configuration and planned on this transaction. */
+  preparedAccounts?: { paymentAccountId: string; liabilityAccountId: string }
 }
 
 export async function postGiftCardSaleToGL(
@@ -2140,7 +2243,9 @@ export async function postGiftCardSaleToGL(
   tenantId: string,
   data: GiftCardSalePostingData
 ): Promise<string[] | null> {
-  const config = await getAccountingConfig(tx, tenantId)
+  const config = data.accountingConfig !== undefined
+    ? data.accountingConfig
+    : await getAccountingConfig(tx, tenantId)
   if (!config || !config.autoPostSales) return null
 
   if (!config.currentFiscalYearId) {
@@ -2156,7 +2261,9 @@ export async function postGiftCardSaleToGL(
   const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
-  const paymentAccountId = await resolveGiftCardTenderAccount(tx, tenantId, data.paymentMethod, config)
+  const { paymentAccountId, liabilityAccountId } = data.preparedAccounts ?? await resolveGiftCardSaleAccountIds(
+    tx, tenantId, data.paymentMethod, config,
+  )
 
   const entries: GLEntryInput[] = [
     {
@@ -2169,12 +2276,18 @@ export async function postGiftCardSaleToGL(
       remarks: 'Gift card sale - payment received',
     },
     {
-      accountId: config.defaultGiftCardLiabilityAccountId,
+      accountId: liabilityAccountId,
       credit: amount,
       costCenterId,
       remarks: 'Gift card liability created',
     },
   ]
+
+  const preparedBankCheck = preparedBankAccountCheck(
+    tenantId,
+    data.paymentMethod,
+    paymentAccountId,
+  )
 
   return createGLEntries(tx, {
     tenantId,
@@ -2185,6 +2298,7 @@ export async function postGiftCardSaleToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    accountChecks: preparedBankCheck ? [preparedBankCheck] : undefined,
   })
 }
 
@@ -2223,6 +2337,7 @@ export async function postGiftCardReloadToGL(
 
   const paymentMethod = data.paymentMethod || 'cash'
   const paymentAccountId = await resolveGiftCardTenderAccount(tx, tenantId, paymentMethod, config)
+  const preparedBankCheck = preparedBankAccountCheck(tenantId, paymentMethod, paymentAccountId)
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
@@ -2252,6 +2367,7 @@ export async function postGiftCardReloadToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    accountChecks: preparedBankCheck ? [preparedBankCheck] : undefined,
   })
 }
 

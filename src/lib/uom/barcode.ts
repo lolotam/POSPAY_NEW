@@ -200,6 +200,9 @@ export interface ExactBarcodeLookupResult {
   isWeighable: boolean
   pluCode: string | null
   coreCharge: string | null
+  taxTemplateId: string | null
+  /** The authoritative gift-card classification of the catalogue item. */
+  isGiftCard: boolean
 
   // ---- Station 6.1 lookup contract (plan 4.5 / FR-072) ----
   context: 'sale' | 'purchase'
@@ -978,6 +981,8 @@ export async function resolveExactBarcodeLookup(
     isWeighable: item.isWeighable,
     pluCode: item.pluCode,
     coreCharge: item.coreCharge,
+    taxTemplateId: item.taxTemplateId ?? null,
+    isGiftCard: item.isGiftCard === true,
 
     context,
     currency,
