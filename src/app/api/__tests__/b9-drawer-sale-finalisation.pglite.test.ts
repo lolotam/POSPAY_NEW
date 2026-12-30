@@ -1061,7 +1061,7 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     )
     const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
     const orderLock = mockSqlLog.findIndex(
-      (text) => text.includes('"restaurant_orders"') && /for update/i.test(text),
+      (text) => text.includes('"restaurant_orders"') && /for no key update/i.test(text),
     )
 
     expect(shiftLock).toBeGreaterThanOrEqual(0)

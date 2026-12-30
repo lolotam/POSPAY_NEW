@@ -33,6 +33,10 @@ async function competingBill(f:typeof fixture,index:number,writer:string){
 
 const opening=/from "pos_opening_entries"[\s\S]*for (no key update|update|share)/i
 const parent=/from "restaurant_orders"[\s\S]*for update/i
+// The real drawer writer (PUT /api/restaurant-orders/[id]) locks the parent
+// FOR NO KEY UPDATE: the observer of that race accepts both lock strengths
+// and stays anchored to the restaurant_orders table.
+const parentNoKeyUpdate=/from "restaurant_orders"[\s\S]*for (?:no key )?update/i
 describeIf('PostgreSQL cash races',()=>{
  describeIf('prepared settlement contention',()=>{
   it.each([true,false])('recovers one paid bill across installations, original first %s',async first=>{
@@ -301,7 +305,7 @@ describeIf('Preceding collections and competing terminal originals',()=>{
     const cmd=f.make(index+1,{...common,operation:'payment.verify',body:facts})
     const online=()=>writer==='pos'?POST(paymentRequest('/api/sales',request,randomUUID())):
       PUT(paymentRequest('/api/restaurant-orders/'+order.id,{status:'completed',expectedUpdatedAt:order.updatedAt,payments:request.payments},randomUUID(),'PUT'),{params:Promise.resolve({id:order.id})})
-    const replies=await race(parent,online,()=>submit(cmd),{
+    const replies=await race(parentNoKeyUpdate,online,()=>submit(cmd),{
       verify:()=>expectLocked('restaurant_orders',f.a.tenantId,order.id),
     })
     expect(replies[0].ok).toBe(true)

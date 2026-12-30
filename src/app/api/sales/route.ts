@@ -2030,7 +2030,7 @@ export async function POST(request: NextRequest) {
             if(source?.part && source.order){
               if(source.branch!==operationBranchId)refuse('SPLIT_RETURN_BRANCH',409)
               await lockBranchTableBills(db,session.user.tenantId,source.branch)
-              const parent=await lockBill(db,session.user.tenantId,scopeOf(session),source.order,undefined)
+              const parent=await lockBill(db,session.user.tenantId,scopeOf(session),source.order,undefined,false,true)
               if((await readSplit(db,parent))?.protected)refuse('SPLIT_APPROVAL_REQUIRED',409)
             }
           }
