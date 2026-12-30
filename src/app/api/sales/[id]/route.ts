@@ -28,7 +28,7 @@ import { compareMoney, DEFAULT_CURRENCY_CODE, fromMinor, roundMoney, subMoney, s
 import { moneyText } from '@/lib/utils/money-values'
 import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
-import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import { assertNoActiveAccountingAllocations, prepareSaleVoid, SaleHasAccountingAllocationsError, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
@@ -1195,6 +1195,10 @@ export async function PUT(
           originalSaleId: id,
         })
 
+        // Owner decision 06.07: an active accounting allocation keeps the sale
+        // from being voided until the accountant releases it.
+        await assertNoActiveAccountingAllocations(tx as unknown as TenantDb, sale)
+
         const instant = await sampleOperationClock(tx)
         const eventTime = new Date(instant)
         const preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
@@ -1886,6 +1890,13 @@ export async function PUT(
         request,
         { error: error.message },
         { status: 409, issue: { code: 'SALE_OVERPAYMENT_SPENT' } }
+      )
+    }
+    if (error instanceof SaleHasAccountingAllocationsError) {
+      return errorResponse(
+        request,
+        { error: error.message, code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' },
+        { status: 409, issue: { code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' } }
       )
     }
     if (message === 'USER_NOT_FOUND') {

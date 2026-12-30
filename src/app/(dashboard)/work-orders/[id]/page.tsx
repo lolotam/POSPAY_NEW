@@ -1,6 +1,10 @@
 'use client'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
+import { toast } from '@/components/ui/toast'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
 
 import React, { useState, useEffect, use, useMemo, useCallback } from 'react'
 import { moneyInputStep } from '@/lib/money'
@@ -277,6 +281,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
   const { tenantSlug, businessType, currency } = useCompany()
   const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const isCreateMode = id === 'new'
 
   // ============================================
@@ -1240,7 +1245,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
 
       const res = await fetch(`/api/work-orders/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify(body),
       })
       if (res.ok) {
@@ -1248,9 +1253,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
         setShowCancellationModal(false)
         setEstimateAction('')
         setAppointmentAction('')
+      } else {
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch (error) {
       console.error('Error updating status:', error)
+      toast.error(describeNetwork())
     } finally {
       setSaving(false)
     }
