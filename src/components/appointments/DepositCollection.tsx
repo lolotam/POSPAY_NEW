@@ -23,6 +23,12 @@ type Detail = {
   openings: { id: string; profileId: string; name: string }[]
 }
 
+function eligibleMethods(detail: Detail) {
+  const openings = detail.openings ?? []
+  return (detail.methods ?? []).filter(value => value === 'bank_transfer'
+    || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
+}
+
 export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
@@ -44,7 +50,13 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
   // deposit that was changed by somebody else.
   useEffect(() => {
     let active = true
-    bookingRequest<Detail>(path).then(value => { if (active) setDetail(value) }, () => {
+    bookingRequest<Detail>(path).then(value => {
+      if (!active) return
+      setDetail(value)
+      const methods = eligibleMethods(value)
+      setMethod(current => methods.includes(current as Method) ? current : '')
+      setOpeningId(current => (value.openings ?? []).some(row => row.id === current) ? current : '')
+    }, () => {
       if (active) setError(t('deposit.loadFailed'))
     })
     return () => { active = false }
@@ -66,8 +78,7 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
   // panel of the appointment because an answer was not the answer it wanted.
   const openings = detail.openings ?? []
   const opening = openings.find(row => row.id === openingId)
-  const methods = (detail.methods ?? []).filter(value => value === 'bank_transfer'
-    || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
+  const methods = eligibleMethods(detail)
   const label = (value: Method) => ({
     cash: t('deposit.cash'), card: t('deposit.card'), knet: t('deposit.knet'),
     wamd: t('deposit.wamd'), bank_transfer: t('deposit.bankTransfer'),
