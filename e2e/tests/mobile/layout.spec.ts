@@ -105,12 +105,13 @@ function posSeed(locale: Locale): StoreRestaurantSeed {
 }
 
 async function openScreen(page: Page, init: string, seed: unknown, locale: Locale, deviceLanguage = DEVICE_LANGUAGE[locale]) {
-  await page.addInitScript((value) => { (window as unknown as { __pospaySeed: unknown }).__pospaySeed = value }, seed)
-  await page.addInitScript(init)
-  await page.addInitScript((language) => {
-    Object.defineProperty(navigator, 'language', { configurable: true, get: () => language })
-    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => [language] })
-  }, deviceLanguage)
+  // Playwright does not guarantee ordering across separate init scripts.
+  await page.addInitScript({ content: `
+    window.__pospaySeed = ${JSON.stringify(seed)};
+    Object.defineProperty(navigator, 'language', { configurable: true, value: ${JSON.stringify(deviceLanguage)} });
+    Object.defineProperty(navigator, 'languages', { configurable: true, value: ${JSON.stringify([deviceLanguage])} });
+    ${init}
+  ` })
   await page.goto('/index.html')
 }
 
@@ -531,12 +532,11 @@ test.describe('T042 locale (FR-022)', () => {
     expect(await page.locator('html').getAttribute('dir')).toBe('rtl')
     await expect(page.getByRole('radio', { name: 'العربية' })).toHaveAttribute('aria-checked', 'true')
 
-    await page.context().clearCookies()
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'language', { configurable: true, get: () => 'fr-FR' })
-      Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['fr-FR'] })
-    })
-    await page.goto('/index.html')
+  })
+
+  test('an unsupported French device locale falls back to Arabic', async ({ page }) => {
+    await openScreen(page, syntheticBridgeInit, defaultSeed(), 'ar', 'fr-FR')
+    expect(await page.evaluate(() => navigator.languages)).toEqual(['fr-FR'])
     await expect(page.getByRole('heading', { name: HEADING.signIn.ar })).toBeVisible()
     expect(await page.locator('html').getAttribute('lang')).toBe('ar')
     expect(await page.locator('html').getAttribute('dir')).toBe('rtl')

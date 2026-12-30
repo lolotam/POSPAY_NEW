@@ -175,7 +175,14 @@ describe('037-H approved release manifest', () => {
     expect(await response.text()).toBe('')
   })
 
+  const overlong = `${'1'.repeat(61)}.0.0`
   const invalid: Array<[string, Record<string, unknown>]> = [
+    ['unsafe versionCode', approved({ versionCode: 1e21 })],
+    ['65-character versionName', approved({
+      versionName: overlong,
+      tag: `android-v${overlong}`,
+      apkUrl: `https://github.com/lolotam/POSPAY_NEW/releases/download/android-v${overlong}/PosPay.apk`,
+    })],
     ['unrelated package', approved({ packageName: 'systems.pospay.other' })],
     ['zero versionCode', approved({ versionCode: 0 })],
     ['negative versionCode', approved({ versionCode: -1 })],

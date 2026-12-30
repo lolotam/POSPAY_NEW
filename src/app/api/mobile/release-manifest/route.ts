@@ -51,9 +51,10 @@ function approvedReleaseManifest(raw: string | undefined): ReleaseManifest | nul
   const keys = Object.keys(manifest)
   if (keys.length !== fields.length || keys.some((key) => !fields.includes(key))) return null
   if (manifest.packageName !== ANDROID_PACKAGE_NAME) return null
-  if (typeof manifest.versionCode !== 'number' || !Number.isInteger(manifest.versionCode) ||
+  if (typeof manifest.versionCode !== 'number' || !Number.isSafeInteger(manifest.versionCode) ||
     manifest.versionCode < 1) return null
-  if (typeof manifest.versionName !== 'string' || !STABLE_VERSION_NAME.test(manifest.versionName)) return null
+  if (typeof manifest.versionName !== 'string' || manifest.versionName.length > 64 ||
+    !STABLE_VERSION_NAME.test(manifest.versionName)) return null
   // The tag pins the release: "android-v" plus the exact stable version name.
   const tag = `android-v${manifest.versionName}`
   if (manifest.tag !== tag) return null
