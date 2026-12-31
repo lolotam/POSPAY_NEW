@@ -1377,9 +1377,9 @@ describe('T101 delivery split bill void: lock and write order, and atomic rollba
     await expectEveryVoucherBalanced(a.tenantId)
 
     // The order of the locks and of the writes: Slot 4 < Slot 6 < Slot 11 < Slot 12 < Slot 13.
-    const orderLock = firstStatement(text => text.includes('from "restaurant_orders"') && /for update/.test(text))
+    const orderLock = firstStatement(text => text.includes('from "restaurant_orders"') && /for no key update/.test(text))
     const partsLockIndexes = findStatements(text =>
-      text.includes('from "restaurant_bill_parts"') && /for update/.test(text)
+      text.includes('from "restaurant_bill_parts"') && /for no key update/.test(text)
       && /order by "restaurant_bill_parts"\."part_no" asc, "restaurant_bill_parts"\."id" asc/.test(text))
     const linesLockIndexes = findStatements(text =>
       text.includes('from "restaurant_bill_part_lines"') && /for update/.test(text)
@@ -1396,8 +1396,8 @@ describe('T101 delivery split bill void: lock and write order, and atomic rollba
     expect(partsLockIndexes).toHaveLength(1)
     expect(linesLockIndexes).toHaveLength(1)
     expectAscending([
-      { label: 'restaurant_orders FOR UPDATE', index: orderLock },
-      { label: 'restaurant_bill_parts FOR UPDATE (Slot 4)', index: partsLockIndexes[0] ?? -1 },
+      { label: 'restaurant_orders FOR NO KEY UPDATE', index: orderLock },
+      { label: 'restaurant_bill_parts FOR NO KEY UPDATE (Slot 4)', index: partsLockIndexes[0] ?? -1 },
       { label: 'restaurant_bill_part_lines FOR UPDATE (Slot 4)', index: linesLockIndexes[0] ?? -1 },
       { label: 'sales FOR UPDATE (Slot 6)', index: salesLock },
       { label: 'items FOR KEY SHARE (Slot 11)', index: itemsLock },
@@ -1412,7 +1412,7 @@ describe('T101 delivery split bill void: lock and write order, and atomic rollba
     const lateAncestryLocks = mockSqlLog.slice(salesLock + 1).filter(statement => {
       const text = statement.text.toLowerCase()
       return (text.includes('from "restaurant_bill_parts"') || text.includes('from "restaurant_bill_part_lines"'))
-        && /for update/.test(text)
+        && /for (?:no key )?update/.test(text)
     })
     expect(lateAncestryLocks.map(statement => statement.text)).toEqual([])
     expect(findStatements(text => /^insert into "restaurant_bill_parts"/.test(text))).toHaveLength(1)

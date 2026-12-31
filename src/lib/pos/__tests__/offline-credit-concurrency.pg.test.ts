@@ -272,20 +272,24 @@ function post(path:string,body:object){
 async function journalRace(){
   const {a,a1,cashier}=fixture
   const tenant=a.tenantId
-  const [account,entry,item,first,second]=Array.from({length:5},()=>crypto.randomUUID())
+  const [account,entry,item,first,second,customer]=Array.from({length:6},()=>crypto.randomUUID())
+  await mockPool.query("insert into customers(tenant_id,id,name) values($1,$2,'Journal race customer')",[tenant,customer])
   await mockPool.query(`insert into chart_of_accounts(tenant_id,id,name,account_number,root_type,account_type)
     values($1,$2,'Receivable','1100','asset','receivable')`,[tenant,account])
+  await mockPool.query(`insert into accounting_settings(tenant_id,default_receivable_account_id)
+    values($1,$2) on conflict(tenant_id) do update
+    set default_receivable_account_id=excluded.default_receivable_account_id`,[tenant,account])
   await mockPool.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
     values($1,$2,'R3-JE',current_date,5,5,'submitted',$3)`,[tenant,entry,cashier])
-  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,credit)
-    values($1,$2,$3,$4,'customer',5)`,[tenant,item,entry,account])
-  await mockPool.query(`insert into sales(tenant_id,branch_id,id,invoice_no,total,subtotal)
-    values($1,$2,$3,'R3-1',5,5),($1,$2,$4,'R3-2',5,5)`,[tenant,a1.branchId,first,second])
+  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,party_id,credit)
+    values($1,$2,$3,$4,'customer',$5,5)`,[tenant,item,entry,account,customer])
+  await mockPool.query(`insert into sales(tenant_id,branch_id,id,invoice_no,customer_id,total,subtotal)
+    values($1,$2,$3,'R3-1',$5,5,5),($1,$2,$4,'R3-2',$5,5,5)`,[tenant,a1.branchId,first,second,customer])
   const target=crypto.randomUUID(),targetItem=crypto.randomUUID()
   await mockPool.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
     values($1,$2,'R3-target',current_date,5,5,'submitted',$3)`,[tenant,target,cashier])
-  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,debit)
-    values($1,$2,$3,$4,'customer',5)`,[tenant,targetItem,target,account])
+  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,party_id,debit)
+    values($1,$2,$3,$4,'customer',$5,5)`,[tenant,targetItem,target,account,customer])
   const againstJournal=()=>reconcile(post('accounting/payment-reconciliation/reconcile',{
     allocations:[{referenceType:'journal_entry',referenceId:targetItem,sourceJeItemId:item,allocatedAmount:'5.000'}]}))
   const cancelTarget=()=>cancelJournal(post('accounting/journal-entries/'+target+'/cancel',{cancellationReason:'Duplicate'}),
@@ -303,17 +307,55 @@ async function journalRace(){
   const probe=()=>mockPool.query('select id from journal_entries where tenant_id=$1 and id=$2 for update nowait',[tenant,entry])
   const verify=async()=>{await expect(probe()).rejects.toMatchObject({code:'55P03'})}
   const free=async()=>{expect((await probe()).rowCount).toBe(1)}
-  return {againstJournal,cancelTarget,one:apply(first),two:apply(second),cancel,undo,refs,first,second,lock,verify,free}
+  const ledger=async()=> (await mockPool.query(
+    `select party_id,against_voucher_id,amount::text as amount from payment_ledger
+     where tenant_id=$1 and voucher_id=$2`,[tenant,entry])).rows
+  return {againstJournal,cancelTarget,one:apply(first),two:apply(second),cancel,undo,refs,ledger,customer,first,second,lock,verify,free,target,targetItem,account}
 }
 
 describeIf('Journal allocations',()=>{
   it.each([true,false])('locks the target journal during allocation and reversal, reverse %s',async reverse=>{
     const j=await journalRace()
+    const {a}=fixture
+    const income=crypto.randomUUID(), fiscal=crypto.randomUUID()
+    await mockPool.query("insert into chart_of_accounts(tenant_id,id,name,account_number,root_type,account_type) values($1,$2,'Income','4000','income','income_account')",
+      [a.tenantId,income])
+    await mockPool.query("insert into fiscal_years(tenant_id,id,name,start_date,end_date) values($1,$2,'Open',current_date-30,current_date+30)",
+      [a.tenantId,fiscal])
+    await mockPool.query("insert into journal_entry_items(tenant_id,journal_entry_id,account_id,credit) values($1,$2,$3,5)",
+      [a.tenantId,j.target,income])
+    await mockPool.query(`insert into gl_entries(tenant_id,account_id,posting_date,voucher_type,voucher_id,fiscal_year_id,party_type,party_id,debit,credit)
+      values($1,$3,current_date,'journal_entry',$2,$5,'customer',$6,5,0),
+            ($1,$4,current_date,'journal_entry',$2,$5,null,null,0,5)`,
+      [a.tenantId,j.target,j.account,income,fiscal,j.customer])
+    const targetGl=async()=> (await mockPool.query(
+      'select account_id,debit,credit from gl_entries where tenant_id=$1 and voucher_type=$2 and voucher_id=$3 order by account_id,debit,credit',
+      [a.tenantId,'journal_entry',j.target])).rows
+    const startedWith=await targetGl()
+    expect(startedWith).toHaveLength(2)
+
     if(reverse)expect((await j.againstJournal()).ok).toBe(true)
     const leader=reverse?await j.undo():j.againstJournal
     const replies=await race(j.lock,leader,j.cancelTarget,{waiting:j.lock,verify:j.verify})
-    expect(replies.map(r=>r.status)).toEqual([200,200])
-    expect(await j.refs()).toHaveLength(reverse?0:1)
+    expect(replies.map(r=>r.status)).toEqual([200,reverse?200:409])
+    const journal=await replies[1].json()
+    const persisted=(await mockPool.query('select status from journal_entries where tenant_id=$1 and id=$2',[a.tenantId,j.target])).rows
+    if(reverse){
+      expect(journal).toMatchObject({status:'cancelled'})
+      expect(persisted).toEqual([{status:'cancelled'}])
+      const reversed=await targetGl()
+      expect(reversed).toHaveLength(4)
+      for(const row of startedWith)
+        expect(reversed).toContainEqual({account_id:row.account_id,debit:row.credit,credit:row.debit})
+      expect(await j.refs()).toEqual([])
+      expect(await j.ledger()).toEqual([])
+    }else{
+      expect(journal).toMatchObject({code:'JOURNAL_HAS_ACCOUNTING_ALLOCATIONS'})
+      expect(persisted).toEqual([{status:'submitted'}])
+      expect(await targetGl()).toEqual(startedWith)
+      expect(await j.refs()).toEqual([{id:expect.any(String),reference_id:j.targetItem}])
+      expect(await j.ledger()).toEqual([{party_id:j.customer,against_voucher_id:j.targetItem,amount:'-5.000'}])
+    }
     expect(await (await j.againstJournal()).json()).toMatchObject({reconciled:0})
   },60000)
   it.each(['cancel','allocate','reverse'])('serializes %s against another invoice on the same journal',async kind=>{
@@ -321,8 +363,25 @@ describeIf('Journal allocations',()=>{
     if(kind==='reverse')expect((await j.one()).ok).toBe(true)
     const leader=kind==='reverse'?await j.undo():kind==='cancel'?j.cancel:j.one
     const responses=await race(j.lock,leader,j.two,{waiting:j.lock,verify:j.verify})
-    expect(responses.map(r=>r.status)).toEqual([200,200])
-    expect(await responses[1].json()).toMatchObject({reconciled:kind==='reverse'?1:0})
+    // A source already settled on the first invoice cannot also cover a
+    // second invoice: the second allocation is refused with the source error
+    // (new-target overconsumption), keeping one reference and one posting
+    // for the settled invoice and nothing for the refused one.
+    expect(responses.map(r=>r.status)).toEqual([200,kind==='allocate'?400:200])
+    if(kind==='allocate'){
+      expect(await responses[1].json()).toMatchObject({
+        error:expect.stringContaining('exceeds what remains on the payment source')})
+      expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[j.first])).rows)
+        .toEqual([{paid:'5.000',status:'completed'}])
+      expect((await mockPool.query('select paid_amount::text as paid,status from sales where id=$1',[j.second])).rows)
+        .toEqual([{paid:'0.000',status:'pending'}])
+      expect(await j.refs()).toHaveLength(1)
+      expect(await j.ledger()).toEqual([{party_id:j.customer,against_voucher_id:j.first,amount:'-5.000'}])
+      expect((await mockPool.query('select count(*)::int as n from payment_ledger where against_voucher_id=$1',[j.second])).rows)
+        .toEqual([{n:0}])
+    }else{
+      expect(await responses[1].json()).toMatchObject({reconciled:kind==='reverse'?1:0})
+    }
     expect((await j.refs()).map(r=>r.reference_id)).toEqual(kind==='cancel'?[]:[kind==='reverse'?j.second:j.first])
   },60000)
   it('allows the competing journal probe only with the production locks removed',async()=>{

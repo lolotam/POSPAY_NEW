@@ -23,7 +23,7 @@ import { PUT as bulk } from '@/app/api/kitchen-orders/[id]/route'
 
 let f: Awaited<ReturnType<typeof seedRestaurantFixture>>
 let mockPool: Pool
-const billLock = /from "restaurant_orders"[\s\S]*for update/i
+const billLock = /from "restaurant_orders"[\s\S]*for (?:no key )?update/i
 const tableLock = /from "restaurant_tables"[\s\S]*for update/i
 const shiftLock = /from "pos_opening_entries"[\s\S]*for (share|update)/i
 let mockLockTarget: RegExp

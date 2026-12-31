@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
-import { addMoney, subMoney } from '@/lib/money'
+import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { bill, drawer, f, pay, pg, PUT as updateOrder, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
 import { authWithCompany } from '@/lib/auth'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
@@ -481,5 +481,142 @@ it('reports a cross-branch fee refund on the return shift day and isolates tenan
     tenantSlug: 'kitchen-b', role: 'owner', mode: 'company', isOwner: true, businessType: 'restaurant' } })
   expect(await daily(day2)).toMatchObject({
     summary: { deliveryFees: '4.250' }, shifts: [{ entryNumber: 'FOREIGN-FEE-CLOSE' }],
+  })
+})
+
+describe('SAL-P06-GIFT: discounts never touch a delivery order that issues the gift card', () => {
+  /** The gift-only delivery fixture of the fee settlement: one gift card line
+   * of 10.999, a delivery fee of 0.750 and the discount the caller asks for. */
+  let giftDeliveryOrders = 0
+  async function giftDeliveryOrder(discountValue: string, total: string) {
+    const tenantId = f.a.tenantId
+    const giftItemId = crypto.randomUUID()
+    await pg.query(`insert into items (id, tenant_id, name, sku, selling_price, cost_price, is_gift_card, track_stock)
+      values ($1,$2,'Delivery gift card',$3,10.999,0,true,false)`, [giftItemId, tenantId, 'DG-DELIV-' + String(++giftDeliveryOrders).padStart(2, '0')])
+    const customerId = crypto.randomUUID()
+    await pg.query(`insert into customers (id, tenant_id, name, balance)
+      values ($1,$2,'Delivery wallet customer','0.000')`, [customerId, tenantId])
+    const orderId = crypto.randomUUID()
+    const lineId = crypto.randomUUID()
+    const { rows: [order] } = await pg.query<{ updated_at: Date }>(`insert into restaurant_orders
+      (id,tenant_id,branch_id,order_no,order_type,status,delivery_status,delivery_policy_state,delivery_accepted_at,
+       delivery_decision_revision,delivery_fee,customer_id,discount_value,discount_amount,subtotal,total,created_by)
+      values ($1,$2,$3,$4,'delivery','closed','pending','manual',now(),1,0.750,$5,$6,$6,10.999,$7,$8)
+      returning updated_at AT TIME ZONE 'UTC' AS updated_at`,
+      [orderId, tenantId, f.a1.branchId, orderId, customerId, discountValue, total, f.cashier])
+    await pg.query(`insert into restaurant_order_items (id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+      values ($1,$2,$3,$4,'Delivery gift card',1,10.999)`, [lineId, tenantId, orderId, giftItemId])
+    return { orderId, lineId, giftItemId, customerId, tenantId, expectedUpdatedAt: order.updated_at.toISOString() }
+  }
+
+  it('rejects a discount on a delivery order that issues the gift card', async () => {
+    const order = await giftDeliveryOrder('0.750', '10.999')
+    const response = await pay({
+      restaurantOrderId: order.orderId,
+      orderType: 'delivery',
+      expectedUpdatedAt: order.expectedUpdatedAt,
+      customerId: order.customerId,
+      warehouseId: f.a1.warehouseId,
+      posOpeningEntryId: f.openings[0].id,
+      cartItems: [{ restaurantOrderItemId: order.lineId, itemId: order.giftItemId, name: 'Delivery gift card',
+        quantity: 1, unitPrice: '10.999', total: '10.999', discount: '0.000', taxAmount: '0.000', modifiers: [] }],
+      subtotal: '10.999', discount: '0.750', tax: '0', total: '10.999',
+      paymentMethod: 'cash', amountPaid: '10.999',
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'DISCOUNT_EXCEEDS_REGULAR_NET' })
+    const sales = await pg.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',
+      [order.tenantId, order.orderId])
+    expect(sales.rows).toEqual([])
+  })
+
+  it('settles a retained gift-only delivery with no discount on the face', async () => {
+    const order = await giftDeliveryOrder('0', '11.749')
+    const response = await pay({
+      restaurantOrderId: order.orderId,
+      orderType: 'delivery',
+      expectedUpdatedAt: order.expectedUpdatedAt,
+      customerId: order.customerId,
+      warehouseId: f.a1.warehouseId,
+      posOpeningEntryId: f.openings[0].id,
+      cartItems: [{ restaurantOrderItemId: order.lineId, itemId: order.giftItemId, name: 'Delivery gift card',
+        quantity: 1, unitPrice: '10.999', total: '10.999', discount: '0.000', taxAmount: '0.000', modifiers: [] }],
+      subtotal: '10.999', discount: '0.000', tax: '0', total: '11.749',
+      paymentMethod: 'cash', amountPaid: '11.985', addOverpaymentToCredit: true,
+    })
+    expect(response.status).toBe(200)
+    const { id: saleId } = await response.json() as { id: string }
+
+    const wallet = await pg.query<{ type: string; amount: string; balance_after: string }>(`select type, amount, balance_after from customer_credit_transactions
+      where tenant_id=$1 and customer_id=$2 and reference_id=$3`, [order.tenantId, order.customerId, saleId])
+    expect(wallet.rows).toEqual([{ type: 'overpayment', amount: '0.236', balance_after: '0.236' }])
+    const payment = await pg.query<{ method: string; amount: string; applied_amount: string }>(`select method, amount, applied_amount from payments
+      where tenant_id=$1 and sale_id=$2`, [order.tenantId, saleId])
+    expect(payment.rows).toEqual([{ method: 'cash', amount: '11.985', applied_amount: '11.749' }])
+
+    const rows = await pg.query<{ voucher_type: string; account_id: string; debit: string; credit: string }>(`select voucher_type, account_id, debit, credit from gl_entries
+      where tenant_id=$1 and voucher_id=$2`, [order.tenantId, saleId])
+    const sumOf = (list: { debit: string; credit: string }[], column: 'debit' | 'credit') =>
+      sumMoney(list.map(row => String(row[column])), 'KWD')
+    const saleRows = rows.rows.filter(row => row.voucher_type === 'sale')
+    const giftRows = rows.rows.filter(row => row.voucher_type === 'gift_card_sale')
+    expect(saleRows.length).toBeGreaterThan(0)
+    expect(giftRows.length).toBeGreaterThan(0)
+    for (const voucherRows of [saleRows, giftRows]) {
+      expect(sumOf(voucherRows, 'debit')).toBe(sumOf(voucherRows, 'credit'))
+    }
+    // The delivery fee keeps its own revenue line; no discount exists to
+    // offset it and the face stays whole inside the liability. The paid fee
+    // is a real regular sale: the voucher carries its own A/R debit of 0.750
+    // settled by its own A/R credit of 0.750.
+    expect(sumOf(saleRows.filter(row => row.account_id === deliveryRevenue), 'credit')).toBe('0.750')
+    expect(sumOf(saleRows.filter(row => row.account_id === accounts.receivable), 'debit')).toBe('0.750')
+    expect(sumOf(saleRows.filter(row => row.account_id === accounts.receivable), 'credit')).toBe('0.750')
+    expect(sumOf(giftRows.filter(row => row.account_id === accounts.giftCard), 'credit')).toBe('10.999')
+    expect(sumOf(giftRows.filter(row => row.account_id === accounts.cash), 'debit')).toBe('10.999')
+    // The retained excess is a single Customer Advances credit against the
+    // tender it came from.
+    expect(sumOf(saleRows.filter(row => row.account_id === accounts.advance), 'credit')).toBe('0.236')
+    expect(sumOf(saleRows.filter(row => row.account_id === accounts.cash), 'debit')).toBe('0.986')
+    expect(sumOf(rows.rows.filter(row => row.account_id === accounts.cash), 'debit')).toBe('11.985')
+    // The A/R of the settlement nets to zero across the vouchers, and the
+    // voucher of the gift cards carries none of it.
+    expect(sumOf(giftRows.filter(row => row.account_id === accounts.receivable), 'debit')).toBe('0.000')
+    expect(sumOf(giftRows.filter(row => row.account_id === accounts.receivable), 'credit')).toBe('0.000')
+    const receivableRows = rows.rows.filter(row => row.account_id === accounts.receivable)
+    expect(subMoney(sumOf(receivableRows, 'debit'), sumOf(receivableRows, 'credit'), 'KWD')).toBe('0.000')
+  })
+
+  it('keeps the fee and discount offset on an ordinary delivery bill', async () => {
+    const body = await bill()
+    const { rows: [order] } = await pg.query<{ updated_at: Date }>(`update restaurant_orders
+      set order_type='delivery', delivery_status='pending', delivery_policy_state='manual', delivery_accepted_at=now(),
+        delivery_decision_revision=1, delivery_fee=0.750, discount_value=0.250, discount_amount=0.250
+      where id=$1 returning updated_at AT TIME ZONE 'UTC' AS updated_at`, [body.restaurantOrderId])
+    const { payments: _dropped, ...withoutPayments } = body
+    const response = await pay({
+      ...withoutPayments,
+      orderType: 'delivery',
+      expectedUpdatedAt: order.updated_at.toISOString(),
+      subtotal: '1.250', discount: '0.250', total: '1.750',
+      paymentMethod: 'cash', amountPaid: '1.750',
+    })
+    expect(response.status).toBe(200)
+    const { id: saleId } = await response.json() as { id: string }
+
+    const rows = await pg.query<{ voucher_type: string; account_id: string; debit: string; credit: string }>(`select voucher_type, account_id, debit, credit from gl_entries
+      where tenant_id=$1 and voucher_id=$2`, [f.a.tenantId, saleId])
+    const sumOf = (list: { debit: string; credit: string }[], column: 'debit' | 'credit') =>
+      sumMoney(list.map(row => String(row[column])), 'KWD')
+    const netOf = (list: { account_id: string; debit: string; credit: string }[], accountId: string) =>
+      subMoney(sumOf(list.filter(row => row.account_id === accountId), 'debit'),
+        sumOf(list.filter(row => row.account_id === accountId), 'credit'), 'KWD')
+    // The offset is legitimate on ordinary goods: the fee keeps its revenue
+    // line and the discount reduces the ordinary revenue by exactly its share.
+    expect(sumOf(rows.rows.filter(row => row.account_id === deliveryRevenue), 'credit')).toBe('0.750')
+    expect(sumOf(rows.rows.filter(row => row.account_id === accounts.income), 'credit')).toBe('1.000')
+    expect(sumOf(rows.rows.filter(row => row.account_id === accounts.cash), 'debit')).toBe('1.750')
+    expect(netOf(rows.rows, accounts.receivable)).toBe('0.000')
+    expect(sumOf(rows.rows, 'debit')).toBe(sumOf(rows.rows, 'credit'))
   })
 })

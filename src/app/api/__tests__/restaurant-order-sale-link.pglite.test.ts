@@ -1,19 +1,32 @@
 /** @jest-environment node */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { isDeepStrictEqual } from 'node:util'
 import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
+type TracedQuery = { text: string; values: unknown[] }
+let tracedQueries: TracedQuery[] | undefined
 
 jest.mock('@/lib/db/pool', () => {
   const makePool = () => {
     const pool = pgliteAsPool(pglite)
+    const connect = async () => {
+      const client = await pool.connect()
+      const query: typeof client.query = (q, values) => {
+        tracedQueries?.push(typeof q === 'string'
+          ? { text: q, values: values ?? [] }
+          : { text: q.text, values: values ?? q.values ?? [] })
+        return client.query(q, values)
+      }
+      return { ...client, query }
+    }
     return {
-      ...pool,
+      connect,
       query: async (q: string | { text: string; values?: unknown[]; rowMode?: 'array' }, v?: unknown[]) =>
-        (await pool.connect()).query(q, v),
+        (await connect()).query(q, v),
     }
   }
   return {
@@ -60,10 +73,12 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany } from '@/lib/auth'
-import { closeAllPools, db } from '@/lib/db'
+import { closeAllPools, db, withoutTenant } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { addMoney, subMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { parseSaleReturnPreviewRequest, previewSaleReturn } from '@/lib/uom/returns'
 import {mulMoney} from '@/lib/money'
 import { GET as listRestaurantOrders, POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
 import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
@@ -503,6 +518,10 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.customers.id, TENANT_A.customerId))
     await db.delete(schema.refunds)
     await db.delete(schema.giftCardTransactions)
+    // A checkout that issues a gift card leaves the card pointing at its
+    // sale: the cards go before the sales, or the reset of the test that
+    // follows fails on the foreign key of the purchase.
+    await db.delete(schema.giftCards)
     await db.delete(schema.sales)
     await db.delete(schema.restaurantOrderItems)
     await db.delete(schema.restaurantOrders)
@@ -638,6 +657,189 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(saved.saleId).toBe(id)
   })
 
+  /**
+   * SAL-P06-GIFT R5: the direct checkout of a mixed bill whose face 10.999
+   * carries its 5% VAT inside the price and whose ordinary line 2.000 carries
+   * 5% on top, with the fixed invoice discount of 1.000 on the ordinary line
+   * alone. The bill prices to 12.049 and the checkout books the money of the
+   * invoice: tax 0.050, revenue 1.000 and the liability 10.999 of the face.
+   */
+  async function seedDiscountedTaxedMixedBill(skuSuffix: string) {
+    const [giftLiability] = await db.insert(schema.chartOfAccounts).values({
+      tenantId: TENANT_A.tenantId, currency: 'KWD', name: 'Gift Card Liability',
+      accountNumber: '2400', rootType: 'liability', accountType: 'current_liability',
+    }).returning()
+    const [taxAccount] = await db.insert(schema.chartOfAccounts).values({
+      tenantId: TENANT_A.tenantId, currency: 'KWD', name: 'Tax Payable',
+      accountNumber: '2200', rootType: 'liability', accountType: 'payable',
+    }).returning()
+    const [inclusive, exclusive] = await db.insert(schema.taxTemplates).values([
+      { tenantId: TENANT_A.tenantId, name: 'VAT 5 inclusive' },
+      { tenantId: TENANT_A.tenantId, name: 'VAT 5 exclusive' },
+    ]).returning()
+    await db.insert(schema.taxTemplateItems).values([
+      {
+        tenantId: TENANT_A.tenantId, taxTemplateId: inclusive.id, taxName: 'VAT',
+        rate: '5.00', accountId: taxAccount.id, includedInPrice: true,
+      },
+      {
+        tenantId: TENANT_A.tenantId, taxTemplateId: exclusive.id, taxName: 'VAT',
+        rate: '5.00', accountId: taxAccount.id, includedInPrice: false,
+      },
+    ])
+    const [giftItem, regularItem] = await db.insert(schema.items).values([
+      {
+        tenantId: TENANT_A.tenantId, name: 'Gift card', sku: `BRG-GIFT-${skuSuffix}`,
+        sellingPrice: '10.999', isGiftCard: true, trackStock: false,
+        taxTemplateId: inclusive.id,
+      },
+      {
+        tenantId: TENANT_A.tenantId, name: 'Salad', sku: `BRG-SALAD-${skuSuffix}`,
+        sellingPrice: '2.000', costPrice: '0.100', trackStock: false,
+        taxTemplateId: exclusive.id,
+      },
+    ]).returning()
+    await db.update(schema.accountingSettings)
+      .set({ defaultGiftCardLiabilityAccountId: giftLiability.id })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_A.tenantId))
+
+    const [order] = await db.insert(schema.restaurantOrders).values({
+      tenantId: TENANT_A.tenantId,
+      branchId: TENANT_A.branchId,
+      orderNo: 'GIFT-MIXED-DISCOUNT',
+      customerId: TENANT_A.customerId,
+      orderType: 'takeaway',
+      status: 'closed',
+      subtotal: '12.999',
+      taxAmount: '0.574',
+      tipAmount: '0.000',
+      total: '12.049',
+      discountType: 'fixed',
+      discountValue: '1.000',
+      discountReason: 'Promotion',
+      createdBy: TENANT_A.userId,
+    }).returning()
+    const lines = await db.insert(schema.restaurantOrderItems).values([
+      {
+        tenantId: TENANT_A.tenantId, orderId: order.id, itemId: giftItem.id,
+        itemName: 'Gift card', quantity: 1, unitPrice: '10.999',
+      },
+      {
+        tenantId: TENANT_A.tenantId, orderId: order.id, itemId: regularItem.id,
+        itemName: 'Salad', quantity: 1, unitPrice: '2.000',
+      },
+    ]).returning()
+    return { order, lines, giftLiability, taxAccount }
+  }
+
+  function mixedBillBody(order: typeof schema.restaurantOrders.$inferSelect,
+    lines: (typeof schema.restaurantOrderItems.$inferSelect)[],
+    payment: Record<string, unknown>) {
+    return validSaleBody(TENANT_A, {
+      restaurantOrderId: order.id,
+      orderType: order.orderType,
+      expectedUpdatedAt: order.updatedAt.toISOString(),
+      discountType: 'fixed',
+      discountReason: 'Promotion',
+      cartItems: lines.map((line) => ({
+        restaurantOrderItemId: line.id,
+        itemId: line.itemId,
+        name: line.itemName,
+        quantity: 1,
+        unitPrice: line.unitPrice,
+        total: line.unitPrice,
+        discount: '0.000',
+      })),
+      subtotal: '12.999',
+      discount: '1.000',
+      tax: '0.574',
+      total: '12.049',
+      creditAmount: '0.000',
+      ...payment,
+    })
+  }
+
+  it('checks the discounted taxed mixed bill out as one legacy cash tender', async () => {
+    const { order, lines, giftLiability, taxAccount } = await seedDiscountedTaxedMixedBill('CASH')
+    const sale = await createSale(saleRequest(
+      mixedBillBody(order, lines, { paymentMethod: 'cash', amountPaid: '12.049' }),
+      KEY_2,
+    ))
+    expect(sale.status).toBe(200)
+    const { id: saleId } = await sale.json() as { id: string }
+    const [saved] = await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id, order.id))
+    expect(saved.saleId).toBe(saleId)
+
+    const rows = await db.select().from(schema.glEntries).where(and(
+      eq(schema.glEntries.tenantId, TENANT_A.tenantId),
+      eq(schema.glEntries.voucherId, saleId),
+    ))
+    const sumOf = (list: typeof rows, key: 'debit' | 'credit') =>
+      list.reduce((acc, row) => addMoney(acc, row[key], 'KWD'), '0.000')
+    const of = (list: typeof rows, accountId: string) => list.filter((row) => row.accountId === accountId)
+    const cashId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '1200'))))[0]!.id
+    const incomeId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '4100'))))[0]!.id
+
+    // The face settles on its own voucher and the discounted ordinary part
+    // (its VAT included) on the voucher of the sale: both balanced, both on
+    // the drawer, 12.049 in total, nothing negative.
+    const saleRows = rows.filter((row) => row.voucherType === 'sale')
+    const giftRows = rows.filter((row) => row.voucherType === 'gift_card_sale')
+    expect(saleRows.length).toBeGreaterThan(0)
+    expect(giftRows.length).toBeGreaterThan(0)
+    expect(sumOf(saleRows, 'debit')).toBe(sumOf(saleRows, 'credit'))
+    expect(sumOf(giftRows, 'debit')).toBe(sumOf(giftRows, 'credit'))
+    expect(sumOf(of(giftRows, giftLiability.id), 'credit')).toBe('10.999')
+    expect(sumOf(of(giftRows, giftLiability.id), 'debit')).toBe('0.000')
+    expect(sumOf(of(giftRows, cashId), 'debit')).toBe('10.999')
+    expect(sumOf(of(saleRows, cashId), 'debit')).toBe('1.050')
+    expect(sumOf(of(saleRows, incomeId), 'credit')).toBe('1.000')
+    expect(sumOf(of(saleRows, incomeId), 'debit')).toBe('0.000')
+    expect(sumOf(of(saleRows, taxAccount.id), 'credit')).toBe('0.050')
+    expect(sumOf(of(saleRows, taxAccount.id), 'debit')).toBe('0.000')
+  })
+
+  it('checks the discounted taxed mixed bill out through a tender list on one voucher', async () => {
+    const { order, lines, giftLiability, taxAccount } = await seedDiscountedTaxedMixedBill('LIST')
+    const sale = await createSale(saleRequest(
+      mixedBillBody(order, lines, {
+        paymentMethod: undefined,
+        amountPaid: undefined,
+        payments: [{ method: 'cash', amount: '12.049' }],
+      }),
+      KEY_3,
+    ))
+    expect(sale.status).toBe(200)
+    const { id: saleId } = await sale.json() as { id: string }
+
+    const rows = await db.select().from(schema.glEntries).where(and(
+      eq(schema.glEntries.tenantId, TENANT_A.tenantId),
+      eq(schema.glEntries.voucherId, saleId),
+    ))
+    const sumOf = (list: typeof rows, key: 'debit' | 'credit') =>
+      list.reduce((acc, row) => addMoney(acc, row[key], 'KWD'), '0.000')
+    const of = (list: typeof rows, accountId: string) => list.filter((row) => row.accountId === accountId)
+    const cashId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '1200'))))[0]!.id
+    const incomeId = (await db.select().from(schema.chartOfAccounts)
+      .where(and(eq(schema.chartOfAccounts.tenantId, TENANT_A.tenantId), eq(schema.chartOfAccounts.accountNumber, '4100'))))[0]!.id
+
+    // One voucher carries the whole invoice: the tenders 12.049 against the
+    // revenue 1.000, the tax 0.050 and the liability 10.999 of the face.
+    expect(new Set(rows.map((row) => row.voucherType))).toEqual(new Set(['sale']))
+    expect(sumOf(rows, 'debit')).toBe(sumOf(rows, 'credit'))
+    expect(sumOf(of(rows, cashId), 'debit')).toBe('12.049')
+    expect(sumOf(of(rows, cashId), 'credit')).toBe('0.000')
+    expect(sumOf(of(rows, incomeId), 'credit')).toBe('1.000')
+    expect(sumOf(of(rows, incomeId), 'debit')).toBe('0.000')
+    expect(sumOf(of(rows, taxAccount.id), 'credit')).toBe('0.050')
+    expect(sumOf(of(rows, taxAccount.id), 'debit')).toBe('0.000')
+    expect(sumOf(of(rows, giftLiability.id), 'credit')).toBe('10.999')
+    expect(sumOf(of(rows, giftLiability.id), 'debit')).toBe('0.000')
+  })
+
   it('rejects a new detached checkout and a legacy linked request with a mismatched tip', async () => {
     const order=await seedOrder(TENANT_A)
     const [line]=await db.select().from(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.orderId,order.id))
@@ -729,6 +931,287 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(rejected.status).toBe(400)
     return versionedOrder(id,{status:'completed'})
   }
+
+  async function seedRecipePortions(
+    quantities: number[],
+    ingredient: { quantity: string; baseQuantity?: string },
+  ) {
+    const order = await seedOrder(TENANT_A)
+    const [table] = await db.insert(schema.restaurantTables).values({
+      tenantId: TENANT_A.tenantId, name: 'Recipe table', status: 'occupied', currentOrderId: order.id,
+    }).returning()
+    const total = mulMoney('5.000', String(quantities.reduce((sum, quantity) => sum + quantity, 0)), 'KWD')
+    await db.update(schema.restaurantOrders).set({ subtotal: total, total, orderType: 'dine_in', tableId: table.id })
+      .where(eq(schema.restaurantOrders.id, order.id))
+    await db.delete(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.orderId, order.id))
+    await db.insert(schema.restaurantOrderItems).values(quantities.map((quantity) => ({
+      tenantId: TENANT_A.tenantId, orderId: order.id, itemId: TENANT_A.itemId,
+      itemName: 'Burger', quantity, unitPrice: '5.000',
+    })))
+    const [recipe] = await db.insert(schema.recipes).values({
+      tenantId: TENANT_A.tenantId, itemId: TENANT_A.itemId, name: 'R8 recipe',
+    }).returning()
+    const { quantity, baseQuantity } = ingredient
+    let ingredientId = TENANT_A.ingredientItemId
+    if (baseQuantity !== undefined) {
+      const [flour] = await db.insert(schema.items).values({
+        tenantId: TENANT_A.tenantId, name: 'Recipe flour', unit: 'kg', trackStock: true, costPrice: '1.200',
+      }).returning()
+      ingredientId = flour.id
+      await db.insert(schema.warehouseStock).values({
+        tenantId: TENANT_A.tenantId, itemId: ingredientId, warehouseId: TENANT_A.warehouseId, currentStock: '100.000',
+      })
+    }
+    const [recipeIngredient] = await db.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_A.tenantId, ingredientItemId: ingredientId, recipeId: recipe.id, quantity,
+      ...(baseQuantity === undefined ? { unit: 'kg' } : {
+        unit: 'g', itemUnitId: await recipeGramMapping(ingredientId), conversionFactor: '0.001',
+        baseQuantity, baseUnitCode: 'kg', unitVersion: 1, quantityIncrement: '0.0001',
+      }),
+    }).returning()
+    return { order, table, recipe, recipeIngredient }
+  }
+
+  async function recipeGramMapping(ingredientItemId: string) {
+    const { tenantId } = TENANT_A
+    await db.insert(schema.unitsOfMeasure)
+      .values({ tenantId, code: 'g', nameEn: 'Gram', nameAr: 'غرام' }).onConflictDoNothing()
+    const [unit] = await db.select({ id: schema.unitsOfMeasure.id }).from(schema.unitsOfMeasure)
+      .where(and(eq(schema.unitsOfMeasure.tenantId, tenantId), eq(schema.unitsOfMeasure.code, 'g')))
+    const [gram] = await db.insert(schema.itemUnits).values({
+      tenantId, itemId: ingredientItemId, unitId: unit.id, conversionFactor: '0.001',
+      quantityIncrement: '0.0001', allowPurchase: true, allowSale: false, allowConsumption: true,
+    }).returning()
+    return gram.id
+  }
+
+  async function recipeStockState(orderId: string, ingredientId = TENANT_A.ingredientItemId) {
+    const [stock] = await db.select({ balance: schema.warehouseStock.currentStock }).from(schema.warehouseStock)
+      .where(and(eq(schema.warehouseStock.warehouseId, TENANT_A.warehouseId), eq(schema.warehouseStock.itemId, ingredientId)))
+    const movements = await db.select({ quantity: schema.stockMovements.quantity }).from(schema.stockMovements)
+      .where(and(eq(schema.stockMovements.referenceType, 'restaurant_order'),
+        eq(schema.stockMovements.referenceId, orderId), eq(schema.stockMovements.itemId, ingredientId)))
+    return { balance: stock.balance, movements }
+  }
+
+  it.each([
+    { scenario: 'legacy base quantity', portions: [1], quantity: '0.2500', baseQuantity: undefined, expected: '0.250' },
+    { scenario: '250 g snapshot', portions: [1], quantity: '250.0000', baseQuantity: '0.250', expected: '0.250' },
+    { scenario: 'two 2.5 g lines', portions: [1, 1], quantity: '2.5000', baseQuantity: '0.0025', expected: '0.005' },
+  ])('R8 settles $scenario at the combined base precision in Orders', async ({ portions, quantity, baseQuantity, expected }) => {
+    const { order, recipeIngredient } = await seedRecipePortions(portions, { quantity, baseQuantity })
+    const ingredientId = recipeIngredient.ingredientItemId
+    await db.update(schema.warehouseStock).set({ currentStock: '300.000' })
+      .where(eq(schema.warehouseStock.itemId, ingredientId))
+    const request = await versionedOrder(order.id, { status: 'completed' })
+    const params = Promise.resolve({ id: order.id })
+    const response = await updateRestaurantOrder(new NextRequest(request.clone()), { params })
+    expect({ status: response.status, body: await response.json() }).toMatchObject({
+      status: 200, body: { status: 'completed', saleId: expect.any(String) },
+    })
+    const posted = await recipeStockState(order.id, ingredientId)
+    expect(posted.movements.length).toBeGreaterThan(0)
+    expect({
+      balance: posted.balance,
+      posted: posted.movements.reduce((sum, movement) => addMoney(sum, movement.quantity, 'KWD'), '0.000'),
+    }).toEqual({ balance: subMoney('300.000', expected, 'KWD'), posted: expected })
+
+    const replay = await updateRestaurantOrder(request, { params })
+    expect(replay.status).toBe(200)
+    expect(await recipeStockState(order.id, ingredientId)).toEqual(posted)
+  })
+
+  it.each([
+    { scenario: 'legacy base', quantity: '0.0025', baseQuantity: undefined },
+    { scenario: 'gram snapshot', quantity: '2.5000', baseQuantity: '0.0025' },
+  ])('R8 rolls back an unrepresentable $scenario recipe in Orders', async ({ quantity, baseQuantity }) => {
+    const { order, table, recipeIngredient } = await seedRecipePortions([1], { quantity, baseQuantity })
+    const params = Promise.resolve({ id: order.id })
+    const state = async () => ({
+      counter: await db.select().from(schema.documentCounters),
+      sales: await db.select().from(schema.sales),
+      lines: await db.select().from(schema.saleItems),
+      payments: await db.select().from(schema.payments),
+      stock: await db.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
+      movements: await db.select().from(schema.stockMovements),
+      gl: await db.select().from(schema.glEntries),
+      idempotency: await db.select().from(schema.idempotencyKeys),
+      order: await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id, order.id)),
+      table: await db.select().from(schema.restaurantTables).where(eq(schema.restaurantTables.id, table.id)),
+    })
+    const before = await state()
+    const request = await versionedOrder(order.id, { status: 'completed' })
+    const response = await updateRestaurantOrder(new NextRequest(request.clone()), { params })
+    const body = await response.json()
+    const after = await state()
+    expect({
+      status: response.status, code: body.code,
+      unchanged: (Object.keys(before) as Array<keyof typeof before>)
+        .filter((key) => isDeepStrictEqual(before[key], after[key])),
+      ingredient: await recipeStockState(order.id, recipeIngredient.ingredientItemId),
+    }).toEqual({
+      status: 400, code: 'UOM_QTY_NOT_REPRESENTABLE', unchanged: Object.keys(before),
+      ingredient: { balance: '100.000', movements: [] },
+    })
+    await db.update(schema.recipeIngredients)
+      .set(baseQuantity === undefined ? { quantity: '0.0050' } : { quantity: '5.0000', baseQuantity: '0.005' })
+      .where(eq(schema.recipeIngredients.id, recipeIngredient.id))
+    const retry = await updateRestaurantOrder(request, { params })
+    expect(retry.status).toBe(200)
+    expect(await recipeStockState(order.id, recipeIngredient.ingredientItemId))
+      .toEqual({ balance: '99.995', movements: [{ quantity: '0.005' }] })
+  })
+
+  it('R8 locks both returned recipe ingredients before the return invoice takes tenant usage', async () => {
+    const { order, recipe } = await seedRecipePortions([1], { quantity: '0.2500' })
+    const [secondIngredient] = await db.insert(schema.items).values({
+      tenantId: TENANT_A.tenantId, name: 'Second recipe ingredient', sku: 'R8-RETURN-INGREDIENT', trackStock: true,
+    }).returning()
+    await db.insert(schema.warehouseStock).values({
+      tenantId: TENANT_A.tenantId, warehouseId: TENANT_A.warehouseId,
+      itemId: secondIngredient.id, currentStock: '100.000',
+    })
+    await db.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_A.tenantId, ingredientItemId: secondIngredient.id, recipeId: recipe.id, quantity: '0.5000',
+    })
+    const completed = await updateRestaurantOrder(await versionedOrder(order.id, { status: 'completed' }),
+      { params: Promise.resolve({ id: order.id }) })
+    const result = await completed.json()
+    expect({ status: completed.status, body: result }).toMatchObject({ status: 200 })
+    expect(await recipeStockState(order.id)).toEqual({ balance: '99.750', movements: [{ quantity: '0.250' }] })
+    expect(await recipeStockState(order.id, secondIngredient.id))
+      .toEqual({ balance: '99.500', movements: [{ quantity: '0.500' }] })
+    const [line] = await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, result.saleId))
+    expect(line.restaurantOrderItemId).toEqual(expect.any(String))
+
+    const captured: TracedQuery[] = []
+    const returned = await (async () => {
+      tracedQueries = captured
+      try {
+        return await createSale(saleRequest(validSaleBody(TENANT_A, {
+          isReturn: true, returnAgainst: result.saleId, refundMethod: 'cash', refundAmount: 5,
+          subtotal: -5, total: -5, amountPaid: 0,
+          cartItems: [{
+            itemId: TENANT_A.itemId, name: line.itemName, quantity: -1,
+            unitPrice: 5, total: -5, originalSaleItemId: line.id,
+          }],
+        }), crypto.randomUUID()))
+      } finally {
+        tracedQueries = undefined
+      }
+    })()
+    const refund = await returned.json()
+    expect({ status: returned.status, body: refund }).toMatchObject({ status: 200 })
+    const restores = await db.select({ itemId: schema.stockMovements.itemId, quantity: schema.stockMovements.quantity })
+      .from(schema.stockMovements).where(and(eq(schema.stockMovements.referenceType, 'return'),
+        eq(schema.stockMovements.referenceId, refund.id), eq(schema.stockMovements.type, 'in')))
+    expect(restores).toEqual(expect.arrayContaining([
+      { itemId: TENANT_A.ingredientItemId, quantity: '0.250' },
+      { itemId: secondIngredient.id, quantity: '0.500' },
+    ]))
+
+    const ingredientIds = [TENANT_A.ingredientItemId, secondIngredient.id]
+    const locks = captured.flatMap(({ text, values }, index) => {
+      const table = text.match(/\bfrom\s+"(items|warehouse_stock)"/i)?.[1]
+      if (!table || !/\bfor\s+(no key update|key share|update|share)\b/i.test(text)) return []
+      return ingredientIds.filter((id) => values.includes(id))
+        .map((id) => ({ table, ingredient: ingredientIds.indexOf(id) + 1, index }))
+    })
+    // The sales INSERT fires track_storage, which acquires tenant_usage (lock order 12).
+    const saleInsert = captured.findIndex(({ text }) => /^insert into "sales"/i.test(text.trim()))
+    expect(saleInsert).toBeGreaterThanOrEqual(0)
+    expect(locks).toEqual(expect.arrayContaining(
+      ingredientIds.flatMap((_, index) => ['items', 'warehouse_stock']
+        .map((table) => expect.objectContaining({ table, ingredient: index + 1 }))),
+    ))
+    expect({ saleInsert, lateLocks: locks.filter((lock) => lock.index >= saleInsert) })
+      .toEqual({ saleInsert, lateLocks: [] })
+  })
+
+  it.each([
+    { scenario: 'a full two-line return', returnLineCount: 2 },
+    { scenario: 'a single-line return', returnLineCount: 1 },
+  ])('R8 conserves the original aggregate recipe movement on $scenario', async ({ returnLineCount }) => {
+    const { order, recipeIngredient } = await seedRecipePortions([1, 1], { quantity: '2.5000', baseQuantity: '0.0025' })
+    const ingredientId = recipeIngredient.ingredientItemId
+    const balances = () => db.select({
+      warehouseId: schema.warehouseStock.warehouseId, quantity: schema.warehouseStock.currentStock,
+    }).from(schema.warehouseStock).where(eq(schema.warehouseStock.itemId, ingredientId))
+    const movements = () => db.select({
+      warehouseId: schema.stockMovements.warehouseId, quantity: schema.stockMovements.quantity,
+      type: schema.stockMovements.type, referenceType: schema.stockMovements.referenceType,
+      referenceId: schema.stockMovements.referenceId,
+    }).from(schema.stockMovements).where(eq(schema.stockMovements.itemId, ingredientId))
+      .orderBy(schema.stockMovements.type, schema.stockMovements.referenceId, schema.stockMovements.id)
+    expect(await balances()).toEqual([{ warehouseId: TENANT_A.warehouseId, quantity: '100.000' }])
+
+    const completed = await updateRestaurantOrder(await versionedOrder(order.id, { status: 'completed' }),
+      { params: Promise.resolve({ id: order.id }) })
+    const original = await completed.json()
+    expect({ status: completed.status, body: original }).toMatchObject({
+      status: 200, body: { status: 'completed', saleId: expect.any(String) },
+    })
+    const outbound = {
+      warehouseId: TENANT_A.warehouseId, quantity: '0.005', type: 'out',
+      referenceType: 'restaurant_order', referenceId: order.id,
+    }
+    expect(await movements()).toEqual([outbound])
+    expect(await balances()).toEqual([{ warehouseId: TENANT_A.warehouseId, quantity: '99.995' }])
+    const lines = await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, original.saleId))
+      .orderBy(schema.saleItems.id)
+    expect(lines).toHaveLength(2)
+    expect(new Set(lines.map((line) => line.restaurantOrderItemId)).size).toBe(2)
+    const amount = returnLineCount * 5
+    const key = crypto.randomUUID()
+    const payload = validSaleBody(TENANT_A, {
+      isReturn: true, returnAgainst: original.saleId, refundMethod: 'cash', refundAmount: amount,
+      subtotal: -amount, total: -amount, amountPaid: 0,
+      cartItems: lines.slice(0, returnLineCount).map((line) => ({
+        itemId: line.itemId, name: line.itemName, quantity: -1, unitPrice: 5,
+        total: -5, originalSaleItemId: line.id,
+      })),
+    })
+    const returned = await createSale(saleRequest(payload, key))
+    const refund = await returned.json()
+    const after = { balances: await balances(), movements: await movements() }
+    const inbound = after.movements.filter((movement) => movement.type === 'in')
+    expect(after.movements.filter((movement) => movement.type !== 'in')).toEqual([outbound])
+    if (returnLineCount === 2) {
+      expect({ status: returned.status, body: refund }).toMatchObject({
+        status: 200, body: { id: expect.any(String) },
+      })
+      expect({ balances: after.balances, inbound }).toEqual({
+        balances: [{ warehouseId: TENANT_A.warehouseId, quantity: '100.000' }],
+        inbound: [{
+          warehouseId: TENANT_A.warehouseId, quantity: '0.005', type: 'in',
+          referenceType: 'return', referenceId: refund.id,
+        }],
+      })
+      const replay = await createSale(saleRequest(payload, key))
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toMatchObject({ id: refund.id })
+      expect({ balances: await balances(), movements: await movements() }).toEqual(after)
+    } else {
+      // A return of one dish cannot consume the combined ingredient entitlement of both dishes.
+      if (returned.status !== 200) {
+        expect({ status: returned.status, body: refund }).toMatchObject({
+          status: 400, body: { code: 'UOM_QTY_NOT_REPRESENTABLE' },
+        })
+        expect(inbound).toEqual([])
+      }
+      const restored = inbound.reduce((sum, movement) => sum + parseBaseQuantityText(movement.quantity).mills, BigInt(0))
+      expect(after.balances).toEqual([
+        { warehouseId: TENANT_A.warehouseId, quantity: formatBaseQuantity(parseBaseQuantityText('99.995').mills + restored) },
+      ])
+      for (const movement of inbound) {
+        expect(movement).toMatchObject({
+          warehouseId: TENANT_A.warehouseId, referenceType: 'return', referenceId: refund.id,
+        })
+      }
+      expect(restored).toBeLessThan(parseBaseQuantityText('0.005').mills)
+    }
+  })
+
   it('links restaurant_orders.sale_id in the sale transaction and rejects a second key with 409', async () => {
     const order = await seedOrder(TENANT_A)
 
@@ -1917,5 +2400,277 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
     expect(persisted.tipAmount).toBe('0.000')
     expect(persisted.total).toBe('10.000')
+  })
+
+  /**
+   * Sol R6 P2 / Neon R6 P3: the bill and the return agree on the fil for two
+   * equal ordinary lines of 0.011 under a 0.001 invoice discount. The approved
+   * allocator is `allocateDiscount` (largest remainder, the first persisted
+   * row winning ties; specs/002-order-to-kitchen-integrity spec line 25):
+   * `priceBill` presents the lines by ascending `restaurantOrderItems.id`, so
+   * the lower persisted id carries the 0.001 fil and refunds 0.010, while the
+   * higher id refunds the full 0.011 — in both return orders.
+   */
+  describe('the equal-weight mill of a restaurant bill (Sol R6 P2 / Neon R6 P3)', () => {
+    async function seedEqualMillBill(suffix: string) {
+      const [order] = await db.insert(schema.restaurantOrders).values({
+        tenantId: TENANT_A.tenantId,
+        branchId: TENANT_A.branchId,
+        orderNo: `MILL-${suffix}`,
+        customerId: TENANT_A.customerId,
+        orderType: 'takeaway',
+        status: 'closed',
+        subtotal: '0.022',
+        taxAmount: '0.000',
+        tipAmount: '0.000',
+        total: '0.021',
+        discountType: 'fixed',
+        discountValue: '0.001',
+        discountReason: 'Promotion',
+        createdBy: TENANT_A.userId,
+      }).returning()
+      const lines = await db.insert(schema.restaurantOrderItems).values([
+        {
+          tenantId: TENANT_A.tenantId, orderId: order.id, itemId: TENANT_A.itemId,
+          itemName: 'Burger', quantity: 1, unitPrice: '0.011',
+        },
+        {
+          tenantId: TENANT_A.tenantId, orderId: order.id, itemId: TENANT_A.itemId,
+          itemName: 'Burger', quantity: 1, unitPrice: '0.011',
+        },
+      ]).returning()
+      return { order, lines }
+    }
+
+    function millBillBody(order: typeof schema.restaurantOrders.$inferSelect,
+      lines: (typeof schema.restaurantOrderItems.$inferSelect)[]) {
+      return validSaleBody(TENANT_A, {
+        restaurantOrderId: order.id,
+        orderType: order.orderType,
+        expectedUpdatedAt: order.updatedAt.toISOString(),
+        discountType: 'fixed',
+        discountReason: 'Promotion',
+        cartItems: lines.map((line) => ({
+          restaurantOrderItemId: line.id,
+          itemId: line.itemId,
+          name: line.itemName,
+          quantity: 1,
+          unitPrice: line.unitPrice,
+          total: line.unitPrice,
+          discount: '0.000',
+        })),
+        subtotal: '0.022',
+        discount: '0.001',
+        tax: '0.000',
+        total: '0.021',
+        creditAmount: '0.000',
+        paymentMethod: 'cash',
+        amountPaid: '0.021',
+      })
+    }
+
+    async function returnMillLine(saleId: string, line: { id: string; itemId: string; name: string },
+      refund: string, key: string) {
+      const res = await createSale(saleRequest({
+        customerId: TENANT_A.customerId,
+        warehouseId: TENANT_A.warehouseId,
+        isReturn: true,
+        returnAgainst: saleId,
+        refundMethod: 'cash',
+        refundAmount: Number(refund),
+        subtotal: -Number(refund),
+        discount: 0,
+        tax: 0,
+        total: -Number(refund),
+        cartItems: [{
+          itemId: line.itemId,
+          name: line.name,
+          quantity: -1,
+          unitPrice: '0.011',
+          discount: 0,
+          originalSaleItemId: line.id,
+        }],
+      }, key))
+      return res
+    }
+
+    async function refundRowsOf(saleId: string) {
+      return db.select({ amount: schema.refunds.amount })
+        .from(schema.refunds)
+        .where(and(eq(schema.refunds.tenantId, TENANT_A.tenantId), eq(schema.refunds.originalSaleId, saleId)))
+    }
+
+    async function saleLinesOf(saleId: string) {
+      return db.select({
+        id: schema.saleItems.id,
+        restaurantOrderItemId: schema.saleItems.restaurantOrderItemId,
+        itemId: schema.saleItems.itemId,
+        name: schema.saleItems.itemName,
+        unit: schema.saleItems.itemUnitId,
+      })
+        .from(schema.saleItems)
+        .where(and(eq(schema.saleItems.tenantId, TENANT_A.tenantId), eq(schema.saleItems.saleId, saleId)))
+    }
+
+    it('refunds the two equal lines to the fil in both return orders', async () => {
+      // Approved share rule (allocateDiscount, first persisted row wins the
+      // tie): the 0.001 fil sits on the lower persisted order item id, so the
+      // lower id refunds 0.010 and the higher id refunds 0.011. Independent
+      // fixed numbers — never derived from the pricing code.
+
+      // Order one: the lower-id line returns first, the higher-id second.
+      const first = await seedEqualMillBill('A')
+      const checkoutA = await createSale(saleRequest(
+        millBillBody(first.order, first.lines),
+        crypto.randomUUID(),
+      ))
+      expect(checkoutA.status).toBe(200)
+      const { id: saleA } = await checkoutA.json() as { id: string }
+      // The lines of the invoice: a return line points at the line of the
+      // original INVOICE, which carries the order line it came from.
+      const saleALines = await saleLinesOf(saleA)
+      const invoiceLine = (orderLineId: string) => {
+        const row = saleALines.find((line) => line.restaurantOrderItemId === orderLineId)
+        expect(row).toBeDefined()
+        return row!
+      }
+      const firstById = [...first.lines].sort((a, b) => (a.id < b.id ? -1 : 1))
+
+      const returnA1 = await returnMillLine(saleA, {
+        id: invoiceLine(firstById[0].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.010', crypto.randomUUID())
+      expect(returnA1.status).toBe(200)
+      const returnB1 = await returnMillLine(saleA, {
+        id: invoiceLine(firstById[1].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.011', crypto.randomUUID())
+      expect(returnB1.status).toBe(200)
+      expect(await refundRowsOf(saleA)).toEqual(
+        expect.arrayContaining([
+          { amount: '0.011' },
+          { amount: '0.010' },
+        ]),
+      )
+
+      // Order two: reversed execution — the higher-id line returns first,
+      // the lower-id second.
+      const second = await seedEqualMillBill('B')
+      const checkoutB = await createSale(saleRequest(
+        millBillBody(second.order, second.lines),
+        crypto.randomUUID(),
+      ))
+      expect(checkoutB.status).toBe(200)
+      const { id: saleB } = await checkoutB.json() as { id: string }
+      const saleBLines = await saleLinesOf(saleB)
+      const invoiceLineB = (orderLineId: string) => {
+        const row = saleBLines.find((line) => line.restaurantOrderItemId === orderLineId)
+        expect(row).toBeDefined()
+        return row!
+      }
+      const secondById = [...second.lines].sort((a, b) => (a.id < b.id ? -1 : 1))
+
+      const returnB2 = await returnMillLine(saleB, {
+        id: invoiceLineB(secondById[1].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.011', crypto.randomUUID())
+      expect(returnB2.status).toBe(200)
+      const returnA2 = await returnMillLine(saleB, {
+        id: invoiceLineB(secondById[0].id).id,
+        itemId: TENANT_A.itemId, name: 'Burger',
+      }, '0.010', crypto.randomUUID())
+      expect(returnA2.status).toBe(200)
+      expect(await refundRowsOf(saleB)).toEqual(
+        expect.arrayContaining([
+          { amount: '0.011' },
+          { amount: '0.010' },
+        ]),
+      )
+    })
+    /**
+   * Sol R7 P2 — RED baseline (preview vs pricing per-line identity). The
+   * bill prices its lines through the approved `allocateDiscount` over the
+   * ascending `restaurantOrderItems.id` order: for two equal 0.011 lines
+   * under a 0.001 discount the tie fil lands on the first persisted row, so
+   * the lower id refunds 0.010 and the higher id 0.011. Desired: the preview
+   * of every line matches that accepted share, for every bill. (Eight bills
+   * keep the residual chance of a coincidental all-agree run at ~0.4%.)
+   */
+  describe('the preview matches the pricing-time fil across bills (Sol R7 P2)', () => {
+    const PREVIEW_UNIT_ID = '77777777-7777-4777-8777-777777777790'
+    const PREVIEW_UNIT_BASE = '77777777-7777-4777-8777-777777777791'
+
+    async function seedMillPreviewSupport(): Promise<string> {
+      const [existingBase] = await db.select({ id: schema.itemUnits.id })
+        .from(schema.itemUnits)
+        .where(and(eq(schema.itemUnits.tenantId, TENANT_A.tenantId), eq(schema.itemUnits.itemId, TENANT_A.itemId)))
+        .limit(1)
+      if (existingBase) return existingBase.id
+      await db.insert(schema.unitsOfMeasure).values({
+        id: PREVIEW_UNIT_ID, tenantId: TENANT_A.tenantId, code: 'pcs-r7', nameEn: 'pcs', nameAr: 'pcs',
+      }).onConflictDoNothing()
+      const [unit] = await db.select({ id: schema.unitsOfMeasure.id })
+        .from(schema.unitsOfMeasure)
+        .where(eq(schema.unitsOfMeasure.code, 'pcs-r7'))
+        .limit(1)
+      const [inserted] = await db.insert(schema.itemUnits).values({
+        id: PREVIEW_UNIT_BASE, tenantId: TENANT_A.tenantId, itemId: TENANT_A.itemId,
+        unitId: unit.id, conversionFactor: '1', quantityIncrement: '1.0000',
+        isBase: true, allowPurchase: true, allowSale: true, allowConsumption: true,
+        isDefaultPurchase: false, isDefaultSale: true, isActive: true, version: 1,
+      }).returning({ id: schema.itemUnits.id })
+      return inserted.id
+    }
+
+    it('keeps the previewed fil on the line that took it at pricing time', async () => {
+      const itemUnitId = await seedMillPreviewSupport()
+      mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
+
+      for (let bill = 0; bill < 8; bill += 1) {
+        const { order, lines } = await seedEqualMillBill(`R7-${bill}`)
+        const checkout = await createSale(saleRequest(
+          millBillBody(order, lines),
+          crypto.randomUUID(),
+        ))
+        expect(checkout.status).toBe(200)
+        const { id: saleId } = await checkout.json() as { id: string }
+
+        // Pricing order: the bill prices by restaurantOrderItems.id through
+        // allocateDiscount — the first persisted row wins the tie, so the
+        // lower id carries the 0.001 fil (refund 0.010) and the higher id
+        // refunds the full 0.011.
+        const orderLineIds = lines.map((line) => line.id).sort()
+        const expected = new Map<string, string>([
+          [orderLineIds[0], '0.010'],
+          [orderLineIds[1], '0.011'],
+        ])
+
+        const saleLines = await saleLinesOf(saleId)
+        for (const orderLine of lines) {
+          const invoiceLine = saleLines.find((row) => row.restaurantOrderItemId === orderLine.id)
+          expect(invoiceLine).toBeDefined()
+          const preview = await withoutTenant(async (tx) => previewSaleReturn(tx, {
+            tenantId: TENANT_A.tenantId,
+            scope: { mode: 'scoped', branchIds: [TENANT_A.branchId] },
+            sale: (await tx.select().from(schema.sales)
+              .where(and(eq(schema.sales.tenantId, TENANT_A.tenantId), eq(schema.sales.id, saleId)))
+              .limit(1))[0]!,
+            request: parseSaleReturnPreviewRequest({
+              uomContractVersion: 1,
+              items: [{
+                originalSaleItemId: invoiceLine!.id,
+                itemId: invoiceLine!.itemId,
+                itemUnitId,
+                unitVersion: 1,
+                quantity: '1',
+              }],
+            }),
+          }))
+          const netRefund = preview.totals?.netRefund ?? null
+          expect(netRefund).toBe(expected.get(orderLine.id))
+        }
+      }
+    })
+})
   })
 })

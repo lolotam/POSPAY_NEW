@@ -628,8 +628,10 @@ export async function POST(
               await lockBranchTableBills(tx, session.user.tenantId, saleBranch.branchId)
             }
 
+            // NO KEY UPDATE keeps the order compatible with the deferred
+            // split FK check (KEY SHARE) of a concurrent receipt at COMMIT.
             const splitOrder=saleBranch?.restaurantOrderId && saleBranch.partId ?
-              await lockBill(tx as unknown as TenantDb,session.user.tenantId,scopeOf(session),saleBranch.restaurantOrderId,undefined):null
+              await lockBill(tx as unknown as TenantDb,session.user.tenantId,scopeOf(session),saleBranch.restaurantOrderId,undefined,false,true):null
             const allocation=splitOrder?await readSplit(tx as unknown as TenantDb,splitOrder):null
 
             // The lock order of the billing paths is

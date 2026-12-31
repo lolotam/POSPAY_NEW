@@ -28,7 +28,7 @@ import { compareMoney, DEFAULT_CURRENCY_CODE, fromMinor, roundMoney, subMoney, s
 import { moneyText } from '@/lib/utils/money-values'
 import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
-import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import { assertNoActiveAccountingAllocations, prepareSaleVoid, SaleHasAccountingAllocationsError, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
@@ -911,6 +911,8 @@ export async function PUT(
           .select({
             branchId: sales.branchId,
             restaurantOrderId: sales.restaurantOrderId,
+            restaurantBillPartId: sales.restaurantBillPartId,
+            restaurantOrderType: sales.restaurantOrderType,
             salesOrderId: sales.salesOrderId,
           })
           .from(sales)
@@ -922,6 +924,12 @@ export async function PUT(
         if (!saleBranch || !visibleRow(scopeOf(session), saleBranch)) {
           throw new Error('NOT_FOUND')
         }
+        // A linked dine-in split part is provably refused with SPLIT_VOID. Every
+        // order-linked void takes NO KEY UPDATE on the order and on the split
+        // parts, so the deferred FK KEY SHARE of a concurrent receipt can still
+        // pass at COMMIT; the part lines and the sale stay FOR UPDATE.
+        const refusedDineInSplit = Boolean(saleBranch.restaurantOrderId && saleBranch.restaurantBillPartId &&
+          saleBranch.restaurantOrderType === 'dine_in')
         // The branch of the table order of this invoice, when it has one. The
         // void may reopen that order, so its branch is locked as well.
         const voidOrderLinks: SQL[] = []
@@ -955,7 +963,7 @@ export async function PUT(
             or(...voidOrderLinks),
           ))
           .limit(1)
-          .for('update')
+          .for('no key update')
         if (voidLinkedOrder) requireBranchAccess(scopeOf(session), voidLinkedOrder.branchId)
         const [table] = voidLinkedOrder?.status === 'completed' &&
           voidLinkedOrder.orderType === 'dine_in' && voidLinkedOrder.tableId
@@ -1000,6 +1008,9 @@ export async function PUT(
           (sale.restaurantOrderId ?? null) !== (saleBranch.restaurantOrderId ?? null)) {
           throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice changed orders. Retry the void.')
         }
+        if ((sale.restaurantBillPartId ?? null) !== (saleBranch.restaurantBillPartId ?? null)) {
+          throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice changed split parts. Retry the void.')
+        }
         if (sale.restaurantBillPartId && voidLinkedOrder && !splitAncestry) {
           throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice split state changed. Retry the void.')
         }
@@ -1024,6 +1035,28 @@ export async function PUT(
         // Station 1.8: the movements of the void carry the branch of the
         // invoice they undo. Every invoice carries that branch after the
         // contract step of station 1.8.
+
+        if (refusedDineInSplit) {
+          const splitPart = sale.restaurantBillPartId && splitAncestry
+            ? splitAncestry.parts.find(part => part.id === sale.restaurantBillPartId)
+            : null
+          if (sale.restaurantOrderType !== saleBranch.restaurantOrderType ||
+            sale.restaurantOrderType !== 'dine_in' ||
+            sale.restaurantOrderId !== saleBranch.restaurantOrderId ||
+            sale.branchId !== saleBranch.branchId ||
+            !voidLinkedOrder ||
+            voidLinkedOrder.id !== sale.restaurantOrderId ||
+            voidLinkedOrder.orderType !== 'dine_in' ||
+            voidLinkedOrder.branchId !== sale.branchId ||
+            !splitAncestry ||
+            splitAncestry.orderId !== voidLinkedOrder.id ||
+            splitAncestry.branchId !== sale.branchId ||
+            !splitPart ||
+            splitPart.branchId !== sale.branchId ||
+            splitPart.orderId !== sale.restaurantOrderId) {
+            throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice split state changed. Retry the void.')
+          }
+        }
 
         const deliveryPart = Boolean(sale.restaurantBillPartId && voidLinkedOrder?.orderType === 'delivery' &&
           sale.restaurantOrderType === 'delivery')
@@ -1161,6 +1194,10 @@ export async function PUT(
           tenantId: session.user.tenantId,
           originalSaleId: id,
         })
+
+        // Owner decision 06.07: an active accounting allocation keeps the sale
+        // from being voided until the accountant releases it.
+        await assertNoActiveAccountingAllocations(tx as unknown as TenantDb, sale)
 
         const instant = await sampleOperationClock(tx)
         const eventTime = new Date(instant)
@@ -1853,6 +1890,13 @@ export async function PUT(
         request,
         { error: error.message },
         { status: 409, issue: { code: 'SALE_OVERPAYMENT_SPENT' } }
+      )
+    }
+    if (error instanceof SaleHasAccountingAllocationsError) {
+      return errorResponse(
+        request,
+        { error: error.message, code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' },
+        { status: 409, issue: { code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' } }
       )
     }
     if (message === 'USER_NOT_FOUND') {

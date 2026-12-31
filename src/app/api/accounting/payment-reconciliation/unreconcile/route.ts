@@ -4,7 +4,7 @@ import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, journalEntryItems, tenants } from '@/lib/db/schema'
 import { eq, and, sql, inArray, desc, ne, type SQL } from 'drizzle-orm'
-import { subMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, subMoney, toDbAmount } from '@/lib/money'
 import { reversePurchasePayment } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -171,13 +171,25 @@ export async function POST(request: NextRequest) {
       // Get the reference
       const [ref] = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.id, refId)))
       if (!ref) continue
-      // A purchase allocation is reversed only while its payment entry is
-      // still submitted: the cancellation of the entry already reversed its
-      // allocations (including the paidAmount of the purchase), so reversing
-      // it again here would take the paidAmount down a second time.
-      if (ref.referenceType === 'purchase' && ref.paymentEntryId && !submitted.has(ref.paymentEntryId)) continue
+      if (ref.referenceType !== 'sale' && ref.referenceType !== 'purchase' && ref.referenceType !== 'journal_entry') continue
+      if (ref.paymentEntryId && ref.sourceJeItemId) continue
       const source = ref.sourceJeItemId ? journals.get(ref.sourceJeItemId) : undefined
-      if (ref.sourceJeItemId && !source) continue
+      // A submitted funding source is active. Inactive payment references and
+      // draft journal sources stay untouched. A positive legacy reference from
+      // an explicitly cancelled journal source may be released once without
+      // reactivating that funding or posting another GL reversal.
+      if (ref.paymentEntryId) {
+        if (!submitted.has(ref.paymentEntryId)) continue
+      } else if (ref.sourceJeItemId) {
+        if (!source) continue
+        if (source.status === 'cancelled') {
+          if (compareMoney(ref.allocatedAmount, '0', currency) <= 0) continue
+        } else if (source.status !== 'submitted') {
+          continue
+        }
+      } else {
+        continue
+      }
       if (ref.referenceType === 'journal_entry' && !journals.has(ref.referenceId)) continue
 
       // The reversal subtracts exactly the amount that was allocated.
@@ -227,6 +239,7 @@ export async function POST(request: NextRequest) {
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
           status: sql`CASE
+            WHEN ${sales.status} = 'void' THEN ${sales.status}
             WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) <= 0 THEN 'pending'
             WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) < CAST(${sales.total} AS numeric) THEN 'partial'
             ELSE ${sales.status}

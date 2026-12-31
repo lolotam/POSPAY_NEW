@@ -233,6 +233,24 @@ export class GLFiscalYearNotFoundError extends Error {
 }
 
 /**
+ * The refusal of a voucher whose fiscal year is closed.
+ *
+ * Both writers throw it with their existing messages preserved verbatim, so
+ * callers that read the message (the salon payroll reversal classifies the
+ * closed period by its text) keep their behaviour. The routes map the refusal
+ * locally (409 GL_FISCAL_YEAR_CLOSED); the shared glRefusal() stays a 400-only
+ * mapper and is not extended for it.
+ */
+export class GLFiscalYearClosedError extends Error {
+  readonly code = 'GL_FISCAL_YEAR_CLOSED'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'GLFiscalYearClosedError'
+  }
+}
+
+/**
  * The plan of every transaction of the process.
  *
  * The plan is kept for a TRANSACTION only. A handle that is not a
@@ -586,7 +604,7 @@ export async function createGLEntries(
     }
     if (!skipFiscalYearValidation) {
       if (fy.isClosed) {
-        throw new Error(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`)
+        throw new GLFiscalYearClosedError(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`)
       }
       if (postingDate < fy.startDate || postingDate > fy.endDate) {
         throw new Error(`Posting date ${postingDate} is outside fiscal year "${fy.name}" (${fy.startDate} to ${fy.endDate})`)
@@ -703,6 +721,13 @@ export async function createGLEntries(
 
     // Skip zero entries
     if (isZeroMoney(debit, currency) && isZeroMoney(credit, currency)) continue
+
+    // A negative leg reverses the movement of the account while keeping the
+    // voucher balanced (debit -1 and credit -1): refuse it instead of writing
+    // a negative amount to the ledger.
+    if (compareMoney(debit, '0', currency) < 0 || compareMoney(credit, '0', currency) < 0) {
+      throw new Error(`GL entry for account ${entry.accountId} carries a negative amount (debit ${debit}, credit ${credit}).`)
+    }
 
     // Validate debit XOR credit (not both on same entry)
     if (compareMoney(debit, '0', currency) > 0 && compareMoney(credit, '0', currency) > 0) {
@@ -1212,7 +1237,7 @@ export async function createExactGLEntries(
       `,
     )
     if (!period) throw new Error('The fiscal year of the voucher is not one of this company')
-    if (period.is_closed) throw new Error('The fiscal year ' + period.name + ' is closed')
+    if (period.is_closed) throw new GLFiscalYearClosedError('The fiscal year ' + period.name + ' is closed')
     if (postingDate < period.start_date || postingDate > period.end_date) {
       throw new Error('The posting date ' + postingDate + ' is outside the fiscal year ' + period.name)
     }

@@ -23,16 +23,36 @@ type Detail = {
   openings: { id: string; profileId: string; name: string }[]
 }
 
+function eligibleMethods(detail: Detail) {
+  const openings = detail.openings ?? []
+  return (detail.methods ?? []).filter(value => value === 'bank_transfer'
+    || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
+}
+
+type Choices = { detail?: Detail; method: string; openingId: string; reference: string; confirmed: boolean }
+
+function settle(current: Choices, detail: Detail): Choices {
+  const methods = eligibleMethods(detail)
+  const method = methods.some(value => value === current.method) ? current.method : ''
+  const kept = method === current.method
+  return {
+    detail,
+    method,
+    openingId: (detail.openings ?? []).some(row => row.id === current.openingId) ? current.openingId : '',
+    reference: kept ? current.reference : '',
+    confirmed: kept && current.confirmed,
+  }
+}
+
+const EMPTY: Choices = { method: '', openingId: '', reference: '', confirmed: false }
+
 export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit`
-  const [detail, setDetail] = useState<Detail>()
+  const [state, setState] = useState<Choices>(EMPTY)
+  const { detail, method, openingId, reference, confirmed } = state
   const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('')
-  const [openingId, setOpeningId] = useState('')
-  const [reference, setReference] = useState('')
-  const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [revision, reload] = useState(0)
@@ -44,7 +64,10 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
   // deposit that was changed by somebody else.
   useEffect(() => {
     let active = true
-    bookingRequest<Detail>(path).then(value => { if (active) setDetail(value) }, () => {
+    bookingRequest<Detail>(path).then(value => {
+      if (!active) return
+      setState(current => settle(current, value))
+    }, () => {
       if (active) setError(t('deposit.loadFailed'))
     })
     return () => { active = false }
@@ -66,8 +89,7 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
   // panel of the appointment because an answer was not the answer it wanted.
   const openings = detail.openings ?? []
   const opening = openings.find(row => row.id === openingId)
-  const methods = (detail.methods ?? []).filter(value => value === 'bank_transfer'
-    || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
+  const methods = eligibleMethods(detail)
   const label = (value: Method) => ({
     cash: t('deposit.cash'), card: t('deposit.card'), knet: t('deposit.knet'),
     wamd: t('deposit.wamd'), bank_transfer: t('deposit.bankTransfer'),
@@ -82,9 +104,10 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
       const result = await bookingRequest<{ version?: number; amount?: string }>(current.display ? path + '/collect' : path,
         bookingWrite(current.display ? 'POST' : 'PUT', current.body, current.key))
       clear(current)
-      if (current.display && deposit) setDetail(detail => detail && ({ ...detail, methods: [],
-        deposit: { ...deposit, state: 'held', remaining: result.amount ?? deposit.agreedAmount,
-          version: result.version ?? deposit.version } }))
+      if (current.display && deposit) setState(previous => previous.detail ? { ...previous,
+        detail: { ...previous.detail, methods: [],
+          deposit: { ...deposit, state: 'held', remaining: result.amount ?? deposit.agreedAmount,
+            version: result.version ?? deposit.version } } } : previous)
       else reload(value => value + 1)
     } catch (cause) {
       setError(describe(cause))
@@ -117,16 +140,23 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     </div>}
     {deposit && ['awaiting', 'link_pending'].includes(deposit.state) && methods.length > 0 && <div className="grid gap-2">
       <BookingSelect label={t('deposit.method')} rows={methods.map(value => ({ id: value, label: label(value) }))}
-        value={method} setValue={value => { setMethod(value); setReference(''); setConfirmed(false) }} disabled={busy || uncertain} />
+        value={method} setValue={value => setState(current => current.detail
+          && eligibleMethods(current.detail).some(option => option === value)
+          ? { ...current, method: value, reference: '', confirmed: false } : current)} disabled={busy || uncertain} />
       {method && !manual && <BookingSelect label={t('deposit.shift')}
         rows={openings.map(row => ({ id: row.id, label: row.name }))}
-        value={openingId} setValue={setOpeningId} disabled={busy || uncertain} />}
+        value={openingId} setValue={value => setState(current => current.detail
+          && (current.detail.openings ?? []).some(row => row.id === value)
+          ? { ...current, openingId: value } : current)} disabled={busy || uncertain} />}
       {manual && <div className="grid gap-2">
         {method === 'wamd' && <p><bdi>{detail.salonMobile}</bdi></p>}
         <Input className={control} aria-label={t('deposit.reference')} value={reference}
-          onValueChange={setReference} disabled={busy || uncertain} />
+          onValueChange={value => setState(current => current.method === 'wamd' || current.method === 'bank_transfer'
+            ? { ...current, reference: value } : current)} disabled={busy || uncertain} />
         <label className="flex min-h-[44px] items-center gap-2">
-          <Checkbox checked={confirmed} onCheckedChange={value => setConfirmed(value === true)}
+          <Checkbox checked={confirmed} onCheckedChange={value => setState(current =>
+            current.method === 'wamd' || current.method === 'bank_transfer'
+              ? { ...current, confirmed: value === true } : current)}
             disabled={busy || uncertain} className="size-5 rounded border border-pp-border">
             <CheckboxIndicator>✓</CheckboxIndicator>
           </Checkbox>

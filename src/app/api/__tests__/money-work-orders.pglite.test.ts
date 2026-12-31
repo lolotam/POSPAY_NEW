@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -45,6 +45,8 @@ type TestQueryClient = {
 }
 
 let pglite: PGliteType
+/** The DATABASE_APP_ROLE the environment carried before this suite overrode it. */
+let oldAppRole: string | undefined
 let testDb: ReturnType<typeof drizzle<typeof schema>>
 let testClient: TestQueryClient
 let beforeWorkOrderLock: (() => Promise<void>) | undefined
@@ -70,7 +72,7 @@ function getTestClient(): TestQueryClient {
 }
 
 jest.mock('@/lib/db', () => {
-  const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
+  const { setRequestScope, loadBranchScope } = jest.requireActual<
     typeof import('@/lib/branches/scope')
   >('@/lib/branches/scope')
   const dbProxy = new Proxy(
@@ -84,24 +86,34 @@ jest.mock('@/lib/db', () => {
     }
   )
 
+  // The scope of the request is loaded the production way (station 1.9, K12):
+  // from the row of the user and its user_scopes grants, never from what the
+  // session claims. Every person the fixtures seed is `role: 'owner'` in the
+  // database, so every existing case keeps the company scope it always had,
+  // and a case that seeds a scoped manager gets the real branch scope of that
+  // manager (WO-CANCEL-BOOKS round 2, the scoped books below).
+  async function setScopeOfPerson(session: { user: { tenantId: string; id: string } }) {
+    setRequestScope(session, await loadBranchScope(getTestDb(), session.user.tenantId, session.user.id))
+  }
+
   return {
     db: dbProxy,
     // The production `withTenant` runs its callback inside ONE transaction
     // (src/lib/db/tenant-context.ts), so the harness does the same: a write that fails
     // half way leaves nothing behind, exactly as it does in production.
     withTenant: jest.fn(async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
-      setRequestScope(session, COMPANY_SCOPE)
+      await setScopeOfPerson(session as { user: { tenantId: string; id: string } })
       return getTestDb().transaction((tx) => cb(tx) as never)
     }),
     withTenantTransaction: jest.fn(
       async (session: object, cb: (tx: unknown, client: TestQueryClient) => Promise<unknown>) => {
-        setRequestScope(session, COMPANY_SCOPE)
+        await setScopeOfPerson(session as { user: { tenantId: string; id: string } })
         return getTestDb().transaction((tx) => cb(tx, getTestClient()) as never)
       }
     ),
     withAuthTenantTransaction: jest.fn(async (cb: (session: object, tx: unknown) => Promise<unknown>) => {
       const session = await mockAuthWithCompany()
-      setRequestScope(session, COMPANY_SCOPE)
+      await setScopeOfPerson(session as { user: { tenantId: string; id: string } })
       return getTestDb().transaction((tx) => cb(session, tx) as never)
     }),
   }
@@ -115,6 +127,21 @@ jest.mock('@/lib/auth', () => ({
 jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
 }))
+
+// Sol R2 (P2): the pool of the REAL withTenant path, over the very PGlite
+// instance the harness replays the migrations into. Only the two scoped
+// cases reach it, through `jest.requireActual('@/lib/db')`, so the mock of
+// `@/lib/db` above keeps answering every other case of this file unchanged.
+jest.mock('@/lib/db/pool', () => {
+  function pool() {
+    const clients = pgliteAsPool(pglite)
+    return {
+      ...clients,
+      query: async (q: string, v?: unknown[]) => (await clients.connect()).query(q, v),
+    }
+  }
+  return { getSharedPool: pool, getTenantPool: pool, closeSharedPool: jest.fn() }
+})
 
 jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastChange: jest.fn(),
@@ -151,6 +178,11 @@ import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
 import { PUT as updateWorkOrderPart } from '@/app/api/work-orders/[id]/parts/route'
 import { PUT as updateWorkOrderService } from '@/app/api/work-orders/[id]/services/route'
+import { POST as reconcilePayments } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
+import { POST as unreconcilePayments } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
+import { assertNoActiveAccountingAllocations } from '@/lib/accounting/void-sale-credit'
+import { pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { scopeOf } from '@/lib/branches/scope'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_KWD = 'b0000000-0000-4000-8000-000000000001'
@@ -522,9 +554,16 @@ describe('work order money at the currency decimals (PGlite)', () => {
 
     await seedTenant(KWD)
     await seedTenant(SAR)
+    // Sol R2 (P2): the scoped cases run the allocation guard through the REAL
+    // withTenant path, so the pool client switches to the role the migrations
+    // created (NOLOGIN, no BYPASSRLS) and the RLS policies really filter.
+    oldAppRole = process.env.DATABASE_APP_ROLE
+    process.env.DATABASE_APP_ROLE = 'app_user'
   }, 240_000)
 
   afterAll(async () => {
+    if (oldAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = oldAppRole
     if (pglite) await pglite.close()
   })
 
@@ -538,6 +577,12 @@ describe('work order money at the currency decimals (PGlite)', () => {
     // workshop with no work order, no invoice and untouched stock.
     await testDb.delete(schema.documentCounters)
     await testDb.delete(schema.glEntries)
+    // The accounting books of the allocation guard (WO-CANCEL-BOOKS below):
+    // the payment entries reference the chart of accounts, so they are
+    // cleared before the ledger tables of the next test.
+    await testDb.delete(schema.paymentEntryReferences)
+    await testDb.delete(schema.paymentLedger)
+    await testDb.delete(schema.paymentEntries)
     await testDb.delete(schema.accountingSettings)
     await testDb.delete(schema.taxTemplates)
     await testDb.delete(schema.chartOfAccounts)
@@ -1331,4 +1376,536 @@ describe('work order money at the currency decimals (PGlite)', () => {
     expect(after.sales.find((row) => row.id === order.saleId)?.customerId).toBe(KWD.customerId)
     expect(after).toEqual(before)
   })
+
+  // WO-CANCEL-BOOKS: the cancellation of an invoiced work order voids its
+  // invoice, and the void of a sale behind a LIVE accounting allocation is
+  // forbidden until the accountant unapplies it (the alternative path of the
+  // owner decision that PUT /api/sales/[id] already honours). A submitted
+  // customer receipt stays allocated against the invoice of the work order,
+  // so the cancellation is refused with 409 SALE_HAS_ACCOUNTING_ALLOCATIONS
+  // and every original row keeps its place: the invoice, the work order, the
+  // active reference, the receipt and the balances.
+  it('refuses to cancel an invoiced work order while a submitted payment-entry allocation stays on its invoice', async () => {
+    activeTenant = KWD
+    await configureLedger(KWD)
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id } = await readWorkOrder(KWD)
+    const params = { params: Promise.resolve({ id }) }
+
+    // The invoice of the work order is only PART paid: 6.000 of its 10.000
+    // stay outstanding, so the accountant has something real to reconcile.
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 4,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json()
+    const [partial] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(partial.status).toBe('partial')
+    expect(partial.paidAmount).toBe('4.000')
+
+    // The accountant receives the outstanding rest as a submitted receipt,
+    // from the receivable account into the cash account of the ledger.
+    const [receivable, cash] = await testDb.select().from(schema.chartOfAccounts)
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, KWD.tenantId),
+        inArray(schema.chartOfAccounts.accountNumber, ['1100', '1200']),
+      ))
+      .orderBy(schema.chartOfAccounts.accountNumber)
+    const [receipt] = await testDb.insert(schema.paymentEntries).values({
+      tenantId: KWD.tenantId,
+      entryNumber: 'PE-WO-CANCEL-LIVE',
+      paymentType: 'receive',
+      postingDate: '2026-12-28',
+      partyType: 'customer',
+      partyId: KWD.customerId,
+      partyName: 'Khalid Auto Owner',
+      paidFromAccountId: receivable.id,
+      paidToAccountId: cash.id,
+      paidAmount: '6.000',
+      receivedAmount: '6.000',
+      unallocatedAmount: '6.000',
+      totalAllocatedAmount: '0.000',
+      status: 'submitted',
+      createdBy: KWD.userId,
+    }).returning()
+
+    // The receipt is reconciled against the invoice with the REAL
+    // reconciliation route, so the allocation that blocks the cancellation is
+    // a live row of payment_entry_references, not a hand-written stand-in.
+    const settled = await reconcilePayments(new NextRequest(
+      'http://localhost/api/accounting/payment-reconciliation/reconcile', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          allocations: [{
+            paymentEntryId: receipt.id, referenceType: 'sale', referenceId: saleId,
+            allocatedAmount: '6.000',
+          }],
+        }),
+      }))
+    expect(settled.status).toBe(200)
+    await expect(settled.json()).resolves.toMatchObject({ success: true, reconciled: 1 })
+
+    // The live allocation is in place: the invoice is complete, the receipt is
+    // drained and one reference carries the sale.
+    const [allocated] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(allocated.status).toBe('completed')
+    expect(allocated.paidAmount).toBe('10.000')
+    const [reference] = await testDb.select().from(schema.paymentEntryReferences)
+      .where(eq(schema.paymentEntryReferences.referenceId, saleId))
+    expect(reference).toMatchObject({
+      paymentEntryId: receipt.id, referenceType: 'sale', allocatedAmount: '6.000',
+    })
+
+    const before = await invoiceState()
+    const allocationBefore = {
+      entries: await testDb.select().from(schema.paymentEntries),
+      references: await testDb.select().from(schema.paymentEntryReferences),
+      ledger: await testDb.select().from(schema.paymentLedger),
+    }
+
+    const cancelled = await updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Owner cancelled the order' }),
+    }), params)
+    expect(cancelled.status).toBe(409)
+    await expect(cancelled.json()).resolves.toMatchObject({
+      code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS',
+    })
+
+    // Nothing moved: the invoice stays completed at 10.000 paid, the work
+    // order stays invoiced, the reference, the receipt and the ledger of the
+    // allocation are untouched, and every balance is what it was.
+    const [invoiceAfter] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(invoiceAfter.status).toBe('completed')
+    expect(invoiceAfter.paidAmount).toBe('10.000')
+    const [orderAfter] = await testDb.select().from(schema.workOrders).where(eq(schema.workOrders.id, id))
+    expect(orderAfter.status).toBe('invoiced')
+    expect(await testDb.select().from(schema.paymentEntries)).toEqual(allocationBefore.entries)
+    expect(await testDb.select().from(schema.paymentEntryReferences)).toEqual(allocationBefore.references)
+    expect(await testDb.select().from(schema.paymentLedger)).toEqual(allocationBefore.ledger)
+    expect(await invoiceState()).toEqual(before)
+  }, 120_000)
+
+  // WO-CANCEL-BOOKS, round 2: the scoped books, the payment-branch constraint
+  // and the release of the accountant.
+  /** The request of the real reconciliation route. */
+  function reconcileRequest(allocations: unknown[]) {
+    return new NextRequest('http://localhost/api/accounting/payment-reconciliation/reconcile', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ allocations }),
+    })
+  }
+
+  /**
+   * The blocked state of WO-CANCEL-BOOKS: an invoiced work order of 10.000,
+   * 4.000 paid in cash, whose outstanding 6.000 a SUBMITTED receipt of the
+   * accountant settled through the real reconciliation route. The invoice is
+   * completed at 10.000 and one live reference carries it.
+   */
+  async function invoicedWorkOrderWithLiveAllocation() {
+    activeTenant = KWD
+    await configureLedger(KWD)
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id } = await readWorkOrder(KWD)
+    const params = { params: Promise.resolve({ id }) }
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 4,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json()
+    const [partial] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(partial.status).toBe('partial')
+    expect(partial.paidAmount).toBe('4.000')
+
+    const [receivable, cash] = await testDb.select().from(schema.chartOfAccounts)
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, KWD.tenantId),
+        inArray(schema.chartOfAccounts.accountNumber, ['1100', '1200']),
+      ))
+      .orderBy(schema.chartOfAccounts.accountNumber)
+    const [receipt] = await testDb.insert(schema.paymentEntries).values({
+      tenantId: KWD.tenantId,
+      entryNumber: 'PE-WO-CANCEL-LIVE',
+      paymentType: 'receive',
+      postingDate: '2026-12-28',
+      partyType: 'customer',
+      partyId: KWD.customerId,
+      partyName: 'Khalid Auto Owner',
+      paidFromAccountId: receivable.id,
+      paidToAccountId: cash.id,
+      paidAmount: '6.000',
+      receivedAmount: '6.000',
+      unallocatedAmount: '6.000',
+      totalAllocatedAmount: '0.000',
+      status: 'submitted',
+      createdBy: KWD.userId,
+    }).returning()
+    const settled = await reconcilePayments(reconcileRequest([
+      { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: saleId, allocatedAmount: '6.000' },
+    ]))
+    expect(settled.status).toBe(200)
+    await expect(settled.json()).resolves.toMatchObject({ success: true, reconciled: 1 })
+    const [invoice] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
+    expect(invoice.status).toBe('completed')
+    expect(invoice.paidAmount).toBe('10.000')
+    return { id, saleId, params, receiptId: receipt.id }
+  }
+
+  /** The stillness of every blocked cancellation: the invoice, the work
+   *  order, the allocation and every balance are what the snapshots say. */
+  async function expectAllocationStillness(
+    order: { id: string; saleId: string },
+    before: Awaited<ReturnType<typeof invoiceState>>,
+    allocationBefore: { entries: unknown[]; references: unknown[]; ledger: unknown[] },
+  ) {
+    const [invoiceAfter] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, order.saleId))
+    expect(invoiceAfter.status).toBe('completed')
+    expect(invoiceAfter.paidAmount).toBe('10.000')
+    const [orderAfter] = await testDb.select().from(schema.workOrders).where(eq(schema.workOrders.id, order.id))
+    expect(orderAfter.status).toBe('invoiced')
+    expect(await testDb.select().from(schema.paymentEntries)).toEqual(allocationBefore.entries)
+    expect(await testDb.select().from(schema.paymentEntryReferences)).toEqual(allocationBefore.references)
+    expect(await testDb.select().from(schema.paymentLedger)).toEqual(allocationBefore.ledger)
+    expect(await invoiceState()).toEqual(before)
+  }
+
+  /** The snapshots of the blocked state. */
+  async function allocationSnapshots() {
+    return {
+      before: await invoiceState(),
+      allocationBefore: {
+        entries: await testDb.select().from(schema.paymentEntries),
+        references: await testDb.select().from(schema.paymentEntryReferences),
+        ledger: await testDb.select().from(schema.paymentLedger),
+      },
+    }
+  }
+
+  /** The cancellation request of one work order. */
+  function cancelRequest(id: string, reason: string) {
+    return new NextRequest(`http://localhost/api/work-orders/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled', cancellationReason: reason }),
+    })
+  }
+
+  /** A second branch of the KWD company, outside the grants of its managers.
+   *  The branches are not part of the per-test cleanup, so every call seeds
+   *  its own row behind a sequence number (the code of a branch is unique
+   *  per company). */
+  let annexBranchSeq = 0
+  async function seedAnnexBranch() {
+    const seq = ++annexBranchSeq
+    const branchId = `33333333-3333-4333-8333-${String(seq).padStart(12, '0')}`
+    await testDb.insert(schema.branches).values({
+      id: branchId,
+      tenantId: KWD.tenantId,
+      activityId: KWD.branchId,
+      name: `Annex Workshop ${seq}`,
+      code: `ANNEX-${seq}`,
+      isDefault: false,
+      isActive: true,
+    })
+    return branchId
+  }
+
+  /** A scoped manager of the KWD company whose single grant names branchId.
+   *  The scope loader reads the role and the grant from the database, so the
+   *  scope of the request is the real scope of this person. */
+  async function seedScopedManager(userId: string, email: string, branchId: string) {
+    await testDb.insert(schema.users).values({
+      id: userId,
+      tenantId: KWD.tenantId,
+      email,
+      passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+      fullName: 'Branch Manager',
+      role: 'manager',
+      accessMode: 'scoped',
+    })
+    await testDb.insert(schema.userScopes).values({ tenantId: KWD.tenantId, userId, branchId })
+    return userId
+  }
+
+  /** The company session of one seeded manager, for mockAuthWithCompany. */
+  function managerSession(userId: string) {
+    return {
+      user: {
+        id: userId,
+        email: `manager@${activeTenant.slug}.example.com`,
+        name: 'Branch Manager',
+        role: 'manager',
+        tenantId: activeTenant.tenantId,
+        tenantSlug: activeTenant.slug,
+        tenantName: activeTenant.name,
+        businessType: 'auto_service',
+        aiEnabled: false,
+        isSuperAdmin: false,
+        isOwner: false,
+        mode: 'company' as const,
+      },
+    }
+  }
+
+  // Scoped books, IN: the guard of the books carries no branch filter — the
+  // receipts and the references of the accounting have no branch at all — so
+  // a manager scoped to the branch of the invoice is blocked by the same live
+  // allocation, with the contracted refusal.
+  it('blocks a branch-scoped manager of the invoice branch behind the same live allocation', async () => {
+    const order = await invoicedWorkOrderWithLiveAllocation()
+    const managerId = await seedScopedManager(
+      '11111111-1111-4111-8111-111111111201',
+      'branch.manager@kwd-workshop.example.com',
+      KWD.branchId,
+    )
+    mockAuthWithCompany.mockImplementation(async () => managerSession(managerId))
+
+    const { before, allocationBefore } = await allocationSnapshots()
+    const cancelled = await updateWorkOrder(cancelRequest(order.id, 'Branch manager cancelled'), order.params)
+    expect(cancelled.status).toBe(409)
+    await expect(cancelled.json()).resolves.toMatchObject({ code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' })
+
+    await expectAllocationStillness(order, before, allocationBefore)
+
+    // Sol R2 (P2): the same answer under the REAL app_user RLS path — the
+    // scope is loaded from user_scopes by the real loader, the transaction
+    // runs SET LOCAL ROLE app_user with the branch GUCs of the manager, and
+    // the guard reads the company-level allocation WITHOUT withScopeElevated:
+    // payment_entries and payment_entry_references carry tenant-isolation RLS
+    // only (migration 0049), so the books of the whole company stay readable
+    // to the guard and the EXISTS query finds the live allocation.
+    const realDb = jest.requireActual('@/lib/db') as typeof import('@/lib/db')
+    const realSession = managerSession(managerId)
+    await realDb.withTenant(realSession, async (tx) => {
+      expect(scopeOf(realSession)).toEqual({ mode: 'scoped', branchIds: [KWD.branchId] })
+
+      // The books of the allocation are visible to the branch-scoped role.
+      const entries = await tx.select({ id: schema.paymentEntries.id }).from(schema.paymentEntries)
+      expect(entries.map((row) => row.id)).toContain(order.receiptId)
+
+      // The guard therefore finds the live allocation under RLS: the guard's
+      // refusal is the proof the read succeeded without an elevation.
+      let guardRefusal: Error | undefined
+      try {
+        await assertNoActiveAccountingAllocations(tx, { id: order.saleId, tenantId: KWD.tenantId })
+      } catch (error) {
+        guardRefusal = error as Error
+      }
+      expect(guardRefusal?.message).toContain('active accounting allocations')
+    })
+  }, 120_000)
+
+  // Scoped books, OUT: a manager of the annex cannot act on the work order at
+  // all. The branch scope of the person answers before the books are read,
+  // with the scope refusal of the route (403 BRANCH_OUT_OF_SCOPE), and the
+  // allocation stays exactly as it was.
+  it('answers a manager of another branch with the scope refusal and leaves the allocation intact', async () => {
+    const order = await invoicedWorkOrderWithLiveAllocation()
+    const annexBranchId = await seedAnnexBranch()
+    const annexManagerId = await seedScopedManager(
+      '11111111-1111-4111-8111-111111111202',
+      'annex.manager@kwd-workshop.example.com',
+      annexBranchId,
+    )
+    mockAuthWithCompany.mockImplementation(async () => managerSession(annexManagerId))
+
+    const { before, allocationBefore } = await allocationSnapshots()
+    const cancelled = await updateWorkOrder(cancelRequest(order.id, 'Annex manager cancelled'), order.params)
+    expect(cancelled.status).toBe(403)
+    await expect(cancelled.json()).resolves.toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+
+    await expectAllocationStillness(order, before, allocationBefore)
+
+    // Sol R2 (P2): the premise of that 403 under the REAL app_user RLS path —
+    // the RESTRICTIVE branch policy of work_orders (migration 0150) hides the
+    // work order of another branch from the annex manager's transaction,
+    // while the tenant-isolation-only books of the allocation (migration
+    // 0049) stay readable. The 403 comes from the branch scope, never from
+    // the books.
+    const realDb = jest.requireActual('@/lib/db') as typeof import('@/lib/db')
+    const realSession = managerSession(annexManagerId)
+    await realDb.withTenant(realSession, async (tx) => {
+      expect(scopeOf(realSession)).toEqual({ mode: 'scoped', branchIds: [annexBranchId] })
+
+      const visibleWorkOrders = await tx.select({ id: schema.workOrders.id }).from(schema.workOrders)
+      expect(visibleWorkOrders).toEqual([])
+
+      const visibleEntries = await tx.select({ id: schema.paymentEntries.id }).from(schema.paymentEntries)
+      expect(visibleEntries.map((row) => row.id)).toContain(order.receiptId)
+    })
+  }, 120_000)
+
+  /**
+   * The raw PG error behind a failed statement, captured instead of thrown:
+   * the constraint probes below expect the refusal. Drizzle wraps the driver
+   * error, so the code and the constraint name may sit on the cause.
+   */
+  async function capturePgError(probe: () => PromiseLike<unknown>):
+    Promise<{ code: unknown; constraint: unknown; message: unknown }> {
+    try {
+      await probe()
+    } catch (error) {
+      const e = error as {
+        code?: unknown; constraint?: unknown; message?: unknown
+        cause?: { code?: unknown; constraint?: unknown; message?: unknown }
+      }
+      return {
+        code: e.code ?? e.cause?.code,
+        constraint: e.constraint ?? e.cause?.constraint,
+        message: e.message ?? e.cause?.message,
+      }
+    }
+    throw new Error('the probe was expected to be refused with a PG error, but it succeeded')
+  }
+
+  // Payment protection, corrected (R2): the composite key
+  // payments_tenant_id_branch_id_sale_id_fkey (migration 0143, MATCH SIMPLE,
+  // ON UPDATE no action) ties EVERY payment to the branch of its own sale, so
+  // a payment of another branch on the SAME invoice cannot be constructed
+  // behind the constraint — neither by re-stamping an existing row nor by a
+  // new insert. The out-of-scope payment refusal
+  // (INVOICE_PAYMENTS_OUT_OF_SCOPE, R1-09) therefore protects pre-constraint
+  // legacy rows only, and the priority between that refusal and the
+  // allocation guard is not reachable for constructable data: anyone who can
+  // act on the work order holds the branch of the sale, and every payment of
+  // that sale sits on exactly that branch. The probes below pin the
+  // constraint itself as the evidence — each runs as its OWN statement, so
+  // the refused write aborts nothing else — and the supported rejections
+  // stay: the scoped manager of the invoice branch passes the payment
+  // verification and is answered by the books, and so is the owner.
+  it('keeps every payment of an invoice on the branch of its own sale, and answers the scoped manager and the owner by the allocation guard', async () => {
+    const order = await invoicedWorkOrderWithLiveAllocation()
+    const annexBranchId = await seedAnnexBranch()
+    const managerId = await seedScopedManager(
+      '11111111-1111-4111-8111-111111111203',
+      'main.manager@kwd-workshop.example.com',
+      KWD.branchId,
+    )
+    const [invoicePayment] = await testDb.select().from(schema.payments)
+      .where(eq(schema.payments.saleId, order.saleId))
+    expect(invoicePayment.branchId).toBe(KWD.branchId)
+
+    // The re-stamp the first round tried is refused BY THE CONSTRAINT: the
+    // composite key names the branch of the sale, the violation is the 23503
+    // of payments_tenant_id_branch_id_sale_id_fkey, and the row keeps its
+    // branch. The probe is its own statement, so no transaction of the route
+    // is aborted by it.
+    const restamp = await capturePgError(() => testDb.update(schema.payments)
+      .set({ branchId: annexBranchId })
+      .where(eq(schema.payments.saleId, order.saleId)))
+    expect(restamp.code).toBe('23503')
+    expect(`${String(restamp.constraint ?? '')} ${String(restamp.message ?? '')}`)
+      .toContain('payments_tenant_id_branch_id_sale_id_fkey')
+
+    // A NEW payment of this sale is bound by the same key: no branch may
+    // carry the money of an invoice that lives on another one.
+    const forged = await capturePgError(() => testDb.insert(schema.payments).values({
+      id: '44444444-4444-4444-8444-444444444401',
+      tenantId: KWD.tenantId,
+      saleId: order.saleId,
+      branchId: annexBranchId,
+      amount: invoicePayment.amount,
+      method: invoicePayment.method,
+      receivedBy: KWD.userId,
+    }))
+    expect(forged.code).toBe('23503')
+    expect(`${String(forged.constraint ?? '')} ${String(forged.message ?? '')}`)
+      .toContain('payments_tenant_id_branch_id_sale_id_fkey')
+
+    // Nothing of the probes moved: still one payment, on the branch of its
+    // own sale.
+    const paymentsAfter = await testDb.select().from(schema.payments)
+      .where(eq(schema.payments.saleId, order.saleId))
+    expect(paymentsAfter).toHaveLength(1)
+    expect(paymentsAfter[0].id).toBe(invoicePayment.id)
+    expect(paymentsAfter[0].branchId).toBe(KWD.branchId)
+
+    const { before, allocationBefore } = await allocationSnapshots()
+
+    // The supported scoped rejection: the manager of the invoice branch
+    // passes the payment verification (every payment sits on the branch of
+    // the sale, inside their scope) and is answered by the books, not by the
+    // payment protection — the reachable order of the two steps.
+    mockAuthWithCompany.mockImplementation(async () => managerSession(managerId))
+    const scoped = await updateWorkOrder(cancelRequest(order.id, 'Main branch manager cancelled'), order.params)
+    expect(scoped.status).toBe(409)
+    await expect(scoped.json()).resolves.toMatchObject({ code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' })
+    await expectAllocationStillness(order, before, allocationBefore)
+
+    mockAuthWithCompany.mockImplementation(async () => buildSession(KWD))
+    const owner = await updateWorkOrder(cancelRequest(order.id, 'Owner cancelled the order'), order.params)
+    expect(owner.status).toBe(409)
+    await expect(owner.json()).resolves.toMatchObject({ code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' })
+    await expectAllocationStillness(order, before, allocationBefore)
+  }, 120_000)
+
+  // The release: the accountant unapplies the last allocation through the
+  // REAL unreconcile route — the reference and its ledger row are swept, the
+  // receipt holds its money again and the invoice header is restored — and
+  // the ordinary cancellation then voids the invoice with every effect it
+  // always had. The released batch stays released.
+  it('cancels the work order after the accountant releases the allocation through the unreconcile route', async () => {
+    const order = await invoicedWorkOrderWithLiveAllocation()
+    const [reference] = await testDb.select().from(schema.paymentEntryReferences)
+      .where(eq(schema.paymentEntryReferences.referenceId, order.saleId))
+
+    // Blocked while the allocation is live, the answer of the first round.
+    const refused = await updateWorkOrder(cancelRequest(order.id, 'Owner cancelled the order'), order.params)
+    expect(refused.status).toBe(409)
+    await expect(refused.json()).resolves.toMatchObject({ code: 'SALE_HAS_ACCOUNTING_ALLOCATIONS' })
+
+    const released = await unreconcilePayments(new NextRequest(
+      'http://localhost/api/accounting/payment-reconciliation/unreconcile', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ paymentEntryReferenceIds: [reference.id] }),
+      }))
+    expect(released.status).toBe(200)
+    await expect(released.json()).resolves.toMatchObject({ success: true, unreconciled: 1 })
+
+    // The books are clean: the reference and its ledger row are gone, the
+    // receipt holds the 6.000 again, and the invoice is partial at 4.000.
+    expect(await testDb.select().from(schema.paymentEntryReferences)).toEqual([])
+    expect(await testDb.select().from(schema.paymentLedger)).toEqual([])
+    const [receipt] = await testDb.select().from(schema.paymentEntries)
+      .where(eq(schema.paymentEntries.id, order.receiptId))
+    expect(receipt).toMatchObject({
+      unallocatedAmount: '6.000', totalAllocatedAmount: '0.000', status: 'submitted',
+    })
+    const [invoice] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, order.saleId))
+    expect(invoice.status).toBe('partial')
+    expect(invoice.paidAmount).toBe('4.000')
+
+    const beforeVoid = await invoiceState()
+    const cancelled = await updateWorkOrder(cancelRequest(order.id, 'Owner cancelled the order'), order.params)
+    expect(cancelled.status).toBe(200)
+
+    // The ordinary cancellation, unchanged by the books: the work order is
+    // cancelled, the invoice is voided with its payments, no balance and no
+    // stock is left behind, the journal of the invoice is reversed, and the
+    // accountant's receipt keeps its restored money.
+    const after = await invoiceState()
+    expect(after.orders[0].status).toBe('cancelled')
+    expect(after.sales.find((row) => row.id === order.saleId)?.status).toBe('void')
+    expect(after.payments.filter((row) => row.saleId === order.saleId).every((row) => row.voidedAt)).toBe(true)
+    expect(after.customers.find((row) => row.id === KWD.customerId)?.balance).toBe('0.000')
+    expect(after.stock.find((row) => row.itemId === KWD.itemId)?.currentStock).toBe('100.000')
+    expect(after.gl.filter((row) => row.voucherId === order.saleId).length)
+      .toBeGreaterThan(beforeVoid.gl.filter((row) => row.voucherId === order.saleId).length)
+    expect(await testDb.select().from(schema.paymentEntryReferences)).toEqual([])
+    const [receiptAfter] = await testDb.select().from(schema.paymentEntries)
+      .where(eq(schema.paymentEntries.id, order.receiptId))
+    expect(receiptAfter).toMatchObject({
+      unallocatedAmount: '6.000', totalAllocatedAmount: '0.000', status: 'submitted',
+    })
+  }, 120_000)
 })

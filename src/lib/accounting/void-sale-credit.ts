@@ -1,6 +1,14 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db'
-import { customerCreditTransactions, customers, sales } from '@/lib/db/schema'
+import {
+  customerCreditTransactions,
+  customers,
+  journalEntries,
+  journalEntryItems,
+  paymentEntries,
+  paymentEntryReferences,
+  sales,
+} from '@/lib/db/schema'
 import { absMoney, addMoney, compareMoney, subMoney } from '@/lib/money'
 import { assertRowInScope, type BranchScope } from '@/lib/branches/scope'
 
@@ -8,6 +16,61 @@ export class SpentOverpaymentError extends Error {
   constructor() {
     super('Cannot void the sale because the customer has already spent part of the credited overpayment.')
   }
+}
+
+/** The invoice still has an active allocation of a submitted accounting entry. */
+export class SaleHasAccountingAllocationsError extends Error {
+  constructor() {
+    super('This sale has active accounting allocations and cannot be voided. The accountant must release the allocation first.')
+  }
+}
+
+/**
+ * Refuse the void while a submitted payment entry or journal entry still
+ * allocates a positive stored amount to the sale.
+ *
+ * The active-source rules mirror src/lib/sales/outstanding.ts. The check is a
+ * single read-only EXISTS query: it takes no row lock, no branch elevation,
+ * sums nothing and rounds nothing, so even a stored 0.001 counts when the
+ * display currency has two decimals. Draft and cancelled sources do not
+ * count, and direct payment tenders are not accounting allocations.
+ */
+export async function assertNoActiveAccountingAllocations(
+  tx: Pick<TenantDb, 'execute'>,
+  sale: Pick<typeof sales.$inferSelect, 'id' | 'tenantId'>,
+): Promise<void> {
+  const result = await tx.execute(sql`
+    SELECT (
+      EXISTS (
+        SELECT 1
+        FROM ${paymentEntryReferences}
+        INNER JOIN ${paymentEntries}
+          ON ${paymentEntries.id} = ${paymentEntryReferences.paymentEntryId}
+         AND ${paymentEntries.tenantId} = ${paymentEntryReferences.tenantId}
+        WHERE ${paymentEntryReferences.tenantId} = ${sale.tenantId}
+          AND ${paymentEntryReferences.referenceType} = 'sale'
+          AND ${paymentEntryReferences.referenceId} = ${sale.id}
+          AND ${paymentEntries.status} = 'submitted'
+          AND CAST(${paymentEntryReferences.allocatedAmount} AS numeric) > 0
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM ${paymentEntryReferences}
+        INNER JOIN ${journalEntryItems}
+          ON ${journalEntryItems.id} = ${paymentEntryReferences.sourceJeItemId}
+         AND ${journalEntryItems.tenantId} = ${paymentEntryReferences.tenantId}
+        INNER JOIN ${journalEntries}
+          ON ${journalEntries.id} = ${journalEntryItems.journalEntryId}
+         AND ${journalEntries.tenantId} = ${journalEntryItems.tenantId}
+        WHERE ${paymentEntryReferences.tenantId} = ${sale.tenantId}
+          AND ${paymentEntryReferences.referenceType} = 'sale'
+          AND ${paymentEntryReferences.referenceId} = ${sale.id}
+          AND ${journalEntries.status} = 'submitted'
+          AND CAST(${paymentEntryReferences.allocatedAmount} AS numeric) > 0
+      )
+    ) AS active
+  `)
+  if (result.rows[0]?.active) throw new SaleHasAccountingAllocationsError()
 }
 
 /**

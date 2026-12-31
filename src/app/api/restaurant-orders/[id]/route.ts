@@ -18,10 +18,11 @@ import { requireAnyPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantBillParts, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
+import { giftFaceSeparatedSaleGlTax } from '@/lib/accounting/gift-face-tax'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
+import { eq, and, asc, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -33,8 +34,8 @@ import { POST as issueSale } from '@/app/api/sales/route'
 import { issuePartSchema, updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { uomErrorResponse } from '@/lib/uom/http'
 import { assertRowFoundInScope, requireCompanyScreen, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
-import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { salesInsert } from '@/lib/branches/inserts'
 import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import {
@@ -42,7 +43,7 @@ import {
   lockBranchTableBills,
   lockTableBillWrites,
 } from '@/lib/pos/open-table-bills'
-import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, loadRecipeStockImpactItemIds, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
@@ -938,7 +939,7 @@ export async function PUT(
             eq(restaurantOrders.id, id),
             eq(restaurantOrders.tenantId, session.user.tenantId),
           ))
-          .for('update')
+          .for('no key update')
 
         // Station 1.9b, B27: fail when RLS hides the restaurant order.
         assertRowFoundInScope(scopeOf(session), currentOrder)
@@ -962,9 +963,10 @@ export async function PUT(
 
         // Station 1.8: the branch of this order.
         //
-        // The order row is locked FOR UPDATE, so the stamp it carries is
-        // the stamp of the site the order was taken at. The invoice of the
-        // order and the stock movements of its recipes carry that branch.
+        // The order row is locked FOR NO KEY UPDATE, so the stamp it carries
+        // is the stamp of the site the order was taken at while the lock stays
+        // compatible with the deferred FK KEY SHARE at COMMIT. The invoice of
+        // the order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
 
         // The shift and the branch lock were taken against the branch the
@@ -978,22 +980,6 @@ export async function PUT(
         }
         if ((status === 'cancelled' || (status === 'completed' && !binding)) && (!routingState || !previewBranchId)) {
           throw new Error('ORDER_BRANCH_CHANGED')
-        }
-
-        // Station 5.10: closing or completing a delivery draft is a first
-        // commitment. The current policy and server instant decide it; an
-        // accepted order keeps its stored terms without a new decision.
-        if ((status === 'closed' || status === 'completed') &&
-          currentOrder.orderType === 'delivery') {
-          const guarded = await commitDeliveryGuard(tx as unknown as TenantDb, {
-            tenantId: session.user.tenantId,
-            actorUserId: userId,
-            order: currentOrder,
-            policy: deliveryDecisionPolicyFromLock(deliveryPolicyLock),
-            mode: 'commit',
-            now: new Date(),
-          })
-          if (guarded.committed) currentOrder = guarded.order
         }
 
         // B9/R2 (HIGH-1): the invoice of the table, when it has one.
@@ -1013,6 +999,12 @@ export async function PUT(
         if (currentOrder.saleId) linkedInvoiceLinks.push(eq(sales.id, currentOrder.saleId))
         const linkedInvoiceLink = or(...linkedInvoiceLinks)
         if (linkedInvoiceLink) linkedInvoiceConditions.push(linkedInvoiceLink)
+        // Slot 6 after slot 4: hold the linked invoice FOR UPDATE before any
+        // UPDATE of the order row. An update of restaurant_orders may upgrade
+        // the row lock to FOR UPDATE (the generated platform_source key and
+        // BEFORE UPDATE trigger of 0192), which must not happen before the
+        // invoice lock or it can deadlock with the invoice writer's deferred FK
+        // KEY SHARE on the order at COMMIT.
         const [existingOrderSale] = await tx
           .select({
             id: sales.id,
@@ -1027,6 +1019,23 @@ export async function PUT(
           .from(sales)
           .where(and(...linkedInvoiceConditions))
           .limit(1)
+          .for('update')
+
+        // Station 5.10: closing or completing a delivery draft is a first
+        // commitment. The current policy and server instant decide it; an
+        // accepted order keeps its stored terms without a new decision.
+        if ((status === 'closed' || status === 'completed') &&
+          currentOrder.orderType === 'delivery') {
+          const guarded = await commitDeliveryGuard(tx as unknown as TenantDb, {
+            tenantId: session.user.tenantId,
+            actorUserId: userId,
+            order: currentOrder,
+            policy: deliveryDecisionPolicyFromLock(deliveryPolicyLock),
+            mode: 'commit',
+            now: new Date(),
+          })
+          if (guarded.committed) currentOrder = guarded.order
+        }
 
         // B9/R2 (HIGH-1) and fix round 3 (HIGH-4): the collection of the
         // balance of an invoice is a write of money, and it asks for the very
@@ -1491,33 +1500,6 @@ export async function PUT(
               // the person.
               requireBranchAccess(scopeOf(session), stockLocation.warehouseBranchId)
 
-              // The cost of the goods of this invoice, for the voucher.
-              const lineItemIds = orderItems
-                .map((orderItem) => orderItem.itemId)
-                .filter((itemId): itemId is string => !!itemId)
-              const costRows = lineItemIds.length > 0
-                ? await tx
-                    .select({ id: items.id, costPrice: items.costPrice, isGiftCard: items.isGiftCard })
-                    .from(items)
-                    .where(and(
-                      eq(items.tenantId, session.user.tenantId),
-                      inArray(items.id, lineItemIds),
-                    ))
-                : []
-              const costById = new Map(costRows.map((row) => [row.id, row]))
-              const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
-                const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
-                if (!row || row.isGiftCard) return '0'
-                return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
-              }
-              const cogsText = sumMoney(orderItems.map(costOfLine), currency)
-              const giftCardItemTotal = sumMoney(
-                orderItems
-                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
-                  .map((orderItem) => mulMoney(orderItem.unitPrice, Number(orderItem.quantity), currency)),
-                currency,
-              )
-
               // Lock order (station 1.10, F4): restaurant order -> customer ->
               // nextCounterNumber -> the insert of the sale. The customer row is locked before the
               // counter, so an invoice that waits for the counter cannot block a return that
@@ -1549,6 +1531,70 @@ export async function PUT(
               // Station 1.9, K6: the invoice lands in the branch of the order,
               // so that branch has to be inside the scope of the person.
               requireBranchAccess(scopeOf(session), orderBranchId)
+
+              // Lock the catalogue rows of the invoice (slot 11a, after the
+              // counter) and revalidate the gift classification the bill was
+              // priced with before issuing cards or posting the voucher.
+              const lineItemIds = orderItems
+                .map((orderItem) => orderItem.itemId)
+                .filter((itemId): itemId is string => !!itemId)
+              const costRows = lineItemIds.length > 0
+                ? await tx
+                    .select({
+                      id: items.id, costPrice: items.costPrice,
+                      trackStock: items.trackStock, isGiftCard: items.isGiftCard,
+                    })
+                    .from(items)
+                    .where(and(
+                      eq(items.tenantId, session.user.tenantId),
+                      inArray(items.id, lineItemIds),
+                    ))
+                    .orderBy(asc(items.id))
+                    .for('update')
+                : []
+              const costById = new Map(costRows.map((row) => [row.id, row]))
+              const recipeStockItemIds = await loadRecipeStockImpactItemIds(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                lineItemIds,
+              )
+              const pricedGiftByOrderItemId = new Map(
+                settlement!.lines.map((line, index) => [line.id, settlement!.giftFlags[index] === true]),
+              )
+              for (const orderItem of orderItems) {
+                if (!orderItem.itemId) continue
+                const expectedGift = pricedGiftByOrderItemId.get(orderItem.id) === true
+                const actualGift = costById.get(orderItem.itemId)?.isGiftCard === true
+                if (expectedGift !== actualGift) {
+                  refuse(
+                    'Item classification changed while the order was being settled. Please refresh and try again.',
+                    409,
+                    'CATALOG_CHANGED',
+                  )
+                }
+              }
+              const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
+                const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
+                if (!row || row.isGiftCard) return '0'
+                // COGS follows the stock that really leaves: the sold item
+                // itself when tracked, or the ingredients of its active recipe
+                // when the item is untracked.
+                const hasStockImpact = row.trackStock || recipeStockItemIds.has(row.id.toLowerCase())
+                if (!hasStockImpact) return '0'
+                return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
+              }
+              const cogsText = sumMoney(orderItems.map(costOfLine), currency)
+              const giftCardItemIds = new Set(
+                orderItems
+                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
+                  .map((orderItem) => orderItem.itemId as string),
+              )
+              const giftCardItemTotal = sumMoney(
+                orderItems
+                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
+                  .map((orderItem) => mulMoney(orderItem.unitPrice, Number(orderItem.quantity), currency)),
+                currency,
+              )
 
               // Create sale record with tax template data
               const saleResult = await tx.insert(sales).values(salesInsert({
@@ -1608,6 +1654,7 @@ export async function PUT(
                 const accepted = settlement!.accepted.find(line=>line.restaurantOrderItemId===orderItem.id)!
                 await tx.insert(saleItems).values({
                   tenantId:session.user.tenantId, saleId:sale.id, itemId:orderItem.itemId, ...accepted,
+                  lineCogs: toDbAmount(costOfLine(orderItem), currency, { integerDigits: 13 }),
                 })
               }
 
@@ -1684,14 +1731,37 @@ export async function PUT(
               }
 
               // B9 P1: the voucher of the invoice in the general ledger, the
-              // voucher the POS posts for the same cart. A bill of zero posts
-              // no voucher: there is no money and no revenue to post.
-              // The voucher is not posted HERE: the ledger locks the accounts
-              // of the voucher, and the stock of the settle (the lines of the
-              // invoice and the ingredients of their recipes) has to be
-              // written before those locks. The voucher is posted at the end
-              // of the settle, with the same amounts.
-              if (tenderPlan) {
+              // voucher the POS posts for the same cart. A bill of zero still
+              // posts its COGS when goods left the stock; a zero-cost bill
+              // takes no voucher. The voucher is not posted HERE: the ledger
+              // locks the accounts of the voucher, and the stock of the settle
+              // (the lines of the invoice and the ingredients of their recipes)
+              // has to be written before those locks. The voucher is posted at
+              // the end of the settle, with the same amounts.
+              if (tenderPlan || compareMoney(cogsText, '0', currency) > 0) {
+                const zero = roundMoney('0', currency)
+                const voucherTenderPlan: TenderPlan = tenderPlan ?? {
+                  tenders: [],
+                  moneyTenders: [],
+                  onAccountTenders: [],
+                  moneyTotal: zero,
+                  onAccountTotal: zero,
+                  cashTendered: zero,
+                  change: zero,
+                  largestMethod: 'cash',
+                  netMoneyReceived: zero,
+                }
+                const giftFaceSeparatedSaleTax = compareMoney(giftCardItemTotal, '0', currency) > 0
+                  ? giftFaceSeparatedSaleGlTax(
+                      settlement!.tax.perItemTax,
+                      settlement!.giftFlags,
+                      currency,
+                    )
+                  : null
+                const saleVoucherTax = giftFaceSeparatedSaleTax ? giftFaceSeparatedSaleTax.tax : taxAmountStr
+                const saleVoucherTaxBreakdown = giftFaceSeparatedSaleTax
+                  ? giftFaceSeparatedSaleTax.taxBreakdown
+                  : saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null
                 glVoucher = {
                   tx,
                   tenantId: session.user.tenantId,
@@ -1699,11 +1769,11 @@ export async function PUT(
                   sale: { id: sale.id, invoiceNo: sale.invoiceNo },
                   totals: {
                     subtotal: subtotalStr,
-                    tax: taxAmountStr,
+                    tax: saleVoucherTax,
                     discount: settlement!.header.discountAmount,
                     total: totalStr,
                   },
-                  tenderPlan,
+                  tenderPlan: voucherTenderPlan,
                   costOfGoodsSold: cogsText,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee: settlement?.deliveryFee,
@@ -1716,7 +1786,7 @@ export async function PUT(
                     : undefined,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
-                  taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,
+                  taxBreakdown: saleVoucherTaxBreakdown,
                 }
               }
 
@@ -1725,11 +1795,6 @@ export async function PUT(
               // the liability the voucher books is the liability of a card
               // that exists, and the card is never issued outside the money
               // of this invoice.
-              const giftCardItemIds = new Set(
-                orderItems
-                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
-                  .map((orderItem) => orderItem.itemId as string),
-              )
               if (giftCardItemIds.size > 0) {
                 await issueGiftCardsForSale({
                   tx,
@@ -1760,21 +1825,11 @@ export async function PUT(
             // Set table back to available (WSR-012)
             await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-            try {
-              await deductOrderRecipes(tx as unknown as TenantDb, scopeOf(session), currentOrder, orderItems, userId)
-            } catch (stockError) {
-              // Station 1.8: a site conflict is not a soft failure. The whole
-              // completion rolls back, so the order is never completed against
-              // a stock location of another branch.
-              if (stockError instanceof HierarchyConflictError) throw stockError
-              // Station 1.9: a refusal of the branch scope is not a soft
-              // failure either. Swallowing it would complete the order with
-              // the stock of a branch outside the scope deducted, and without
-              // the movement that explains it (fix round 2, item 4).
-              if (stockError instanceof BranchScopeError) throw stockError
-              logError('api/restaurant-orders/[id]', stockError)
-              // Don't fail the order completion if stock deduction fails
-            }
+            // A recipe stock refusal (wrong branch, out-of-scope location,
+            // insufficient availability or an unrepresentable quantity) is
+            // never swallowed: the whole completion rolls back, invoice,
+            // settlement and ledger included.
+            await deductOrderRecipes(tx as unknown as TenantDb, scopeOf(session), currentOrder, orderItems, userId)
 
             // B9 P1: the voucher of the invoice in the general ledger, posted
             // AFTER every stock write of the settle: the stock of the lines
@@ -1873,6 +1928,9 @@ export async function PUT(
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (error instanceof AbortWrite) return error.response
+
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     // Station R36: the ledger refused the posting of the money of the bill
     // (a KNET amount needs a bank account of the company, and a mode of

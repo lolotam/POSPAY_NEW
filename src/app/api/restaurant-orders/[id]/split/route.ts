@@ -119,7 +119,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ? await lockDeliveryPolicy(db,tenantId,target.branchId,'share')
         : null
       if(policyLock&&!policyLock.branchFound)refuse('Order not found',404)
-      const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
+      const noKeyUpdate=input.action==='protect_payment'&&input.operation==='later_collection'
+      const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined,false,noKeyUpdate)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       // The type of the STORED order is the one that counts: the waiter never
       // protects or splits the money of a bill of a type his role does not take.

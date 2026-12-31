@@ -170,6 +170,7 @@
     "SALE_ALREADY_VOIDED": "This sale has already been voided.",
     "RETURN_CANNOT_BE_VOIDED": "A return cannot be voided directly.",
     "SALE_HAS_ACTIVE_RETURN": "This sale has an active return and cannot be voided. Make a return instead.",
+    "SALE_HAS_ACCOUNTING_ALLOCATIONS": "This sale has active accounting allocations and cannot be voided. The accountant must release the allocation first.",
     "SALE_OVERPAYMENT_SPENT": "The customer has already spent part of the credited overpayment, so this sale cannot be voided.",
     "SALE_ALREADY_PAID": "This sale is already fully paid.",
     "SALE_VOIDED_CANNOT_TAKE_PAYMENT": "A voided sale cannot receive a payment.",

@@ -12,6 +12,7 @@ import { validateSearchParams } from '@/lib/validation/helpers'
 import { outstandingInvoicesQuerySchema } from '@/lib/validation/schemas/accounting'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { activeAllocationReferenceCondition } from '@/lib/accounting/journal-allocations'
 
 export async function GET(request: NextRequest) {
   try {
@@ -241,8 +242,16 @@ export async function GET(request: NextRequest) {
         postingDate: journalEntries.postingDate,
       })
         .from(journalEntryItems)
-        .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+        .innerJoin(
+          journalEntries,
+          and(
+            eq(journalEntryItems.journalEntryId, journalEntries.id),
+            eq(journalEntries.tenantId, session.user.tenantId),
+          ),
+        )
         .where(and(
+          eq(journalEntryItems.tenantId, session.user.tenantId),
+          eq(journalEntries.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, partyType as 'customer' | 'supplier'),
           eq(journalEntryItems.partyId, partyId),
           eq(journalEntries.status, 'submitted'),
@@ -253,13 +262,14 @@ export async function GET(request: NextRequest) {
 
       for (const jeItem of jeItems) {
         const amount = partyType === 'customer' ? jeItem.debit : jeItem.credit
-        if (Number(amount) <= 0) continue
+        if (compareMoney(amount, '0', currency) <= 0) continue
 
         const [allocated] = await db.select({
           total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
         })
           .from(paymentEntryReferences)
           .where(and(
+            activeAllocationReferenceCondition(session.user.tenantId),
             eq(paymentEntryReferences.referenceType, 'journal_entry'),
             eq(paymentEntryReferences.referenceId, jeItem.id),
           ))
@@ -267,7 +277,7 @@ export async function GET(request: NextRequest) {
         const allocatedAmount = allocated?.total || '0'
         const outstanding = subMoney(amount, allocatedAmount, currency)
 
-        if (Number(outstanding) > 0) {
+        if (compareMoney(outstanding, '0', currency) > 0) {
           invoices.push({
             referenceType: 'journal_entry',
             referenceId: jeItem.id,

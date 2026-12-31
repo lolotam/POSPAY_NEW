@@ -152,3 +152,151 @@ it('refuses incomplete service shares and a one-fils mismatch', async () => {
   expect([invalid.status, mismatch.status]).toEqual([400, 400])
 })
 
+it('prices a percentage discount on the eligible ordinary lines of a bill that carries a gift card', async () => {
+  const tenant = f.a.tenantId
+  await pg.query("update tenants set currency='KWD' where id=$1", [tenant])
+  await pg.query(`update items set kind='product',duration_minutes=null,track_stock=true,
+    selling_price=2.000,tax_template_id=null where tenant_id=$1 and id=$2`, [tenant, f.a1.line.itemId])
+  const gift = crypto.randomUUID()
+  await pg.query(
+    `insert into items (id,tenant_id,name,sku,selling_price,cost_price,is_gift_card,track_stock)
+     values ($1,$2,'Gift card',$3,10.999,0,true,false)`,
+    [gift, tenant, `GC-${gift.slice(0, 8)}`],
+  )
+  const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      orderType: 'takeaway',
+      posOpeningEntryId: f.openings[0].id,
+      discountType: 'percentage',
+      discountValue: '10',
+      discountReason: 'Promotion',
+      items: [
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '2.000', modifiers: [] },
+        { itemId: gift, quantity: 1, unitPrice: '10.999', modifiers: [] },
+      ],
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  // 10% of the eligible 2.000 of the ordinary line: the face of the gift card
+  // is never a base for the discount, so the bill keeps 0.200 and never the
+  // 1.300 the whole-subtotal percentage took.
+  expect(body).toMatchObject({ discountAmount: '0.200', total: '12.799' })
+})
+
+/**
+ * The mixed money of the owner decision on a direct restaurant bill: the face
+ * 10.999 carries its 5% VAT inside the price, the ordinary line 2.000 carries
+ * 5% on top, and the fixed invoice discount of 1.000 reaches the ordinary
+ * line alone. The bill prices to 12.049 with 0.050 of exclusive VAT, the same
+ * money the checkout of the invoice settles.
+ */
+async function seedTaxedMixedBill() {
+  const tenant = f.a.tenantId
+  const inclusiveTemplate = crypto.randomUUID()
+  const exclusiveTemplate = crypto.randomUUID()
+  await pg.query("update tenants set currency='KWD' where id=$1", [tenant])
+  await pg.query("insert into tax_templates(id,tenant_id,name) values ($1,$2,'VAT 5 inclusive')",
+    [inclusiveTemplate, tenant])
+  await pg.query(`insert into tax_template_items(tenant_id,tax_template_id,tax_name,rate,included_in_price)
+    values ($1,$2,'VAT',5,true)`, [tenant, inclusiveTemplate])
+  await pg.query("insert into tax_templates(id,tenant_id,name) values ($1,$2,'VAT 5 exclusive')",
+    [exclusiveTemplate, tenant])
+  await pg.query(`insert into tax_template_items(tenant_id,tax_template_id,tax_name,rate,included_in_price)
+    values ($1,$2,'VAT',5,false)`, [tenant, exclusiveTemplate])
+  await pg.query(`update items set kind='product',duration_minutes=null,track_stock=true,
+    selling_price=2.000,tax_template_id=$1 where tenant_id=$2 and id=$3`,
+  [exclusiveTemplate, tenant, f.a1.line.itemId])
+  const gift = crypto.randomUUID()
+  await pg.query(
+    `insert into items (id,tenant_id,name,sku,selling_price,cost_price,is_gift_card,track_stock,tax_template_id)
+     values ($1,$2,'Gift card',$3,10.999,0,true,false,$4)`,
+    [gift, tenant, `GC-${gift.slice(0, 8)}`, inclusiveTemplate],
+  )
+  return gift
+}
+
+it('prices a fixed 1.000 discount of a taxed gift card and a taxed ordinary line to a 12.049 bill', async () => {
+  const gift = await seedTaxedMixedBill()
+  const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      orderType: 'takeaway',
+      posOpeningEntryId: f.openings[0].id,
+      discountType: 'fixed',
+      discountValue: '1.000',
+      discountReason: 'Promotion',
+      items: [
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '2.000', modifiers: [] },
+        { itemId: gift, quantity: 1, unitPrice: '10.999', modifiers: [] },
+      ],
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  // The discount lands on the ordinary line alone: 12.999 - 1.000 of net plus
+  // its 0.050 of exclusive VAT, while the embedded 0.524 of the face stays
+  // inside the face and the document tax reports both parts.
+  expect(body).toMatchObject({ discountAmount: '1.000', taxAmount: '0.574', total: '12.049' })
+})
+
+it('refuses a fixed discount above the eligible ordinary net of a taxed mixed bill', async () => {
+  const gift = await seedTaxedMixedBill()
+  const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      orderType: 'takeaway',
+      posOpeningEntryId: f.openings[0].id,
+      discountType: 'fixed',
+      discountValue: '2.500',
+      discountReason: 'Promotion',
+      items: [
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '2.000', modifiers: [] },
+        { itemId: gift, quantity: 1, unitPrice: '10.999', modifiers: [] },
+      ],
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(400)
+  expect(body).toMatchObject({ code: 'DISCOUNT_EXCEEDS_REGULAR_NET' })
+})
+
+/**
+ * Sol R6 P2 / Neon R6 P3: two equal ordinary lines of 0.011 under a 0.001
+ * invoice discount. The bill accepts the mill on line B alone — the exact
+ * shares `invoiceDiscountShares` hands to the return engine — so the bill
+ * and a later return agree down to the fil.
+ */
+it('prices two equal 0.011 lines under a 0.001 discount to a 0.021 bill', async () => {
+  const tenant = f.a.tenantId
+  await pg.query("update tenants set currency='KWD' where id=$1", [tenant])
+  await pg.query(`update items set kind='product',duration_minutes=null,track_stock=true,
+    selling_price=0.011,tax_template_id=null where tenant_id=$1 and id=$2`, [tenant, f.a1.line.itemId])
+  const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      orderType: 'takeaway',
+      posOpeningEntryId: f.openings[0].id,
+      discountType: 'fixed',
+      discountValue: '0.001',
+      discountReason: 'Promotion',
+      items: [
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '0.011', modifiers: [] },
+        { itemId: f.a1.line.itemId, quantity: 1, unitPrice: '0.011', modifiers: [] },
+      ],
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  // The bill carries the whole mill of the discount on one line alone: the
+  // total is 0.022 - 0.001 = 0.021, and the shares it accepted are the ones
+  // `invoiceDiscountShares` computes — the same allocator the return engine
+  // reads, so a later return of either line agrees down to the fil.
+  expect(body).toMatchObject({ discountAmount: '0.001', taxAmount: '0.000', total: '0.021' })
+})
+

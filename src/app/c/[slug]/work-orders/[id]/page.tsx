@@ -35,6 +35,9 @@ import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { buildItemSearchOption, formatItemLabel } from '@/lib/utils/item-display'
 import { workOrderScreenTotals, workOrderPartTotal, workOrderServiceTotal } from '@/lib/work-orders/screen-totals'
 import { type ResolvedTaxTemplate } from '@/lib/utils/tax-template'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
 
 // ============================================
 // TYPES
@@ -367,6 +370,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const partNameForDisplay = (row: PartGridRow) => row.activityName ? t('workOrder.detail.labels.unknownItem') : row.itemName
   const tPrint = useTranslations('print')
   const tValidation = useTranslations('errors.workOrder')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const isCreateMode = id === 'new'
 
   // ============================================
@@ -1694,7 +1698,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
       const res = await fetch(`/api/work-orders/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify(body),
       })
       if (res.ok) {
@@ -1702,9 +1706,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         setShowCancellationModal(false)
         setEstimateAction('')
         setAppointmentAction('')
+      } else {
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch (error) {
       console.error('Error updating status:', error)
+      toast.error(describeNetwork())
     } finally {
       setSavingState(false)
       settleMutation()
