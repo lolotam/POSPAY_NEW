@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db'
 import { customers, customerCreditTransactions } from '@/lib/db/schema'
 import { eq, desc, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -110,8 +111,9 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    // Execute with RLS tenant context
-    return await withTenant(session!, async (db) => {
+    // Execute with RLS tenant context. The side effects (broadcasts and their
+    // activity rows) wait for the commit: a rolled-back write leaves none.
+    const { value: response, effects } = await withDeferredEffects(() => withTenant(session!, async (db) => {
       // Station 1.9b, disposition C (Carbon finding 1): the write changes the
       // credit of a customer and posts a ledger entry for the company as a
       // whole, so a scoped person is refused before anything is read.
@@ -192,8 +194,11 @@ export async function POST(
         // a bank account of the company) is NOT swallowed: it leaves the
         // transaction, the transaction rolls back and nothing of the credit is
         // kept, and the route answers the coded refusal outside the
-        // transaction. Any other failure of the posting keeps the behaviour of
-        // main: the credit is saved and the posting is only reported.
+        // transaction. For a manual `add` any failure of the posting is a
+        // failure of the write: the money of the credit has no ledger backing,
+        // so the transaction rolls back and the failure reaches the handler
+        // outside. The other operations keep the behaviour of main: the credit
+        // is saved and the posting is only reported.
         try {
           await postCustomerCreditToGL(tx, session!.user.tenantId, {
             transactionId: transaction.id,
@@ -203,7 +208,7 @@ export async function POST(
             notes: notes || undefined,
           })
         } catch (glErr) {
-          if (glRefusal(glErr)) throw glErr
+          if (glRefusal(glErr) || type === 'add') throw glErr
           console.warn('[GL] Failed to post customer credit GL entry:', glErr instanceof Error ? glErr.name : 'unknown')
         }
 
@@ -219,7 +224,11 @@ export async function POST(
         transaction: result.transaction,
         newBalance: result.newBalance,
       })
-    })
+    }))
+
+    // The outer transaction is committed: the queued side effects may run now.
+    flushEffects(effects)
+    return response
   } catch (error) {
     // Station R36: the ledger refused the posting of the money (a KNET amount
     // needs a bank account of the company, and a mode of payment that points

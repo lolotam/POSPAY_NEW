@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, customers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq, lte, or } from 'drizzle-orm'
+import { and, sql, ne, eq, lte, or, isNotNull, isNull } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -245,23 +245,107 @@ export async function GET(request: NextRequest) {
           lte(journalEntries.postingDate, asOfDate),
         ))
 
+      // The money that settled the journal entry invoices, read once, grouped
+      // by invoice, and not once per invoice. A receipt that is still a draft,
+      // or whose posting day is after the day of the report, had not reached
+      // the invoice on that day; a receipt cancelled after the day of the
+      // report was still submitted on it — the reading the free credits of
+      // receipts take below. A customer credit journal entry allocated
+      // against an invoice is a source of its own, with the same eligibility
+      // its free credit has below.
+      const receiptAllocatedByJeItem = new Map<string, string>()
+      const creditJeAllocatedByInvoice = new Map<string, string>()
+      if (jeReceivables.length > 0) {
+        const receiptAllocations = await db
+          .select({
+            referenceId: paymentEntryReferences.referenceId,
+            total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+          })
+          .from(paymentEntryReferences)
+          .innerJoin(
+            paymentEntries,
+            and(
+              eq(paymentEntryReferences.paymentEntryId, paymentEntries.id),
+              eq(paymentEntries.tenantId, session.user.tenantId),
+            ),
+          )
+          .where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            eq(paymentEntryReferences.referenceType, 'journal_entry'),
+            // Only the customer receipts posted on or before the day of the
+            // report.
+            eq(paymentEntries.paymentType, 'receive'),
+            eq(paymentEntries.partyType, 'customer'),
+            or(
+              eq(paymentEntries.status, 'submitted'),
+              and(
+                eq(paymentEntries.status, 'cancelled'),
+                sql`${paymentEntries.cancelledAt} >= ${asOfEnd}`,
+              ),
+            ),
+            sql`${paymentEntries.postingDate} <= ${asOfDate}`,
+            // Only the allocations that were made on the day of the report.
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          ))
+          .groupBy(paymentEntryReferences.referenceId)
+        for (const row of receiptAllocations) {
+          receiptAllocatedByJeItem.set(row.referenceId, row.total)
+        }
+
+        const creditJeAllocations = await db
+          .select({
+            referenceId: paymentEntryReferences.referenceId,
+            total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+          })
+          .from(paymentEntryReferences)
+          .innerJoin(
+            journalEntryItems,
+            and(
+              eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id),
+              eq(journalEntryItems.tenantId, session.user.tenantId),
+            ),
+          )
+          .innerJoin(
+            journalEntries,
+            and(
+              eq(journalEntryItems.journalEntryId, journalEntries.id),
+              eq(journalEntries.tenantId, session.user.tenantId),
+            ),
+          )
+          .where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            eq(paymentEntryReferences.referenceType, 'journal_entry'),
+            isNull(paymentEntryReferences.paymentEntryId),
+            eq(journalEntryItems.partyType, 'customer'),
+            sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
+            or(
+              eq(journalEntries.status, 'submitted'),
+              and(
+                eq(journalEntries.status, 'cancelled'),
+                sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+              ),
+            ),
+            sql`${journalEntries.postingDate} <= ${asOfDate}`,
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          ))
+          .groupBy(paymentEntryReferences.referenceId)
+        for (const row of creditJeAllocations) {
+          creditJeAllocatedByInvoice.set(row.referenceId, row.total)
+        }
+      }
+
       for (const je of jeReceivables) {
         if (!je.partyId) continue
         const debitAmount = moneyText(je.debit ?? 0, currency)
 
-        // Sum already-allocated (reconciled) amounts for this JE invoice item
-        const [allocated] = await db.select({
-          total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
-        })
-          .from(paymentEntryReferences)
-          .where(and(
-            eq(paymentEntryReferences.referenceType, 'journal_entry'),
-            eq(paymentEntryReferences.referenceId, je.jeItemId),
-            // Only the allocations that were made on the day of the report.
-            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
-          ))
-
-        const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
+        // Sum already-allocated (reconciled) amounts for this JE invoice item.
+        // The two subtotals are added at their own scales and rounded once,
+        // at the currency's decimals, after the sum.
+        const allocatedAmount = addMoney(
+          receiptAllocatedByJeItem.get(je.jeItemId) ?? '0',
+          creditJeAllocatedByInvoice.get(je.jeItemId) ?? '0',
+          currency,
+        )
         const outstanding = subMoney(debitAmount, allocatedAmount, currency)
         if (compareMoney(outstanding, 0, currency) <= 0) continue
 
@@ -468,21 +552,33 @@ export async function GET(request: NextRequest) {
           lte(journalEntries.postingDate, asOfDate),
         ))
 
+      // The allocations made from the customer credit journal entries, read
+      // once, grouped by the credit item, within the tenant of the report.
+      const creditJeAllocated = new Map<string, string>()
+      if (jePayments.length > 0) {
+        const creditAllocations = await db
+          .select({
+            sourceJeItemId: paymentEntryReferences.sourceJeItemId,
+            total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+          })
+          .from(paymentEntryReferences)
+          .where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            isNotNull(paymentEntryReferences.sourceJeItemId),
+            // Only the allocations that were made on the day of the report.
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          ))
+          .groupBy(paymentEntryReferences.sourceJeItemId)
+        for (const row of creditAllocations) {
+          if (row.sourceJeItemId) creditJeAllocated.set(row.sourceJeItemId, row.total)
+        }
+      }
+
       for (const je of jePayments) {
         if (!je.partyId) continue
         const creditAmount = moneyText(je.credit ?? 0, currency)
 
-        const [allocated] = await db.select({
-          total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
-        })
-          .from(paymentEntryReferences)
-          .where(and(
-            eq(paymentEntryReferences.sourceJeItemId, je.jeItemId),
-            // Only the allocations that were made on the day of the report.
-            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
-          ))
-
-        const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
+        const allocatedAmount = moneyText(creditJeAllocated.get(je.jeItemId) ?? 0, currency)
         const unallocated = subMoney(creditAmount, allocatedAmount, currency)
         if (compareMoney(unallocated, 0, currency) <= 0) continue
 

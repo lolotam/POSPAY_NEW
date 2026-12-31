@@ -246,7 +246,7 @@ export async function collectDeposit(tx: TenantDb, session: TenantSessionContext
     // Station 0189: follow accounting_settings -> tenant_usage (slot 12) ->
     // modes_of_payment -> chart_of_accounts (slot 13) before resolveDepositTender
     // locks modes_of_payment FOR SHARE.
-    await readCustomerAdvancesAccount(tx, tenantId)
+    const settings = await readCustomerAdvancesAccount(tx, tenantId)
     await lockTenantUsageForGL(tx, tenantId)
     const account = await resolveDepositTender(tx, tenantId, deposit.currency, method)
     if (!account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
@@ -271,7 +271,7 @@ export async function collectDeposit(tx: TenantDb, session: TenantSessionContext
       appointmentId: id, customerId: deposit.customerId, collectingBranchId: booking.branchId,
       currentBookingBranchId: booking.branchId, initiatorId: locked.actor, purpose: 'booking', status: 'held',
       beforeLiability: '0', afterLiability: input.amount, cashRegisterId: 'profileId' in input ? input.profileId : undefined,
-    }, { date: postingDate, tenderAccountId: account })
+    }, { date: postingDate, tenderAccountId: account, fiscalYearId: settings.currentFiscalYearId })
     const [funded] = await tx.update(serviceDeposits).set({
       collected: input.amount, collectingBranchId: booking.branchId, state: 'held',
       version: deposit.version + 1, updatedAt: locked.now,

@@ -3635,3 +3635,301 @@ describe('LIVE-TENDER A-P07.1: service and stocked retail through POS', () => {
     expect(readback.transactions).toEqual(expect.arrayContaining([expect.objectContaining(add), expect.objectContaining(use)]))
   })
 })
+
+describe('EX2 standalone company cash funding: customer credit posting boundary', () => {
+  const amount = '10.001'
+  const note = 'EX2 cash funding'
+  const mappedCashId = '99999999-9999-4999-8999-999999999981'
+  const url = `http://localhost/api/customers/${CUSTOMER_ID}/credit`
+  const params = { params: Promise.resolve({ id: CUSTOMER_ID }) }
+  const { POST: addCredit, GET: getCredit } = jest.requireActual<typeof import('@/app/api/customers/[id]/credit/route')>(
+    '@/app/api/customers/[id]/credit/route',
+  )
+  const outboundIntent = jest.requireMock<{ logAndBroadcast: jest.Mock }>('@/lib/websocket/broadcast').logAndBroadcast
+
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    await seed()
+    await db.insert(schema.chartOfAccounts).values({
+      id: mappedCashId, tenantId: TENANT_ID, name: 'Cash Mode', accountNumber: '1201',
+      currency: 'KWD', rootType: 'asset', accountType: 'cash',
+    })
+    await db.update(schema.modesOfPayment).set({ defaultAccountId: mappedCashId })
+      .where(and(eq(schema.modesOfPayment.tenantId, TENANT_ID), eq(schema.modesOfPayment.methodKey, 'cash')))
+  }, 60000)
+
+  afterAll(async () => {
+    await closeAllPools()
+    await pglite?.close()
+  })
+
+  beforeEach(async () => {
+    const session = buildSession()
+    mockCompanySession = { ...session, user: { ...session.user, businessType: 'salon' } }
+    mockSqlLog.length = 0
+    await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
+    await db.delete(schema.customerCreditTransactions).where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+    await db.update(schema.customers).set({ balance: '0.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
+    await db.update(schema.chartOfAccounts).set({ balance: '0.000' }).where(eq(schema.chartOfAccounts.tenantId, TENANT_ID))
+    outboundIntent.mockClear()
+  })
+
+  async function fundingState() {
+    const statement = await getCredit(new NextRequest(url), params)
+    expect(statement.status).toBe(200)
+    const drawer = await snapshot()
+    return {
+      statement: await statement.json(),
+      customer: await db.select({ balance: schema.customers.balance, updatedAt: schema.customers.updatedAt })
+        .from(schema.customers).where(eq(schema.customers.id, CUSTOMER_ID)),
+      credits: await db.select().from(schema.customerCreditTransactions)
+        .where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID)).orderBy(schema.customerCreditTransactions.id),
+      accounts: await db.select({ id: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance, updatedAt: schema.chartOfAccounts.updatedAt })
+        .from(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.tenantId, TENANT_ID)).orderBy(schema.chartOfAccounts.id),
+      gl: await db.select().from(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
+        .orderBy(schema.glEntries.accountId, schema.glEntries.id),
+      unrelated: { stock: drawer.stock, movements: drawer.movements, drawer: drawer.expectedCash },
+    }
+  }
+
+  function amounts(state: Awaited<ReturnType<typeof fundingState>>) {
+    return {
+      customer: state.customer[0]?.balance,
+      transactions: state.credits.map(({ id, type, amount, balanceAfter }) => ({ id, type, amount, balanceAfter })),
+      statement: { balance: state.statement.balance, transactions: state.statement.transactions.length },
+      cash: state.accounts.find(({ id }) => id === mappedCashId)?.balance,
+      defaultCash: state.accounts.find(({ id }) => id === ACCOUNTS.cash)?.balance,
+      advances: state.accounts.find(({ id }) => id === ACCOUNTS.advance)?.balance,
+      gl: state.gl.map(({ voucherId, accountId, debit, credit }) => ({ voucherId, accountId, debit, credit })),
+      drawer: state.unrelated.drawer,
+    }
+  }
+
+  async function runFunding(condition: 'open' | 'closed' | 'missing' | 'disabled') {
+    const currentFiscalYearId = condition === 'missing' ? null : FISCAL_YEAR_ID
+    const autoPostSales = condition !== 'disabled'
+    const isClosed = condition === 'closed'
+    await db.update(schema.fiscalYears).set({ isClosed }).where(eq(schema.fiscalYears.id, FISCAL_YEAR_ID))
+    await db.update(schema.accountingSettings).set({ currentFiscalYearId, autoPostSales })
+      .where(eq(schema.accountingSettings.id, SETTINGS_ID))
+    expect(await db.select().from(schema.accountingSettings)).toMatchObject([{
+      tenantId: TENANT_ID, currentFiscalYearId, autoPostSales, defaultCashAccountId: ACCOUNTS.cash,
+      defaultAdvanceReceivedAccountId: ACCOUNTS.advance,
+    }])
+    expect(await db.select().from(schema.fiscalYears)).toMatchObject([{ id: FISCAL_YEAR_ID, tenantId: TENANT_ID, isClosed }])
+    const before = await fundingState()
+    expect(amounts(before)).toEqual({
+      customer: '0.000', transactions: [], statement: { balance: '0.000', transactions: 0 },
+      cash: '0.000', defaultCash: '0.000', advances: '0.000', gl: [], drawer: OPENING_CASH,
+    })
+    const response = await addCredit(new NextRequest(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'add', amount, notes: note }),
+    }), params)
+    const body = await response.json()
+    const after = await fundingState()
+    const calls = [...outboundIntent.mock.calls]
+    console.info('EX2 creditfund', JSON.stringify({
+      condition, status: response.status, code: body.code ?? null, error: body.error ?? null,
+      before: amounts(before), after: amounts(after), mockedBroadcastCalls: calls,
+    }))
+    return { before, after, response, body, calls }
+  }
+
+  it.each(['closed', 'missing'] as const)('refuses enabled posting with a %s current year without economic or visible changes', async condition => {
+    const { before, after, response, body, calls } = await runFunding(condition)
+    expect({
+      refused: response.status >= 400 && response.status < 600,
+      error: body.error,
+      state: after,
+      outboundIntent: calls,
+    }).toEqual({ refused: true, error: expect.any(String), state: before, outboundIntent: [] })
+  })
+
+  it.each(['open', 'disabled'] as const)('persists one credit add with posting %s', async condition => {
+    const { before, after, response, body, calls } = await runFunding(condition)
+    const transaction = {
+      id: expect.any(String), tenantId: TENANT_ID, customerId: CUSTOMER_ID, createdBy: USER_ID,
+      type: 'add', amount, balanceAfter: amount, notes: note, referenceType: 'manual', referenceId: null,
+    }
+    expect(response.status).toBe(200)
+    expect(body).toMatchObject({ transaction, newBalance: amount })
+    const id = body.transaction.id
+    expect(after.customer).toMatchObject([{ balance: amount }])
+    expect(after.credits).toMatchObject([{ ...transaction, id }])
+    expect(after.statement).toMatchObject({ customerId: CUSTOMER_ID, balance: amount, transactions: [
+      { id, type: 'add', amount, balanceAfter: amount, notes: note, referenceType: 'manual', referenceId: null },
+    ] })
+    expect(after.unrelated).toEqual(before.unrelated)
+
+    if (condition === 'disabled') {
+      expect(after.gl).toEqual([])
+      expect(after.accounts).toEqual(before.accounts)
+      expect(calls).toEqual([[TENANT_ID, 'customer', 'updated', CUSTOMER_ID]])
+      return
+    }
+
+    const voucher = { tenantId: TENANT_ID, voucherType: 'customer_credit', voucherId: id,
+      fiscalYearId: FISCAL_YEAR_ID, againstVoucherType: null, againstVoucherId: null }
+    expect(after.gl).toMatchObject([
+      { ...voucher, accountId: mappedCashId, debit: amount, credit: '0.000', partyType: null, partyId: null },
+      { ...voucher, accountId: ACCOUNTS.advance, debit: '0.000', credit: amount, partyType: 'customer', partyId: CUSTOMER_ID },
+    ])
+    expect(after.accounts.map(({ id, balance }) => ({ id, balance }))).toEqual(before.accounts.map(({ id, balance }) => ({
+      id, balance: id === mappedCashId ? amount : id === ACCOUNTS.advance ? '-10.001' : balance,
+    })))
+    expect(calls).toEqual([
+      [TENANT_ID, 'gl-entry', 'created', id],
+      [TENANT_ID, 'account', 'updated', mappedCashId],
+      [TENANT_ID, 'account', 'updated', ACCOUNTS.advance],
+      [TENANT_ID, 'customer', 'updated', CUSTOMER_ID],
+    ])
+  })
+
+  it.each(['Customer Advances', 'cash funding'] as const)(
+    'IV01-CREDIT refuses a manual cash add without the required %s mapping when auto-posting is on',
+    async missingMapping => {
+      const advancesMissing = missingMapping === 'Customer Advances'
+      const advanceAccountId = advancesMissing ? null : ACCOUNTS.advance
+      const defaultCashAccountId = advancesMissing ? ACCOUNTS.cash : null
+      const cashModeAccountId = advancesMissing ? mappedCashId : null
+      const settings = and(eq(schema.accountingSettings.tenantId, TENANT_ID), eq(schema.accountingSettings.id, SETTINGS_ID))
+      const cashMode = and(eq(schema.modesOfPayment.tenantId, TENANT_ID), eq(schema.modesOfPayment.methodKey, 'cash'))
+      const fiscalYear = and(eq(schema.fiscalYears.tenantId, TENANT_ID), eq(schema.fiscalYears.id, FISCAL_YEAR_ID))
+      const paymentRows = () => db.select().from(schema.payments)
+        .where(eq(schema.payments.tenantId, TENANT_ID)).orderBy(schema.payments.id)
+
+      try {
+        await db.update(schema.fiscalYears).set({ isClosed: false }).where(fiscalYear)
+        await db.update(schema.accountingSettings).set({
+          autoPostSales: true,
+          currentFiscalYearId: FISCAL_YEAR_ID,
+          defaultAdvanceReceivedAccountId: advanceAccountId,
+          defaultCashAccountId,
+        }).where(settings)
+        // A missing mode override alone still has the company Cash fallback.
+        await db.update(schema.modesOfPayment).set({ defaultAccountId: cashModeAccountId }).where(cashMode)
+        expect(await db.select().from(schema.accountingSettings).where(settings)).toMatchObject([{
+          autoPostSales: true,
+          currentFiscalYearId: FISCAL_YEAR_ID,
+          defaultAdvanceReceivedAccountId: advanceAccountId,
+          defaultCashAccountId,
+        }])
+        expect(await db.select().from(schema.fiscalYears).where(fiscalYear)).toMatchObject([
+          { id: FISCAL_YEAR_ID, tenantId: TENANT_ID, isClosed: false },
+        ])
+        expect(await db.select().from(schema.modesOfPayment).where(cashMode)).toMatchObject([
+          { tenantId: TENANT_ID, methodKey: 'cash', isEnabled: true, defaultAccountId: cashModeAccountId },
+        ])
+
+        const before = await fundingState()
+        const beforePayments = await paymentRows()
+        expect(before.statement.customerId).toBe(CUSTOMER_ID)
+        expect(amounts(before)).toEqual({
+          customer: '0.000', transactions: [], statement: { balance: '0.000', transactions: 0 },
+          cash: '0.000', defaultCash: '0.000', advances: '0.000', gl: [], drawer: OPENING_CASH,
+        })
+        expect(beforePayments).toEqual([])
+
+        const response = await addCredit(new NextRequest(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'add', amount, notes: note }),
+        }), params)
+        const body = await response.json()
+        const after = await fundingState()
+        const afterPayments = await paymentRows()
+        const effects = [...outboundIntent.mock.calls]
+        console.info('IV01-CREDIT', JSON.stringify({
+          missingMapping, status: response.status, code: body.code ?? null, error: body.error ?? null,
+          before: amounts(before), after: amounts(after), mockedBroadcastCalls: effects,
+        }))
+        expect({
+          refused: response.status >= 400 && response.status < 600,
+          error: body.error,
+          state: after,
+          payments: afterPayments,
+          outboundIntent: effects,
+        }).toEqual({
+          refused: true,
+          error: expect.stringMatching(/\S/),
+          state: before,
+          payments: beforePayments,
+          outboundIntent: [],
+        })
+      } finally {
+        await db.update(schema.accountingSettings).set({
+          defaultAdvanceReceivedAccountId: ACCOUNTS.advance,
+          defaultCashAccountId: ACCOUNTS.cash,
+        }).where(settings)
+        await db.update(schema.modesOfPayment).set({ defaultAccountId: mappedCashId }).where(cashMode)
+      }
+    },
+  )
+
+  it('IV01-OVERRIDE posts one manual cash credit to the enabled cash mode without a default Cash account', async () => {
+    const settings = and(eq(schema.accountingSettings.tenantId, TENANT_ID), eq(schema.accountingSettings.id, SETTINGS_ID))
+    const cashMode = and(eq(schema.modesOfPayment.tenantId, TENANT_ID), eq(schema.modesOfPayment.methodKey, 'cash'))
+    const fiscalYear = and(eq(schema.fiscalYears.tenantId, TENANT_ID), eq(schema.fiscalYears.id, FISCAL_YEAR_ID))
+    const paymentRows = () => db.select().from(schema.payments)
+      .where(eq(schema.payments.tenantId, TENANT_ID)).orderBy(schema.payments.id)
+
+    try {
+      await db.update(schema.fiscalYears).set({ isClosed: false }).where(fiscalYear)
+      await db.update(schema.accountingSettings).set({
+        autoPostSales: true,
+        currentFiscalYearId: FISCAL_YEAR_ID,
+        defaultAdvanceReceivedAccountId: ACCOUNTS.advance,
+        defaultCashAccountId: null,
+      }).where(settings)
+      expect(await db.select().from(schema.accountingSettings).where(settings)).toMatchObject([{
+        autoPostSales: true,
+        currentFiscalYearId: FISCAL_YEAR_ID,
+        defaultAdvanceReceivedAccountId: ACCOUNTS.advance,
+        defaultCashAccountId: null,
+      }])
+      expect(await db.select().from(schema.fiscalYears).where(fiscalYear)).toMatchObject([
+        { id: FISCAL_YEAR_ID, tenantId: TENANT_ID, isClosed: false },
+      ])
+      expect(await db.select().from(schema.modesOfPayment).where(cashMode)).toMatchObject([
+        { tenantId: TENANT_ID, methodKey: 'cash', isEnabled: true, defaultAccountId: mappedCashId },
+      ])
+
+      const before = await fundingState()
+      const beforePayments = await paymentRows()
+      expect(amounts(before)).toEqual({
+        customer: '0.000', transactions: [], statement: { balance: '0.000', transactions: 0 },
+        cash: '0.000', defaultCash: '0.000', advances: '0.000', gl: [], drawer: OPENING_CASH,
+      })
+      expect(beforePayments).toEqual([])
+
+      const response = await addCredit(new NextRequest(url, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'add', amount, notes: note }),
+      }), params)
+      const body = await response.json()
+      const after = await fundingState()
+      expect({ status: response.status, body }).toMatchObject({
+        status: 200, body: { newBalance: amount, transaction: { id: expect.any(String) } },
+      })
+      const id = body.transaction.id
+      const transaction = { id, type: 'add', amount, balanceAfter: amount, notes: note, referenceType: 'manual', referenceId: null }
+      expect(after.customer).toMatchObject([{ balance: amount }])
+      expect(after.credits).toMatchObject([{ ...transaction, tenantId: TENANT_ID, customerId: CUSTOMER_ID, createdBy: USER_ID }])
+      expect(after.statement).toMatchObject({ customerId: CUSTOMER_ID, balance: amount, transactions: [transaction] })
+
+      const voucher = { tenantId: TENANT_ID, voucherType: 'customer_credit', voucherId: id,
+        fiscalYearId: FISCAL_YEAR_ID, againstVoucherType: null, againstVoucherId: null }
+      expect(after.gl).toMatchObject([
+        { ...voucher, accountId: mappedCashId, debit: amount, credit: '0.000', partyType: null, partyId: null },
+        { ...voucher, accountId: ACCOUNTS.advance, debit: '0.000', credit: amount, partyType: 'customer', partyId: CUSTOMER_ID },
+      ])
+      expect(after.accounts.map(({ id, balance }) => ({ id, balance }))).toEqual(before.accounts.map(({ id, balance }) => ({
+        id, balance: id === mappedCashId ? amount : id === ACCOUNTS.advance ? '-10.001' : balance,
+      })))
+      expect(after.unrelated).toEqual(before.unrelated)
+      expect(await paymentRows()).toEqual(beforePayments)
+    } finally {
+      await db.update(schema.accountingSettings).set({ defaultCashAccountId: ACCOUNTS.cash }).where(settings)
+    }
+  })
+})

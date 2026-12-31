@@ -17,6 +17,8 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { postGiftCardReloadToGL } from '@/lib/accounting/auto-post'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
+import { layawayPostingRefusal } from '@/lib/accounting/layaway-posting'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 
 // POST reload/add balance to gift card
 export async function POST(
@@ -35,8 +37,10 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    // Execute with RLS tenant context
-    return await withTenant(session!, async (db) => {
+    // Execute with RLS tenant context. The side effects of the write (the
+    // gift-card update and the ledger notifications of the voucher) wait for
+    // the committed outer transaction: a rollback drops them.
+    const { value: response, effects } = await withDeferredEffects(() => withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
@@ -115,23 +119,17 @@ export async function POST(
 
         // Post GL entry: Dr Cash/Bank, Cr Gift Card Liability
         //
-        // Station R36 (P2-c): a REFUSAL of the ledger (a KNET reload without
-        // a bank account of the company) is NOT swallowed: it leaves the
-        // transaction, the transaction rolls back and nothing of the reload is
-        // kept, and the route answers the coded refusal outside the
-        // transaction. Any other failure of the posting keeps the behaviour of
-        // main: the reload is saved and the posting is only reported.
-        try {
-          await postGiftCardReloadToGL(tx, session!.user.tenantId, {
-            giftCardId: id,
-            transactionId: transaction.id,
-            amount: reloadAmount,
-            paymentMethod,
-          })
-        } catch (glErr) {
-          if (glRefusal(glErr)) throw glErr
-          console.warn('[GL] Failed to post gift card reload GL entry:', glErr instanceof Error ? glErr.name : 'unknown')
-        }
+        // EX2: with the automatic posting ON the voucher is mandatory. A
+        // refusal of the ledger leaves the transaction, the transaction rolls
+        // back and nothing of the reload is kept; the route answers the coded
+        // refusal outside the transaction. With the posting OFF nothing is
+        // posted and the reload is kept as it was.
+        await postGiftCardReloadToGL(tx, session!.user.tenantId, {
+          giftCardId: id,
+          transactionId: transaction.id,
+          amount: reloadAmount,
+          paymentMethod,
+        })
 
         return {
           card: updatedCard,
@@ -146,7 +144,13 @@ export async function POST(
       logAndBroadcast(session!.user.tenantId, 'gift-card', 'updated', id)
 
       return NextResponse.json(result)
-    })
+    }))
+
+    // The write is committed: run the queued effects (card update and ledger
+    // notifications), in the order they were produced.
+    flushEffects(effects)
+
+    return response
   } catch (error) {
     // Station R36: the ledger refused the posting of the money (a KNET amount
     // needs a bank account of the company, and a mode of payment that points
@@ -157,6 +161,15 @@ export async function POST(
     if (glRefusalAnswer) {
       logGLRefusal('api/gift-cards/[id]/reload', error, requestTenantId)
       return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
+
+    // EX2: with the posting ON a refusal of the ledger that is not a setting
+    // of the company (a closed fiscal year, an inactive account) is a state
+    // of the books: 409 GL_POSTING_FAILED, the established mapping.
+    const postingRefusal = layawayPostingRefusal(error)
+    if (postingRefusal) {
+      logGLRefusal('api/gift-cards/[id]/reload', error, requestTenantId)
+      return NextResponse.json(postingRefusal.body, { status: postingRefusal.status })
     }
 
     // Station 1.9b: a refusal of the branch scope is a 403, not a server

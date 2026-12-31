@@ -1,7 +1,7 @@
 // Auto-posting functions for sales, purchases, and payments
 // Called from existing API routes to create GL entries automatically
 
-import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, resolveServiceChargePostingEvidence, type GLEntryInput, type GLAccountExpectation } from './gl'
+import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, GLFiscalYearNotFoundError, resolveServiceChargePostingEvidence, type GLEntryInput, type GLAccountExpectation } from './gl'
 import {postIfEnabled,PostingRequiredError} from './post-if-enabled'
 import { chartOfAccounts, costCenters, glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
@@ -2326,8 +2326,11 @@ export async function postGiftCardReloadToGL(
   const config = await getAccountingConfig(tx, tenantId)
   if (!config || !config.autoPostSales) return null
 
+  // EX2: no current fiscal year while the posting is on is the missing fiscal
+  // year refusal, the same typed refusal the ledger gives for a year that is
+  // not one of the company.
   if (!config.currentFiscalYearId) {
-    throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
+    throw new GLFiscalYearNotFoundError()
   }
 
   if (!config.defaultGiftCardLiabilityAccountId) throw new GLAccountsMissingError()
@@ -2362,16 +2365,35 @@ export async function postGiftCardReloadToGL(
     },
   ]
 
-  return createGLEntries(tx, {
-    tenantId,
-    postingDate: new Date().toISOString().split('T')[0],
-    voucherType: 'gift_card_reload',
-    voucherId: data.transactionId,
-    fiscalYearId: config.currentFiscalYearId,
-    currency,
-    entries,
-    accountChecks: preparedBankCheck ? [preparedBankCheck] : undefined,
-  })
+  // EX2: with the automatic posting ON the voucher is mandatory. A refusal of
+  // the ledger (a closed fiscal year, an inactive account, a year or account
+  // of another company) rolls the transaction of the caller back instead of
+  // leaving a reload without its voucher. The reads of the settings and of
+  // the accounts stay OUTSIDE the try: a failure of the database while they
+  // are read is a fault of the server, never a refusal of the books. The
+  // typed refusals keep their own code for the caller; any other refusal of
+  // the writer is GL_POSTING_FAILED.
+  try {
+    return await createGLEntries(tx, {
+      tenantId,
+      postingDate: new Date().toISOString().split('T')[0],
+      voucherType: 'gift_card_reload',
+      voucherId: data.transactionId,
+      fiscalYearId: config.currentFiscalYearId,
+      currency,
+      entries,
+      accountChecks: preparedBankCheck ? [preparedBankCheck] : undefined,
+    })
+  } catch (error) {
+    if (
+      error instanceof GLAccountsMissingError ||
+      error instanceof GLAccountInvalidError ||
+      error instanceof GLFiscalYearNotFoundError
+    ) {
+      throw error
+    }
+    throw new LayawayPostingFailedError(GL_POSTING_FAILED_MESSAGE, { cause: error })
+  }
 }
 
 // ─── Customer Credit GL ──────────────────────────────────────────
@@ -2401,7 +2423,7 @@ export async function postCustomerCreditToGL(
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
   }
 
-  if (!config.defaultAdvanceReceivedAccountId) {
+  if (!config.defaultAdvanceReceivedAccountId && data.type !== 'add') {
     return null // Customer Advance account not configured, skip GL posting
   }
 
@@ -2411,17 +2433,19 @@ export async function postCustomerCreditToGL(
   const amount = moneyNumber(Math.abs(data.amount), currency)
   if (amount <= 0) return null
 
+  if (!config.defaultAdvanceReceivedAccountId) throw new GLAccountsMissingError()
+
   const entries: GLEntryInput[] = []
   const costCenterId = config.defaultCostCenterId || null
 
   if (data.type === 'add' || data.type === 'refund' || data.type === 'overpayment') {
     // Receiving payment as customer deposit/advance
     // Dr Cash/Bank (asset ↑), Cr Customer Advance (liability ↑)
-    if (!config.defaultCashAccountId) return null
+    if (data.type !== 'add' && !config.defaultCashAccountId) return null
 
     // M3: Resolve payment account from Modes of Payment instead of always Cash
     const method = data.paymentMethod || 'cash'
-    let cashAccountId: string
+    let cashAccountId: string | null
     if (isKnet(method)) {
       // Station R36: the money of a KNET amount is money of the bank of the
       // company, never money of the drawer: the account is a bank account of
@@ -2439,6 +2463,11 @@ export async function postCustomerCreditToGL(
         console.warn(`[GL] No Mode of Payment found for customer credit method "${method}" (tenant: ${tenantId}). Falling back to default Cash account.`)
         cashAccountId = config.defaultCashAccountId
       }
+    }
+
+    if (!cashAccountId) {
+      if (data.type === 'add') throw new GLAccountsMissingError()
+      return null
     }
 
     entries.push({

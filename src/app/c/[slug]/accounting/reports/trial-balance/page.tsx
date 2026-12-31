@@ -125,12 +125,12 @@ function TrialBalancePageInner() {
           columns={[
             { key: 'accountNumber', header: t('columns.accountNumber'), width: 12 },
             { key: 'accountName', header: t('columns.accountName'), width: 25 },
-            { key: 'openingDebit', header: t('columns.openingDebit'), format: 'currency' as const, width: 12 },
-            { key: 'openingCredit', header: t('columns.openingCredit'), format: 'currency' as const, width: 12 },
-            { key: 'periodDebit', header: t('columns.periodDebit'), format: 'currency' as const, width: 12 },
-            { key: 'periodCredit', header: t('columns.periodCredit'), format: 'currency' as const, width: 12 },
-            { key: 'closingDebit', header: t('columns.closingDebit'), format: 'currency' as const, width: 12 },
-            { key: 'closingCredit', header: t('columns.closingCredit'), format: 'currency' as const, width: 12 },
+            { key: 'openingDebit', header: t('columns.openingDebit'), format: 'currency' as const, currencyCode: currency, width: 12 },
+            { key: 'openingCredit', header: t('columns.openingCredit'), format: 'currency' as const, currencyCode: currency, width: 12 },
+            { key: 'periodDebit', header: t('columns.periodDebit'), format: 'currency' as const, currencyCode: currency, width: 12 },
+            { key: 'periodCredit', header: t('columns.periodCredit'), format: 'currency' as const, currencyCode: currency, width: 12 },
+            { key: 'closingDebit', header: t('columns.closingDebit'), format: 'currency' as const, currencyCode: currency, width: 12 },
+            { key: 'closingCredit', header: t('columns.closingCredit'), format: 'currency' as const, currencyCode: currency, width: 12 },
           ]}
           reportName="Trial Balance"
         />}
