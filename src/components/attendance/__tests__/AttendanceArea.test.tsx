@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { mount, reply, branch } from '../test-support'
 import { AttendanceArea } from '../AttendanceArea'
@@ -89,7 +89,25 @@ describe.each([
     expect(JSON.parse(String(options?.body))).toMatchObject({ branchId: branch.id, radiusM: 125 })
   }
 
-  async function expectAccessDenied() {
+  async function retryPending() {
+    const notice = await screen.findByText(text => [labels.policyUnconfirmed, labels.policySaved].includes(text))
+    expect(notice).toHaveTextContent(labels.policyUnconfirmed)
+    expect(notice).toBeVisible()
+    expect(screen.queryByText(labels.policySaved)).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const [, original] = jest.mocked(fetch).mock.calls[2]
+    const key = new Headers(original?.headers).get('Idempotency-Key')
+    expect(key).toMatch(/\S/)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: labels.retrySame }))
+    })
+    const [url, retry] = jest.mocked(fetch).mock.calls[3]
+    expect(url).toBe('/api/attendance/area')
+    expect(retry).toMatchObject({ method: 'PUT', body: original?.body })
+    expect(new Headers(retry?.headers).get('Idempotency-Key')).toBe(key)
+  }
+
+  async function expectAccessDenied(requestCount = 3) {
     const notice = await screen.findByText(text => [labels.access, labels.policyUnconfirmed, labels.service].includes(text))
     expect(notice).toHaveTextContent(labels.access)
     expect(notice).toBeVisible()
@@ -98,7 +116,39 @@ describe.each([
       expect(screen.queryByLabelText(label)).toBeNull()
     }
     expect(screen.queryByRole('button', { name: branchName })).toBeNull()
+    expect(screen.queryByText(branchName)).toBeNull()
+    expect(screen.queryByRole('button', { name: labels.saveArea })).toBeNull()
+    expect(screen.queryByText(labels.policyUnconfirmed)).toBeNull()
+    for (const value of [area.latitude, area.longitude, area.radiusM, 125]) {
+      expect(screen.queryByDisplayValue(String(value))).toBeNull()
+    }
+    expect(fetch).toHaveBeenCalledTimes(requestCount)
   }
+
+  test('unreadable PUT 200 stays unconfirmed until the same request succeeds on retry', async () => {
+    const response = reply({}, 200)
+    response.json = async () => { throw new SyntaxError('Unexpected end of JSON input') }
+    await openArea(response)
+    jest.mocked(fetch).mockResolvedValueOnce(reply({ branchId: branch.id, version: 2 }))
+      .mockResolvedValueOnce(reply({ ...area, version: 2, radiusM: 125 }))
+    saveRadius()
+    await retryPending()
+    expect(await screen.findByText(labels.policySaved)).toBeVisible()
+    expect(await screen.findByLabelText(labels.radiusM)).toHaveValue('125')
+    expect(screen.queryByRole('button', { name: labels.retrySame })).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(5)
+    const [url, options] = jest.mocked(fetch).mock.calls[4]
+    expect(url).toBe('/api/attendance/area?branchId=shop')
+    expect(options?.method ?? 'GET').toBe('GET')
+  })
+
+  test.each([401, 403, 404])('PUT retry %i clears the pending change and branch without a reload', async status => {
+    await openArea(reply({}, 500))
+    jest.mocked(fetch).mockResolvedValueOnce(reply({}, status))
+    saveRadius()
+    await retryPending()
+    await expectAccessDenied(4)
+  })
 
   test.each([401, 403, 404])('GET %i removes the branch and area on reload', async status => {
     await openArea(reply({}, status))
