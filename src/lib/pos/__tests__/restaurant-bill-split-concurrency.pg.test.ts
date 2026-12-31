@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import { randomUUID } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 import path from 'node:path'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { NextRequest } from 'next/server'
@@ -22,6 +23,7 @@ import {
 import {localhostUrl} from '@/lib/db/test-support/offline-bootstrap'
 import {toMinor} from '@/lib/money/money'
 import {POST as allocate} from '@/app/api/restaurant-orders/[id]/split/route'
+import { replacementPartId } from '@/lib/pos/restaurant-bill-split-id'
 let fixture:Awaited<ReturnType<typeof seedRestaurantFixture>>
 let saved:{updatedAt:string;split:{allocationDigest:string;parts:{id:string}[]}}
 let mockRemoveLock=false
@@ -1184,6 +1186,207 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     }
   },60000)
 
+  it.each(['bank first','void first'] as const)('EX1 delivery split cash/bank reversal: %s',async winner=>{
+    const auth=jest.mocked(authWithCompany)
+    const original=auth.getMockImplementation()!
+    auth.mockImplementation(async(...args)=>{
+      const session=await original(...args)
+      return session?{...session,user:{...session.user,id:fixture.colleague}}:session
+    })
+    try{
+      await exerciseDeliveryTenderRace(winner)
+    }finally{
+      auth.mockImplementation(original)
+    }
+  },60000)
+
+  async function exerciseDeliveryTenderRace(winner:'bank first'|'void first'){
+    const {a:{tenantId},a1:{branchId,warehouseId}}=fixture
+    const {receivable,bank}=await ensureLedgerFixture()
+    const {rows:[accounts]}=await mockPool.query<{cash:string}>(`select default_cash_account_id as cash
+      from accounting_settings where tenant_id=$1`,[tenantId])
+    const orderId=randomUUID(),customer=randomUUID(),lineId=randomUUID(),itemId=randomUUID()
+    await mockPool.query(`insert into items(id,tenant_id,name,sku,selling_price,cost_price,track_stock)
+      values($1,$2,'EX1 Hummus',$1::uuid::text,1.250,0.300,true)`,[itemId,tenantId])
+    await mockPool.query(`insert into warehouse_stock(tenant_id,warehouse_id,item_id,current_stock)
+      values($1,$2,$3,10)`,[tenantId,warehouseId,itemId])
+    await mockPool.query(`insert into customers(id,tenant_id,name) values($1,$2,'EX1 Customer')`,[customer,tenantId])
+    await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,customer_id,order_no,status,order_type,subtotal,total,updated_at)
+      values($1,$2,$3,$4,$1::uuid::text,'open','delivery',5.000,5.000,date_trunc('milliseconds',now()))`,
+      [orderId,tenantId,branchId,customer])
+    await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+      values($1,$2,$3,$4,'EX1 Hummus',4,1.250)`,[lineId,tenantId,orderId,itemId])
+
+    const outcome=async(response:Response)=>({status:response.status,body:await response.json()})
+    const params=Promise.resolve({id:orderId})
+    const draft={mode:'equal',partCount:2,expectedUpdatedAt:await orderVersion(orderId)}
+    const preview=await outcome(await allocate(request({...draft,action:'preview'}),{params}))
+    expect(preview).toMatchObject({status:200})
+    const confirmed=await outcome(await allocate(request({...draft,action:'confirm',previewDigest:preview.body.previewDigest}),{params}))
+    expect(confirmed).toMatchObject({status:200})
+    const {updatedAt,split:{parts,allocationDigest}}=confirmed.body as {
+      updatedAt:string;split:{parts:{id:string;total:string}[];allocationDigest:string}
+    }
+    expect(parts.map(part=>part.total)).toEqual(['2.500','2.500'])
+    const partId=parts[0].id
+    const invoice=await outcome(await createSale(request({customerId:customer,restaurantOrderId:orderId,orderType:'delivery',
+      expectedUpdatedAt:updatedAt,warehouseId,restaurantBillPartId:partId,allocationDigest,
+      paymentMethod:'credit',subtotal:'2.500',total:'2.500',amountPaid:'0.000',
+      cartItems:[{restaurantOrderItemId:lineId,itemId,name:'EX1 Hummus',
+        quantityShare:{numerator:'2',denominator:'1'},unitPrice:'1.250',total:'2.500'}]})))
+    expect(invoice).toMatchObject({status:200,body:{id:expect.any(String)}})
+    const saleId:string=invoice.body.id
+    const saleParams={params:Promise.resolve({id:saleId})}
+    const readSale=async()=> (await mockPool.query(`select id,tenant_id,branch_id,invoice_no,restaurant_order_id,
+      restaurant_order_type,restaurant_bill_part_id,total,paid_amount,status,voided_at is not null as voided
+      from sales where restaurant_order_id=$1 order by id`,[orderId])).rows
+    const saleIdentity={id:saleId,tenant_id:tenantId,branch_id:branchId,restaurant_order_id:orderId,
+      restaurant_order_type:'delivery',restaurant_bill_part_id:partId,total:'2.500'}
+    expect(await readSale()).toEqual([expect.objectContaining({...saleIdentity,paid_amount:'0.000',status:'pending',voided:false})])
+    const stock=async()=> (await mockPool.query(`select current_stock from warehouse_stock
+      where tenant_id=$1 and warehouse_id=$2 and item_id=$3`,[tenantId,warehouseId,itemId])).rows
+    const restores=async()=> (await mockPool.query(`select id,tenant_id,branch_id,warehouse_id,item_id,type,quantity
+      from stock_movements where reference_type='sale_void' and reference_id=$1 order by id`,[saleId])).rows
+    expect(await stock()).toEqual([{current_stock:'8.000'}])
+    expect(await restores()).toEqual([])
+
+    const payment=(method:'cash'|'bank_transfer',expectedOutstanding:string)=>
+      collect(request({method,amount:'1.250',expectedOutstanding}),saleParams).then(outcome)
+    expect(await payment('cash','2.500')).toMatchObject({status:200,body:{status:'partial',balanceDue:1.25}})
+    const tenderRows=async()=> (await mockPool.query<{id:string;method:string;voided:boolean}>(`select id,tenant_id,
+      branch_id,sale_id,method,amount,applied_amount,voided_at is not null as voided
+      from payments where sale_id=$1 order by method::text`,[saleId])).rows
+    const cashBefore=await tenderRows()
+    const identity={tenant_id:tenantId,branch_id:branchId,sale_id:saleId,amount:'1.250',applied_amount:'1.250'}
+    expect(cashBefore).toEqual([{...identity,id:expect.any(String),method:'cash',voided:false}])
+    const [{invoice_no:invoiceNo}]=await readSale()
+    const vouchers=async()=> (await mockPool.query<TenderVoucherRow & {id:string;voucher_id:string;voucherNumber:string;remarks:string}>(`select g.id,
+      g.tenant_id,g.voucher_id,g.voucher_type,g.voucher_number as "voucherNumber",g.account_id as "accountId",
+      g.debit,g.credit,g.remarks,g.party_id,g.fiscal_year_id,c.currency,c.tenant_id as account_tenant
+      from gl_entries g join chart_of_accounts c on c.id=g.account_id where g.voucher_type='payment'
+      and (g.voucher_id=$1 or g.voucher_id in (select id from payments where sale_id=$1)) order by g.id`,[saleId])).rows
+    const originalCash=await vouchers()
+    const booked={tenant_id:tenantId,account_tenant:tenantId,voucher_type:'payment',currency:'KWD'}
+    const expectedOriginal=(tenderId:string,accountId:string)=>[
+      expect.objectContaining({...booked,id:expect.any(String),voucher_id:tenderId,voucherNumber:invoiceNo,
+        accountId,debit:'1.250',credit:'0.000',party_id:null}),
+      expect.objectContaining({...booked,id:expect.any(String),voucher_id:tenderId,voucherNumber:invoiceNo,
+        accountId:receivable,debit:'0.000',credit:'1.250',party_id:customer}),
+    ]
+    expect(originalCash).toHaveLength(2)
+    expect(originalCash).toEqual(expect.arrayContaining(expectedOriginal(cashBefore[0].id,accounts.cash)))
+
+    const voidIt=()=>voidSale(new NextRequest('http://localhost/api/sales/'+saleId,{method:'PUT',
+      headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+      body:JSON.stringify({voidReason:'EX1 delivery reversal'})}),saleParams).then(outcome)
+    const gate=()=>{
+      let release!:()=>void,locked!:(pid:number)=>void
+      const entered=new Promise<number>(resolve=>{locked=resolve})
+      const held=new Promise<void>(resolve=>{release=resolve})
+      return {entered,release,hold:async(pid:number)=>{locked(pid);await held}}
+    }
+    const commitGate=gate(),voidGate=gate()
+    const proof=(record:object)=>{
+      if(process.env.W03_SCHEDULES)appendFileSync(process.env.W03_SCHEDULES,JSON.stringify({winner,saleId,orderId,partId,tenantId,branchId,...record})+'\n')
+    }
+    type Wait={pid:number;blockers:number[];lock:string;blocker_xid:string;blocker_xact:string;waiter_xact:string;query:string}
+    let edge:Wait|undefined,bankP:ReturnType<typeof payment>|undefined,voidP:ReturnType<typeof voidIt>|undefined
+    const early=(result:unknown)=>{throw new Error('EX1 writer finished before its lock barrier: '+JSON.stringify(result))}
+    const observe=(pid:number)=>mockPool.query<Wait>(`select w.pid,pg_blocking_pids(w.pid) as blockers,w.wait_event as lock,
+        b.backend_xid::text as blocker_xid,b.xact_start::text as blocker_xact,w.xact_start::text as waiter_xact,w.query
+      from pg_stat_activity w cross join pg_stat_activity b where b.pid=$1 and w.datname=current_database()
+        and w.wait_event_type='Lock' and b.pid=any(pg_blocking_pids(w.pid))`,[pid])
+    let paidTenders=cashBefore, originals=originalCash
+    try{
+      let holderPid:number
+      if(winner==='bank first'){
+        mockCommitGate=commitGate.hold
+        bankP=payment('bank_transfer','1.250')
+        holderPid=await Promise.race([commitGate.entered,bankP.then(early)])
+        mockSalesLockGate=voidGate.hold
+        voidP=voidIt()
+      }else{
+        mockSalesLockGate=voidGate.hold
+        voidP=voidIt()
+        holderPid=await Promise.race([voidGate.entered,voidP.then(early)])
+        bankP=payment('bank_transfer','1.250')
+      }
+      const deadline=Date.now()+10000
+      while(!edge&&Date.now()<deadline){
+        const {rows}=await observe(holderPid)
+        expect(rows.length).toBeLessThanOrEqual(1)
+        edge=rows[0]
+        if(!edge)await sleep(10)
+      }
+      proof({phase:'contention',holderPid,edge})
+      expect(edge).toMatchObject({pid:expect.any(Number),blockers:[holderPid],lock:'advisory',
+        blocker_xid:expect.stringMatching(/^\d+$/),blocker_xact:expect.any(String),waiter_xact:expect.any(String),
+        query:expect.stringContaining('pos_open_table_bills')})
+      expect(edge?.pid).not.toBe(holderPid)
+      if(winner==='bank first'){
+        commitGate.release()
+        const voidPid=await Promise.race([voidGate.entered,voidP.then(early)])
+        expect(voidPid).toBe(edge?.pid)
+        const bankResult=await bankP
+        proof({phase:'completed',bankResult,sale:await readSale(),tenders:await tenderRows()})
+        expect(bankResult).toMatchObject({status:200,body:{status:'completed',balanceDue:0}})
+        expect(await readSale()).toEqual([expect.objectContaining({...saleIdentity,paid_amount:'2.500',status:'completed',voided:false})])
+        paidTenders=await tenderRows()
+        expect(paidTenders).toEqual([{...identity,id:expect.any(String),method:'bank_transfer',voided:false},...cashBefore])
+        expect(new Set(paidTenders.map(tender=>tender.id)).size).toBe(2)
+        originals=await vouchers()
+        expect(originals).toHaveLength(4)
+        expect(originals).toEqual(expect.arrayContaining([...originalCash,...expectedOriginal(paidTenders[0].id,bank)]))
+      }
+      voidGate.release()
+      const [voidResult,bankResult]=await Promise.all([voidP,bankP])
+      proof({phase:'settled',voidStatus:voidResult.status,bankStatus:bankResult.status,
+        ...(winner==='void first'?{bankBody:bankResult.body}:{})})
+      expect(voidResult).toMatchObject({status:200})
+      if(winner==='void first')expect(bankResult).toMatchObject({status:400,body:{error:'Cannot add payment to a voided sale'}})
+      expect((await mockPool.query(`select pid from pg_stat_activity
+        where pid=any($1::int[]) and pid<>pg_backend_pid() and xact_start is not null`,[[holderPid,edge?.pid]])).rows).toEqual([])
+    }finally{
+      commitGate.release()
+      voidGate.release()
+      mockCommitGate=undefined
+      mockSalesLockGate=undefined
+      mockSalesUpdates=0
+      await Promise.allSettled([bankP,voidP])
+    }
+
+    const partsAfter=async()=> (await mockPool.query(`select p.id,p.tenant_id,p.branch_id,p.total,p.part_no,
+      l.restaurant_order_item_id,l.posting_quantity,l.total as line_total
+      from restaurant_bill_parts p join restaurant_bill_part_lines l on l.part_id=p.id where p.order_id=$1 order by p.part_no`,[orderId])).rows
+    const snapshot=async()=>({sale:await readSale(),tenders:await tenderRows(),vouchers:await vouchers(),
+      stock:await stock(),restores:await restores(),parts:await partsAfter()})
+    const after=await snapshot()
+    proof({phase:'reversed',accounts:{cash:accounts.cash,bank,receivable},originals,after})
+    expect(after.sale).toEqual([expect.objectContaining({...saleIdentity,paid_amount:winner==='bank first'?'2.500':'1.250',status:'void',voided:true})])
+    expect(after.tenders).toEqual(paidTenders.map(tender=>({...tender,voided:true})))
+    expect(after.vouchers).toHaveLength(originals.length*2)
+    expect(after.vouchers).toEqual(expect.arrayContaining(originals))
+    const originalIds=new Set(originals.map(entry=>entry.id))
+    const reversals=after.vouchers.filter(entry=>!originalIds.has(entry.id))
+    for(const entry of originals){
+      expect(reversals.filter(row=>row.voucher_id===entry.voucher_id && row.accountId===entry.accountId))
+        .toEqual([{...entry,id:expect.any(String),debit:entry.credit,credit:entry.debit,
+          voucherNumber:'REV-'+entry.voucherNumber,remarks:'Reversal: '+entry.remarks}])
+    }
+    expectTenderReversalByAccount(originals,reversals)
+    expect(after.parts).toEqual([partId,parts[1].id,replacementPartId(tenantId,saleId)].map((id,i)=>({
+      id,tenant_id:tenantId,branch_id:branchId,total:'2.500',part_no:i+1,
+      restaurant_order_item_id:lineId,posting_quantity:'2.000',line_total:'2.500',
+    })))
+    expect(after.stock).toEqual([{current_stock:'10.000'}])
+    expect(after.restores).toEqual([{id:expect.any(String),tenant_id:tenantId,branch_id:branchId,warehouse_id:warehouseId,
+      item_id:itemId,type:'in',quantity:'2.000'}])
+    const retry=await voidIt()
+    expect(retry).toMatchObject({status:400,body:{error:'This sale has already been voided'}})
+    expect(await snapshot()).toEqual(after)
+    proof({phase:'retry',status:retry.status,unchanged:true,remainingRaceTransactions:0})
+  }
+
   it('the order completion locks the order FOR NO KEY UPDATE, then the invoice FOR UPDATE, and writes the order last',async()=>{
     const {a,a1}=fixture
     const orderId=randomUUID(),saleId=randomUUID()
@@ -1227,6 +1430,27 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       .toEqual([{status:'completed'}])
   },60000)
 
+  async function seedGovernedDeliveryPolicy(){
+    const {a,a1}=fixture
+    await mockPool.query(`insert into restaurant_delivery_policies(tenant_id,branch_id,is_active,revision,weekly_hours,activated_at,updated_by,updated_at)
+      values($1,$2,true,1,$3::jsonb,now(),$4,now())
+      on conflict (tenant_id,branch_id) do nothing`,
+      [a.tenantId,a1.branchId,
+       JSON.stringify({sunday:{mode:'all_day'},
+         monday:{mode:'all_day'},
+         tuesday:{mode:'all_day'},
+         wednesday:{mode:'all_day'},
+         thursday:{mode:'all_day'},
+         friday:{mode:'all_day'},
+         saturday:{mode:'all_day'}}),
+       fixture.cashier])
+    await mockPool.query(`insert into restaurant_delivery_areas(tenant_id,branch_id,name_ar,name_en,normalized_name_ar,normalized_name_en,
+      fee,minimum_order,free_delivery_from,is_active,updated_at)
+      values($1,$2,'سالمية','Salmiya','سالمية','salmiya','0.000',null,null,true,now())
+      on conflict (tenant_id,branch_id,normalized_name_en) where is_active = true do nothing`,
+      [a.tenantId,a1.branchId])
+  }
+
   it('the delivery completion runs the commitment guard after the invoice lock, on one transaction',async()=>{
     const {a,a1}=fixture
     const orderId=randomUUID(),saleId=randomUUID()
@@ -1243,21 +1467,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     // An active governed policy with an all-day window and its Salmiya area:
     // the first commitment of the draft is quoted and stamped inline, and the
     // destination of the draft matches the active area by its name.
-    await mockPool.query(`insert into restaurant_delivery_policies(tenant_id,branch_id,is_active,revision,weekly_hours,activated_at,updated_by,updated_at)
-      values($1,$2,true,1,$3::jsonb,now(),$4,now())`,
-      [a.tenantId,a1.branchId,
-       JSON.stringify({sunday:{mode:'all_day'},
-         monday:{mode:'all_day'},
-         tuesday:{mode:'all_day'},
-         wednesday:{mode:'all_day'},
-         thursday:{mode:'all_day'},
-         friday:{mode:'all_day'},
-         saturday:{mode:'all_day'}}),
-       fixture.cashier])
-    await mockPool.query(`insert into restaurant_delivery_areas(tenant_id,branch_id,name_ar,name_en,normalized_name_ar,normalized_name_en,
-      fee,minimum_order,free_delivery_from,is_active,updated_at)
-      values($1,$2,'سالمية','Salmiya','سالمية','salmiya','0.000',null,null,true,now())`,
-      [a.tenantId,a1.branchId])
+    await seedGovernedDeliveryPolicy()
     await mockPool.query(`insert into sales(id,tenant_id,branch_id,invoice_no,restaurant_order_id,subtotal,total,paid_amount,status)
       values($1,$2,$3,$4,$5,2.500,2.500,0.000,'pending')`,
       [saleId,a.tenantId,a1.branchId,'INV-R5-'+saleId.slice(0,8),orderId])
@@ -1338,6 +1548,7 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const auth=jest.mocked(authWithCompany)
     beforeAll(async()=>{
       await ensureLedgerFixture()
+      await seedGovernedDeliveryPolicy()
       // The shared fixture's account named Bank has account_type cash, which cannot receive a PE.
       await mockPool.query(`insert into chart_of_accounts(id,tenant_id,name,account_number,root_type,account_type,currency,is_active)
         values($1,$2,'EX2 Bank','1230','asset','bank','KWD',true)`,[bank,fixture.a.tenantId])
@@ -1373,8 +1584,10 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       await mockPool.query(`insert into warehouse_stock(tenant_id,warehouse_id,item_id,current_stock)
         values($1,$2,$3,10)`,[tenantId,warehouseId,itemId])
       await mockPool.query(`insert into customers(id,tenant_id,name) values($1,$2,'EX2 Customer')`,[customer,tenantId])
-      await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,customer_id,order_no,status,order_type,subtotal,total,updated_at)
-        values($1,$2,$3,$4,$1::uuid::text,'open','delivery',5.000,5.000,date_trunc('milliseconds',now()))`,
+      await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,customer_id,order_no,status,order_type,subtotal,total,updated_at,
+        delivery_policy_state,delivery_fee,delivery_area_name,delivery_address,delivery_phone)
+        values($1,$2,$3,$4,$1::uuid::text,'open','delivery',5.000,5.000,date_trunc('milliseconds',now()),
+        'draft',null,'Salmiya','Block 2, Street 4','00123456')`,
         [orderId,tenantId,branchId,customer])
       await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
         values($1,$2,$3,$4,'EX2 Hummus',4,1.250)`,[lineId,tenantId,orderId,itemId])

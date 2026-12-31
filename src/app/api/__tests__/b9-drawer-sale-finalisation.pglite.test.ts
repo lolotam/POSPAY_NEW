@@ -598,7 +598,7 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     await seed()
-  })
+  }, 60000)
 
   afterAll(async () => {
     await closeAllPools()
@@ -2456,14 +2456,14 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     const PLATE_RECIPE_ID = '88888888-8888-4888-8888-888888888881'
 
     /** The untracked recipe item, its stocked ingredient and its recipe. */
-    async function seedUntrackedRecipe() {
+    async function seedUntrackedRecipe(unit = 'pcs') {
       await db.insert(schema.items).values([
         {
           id: RECIPE_ITEM_ID, tenantId: TENANT_ID, name: 'Recipe Plate', sku: 'RCP-1',
           sellingPrice: '5.000', costPrice: '2.000', trackStock: false, trackSerialNumbers: false,
         },
         {
-          id: INGREDIENT_OF_RECIPE_ID, tenantId: TENANT_ID, name: 'Recipe Ingredient', sku: 'RCI-1',
+          id: INGREDIENT_OF_RECIPE_ID, tenantId: TENANT_ID, name: 'Recipe Ingredient', sku: 'RCI-1', unit,
           sellingPrice: '1.000', costPrice: '0.500', trackStock: true, trackSerialNumbers: false,
         },
       ])
@@ -2477,7 +2477,7 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
       })
       await db.insert(schema.recipeIngredients).values({
         tenantId: TENANT_ID, recipeId: PLATE_RECIPE_ID, ingredientItemId: INGREDIENT_OF_RECIPE_ID,
-        quantity: '2.0000', unit: 'pcs',
+        quantity: '2.0000', unit,
       })
     }
 
@@ -2582,6 +2582,151 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
         .filter((leg) => leg.accountId === ACCOUNTS.cogs || leg.accountId === ACCOUNTS.stock)
         .sort((a, b) => ((a.remarks ?? '') < (b.remarks ?? '') ? -1 : 1))
     }
+
+    it('EX1 saved recipe: two 2.5000 g lines issue once; return refuses a 0.0025 kg share without a partial debit', async () => {
+      const otherWarehouse = crypto.randomUUID()
+      const gramId = crypto.randomUUID()
+      const channel = jest.requireMock<jest.Mocked<typeof import('@/lib/websocket/broadcast')>>('@/lib/websocket/broadcast')
+      const broadcastCounts = () => ({
+        change: channel.broadcastChange.mock.calls.length,
+        account: channel.broadcastAccountChange.mock.calls.length,
+        logged: channel.logAndBroadcast.mock.calls.length,
+      })
+      const ingredient = { tenantId: TENANT_ID, itemId: INGREDIENT_OF_RECIPE_ID }
+      const balances = async () => Object.fromEntries((await db.select().from(schema.warehouseStock)
+        .where(and(eq(schema.warehouseStock.tenantId, TENANT_ID), eq(schema.warehouseStock.itemId, ingredient.itemId))))
+        .map(row => [row.warehouseId, row.currentStock]))
+      const state = async () => ({
+        balances: await balances(),
+        movements: await db.select().from(schema.stockMovements).orderBy(schema.stockMovements.id),
+        invoices: await db.select().from(schema.sales).orderBy(schema.sales.id),
+        lines: await db.select().from(schema.saleItems).orderBy(schema.saleItems.id),
+        payments: await db.select().from(schema.payments).orderBy(schema.payments.id),
+        refunds: await db.select().from(schema.refunds).orderBy(schema.refunds.id),
+        gl: await db.select().from(schema.glEntries).orderBy(schema.glEntries.id),
+      })
+      try {
+        await seedUntrackedRecipe('kg')
+        await db.insert(schema.unitsOfMeasure).values({
+          id: gramId, tenantId: TENANT_ID, code: 'g', nameEn: 'Gram', nameAr: 'غرام',
+        })
+        const conversion = { conversionFactor: '0.001', quantityIncrement: '0.0001' }
+        const [gram] = await db.insert(schema.itemUnits).values({
+          ...ingredient, ...conversion, unitId: gramId, allowPurchase: true, allowSale: false, allowConsumption: true,
+        }).returning()
+        await db.update(schema.recipeIngredients).set({
+          ...conversion, unit: 'g', quantity: '2.5000', itemUnitId: gram.id,
+          baseQuantity: '0.0025', baseUnitCode: 'kg', unitVersion: gram.version,
+        }).where(eq(schema.recipeIngredients.recipeId, PLATE_RECIPE_ID))
+        await db.insert(schema.warehouses).values({
+          id: otherWarehouse, tenantId: TENANT_ID, branchId: BRANCH_ID, name: 'Second', code: 'SECOND', isDefault: false,
+        })
+        // Recipe issuance picks the first branch stock row by UUID, not the default warehouse.
+        const plate = { itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 1, unitPrice: '5.000' }
+        await insertSingleLineOrder({ ...plate, total: '10.000', orderNo: 'RO-EX1-GRAM' })
+        await db.insert(schema.restaurantOrderItems).values({ ...plate, tenantId: TENANT_ID, orderId: ORDER_ID, status: 'served' })
+        const opening = { [WAREHOUSE_ID]: '100.000' }
+        const initial = await state()
+        expect(initial.balances).toEqual(opening)
+        expect(initial).toMatchObject({ movements: [], invoices: [], gl: [], refunds: [] })
+
+        const beforeSettleEvents = broadcastCounts()
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '10.000' }])
+        expect({ status: settle.status, body: await settle.json() }).toMatchObject({ status: 200 })
+        const posted = await state()
+        expect(posted.invoices).toMatchObject([{
+          tenantId: TENANT_ID, branchId: BRANCH_ID, warehouseId: WAREHOUSE_ID, restaurantOrderId: ORDER_ID, total: '10.000',
+        }])
+        const saleId = posted.invoices[0].id
+        expect(channel.logAndBroadcast.mock.calls.slice(beforeSettleEvents.logged)).toContainEqual([
+          TENANT_ID, 'sale', 'created', saleId, { branchIds: [BRANCH_ID] },
+        ])
+        expect(posted.lines).toMatchObject([1, 2].map(() => ({
+          saleId, itemId: RECIPE_ITEM_ID, restaurantOrderItemId: expect.any(String), lineCogs: '2.000',
+        })))
+        expect(new Set(posted.lines.map(line => line.restaurantOrderItemId)).size).toBe(2)
+        const source = { ...ingredient, branchId: BRANCH_ID, warehouseId: WAREHOUSE_ID, quantity: '0.005', saleItemId: null }
+        expect(posted.balances).toEqual({ [WAREHOUSE_ID]: '99.995' })
+        expect(posted.movements).toMatchObject([{ ...source, type: 'out', referenceType: 'restaurant_order', referenceId: ORDER_ID }])
+        const [outbound] = posted.movements
+        const evidence = outbound.notes?.match(/\[recipeStockEvidence:v1:([\w-]+)\]/)?.[1]
+        expect(evidence).toBeDefined()
+        expect(JSON.parse(Buffer.from(evidence!, 'base64url').toString('utf8'))).toMatchObject({
+          itemId: ingredient.itemId, warehouseId: WAREHOUSE_ID,
+          shares: posted.lines.map(line => [line.restaurantOrderItemId, '1', '400']).sort(),
+        })
+        expect(await costLegsOf(saleId)).toMatchObject([
+          { accountId: ACCOUNTS.cogs, debit: '4.000', credit: '0.000', voucherType: 'sale' },
+          { accountId: ACCOUNTS.stock, debit: '0.000', credit: '4.000', voucherType: 'sale' },
+        ])
+
+        await db.insert(schema.warehouseStock).values({ ...ingredient, warehouseId: otherWarehouse, currentStock: '7.000' })
+        const beforeReturn = { ...posted, balances: { ...posted.balances, [otherWarehouse]: '7.000' } }
+        expect(await state()).toEqual(beforeReturn)
+
+        // The refund register and the live recipe now disagree with the recorded issue.
+        await db.update(schema.warehouses).set({ isDefault: false }).where(eq(schema.warehouses.id, WAREHOUSE_ID))
+        await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, otherWarehouse))
+        await db.update(schema.posProfiles).set({ warehouseId: otherWarehouse }).where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+        await db.update(schema.posOpeningEntries).set({ status: 'closed' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+        await openSecondShift()
+        await db.update(schema.posOpeningEntries).set({ warehouseId: otherWarehouse }).where(eq(schema.posOpeningEntries.id, SHIFT_ID_2))
+        await db.update(schema.posOpeningBalances).set({ openingAmount: OPENING_CASH })
+          .where(eq(schema.posOpeningBalances.openingEntryId, SHIFT_ID_2))
+        await db.update(schema.recipeIngredients).set({ quantity: '9.0000', baseQuantity: '0.009' })
+          .where(eq(schema.recipeIngredients.recipeId, PLATE_RECIPE_ID))
+        await db.update(schema.items).set({ costPrice: '3.000' }).where(eq(schema.items.id, RECIPE_ITEM_ID))
+        const key = crypto.randomUUID()
+        const amount = 5
+        const refund = () => createSale(new NextRequest('http://localhost/api/sales', {
+          method: 'POST', headers: { 'Idempotency-Key': key, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            customerId: CUSTOMER_ID, warehouseId: otherWarehouse, isReturn: true, returnAgainst: saleId,
+            refundMethod: 'cash', refundAmount: amount, subtotal: -amount, discount: 0, tax: 0, total: -amount,
+            cartItems: posted.lines.slice(0, 1).map(line => ({
+              itemId: RECIPE_ITEM_ID, name: plate.itemName, quantity: -1, unitPrice: 5, discount: 0, originalSaleItemId: line.id,
+            })),
+          }),
+        }))
+        const refusalState = async () => ({
+          stock: await db.select().from(schema.warehouseStock)
+            .where(eq(schema.warehouseStock.tenantId, TENANT_ID)).orderBy(schema.warehouseStock.id),
+          accounts: await db.select().from(schema.chartOfAccounts)
+            .where(eq(schema.chartOfAccounts.tenantId, TENANT_ID)).orderBy(schema.chartOfAccounts.id),
+          customer: await db.select().from(schema.customers)
+            .where(and(eq(schema.customers.tenantId, TENANT_ID), eq(schema.customers.id, CUSTOMER_ID))),
+          counters: await db.select().from(schema.documentCounters)
+            .where(eq(schema.documentCounters.tenantId, TENANT_ID)).orderBy(schema.documentCounters.series),
+          attempt: await db.select().from(schema.idempotencyKeys)
+            .where(and(eq(schema.idempotencyKeys.tenantId, TENANT_ID), eq(schema.idempotencyKeys.key, key))),
+        })
+        const beforeRefusal = await refusalState()
+        const beforeEvents = broadcastCounts()
+        expect(beforeRefusal.attempt).toEqual([])
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const response = await refund()
+          const body = await response.json()
+          const after = await state()
+          expect({ status: response.status, body }).toMatchObject({
+            status: 400, body: { code: 'UOM_QTY_NOT_REPRESENTABLE' },
+          })
+          expect(after).toEqual(beforeReturn)
+          expect(response.headers.get('Idempotent-Replay')).toBeNull()
+          expect(await refusalState()).toEqual(beforeRefusal)
+          expect(broadcastCounts()).toEqual(beforeEvents)
+        }
+      } finally {
+        await cleanupRecipeFixture()
+        await db.delete(schema.unitsOfMeasure).where(eq(schema.unitsOfMeasure.id, gramId))
+        await db.delete(schema.posOpeningBalances).where(eq(schema.posOpeningBalances.openingEntryId, SHIFT_ID_2))
+        await db.delete(schema.posOpeningEntries).where(eq(schema.posOpeningEntries.id, SHIFT_ID_2))
+        await db.update(schema.posOpeningEntries).set({ status: 'open' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+        await db.update(schema.posProfiles).set({ warehouseId: WAREHOUSE_ID }).where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+        await db.delete(schema.warehouses).where(eq(schema.warehouses.id, otherWarehouse))
+        await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, WAREHOUSE_ID))
+      }
+    })
 
     it('takes a sold untracked recipe out of its stocked ingredient and posts its cost, and an ordinary return restores both once', async () => {
       try {
