@@ -58,6 +58,7 @@ import {
   StatementApproval,
   type StatementApprovalStatement,
 } from '@/components/commissions/StatementApproval'
+import { toast } from '@/components/ui/toast'
 import { SalonStatementsScreen } from '@/components/commissions/SalonStatementsScreen'
 
 type Locale = 'en' | 'ar'
@@ -245,6 +246,76 @@ describe('StatementSettlement feedback and formatting (station 4.6, T083)', () =
       })
       expect(seenKeys[0]).not.toBe('')
       expect(seenKeys[1]).toBe(seenKeys[0])
+    },
+  )
+
+  async function submitRejectedPayment(locale: Locale, status: number, code: string, error: string) {
+    const seenKeys: string[] = []
+    global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seenKeys.push(headersOf(init)['idempotency-key'] ?? '')
+      return jsonResponse({ code, error }, status)
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<StatementSettlement statement={makeStatement()} />, { locale })
+    fireEvent.click(screen.getByRole('button', { name: catalogMessage(locale, 'salonStatements.settlement.pay') }))
+    const input = screen.getByRole('textbox', {
+      name: catalogMessage(locale, 'salonStatements.settlement.reference'),
+    })
+    fireEvent.change(input, { target: { value: 'BANK-REF-2026' } })
+    const confirm = screen.getByRole('button', {
+      name: catalogMessage(locale, 'salonStatements.settlement.confirm'),
+    })
+    fireEvent.click(confirm)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(global.fetch).toHaveBeenCalledWith(
+      `/api/salon-statements/${STATEMENT_ID}/pay`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(document.body.textContent).not.toContain(error)
+    expect(jest.mocked(toast.error).mock.calls[0][0]).not.toContain(error)
+    return { input, confirm, seenKeys }
+  }
+
+  it.each([
+    ['ACCOUNTING_PERIOD_CLOSED', 'en', 'Accounting period is closed', /\b(closed|period)\b/i],
+    ['ACCOUNTING_PERIOD_CLOSED', 'ar', 'Accounting period is closed', /الفترة|مغلقة|مقفلة/u],
+    ['CURRENCY_MISMATCH', 'en', 'Currency mismatch raw text', /\bcurrency\b/i],
+    ['CURRENCY_MISMATCH', 'ar', 'Currency mismatch raw text', /عملة|العملة/u],
+  ] as const)(
+    'shows localized guidance for 409 %s and preserves the reference and Idempotency-Key on retry (%s)',
+    async (code, locale, error, guidance) => {
+      const { input, confirm, seenKeys } = await submitRejectedPayment(locale, 409, code, error)
+      const genericTitle = catalogMessage(locale, 'salonStatements.settlement.error.title')
+      const inline = screen.queryByText(guidance) ?? screen.queryByText(genericTitle)
+      const feedback = { inline: inline?.textContent, toast: jest.mocked(toast.error).mock.calls[0][0] }
+
+      expect(input).toBeInTheDocument()
+      expect(input).toHaveValue('BANK-REF-2026')
+      expect(confirm).toBeEnabled()
+      expect(seenKeys).toHaveLength(1)
+      const firstKey = seenKeys[0]
+      expect(firstKey).not.toBe('')
+      fireEvent.click(confirm)
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+      expect(seenKeys).toEqual([firstKey, firstKey])
+
+      expect(feedback).toEqual({
+        inline: expect.stringMatching(guidance),
+        toast: expect.stringMatching(guidance),
+      })
+      expect(feedback.inline).not.toBe(genericTitle)
+      expect(feedback.toast).not.toBe(genericTitle)
+    },
+  )
+
+  it.each(['en', 'ar'] as const)(
+    'falls back to the localized settlement error for an unknown 500 code (%s)',
+    async (locale) => {
+      await submitRejectedPayment(locale, 500, 'UNKNOWN_SETTLEMENT_ERROR', 'Unexpected server failure')
+      const genericTitle = catalogMessage(locale, 'salonStatements.settlement.error.title')
+      expect(screen.getByText(genericTitle)).toBeInTheDocument()
+      expect(toast.error).toHaveBeenCalledWith(genericTitle)
     },
   )
 

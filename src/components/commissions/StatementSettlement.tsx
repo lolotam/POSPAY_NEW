@@ -81,6 +81,25 @@ const UNAVAILABLE_REASON_KEYS = {
   STATEMENT_IN_PAYROLL: 'salonStatements.settlement.unavailable.reasons.inPayroll',
 } as const
 
+const SETTLEMENT_ERROR_KEYS = {
+  ACCOUNTING_CONFIGURATION_REQUIRED: 'salonStatements.settlement.error.accountingConfigRequired',
+  STATEMENT_IN_PAYROLL: 'salonStatements.settlement.error.inPayroll',
+  ACCOUNTING_PERIOD_CLOSED: 'salonStatements.settlement.error.accountingPeriodClosed',
+  CURRENCY_MISMATCH: 'salonStatements.settlement.error.currencyMismatch',
+} as const
+
+function resolveSettlementErrorKey(code: string | null) {
+  switch (code) {
+    case 'ACCOUNTING_CONFIGURATION_REQUIRED':
+    case 'STATEMENT_IN_PAYROLL':
+    case 'ACCOUNTING_PERIOD_CLOSED':
+    case 'CURRENCY_MISMATCH':
+      return SETTLEMENT_ERROR_KEYS[code]
+    default:
+      return ERROR_MESSAGE
+  }
+}
+
 // Below 1024 px every control of the station is a target of at least 44 px.
 // The root font size of the application is 14 px, so the Tailwind spacing
 // scale is too small (min-h-11 is 38.5 px): the target is a pixel value.
@@ -212,12 +231,7 @@ export function StatementSettlement({
         : t('salonStatements.settlement.approverFallback'))
     : null
 
-  const failureMessageKey =
-    errorCode === 'ACCOUNTING_CONFIGURATION_REQUIRED'
-      ? 'salonStatements.settlement.error.accountingConfigRequired'
-      : errorCode === 'STATEMENT_IN_PAYROLL'
-        ? 'salonStatements.settlement.error.inPayroll'
-        : ERROR_MESSAGE
+  const failureMessageKey = resolveSettlementErrorKey(errorCode)
 
   // The reason of an unavailable settlement is read in the language of the
   // reader: the code of the answer names it, and the catalog holds the
@@ -382,12 +396,7 @@ export function StatementSettlement({
               payrollReference: payrollReferenceFromAnswer,
             },
       )
-      const msgKey =
-        code === 'ACCOUNTING_CONFIGURATION_REQUIRED'
-          ? 'salonStatements.settlement.error.accountingConfigRequired'
-          : code === 'STATEMENT_IN_PAYROLL'
-            ? 'salonStatements.settlement.error.inPayroll'
-            : ERROR_MESSAGE
+      const msgKey = resolveSettlementErrorKey(code)
       toast.error(t(msgKey))
       if (code === 'STATEMENT_IN_PAYROLL') {
         onInPayroll?.({
@@ -509,7 +518,10 @@ export function StatementSettlement({
       )}
 
       {failed && (
-        <p className="mt-3 text-sm text-destructive">{t(failureMessageKey)}</p>
+        <div className="mt-3 space-y-1 text-sm text-destructive">
+          <p>{t(ERROR_MESSAGE)}</p>
+          {failureMessageKey !== ERROR_MESSAGE && <p>{t(failureMessageKey)}</p>}
+        </div>
       )}
 
       {failed && payrollReference && (

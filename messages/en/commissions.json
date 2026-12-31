@@ -446,7 +446,9 @@
       "error": {
         "title": "The statement could not be settled",
         "accountingConfigRequired": "Accounting setup is incomplete. Open an active fiscal year and configure the required commission accounts, then try again.",
-        "inPayroll": "This statement is allocated to payroll and cannot be settled by bank transfer. Refresh to see the salary slip that owns it."
+        "inPayroll": "This statement is allocated to payroll and cannot be settled by bank transfer. Refresh to see the salary slip that owns it.",
+        "accountingPeriodClosed": "The accounting period for this settlement date is closed. Reopen the period or contact an administrator, then try again.",
+        "currencyMismatch": "The currency of the company cannot settle this statement."
       }
     },
     "export": {
