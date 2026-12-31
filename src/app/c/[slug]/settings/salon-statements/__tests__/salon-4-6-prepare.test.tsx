@@ -25,6 +25,8 @@ import {
   CompanyContextProvider,
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
+// Cold transforms can exceed the first test's deadline before the list renders.
+import '@/components/commissions/SalonStatementsScreen'
 
 jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
