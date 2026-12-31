@@ -4202,4 +4202,241 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
       ].sort())
     }, 120_000)
   })
+
+  describe('EX2: retail gift-only cash issuance quantity', () => {
+    async function issuanceSnapshot() {
+      return withoutTenant(async (tx) => ({
+        sales: await tx.select({
+          id: schema.sales.id, branchId: schema.sales.branchId, shiftId: schema.sales.posOpeningEntryId,
+          total: schema.sales.total, paid: schema.sales.paidAmount, change: schema.sales.changeAmount,
+          tax: schema.sales.taxAmount, discount: schema.sales.discountAmount,
+        }).from(schema.sales).where(eq(schema.sales.tenantId, KWD_TENANT_ID)).orderBy(schema.sales.id),
+        lines: await tx.select({
+          saleId: schema.saleItems.saleId, itemId: schema.saleItems.itemId,
+          quantity: schema.saleItems.quantity, unitPrice: schema.saleItems.unitPrice,
+          total: schema.saleItems.total, cogs: schema.saleItems.lineCogs,
+        }).from(schema.saleItems).where(eq(schema.saleItems.tenantId, KWD_TENANT_ID)).orderBy(schema.saleItems.id),
+        payments: await tx.select({
+          saleId: schema.payments.saleId, branchId: schema.payments.branchId, shiftId: schema.payments.posOpeningEntryId,
+          method: schema.payments.method, amount: schema.payments.amount, applied: schema.payments.appliedAmount,
+        }).from(schema.payments).where(eq(schema.payments.tenantId, KWD_TENANT_ID)).orderBy(schema.payments.id),
+        cards: await tx.select({
+          saleId: schema.giftCards.purchaseSaleId, status: schema.giftCards.status,
+          initial: schema.giftCards.initialBalance, current: schema.giftCards.currentBalance,
+        }).from(schema.giftCards).where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)).orderBy(schema.giftCards.id),
+        gl: await tx.select({
+          voucherId: schema.glEntries.voucherId, voucherType: schema.glEntries.voucherType,
+          fiscalYearId: schema.glEntries.fiscalYearId, accountId: schema.glEntries.accountId,
+          debit: schema.glEntries.debit, credit: schema.glEntries.credit,
+        }).from(schema.glEntries).where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)).orderBy(schema.glEntries.accountId, schema.glEntries.id),
+        accountBalances: await tx.select({
+          accountId: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance,
+        }).from(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.tenantId, KWD_TENANT_ID)).orderBy(schema.chartOfAccounts.id),
+        customer: await tx.select({ balance: schema.customers.balance }).from(schema.customers)
+          .where(and(eq(schema.customers.tenantId, KWD_TENANT_ID), eq(schema.customers.id, CUSTOMER_ID))),
+        wallet: await tx.select({ id: schema.customerCreditTransactions.id }).from(schema.customerCreditTransactions)
+          .where(eq(schema.customerCreditTransactions.tenantId, KWD_TENANT_ID)).orderBy(schema.customerCreditTransactions.id),
+        giftMovements: await tx.select({ id: schema.giftCardTransactions.id }).from(schema.giftCardTransactions)
+          .where(eq(schema.giftCardTransactions.tenantId, KWD_TENANT_ID)).orderBy(schema.giftCardTransactions.id),
+        onHand: await tx.select().from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.tenantId, KWD_TENANT_ID)).orderBy(schema.warehouseStock.id),
+        stockMovements: await tx.select({ id: schema.stockMovements.id }).from(schema.stockMovements)
+          .where(eq(schema.stockMovements.tenantId, KWD_TENANT_ID)).orderBy(schema.stockMovements.id),
+        counters: (await tx.select().from(schema.documentCounters)
+          .where(eq(schema.documentCounters.tenantId, KWD_TENANT_ID)).orderBy(schema.documentCounters.series))
+          .map(({ series, lastValue }) => ({ series, lastValue: lastValue.toString() })),
+        idempotency: await tx.select({ status: schema.idempotencyKeys.status, saleId: schema.idempotencyKeys.resourceId })
+          .from(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.tenantId, KWD_TENANT_ID))
+          .orderBy(schema.idempotencyKeys.key),
+      }))
+    }
+
+    async function checkout(quantity: 1.5 | 2, total: 15 | 20) {
+      const itemId = randomUUID()
+      const name = 'EX2 synthetic gift item'
+      await withoutTenant((tx) => tx.insert(schema.items).values({
+        id: itemId, tenantId: KWD_TENANT_ID, name, sellingPrice: '10.000', costPrice: '0.000',
+        isGiftCard: true, trackStock: false, trackSerialNumbers: false, requiresWholeQuantity: false,
+      }))
+      const before = await issuanceSnapshot()
+      expect(before).toMatchObject({
+        sales: [], lines: [], payments: [], cards: [], gl: [], wallet: [],
+        giftMovements: [], onHand: [], stockMovements: [], idempotency: [],
+        customer: [{ balance: INITIAL_CREDIT }],
+      })
+      const response = await requestCustomerSale(total, {
+        amountPaid: total, creditAmount: 0, addOverpaymentToCredit: false,
+        posOpeningEntryId: KWD_SHIFT_ID,
+        cartItems: [{ itemId, name, quantity, unitPrice: 10 }],
+      }, randomUUID())
+      const after = await issuanceSnapshot()
+      process.stdout.write(`EX2 issuance ${JSON.stringify({ quantity, status: response.status, before, after })}\n`)
+      return { itemId, response, before, after }
+    }
+
+    it('refuses 1.500 gift units without writing any sale, cards or liability', async () => {
+      const { response, before, after } = await checkout(1.5, 15)
+      expect([400, 422]).toContain(response.status)
+      const error: unknown = await response.json()
+      expect(JSON.stringify(error)).toMatch(/quantity|fraction|whole|integer/i)
+      expect(after).toEqual(before)
+    })
+
+    it('issues two 10.000 cards for 20.000 cash with exactly the matching liability and no stock', async () => {
+      const { itemId, response, before, after } = await checkout(2, 20)
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+      const drawer = { branchId: KWD_BRANCH_ID, shiftId: KWD_SHIFT_ID }
+      expect(after.sales).toEqual([{
+        ...drawer, id: saleId, total: '20.000', paid: '20.000', change: '0.000', tax: '0.000', discount: '0.000',
+      }])
+      expect(after.lines).toEqual([{
+        saleId, itemId, quantity: '2.000', unitPrice: '10.000', total: '20.000', cogs: '0.000',
+      }])
+      expect(after.payments).toEqual([{ ...drawer, saleId, method: 'cash', amount: '20.000', applied: '20.000' }])
+      expect(after.cards).toEqual(Array.from({ length: 2 }, () => ({
+        saleId, status: 'active', initial: '10.000', current: '10.000',
+      })))
+      const voucher = { voucherId: saleId, voucherType: 'gift_card_sale', fiscalYearId: KWD_LEDGER.fiscalYearId }
+      expect(after.gl).toEqual([
+        { ...voucher, accountId: KWD_LEDGER.accounts.cash, debit: '20.000', credit: '0.000' },
+        { ...voucher, accountId: KWD_LEDGER.accounts.giftCard, debit: '0.000', credit: '20.000' },
+      ])
+      expect(sumMoney(after.cards.map((card) => card.current), 'KWD')).toBe(after.gl[1]?.credit)
+      expect(after).toMatchObject({
+        customer: before.customer, wallet: [], giftMovements: [], onHand: before.onHand, stockMovements: [],
+      })
+    })
+
+    it('IV01-CARDS voids two unspent 10.000 cards funded by one exact cash receipt only once', async () => {
+      const { broadcastChange, logAndBroadcast } = await import('@/lib/websocket/broadcast')
+      const itemId = randomUUID()
+      const name = 'IV01 synthetic gift item'
+      await withoutTenant((tx) => tx.insert(schema.items).values({
+        id: itemId, tenantId: KWD_TENANT_ID, name, sellingPrice: '10.000', costPrice: '0.000',
+        isGiftCard: true, trackStock: false, trackSerialNumbers: false,
+      }))
+      const key = randomUUID()
+      const issue = () => requestCustomerSale(20, {
+        customerId: undefined, amountPaid: 20, creditAmount: 0, addOverpaymentToCredit: false,
+        posOpeningEntryId: KWD_SHIFT_ID,
+        cartItems: [{ itemId, name, quantity: 2, unitPrice: 10 }],
+      }, key)
+
+      async function snapshot() {
+        const economic = await issuanceSnapshot()
+        const audit = await withoutTenant(async (tx) => ({
+          invoices: await tx.select({
+            id: schema.sales.id, invoiceNo: schema.sales.invoiceNo, status: schema.sales.status,
+            voidedAt: schema.sales.voidedAt, voidReason: schema.sales.voidReason,
+          }).from(schema.sales).where(eq(schema.sales.tenantId, KWD_TENANT_ID)).orderBy(schema.sales.id),
+          receipts: await tx.select({
+            id: schema.payments.id, saleId: schema.payments.saleId, voidedAt: schema.payments.voidedAt,
+            voidedBy: schema.payments.voidedBy, voidReason: schema.payments.voidReason,
+          }).from(schema.payments).where(eq(schema.payments.tenantId, KWD_TENANT_ID)).orderBy(schema.payments.id),
+          cardIds: await tx.select({ id: schema.giftCards.id }).from(schema.giftCards)
+            .where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)).orderBy(schema.giftCards.id),
+          entries: await tx.select().from(schema.glEntries)
+            .where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)).orderBy(schema.glEntries.id),
+          refunds: await tx.select({ id: schema.refunds.id }).from(schema.refunds)
+            .where(eq(schema.refunds.tenantId, KWD_TENANT_ID)).orderBy(schema.refunds.id),
+        }))
+        const publications = [jest.mocked(broadcastChange).mock.calls.length, jest.mocked(logAndBroadcast).mock.calls.length]
+        return { ...economic, ...audit, publications }
+      }
+
+      const opening = await snapshot()
+      expect(opening).toMatchObject({
+        sales: [], lines: [], payments: [], cards: [], entries: [], wallet: [], giftMovements: [],
+        refunds: [], idempotency: [], publications: [0, 0],
+      })
+      expect(opening.accountBalances).toHaveLength(Object.keys(KWD_LEDGER.accounts).length)
+      expect(opening.accountBalances.every(({ balance }) => balance === '0.000')).toBe(true)
+
+      const response = await issue()
+      expect(response.status).toBe(200)
+      const { id: saleId, invoiceNo } = (await response.json()) as { id: string; invoiceNo: string }
+      const issued = await snapshot()
+      const drawer = { branchId: KWD_BRANCH_ID, shiftId: KWD_SHIFT_ID }
+      const { cash, giftCard } = KWD_LEDGER.accounts
+      const voucher = {
+        tenantId: KWD_TENANT_ID, voucherId: saleId, voucherType: 'gift_card_sale',
+        voucherNumber: invoiceNo, fiscalYearId: KWD_LEDGER.fiscalYearId,
+      }
+      expect(issued).toMatchObject({
+        invoices: [{ id: saleId, invoiceNo, status: 'completed', voidedAt: null, voidReason: null }],
+        sales: [{ ...drawer, id: saleId, total: '20.000', paid: '20.000', change: '0.000', tax: '0.000', discount: '0.000' }],
+        payments: [{ ...drawer, saleId, method: 'cash', amount: '20.000', applied: '20.000' }],
+        receipts: [{ id: expect.any(String), saleId, voidedAt: null, voidedBy: null, voidReason: null }],
+        idempotency: [{ status: 'done', saleId }],
+        customer: opening.customer, wallet: [], giftMovements: [], refunds: [],
+        onHand: opening.onHand, stockMovements: opening.stockMovements,
+      })
+      expect(issued.cards).toEqual(Array.from({ length: 2 }, () => ({
+        saleId, status: 'active', initial: '10.000', current: '10.000',
+      })))
+      expect(new Set(issued.cardIds.map(({ id }) => id)).size).toBe(2)
+      expect(issued.entries).toHaveLength(2)
+      expect(issued.entries).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ...voucher, accountId: cash, debit: '20.000', credit: '0.000' }),
+        expect.objectContaining({ ...voucher, accountId: giftCard, debit: '0.000', credit: '20.000' }),
+      ]))
+      expect(issued.accountBalances).toEqual(opening.accountBalances.map(({ accountId, balance }) => ({
+        accountId, balance: accountId === cash ? '20.000' : accountId === giftCard ? '-20.000' : balance,
+      })))
+
+      const voidReason = 'IV01 unspent issuance'
+      const voidRequest = () => voidSale(new NextRequest(`http://localhost/api/sales/${saleId}`, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ voidReason }),
+      }), { params: Promise.resolve({ id: saleId }) })
+      const cancelled = await voidRequest()
+      expect(cancelled.status).toBe(200)
+      expect(await cancelled.json()).toMatchObject({ id: saleId, status: 'void' })
+      const voided = await snapshot()
+      const originalIds = new Set(issued.entries.map(({ id }) => id))
+      const reversals = voided.entries.filter(({ id }) => !originalIds.has(id))
+      expect(voided.entries.filter(({ id }) => originalIds.has(id))).toEqual(issued.entries)
+      expect(reversals).toHaveLength(2)
+      expect(reversals).toEqual(expect.arrayContaining(issued.entries.map((entry) => expect.objectContaining({
+        ...voucher, voucherNumber: `REV-${invoiceNo}`, accountId: entry.accountId,
+        costCenterId: entry.costCenterId, debit: entry.credit, credit: entry.debit,
+        remarks: `Reversal: ${entry.remarks}`,
+      }))))
+      expect(voided.accountBalances).toEqual(opening.accountBalances)
+      const voidedAt = voided.invoices[0]?.voidedAt
+      expect(voidedAt).toEqual(expect.any(Date))
+      expect(voided.invoices).toEqual(issued.invoices.map((row) => ({ ...row, status: 'void', voidedAt, voidReason })))
+      expect(voided.receipts).toEqual(issued.receipts.map((row) => ({ ...row, voidedAt, voidedBy: USER_ID, voidReason })))
+      expect(voided.cards).toEqual(issued.cards.map((row) => ({ ...row, status: 'inactive' })))
+      expect(voided).toMatchObject({
+        cardIds: issued.cardIds, sales: issued.sales, lines: issued.lines, payments: issued.payments,
+        counters: issued.counters, idempotency: issued.idempotency, customer: opening.customer,
+        wallet: [], giftMovements: [], refunds: [], onHand: opening.onHand, stockMovements: opening.stockMovements,
+      })
+      expect(logAndBroadcast).toHaveBeenCalledWith(KWD_TENANT_ID, 'sale', 'updated', saleId, expect.objectContaining({
+        userId: USER_ID, branchIds: [KWD_BRANCH_ID], activityAction: 'cancel',
+      }))
+
+      const replay = await issue()
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toMatchObject({ id: saleId, invoiceNo })
+      expect(await snapshot()).toEqual(voided)
+
+      const duplicate = await voidRequest()
+      expect(duplicate.status).toBe(400)
+      expect(await duplicate.json()).toEqual({ error: 'This sale has already been voided' })
+      expect(await snapshot()).toEqual(voided)
+
+      const ledger = (rows: typeof issued.entries) => rows.map(({
+        id, tenantId, accountId, voucherId, voucherType, voucherNumber, fiscalYearId, debit, credit,
+      }) => ({ id, tenantId, accountId, voucherId, voucherType, voucherNumber, fiscalYearId, debit, credit }))
+      process.stdout.write(`IV01-CARDS ${JSON.stringify({
+        issue: response.status, void: cancelled.status, replay: replay.status, secondVoid: duplicate.status,
+        openingBalances: opening.accountBalances, issuedBalances: issued.accountBalances, closingBalances: voided.accountBalances,
+        invoice: voided.sales, receipt: voided.payments, receiptId: voided.receipts[0]?.id,
+        cards: voided.cards.map((row, i) => ({ ...row, id: voided.cardIds[i]?.id })),
+        originals: ledger(issued.entries), reversals: ledger(reversals),
+      })}\n`)
+    })
+  })
 })

@@ -1955,5 +1955,104 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(subMoney(zero, netDebit(ledger.accounts.advance), currency)).toBe(balanceChange)
     expect(netDebit(ledger.accounts.receivable)).toBe(outstanding)
   })
+  it('CLOSE-ORDINARY posts 5% exclusive VAT on discounted merchandise and zero on a free line', async () => {
+    const [vat] = await testDb.insert(schema.chartOfAccounts).values({
+      tenantId: KWD_TENANT_ID, name: 'Output VAT', accountNumber: '2150',
+      rootType: 'liability', accountType: 'tax', currency: 'KWD',
+    }).returning({ id: schema.chartOfAccounts.id })
+    const [template] = await testDb.insert(schema.taxTemplates).values({
+      tenantId: KWD_TENANT_ID, name: 'Exclusive VAT 5%',
+    }).returning({ id: schema.taxTemplates.id })
+    await testDb.insert(schema.taxTemplateItems).values({
+      tenantId: KWD_TENANT_ID, taxTemplateId: template.id,
+      taxName: 'VAT', rate: '5', includedInPrice: false, accountId: vat.id,
+    })
+    await testDb.update(schema.accountingSettings).set({ defaultTaxTemplateId: template.id })
+      .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId))
+    const priced = { id: randomUUID(), name: 'Ordinary merchandise', unitPrice: '10.000' }
+    const free = { id: randomUUID(), name: 'Free ordinary merchandise', unitPrice: '0.000' }
+    await testDb.insert(schema.items).values([priced, free].map(item => ({
+      id: item.id, name: item.name, tenantId: KWD_TENANT_ID, sellingPrice: item.unitPrice,
+      isGiftCard: false, trackStock: false,
+    })))
+    await expectNoSaleWrites()
+
+    const response = await createSale(saleRequest({
+      warehouseId: KWD_WAREHOUSE_ID,
+      posOpeningEntryId: KWD_SHIFT_ID,
+      cartItems: [
+        { itemId: priced.id, name: priced.name, quantity: '1', unitPrice: priced.unitPrice, discount: '1.000', discountType: 'fixed' },
+        { itemId: free.id, name: free.name, quantity: '1', unitPrice: free.unitPrice, discount: '0.000' },
+      ],
+      subtotal: '9.000', discount: '0.000', tax: '0.450', total: '9.450', paymentMethod: 'cash', amountPaid: '9.450',
+    }))
+    const result = await response.json() as { id: string; total: string }
+    const sales = await testDb.select().from(schema.sales).where(eq(schema.sales.tenantId, KWD_TENANT_ID))
+    const lines = typeof result.id === 'string' ? await testDb.select().from(schema.saleItems).where(and(
+      eq(schema.saleItems.tenantId, KWD_TENANT_ID), eq(schema.saleItems.saleId, result.id),
+    )) : []
+    const pricedLine = lines.find(line => line.itemId === priced.id)
+    const freeLine = lines.find(line => line.itemId === free.id)
+    console.info('CLOSE-ORDINARY raw line tax breakdown', JSON.stringify({
+      priced: pricedLine?.taxBreakdown, free: freeLine?.taxBreakdown,
+    }))
+    expect({ status: response.status, result }).toMatchObject({
+      status: 200, result: { id: expect.any(String), total: '9.450' },
+    })
+
+    const tax = { taxName: 'VAT', rate: 5, amount: '0.450', includedInPrice: false, accountId: vat.id }
+    const canonicalTaxBreakdown = (breakdown: unknown) => {
+      if (!Array.isArray(breakdown) || breakdown.length !== 1) {
+        throw new Error('Expected exactly one persisted VAT component: ' + JSON.stringify(breakdown))
+      }
+      return breakdown.map((component: { amount: unknown }) => {
+        expect(component.amount).toEqual(expect.stringMatching(/^\d+(?:\.\d{1,3})?$/))
+        const [whole, fraction = ''] = String(component.amount).split('.')
+        const amount = whole + '.' + fraction.padEnd(3, '0')
+        expect(amount).toBe(tax.amount)
+        return { ...component, amount }
+      })
+    }
+    expect(sales.map(row => ({ ...row, taxBreakdown: canonicalTaxBreakdown(row.taxBreakdown) }))).toMatchObject([{
+      id: result.id, warehouseId: KWD_WAREHOUSE_ID, branchId: KWD_BRANCH_ID, posOpeningEntryId: KWD_SHIFT_ID,
+      isReturn: false, status: 'completed', subtotal: '9.000', discountAmount: '0.000',
+      taxAmount: '0.450', taxBreakdown: [tax], total: '9.450', paidAmount: '9.450',
+    }])
+    const [sale] = sales
+    expect(lines).toHaveLength(2)
+    expect(pricedLine && { ...pricedLine, taxBreakdown: canonicalTaxBreakdown(pricedLine.taxBreakdown) }).toMatchObject({
+      id: expect.any(String), quantity: '1.000', unitPrice: '10.000', discount: '1.000', total: '9.000',
+      taxTemplateId: template.id, taxAmount: '0.450', taxBreakdown: [tax],
+    })
+    expect(freeLine).toMatchObject({
+      id: expect.any(String), quantity: '1.000', unitPrice: '0.000', discount: '0.000', total: '0.000',
+      taxAmount: '0.000', taxBreakdown: null,
+    })
+    const payments = await testDb.select().from(schema.payments).where(and(
+      eq(schema.payments.tenantId, KWD_TENANT_ID), eq(schema.payments.saleId, sale.id),
+    ))
+    expect(payments).toMatchObject([{
+      id: expect.any(String), method: 'cash', amount: '9.450', branchId: KWD_BRANCH_ID, posOpeningEntryId: KWD_SHIFT_ID,
+    }])
+
+    const accounts = KWD_LEDGER.accounts
+    const gl = await testDb.select().from(schema.glEntries).where(eq(schema.glEntries.tenantId, KWD_TENANT_ID))
+    const entry = (accountId: string, debit: string, credit: string) => expect.objectContaining({
+      accountId, debit, credit, voucherType: 'sale', voucherId: sale.id,
+      voucherNumber: sale.invoiceNo, fiscalYearId: KWD_LEDGER.fiscalYearId,
+    })
+    expect(gl).toHaveLength(5)
+    expect(gl).toEqual(expect.arrayContaining([
+      entry(accounts.cash, '9.450', '0.000'), entry(accounts.income, '0.000', '9.000'),
+      entry(vat.id, '0.000', '0.450'), entry(accounts.receivable, '9.450', '0.000'),
+      entry(accounts.receivable, '0.000', '9.450'),
+    ]))
+    const balances = await testDb.select({ id: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance })
+      .from(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.tenantId, KWD_TENANT_ID))
+    expect(balances).toEqual(expect.arrayContaining([
+      { id: accounts.cash, balance: '9.450' }, { id: accounts.income, balance: '-9.000' },
+      { id: vat.id, balance: '-0.450' }, { id: accounts.receivable, balance: '0.000' },
+    ]))
+  })
 
 })

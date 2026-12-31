@@ -449,3 +449,88 @@ it('LIVE-EARLY refuses no-show before start and leaves the posted 2.000 KWD depo
   await expectBeforeStart()
   expect(await snapshot()).toEqual(before)
 }, 60000)
+
+it('IV03-ARRIVE clears held-deposit attention on late arrival without a fee or another receipt', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: true })
+  login(a)
+  const [slot] = (await pg.query<{ day: string; time: string }>(
+    "SELECT to_char(t,'YYYY-MM-DD') AS day, to_char(t,'HH24:MI') AS time " +
+    "FROM (SELECT (clock_timestamp() AT TIME ZONE 'UTC') - interval '5 minutes' AS t) AS slot")).rows
+  const id = await reserveFixture(pg.query.bind(pg), a, { ...slot, branch: a.east, customer: a.customer })
+  await seedBookingEvidence(pg.query.bind(pg), a, id)
+  await pg.query('UPDATE items SET selling_price=8 WHERE tenant_id=$1 AND id=$2', [a.tenantId, a.item])
+  const params = Promise.resolve({ id })
+  expect((await agree(request('PUT', { amount: '2', expectedAppointmentVersion: 1 }, randomUUID()), { params })).status).toBe(201)
+  const cashKey = randomUUID()
+  const funded = await collect(request('POST', {
+    method: 'cash', amount: '2', branchId: a.east, expectedAppointmentVersion: 1, expectedDepositVersion: 1,
+    openingId: a.register.openingId, profileId: a.register.profileId,
+  }, cashKey), { params })
+  expect(funded.status).toBe(200)
+  const { id: depositId, eventId } = await funded.json()
+  const confirmed = await status(request('POST', { action: 'confirm', expectedVersion: 1 }, randomUUID()), { params })
+  expect(confirmed.status).toBe(200)
+  expect(await confirmed.json()).toMatchObject({ id, status: 'confirmed', version: 2 })
+
+  const arrivalKey = randomUUID()
+  const financialState = async () => {
+    const rows = async (table: string) => (await pg.query(
+      'SELECT * FROM ' + table + ' WHERE tenant_id=$1 ORDER BY id', [a.tenantId])).rows
+    const drawers = await withTenant({ user: { tenantId: a.tenantId, id: a.actor } }, async tx => {
+      const amounts = []
+      for (const register of [a.register, a.otherRegister]) {
+        const entry = await loadShiftDrawerEntry(tx, a.tenantId, register.openingId)
+        const summary = await computeShiftDrawerSummary({ db: tx, tenantId: a.tenantId, entry: entry!, currency: 'KWD' })
+        amounts.push(summary.expectedCash)
+      }
+      return amounts
+    })
+    return {
+      deposits: await rows('service_deposits'), receipts: await rows('service_deposit_events'),
+      refunds: await rows('service_deposit_refunds'), instructions: await rows('service_deposit_refund_instructions'),
+      customers: await rows('customers'), credits: await rows('customer_credit_transactions'),
+      sales: await rows('sales'), payments: await rows('payments'), paymentEntries: await rows('payment_entries'),
+      journals: await rows('journal_entries'), ledger: await rows('gl_entries'),
+      openings: await rows('pos_opening_balances'), drawers,
+      depositKeys: (await pg.query("SELECT * FROM idempotency_keys WHERE tenant_id=$1 AND scope LIKE 'service-deposit:%' ORDER BY scope,key",
+        [a.tenantId])).rows,
+    }
+  }
+  const before = await financialState()
+  expect(before).toMatchObject({
+    deposits: [{ id: depositId, appointment_id: id, customer_id: a.customer, collecting_branch_id: a.east,
+      version: 2, state: 'held', currency: 'KWD', collected: '2.000', applied: '0.000', refunded: '0.000',
+      credited: '0.000', refund_reserved: '0.000' }],
+    receipts: [{ id: eventId, operation_id: cashKey, deposit_id: depositId, branch_id: a.east, kind: 'collect',
+      method: 'cash', amount: '2.000', pos_opening_entry_id: a.register.openingId, posting_state: 'posted',
+      tender_account_id: a.cash, advance_account_id: a.advance }],
+    customers: [{ id: a.customer, balance: '0.000' }], drawers: ['22.000', '20.000'],
+    credits: [], refunds: [], instructions: [], sales: [], payments: [], paymentEntries: [], journals: [],
+    depositKeys: [{ scope: 'service-deposit:collect', key: cashKey }, { scope: 'service-deposit:terms' }],
+  })
+  expect(before.ledger).toHaveLength(2)
+  expect(before.ledger).toEqual(expect.arrayContaining([
+    expect.objectContaining({ voucher_type: 'service_deposit', voucher_id: eventId, account_id: a.cash, debit: '2.000', credit: '0.000' }),
+    expect.objectContaining({ voucher_type: 'service_deposit', voucher_id: eventId, account_id: a.advance, debit: '0.000', credit: '2.000' }),
+  ]))
+  const readAttention = async () => {
+    const response = await attention(request('GET', undefined, undefined, { customerId: a.customer }))
+    expect(response.status).toBe(200)
+    return response.json()
+  }
+  expect(await readAttention()).toEqual({ count: 0, rows: [expect.objectContaining({
+    id, branchId: a.east, customerId: a.customer, status: 'confirmed', version: 2,
+    state: 'held', depositVersion: 2, amount: '2.000', currency: 'KWD',
+  })] })
+  const arrived = await status(request('POST', { action: 'arrive', expectedVersion: 2 }, arrivalKey), { params })
+  expect(arrived.status).toBe(200)
+  expect(await arrived.json()).toMatchObject({ id, status: 'arrived', version: 3 })
+  expect((await pg.query('SELECT customer_id, branch_id, status, version FROM service_appointments WHERE tenant_id=$1 AND id=$2',
+    [a.tenantId, id])).rows).toEqual([{ customer_id: a.customer, branch_id: a.east, status: 'arrived', version: 3 }])
+  expect((await pg.query('SELECT version, kind, branch_id, actor_id, recorded_at > starts_at AND recorded_at < blocked_until AS late ' +
+    'FROM service_appointment_events WHERE tenant_id=$1 AND appointment_id=$2 ORDER BY version', [a.tenantId, id])).rows)
+    .toMatchObject([{ version: 1, kind: 'created' }, { version: 2, kind: 'confirmed' },
+      { version: 3, kind: 'arrived', branch_id: a.east, actor_id: a.actor, late: true }])
+  expect(await readAttention()).toEqual({ count: 0, rows: [] })
+  expect(await financialState()).toEqual(before)
+}, 60000)

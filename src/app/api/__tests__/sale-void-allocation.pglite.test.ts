@@ -721,6 +721,198 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     expect(broadcastCount()).toBe(quiet)
   }, 120000)
 
+  it('IV01-ORDERED blocks a fully allocated 2.500 delivery part until release and voids it only once', async () => {
+    const { POST: create } = jest.requireActual<typeof import('../accounting/payment-entries/route')>(
+      '../accounting/payment-entries/route')
+    const { POST: submit } = jest.requireActual<typeof import('../accounting/payment-entries/[id]/submit/route')>(
+      '../accounting/payment-entries/[id]/submit/route')
+    const { POST: cancel } = jest.requireActual<typeof import('../accounting/payment-entries/[id]/cancel/route')>(
+      '../accounting/payment-entries/[id]/cancel/route')
+    const { replacementPartId } = jest.requireActual<typeof import('@/lib/pos/restaurant-bill-split-id')>(
+      '@/lib/pos/restaurant-bill-split-id')
+    const { f, t7, rows, confirm, sale, detail } = await freshSplitScenario(false, '0.000')
+    const { tenantId } = f.a
+    const { branchId, warehouseId } = f.a1
+    const { receivable, income, stock, cogs } = f.accounts.accounts
+    const orderId = t7.order.id
+    const itemId = crypto.randomUUID()
+    const customer = crypto.randomUUID()
+    const accountant = crypto.randomUUID()
+    const bank = crypto.randomUUID()
+    const mode = crypto.randomUUID()
+    await rows(`insert into users(id,tenant_id,email,password_hash,full_name,role,access_mode)
+      values($1,$2,'iv01@example.test','fixture','IV01 Books','accounts_manager','company')`, [accountant, tenantId])
+    await rows(`insert into chart_of_accounts(id,tenant_id,name,account_number,root_type,account_type,currency,is_active)
+      values($1,$2,'IV01 Bank','1230','asset','bank','KWD',true)`, [bank, tenantId])
+    await rows(`insert into modes_of_payment(id,tenant_id,name,type,method_key,default_account_id,is_enabled)
+      values($1,$2,'IV01 Transfer','bank','bank_transfer',$3,true)`, [mode, tenantId, bank])
+    await rows(`insert into customers(id,tenant_id,name) values($1,$2,'IV01 Buyer')`, [customer, tenantId])
+    await rows(`insert into items(id,tenant_id,name,sku,selling_price,cost_price,track_stock)
+      values($1,$2,'IV01 Dish','IV01-DISH',1.250,0.300,true)`, [itemId, tenantId])
+    await rows(`insert into warehouse_stock(tenant_id,warehouse_id,item_id,current_stock) values($1,$2,$3,10.000)`,
+      [tenantId, warehouseId, itemId])
+    const line = t7.sources[0]
+    await rows('delete from restaurant_order_items where order_id=$1 and id<>$2', [orderId, line.id])
+    await rows(`update restaurant_order_items set item_id=$1,item_name='IV01 Dish',unit_price=1.250,quantity=4 where id=$2`,
+      [itemId, line.id])
+    await rows('update restaurant_orders set subtotal=5.000,total=5.000 where id=$1', [orderId])
+    Object.assign(line, { itemId, itemName: 'IV01 Dish', unitPrice: '1.250', quantity: 4 })
+    t7.sources.splice(1)
+    const auth = jest.requireMock('@/lib/auth') as { authWithCompany: jest.Mock }
+    // Only the colleague has a single open shift, so checkout resolves A1 without a client opening ID.
+    const as = (role: 'owner' | 'accounts_manager') => auth.authWithCompany.mockResolvedValue({ user: {
+      id: role === 'owner' ? f.colleague : accountant, tenantId, tenantSlug: 'kitchen-a',
+      role, isOwner: role === 'owner', mode: 'company', businessType: 'restaurant',
+    } })
+    as('owner')
+    const onHand = () => rows(`select current_stock,reserved_stock from warehouse_stock
+      where tenant_id=$1 and warehouse_id=$2 and item_id=$3`, [tenantId, warehouseId, itemId])
+    const opening = await onHand()
+    expect(opening).toMatchObject([{ current_stock: '10.000' }])
+    const { saved, body } = await confirm(customer, 2)
+    expect(saved.split.parts).toMatchObject([{ total: '2.500' }, { total: '2.500' }])
+    const partId = body.restaurantBillPartId
+    const issueKey = crypto.randomUUID()
+    const invoice = await readJson(await sale({ customerId: customer, warehouseId, restaurantOrderId: orderId,
+      orderType: 'delivery', restaurantBillPartId: partId, expectedUpdatedAt: body.expectedUpdatedAt,
+      allocationDigest: body.allocationDigest, cartItems: body.cartItems, paymentMethod: 'credit',
+      subtotal: '2.500', total: '2.500', amountPaid: '0.000' }, issueKey))
+    const saleId: string = invoice.id
+    const get = async () => {
+      const view = await readJson(await detail(saleId))
+      expect(view).toMatchObject({ id: saleId, tenantId, branchId, customerId: customer, invoiceNo: invoice.invoiceNo,
+        restaurantOrderType: 'delivery', restaurantOrderId: orderId, restaurantBillPartId: partId, total: '2.500', payments: [] })
+      const { status, paidAmount, totalPaid, balanceDue, voidedAt } = view
+      return { status, paidAmount, totalPaid, balanceDue, voidedAt }
+    }
+    const initial = await get()
+    expect(initial).toEqual({ status: 'pending', paidAmount: '0.000', totalPaid: '0.000', balanceDue: '2.500', voidedAt: null })
+
+    as('accounts_manager')
+    const path = 'accounting/payment-entries'
+    const draft = await create(request(path, 'POST', {
+      paymentType: 'receive', postingDate: new Date().toISOString().slice(0, 10), partyType: 'customer', partyId: customer,
+      paidFromAccountId: receivable, paidToAccountId: bank, modeOfPaymentId: mode, paidAmount: '2.500', receivedAmount: '2.500',
+      references: [{ referenceType: 'sale', referenceId: saleId, referenceNumber: invoice.invoiceNo,
+        totalAmount: '2.500', outstandingAmount: '2.500', allocatedAmount: '2.500' }],
+    }))
+    expect(draft.status).toBe(201)
+    const entry = await draft.json()
+    expect(entry).toMatchObject({ id: expect.any(String), entryNumber: expect.any(String), status: 'draft' })
+    const pe: string = entry.id
+    const peParams = { params: Promise.resolve({ id: pe }) }
+    expect(await readJson(await submit(request(`${path}/${pe}/submit`, 'POST', {}), peParams)))
+      .toMatchObject({ id: pe, status: 'submitted', submittedBy: accountant })
+    as('owner')
+    const snapshot = async () => ({
+      api: await get(),
+      sales: await rows(`select *, voided_at at time zone 'UTC' as voided_at_utc from sales
+        where tenant_id=$1 and restaurant_order_id=$2 order by id`, [tenantId, orderId]),
+      order: await rows('select * from restaurant_orders where tenant_id=$1 and id=$2', [tenantId, orderId]),
+      parts: await rows(`select p.id,p.total,s.id as invoice,l.restaurant_order_item_id,l.posting_quantity,l.gross_amount
+        from restaurant_bill_parts p left join sales s on s.restaurant_bill_part_id=p.id and s.tenant_id=p.tenant_id
+        left join restaurant_bill_part_lines l on l.part_id=p.id and l.tenant_id=p.tenant_id
+        where p.tenant_id=$1 and p.branch_id=$2 and p.order_id=$3 order by p.part_no`, [tenantId, branchId, orderId]),
+      receipt: await rows('select * from payment_entries where tenant_id=$1 and id=$2', [tenantId, pe]),
+      refs: await rows(`select * from payment_entry_references where tenant_id=$1 and (payment_entry_id=$2 or reference_id=$3)
+        order by id`, [tenantId, pe, saleId]),
+      ledger: await rows(`select * from payment_ledger where tenant_id=$1 and (voucher_id=$2 or against_voucher_id=$3)
+        order by id`, [tenantId, pe, saleId]),
+      payments: await rows('select * from payments where tenant_id=$1 and sale_id=$2 order by id', [tenantId, saleId]),
+      customer: await rows('select balance,loyalty_points from customers where tenant_id=$1 and id=$2', [tenantId, customer]),
+      wallet: await rows('select * from customer_credit_transactions where tenant_id=$1 order by id', [tenantId]),
+      loyalty: await rows('select * from loyalty_transactions where tenant_id=$1 order by id', [tenantId]),
+      stock: await onHand(),
+      moves: await rows('select * from stock_movements where tenant_id=$1 and item_id=$2 order by reference_type', [tenantId, itemId]),
+      gl: await rows('select * from gl_entries where tenant_id=$1 and voucher_id in ($2,$3) order by id', [tenantId, saleId, pe]),
+      keys: await rows('select * from idempotency_keys where tenant_id=$1 order by scope,key', [tenantId]),
+      audit: await rows('select * from activity_logs where tenant_id=$1 order by id', [tenantId]),
+    })
+    const paid = await snapshot()
+    const part = { total: '2.500', restaurant_order_item_id: line.id, posting_quantity: '2.000', gross_amount: '2.500' }
+    const originals = [{ ...part, id: partId, invoice: saleId }, { ...part, id: saved.split.parts[1].id, invoice: null }]
+    const move = { id: expect.any(String), branch_id: branchId, warehouse_id: warehouseId, reference_id: saleId, quantity: '2.000' }
+    expect(paid).toMatchObject({
+      api: { status: 'completed', paidAmount: '2.500', totalPaid: '2.500', balanceDue: '0.000', voidedAt: null },
+      sales: [{ id: saleId, branch_id: branchId, customer_id: customer, status: 'completed', paid_amount: '2.500', voided_at: null }],
+      parts: originals, stock: [{ current_stock: '8.000' }], moves: [{ ...move, type: 'out', reference_type: 'sale' }], payments: [],
+      receipt: [{ status: 'submitted', party_id: customer, total_allocated_amount: '2.500', unallocated_amount: '0.000' }],
+      refs: [{ id: expect.any(String), payment_entry_id: pe, reference_type: 'sale', reference_id: saleId, allocated_amount: '2.500' }],
+      ledger: [{ id: expect.any(String), account_id: receivable, party_id: customer, voucher_type: 'payment_entry', voucher_id: pe,
+        against_voucher_type: 'sale', against_voucher_id: saleId, amount: '-2.500' }],
+    })
+    expect(paid.keys).toContainEqual(expect.objectContaining({ key: issueKey, status: 'done', response_status: 200 }))
+    const leg = (account_id: string, debit: string, credit: string, party_id: string | null = null,
+      against_voucher_id: string | null = null) => ({ account_id, debit, credit, party_id, against_voucher_id })
+    const saleLegs = [leg(receivable, '2.500', '0.000', customer), leg(income, '0.000', '2.500'),
+      leg(cogs, '0.600', '0.000'), leg(stock, '0.000', '0.600')]
+      .map(row => ({ ...row, voucher_id: saleId, voucher_type: 'sale', voucher_number: invoice.invoiceNo }))
+    const receiptLegs = [leg(bank, '2.500', '0.000'), leg(receivable, '0.000', '2.500', customer, saleId)]
+      .map(row => ({ ...row, voucher_id: pe, voucher_type: 'payment_entry', voucher_number: entry.entryNumber }))
+    const opposite = (legs: typeof saleLegs) => legs.map(row => ({ ...row, debit: row.credit, credit: row.debit,
+      against_voucher_id: null, voucher_number: 'REV-' + row.voucher_number }))
+    const checkGL = (state: typeof paid, legs: typeof saleLegs) => {
+      expect(state.gl).toHaveLength(legs.length)
+      expect(state.gl).toEqual(expect.arrayContaining(legs.map(row => expect.objectContaining(row))))
+    }
+    checkGL(paid, [...saleLegs, ...receiptLegs])
+    const attempt = () => voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'IV01 delivery cancellation' }),
+      { params: Promise.resolve({ id: saleId }) })
+    const quiet = broadcastCount()
+    await expectVoidBlocked(await attempt(), 'submitted delivery receipt')
+    expect(await snapshot()).toStrictEqual(paid)
+    expect(broadcastCount()).toBe(quiet)
+
+    as('accounts_manager')
+    const release = await unreconcilePayments(request('accounting/payment-reconciliation/unreconcile', 'POST',
+      { paymentEntryReferenceIds: [paid.refs[0].id] }))
+    expect(await readJson(release)).toMatchObject({ success: true, unreconciled: 1 })
+    as('owner')
+    const released = await snapshot()
+    expect(released).toMatchObject({ api: initial, sales: [{ id: saleId, status: 'pending', paid_amount: '0.000', voided_at: null }],
+      receipt: [{ status: 'submitted', total_allocated_amount: '0.000', unallocated_amount: '2.500' }], refs: [], ledger: [],
+      gl: paid.gl, parts: originals, payments: [], moves: paid.moves, stock: paid.stock, customer: paid.customer,
+      wallet: paid.wallet, loyalty: paid.loyalty, keys: paid.keys })
+    const result = await readJson(await attempt())
+    expect(result).toMatchObject({ id: saleId, status: 'void', voidedAt: expect.any(String) })
+    const voided = await snapshot()
+    const checkVoidTime = (state: typeof voided) => {
+      // PGlite parses timestamp without time zone locally; Drizzle reads the same wall time as UTC.
+      expect(Number.isFinite(Date.prototype.getTime.call(state.sales[0].voided_at))).toBe(true)
+      const instant = Date.prototype.getTime.call(state.sales[0].voided_at_utc)
+      expect(Number.isFinite(instant)).toBe(true)
+      expect(new Date(instant).toISOString()).toBe(result.voidedAt)
+      expect(state.api.voidedAt).toBe(result.voidedAt)
+    }
+    checkVoidTime(voided)
+    expect(voided).toMatchObject({ api: { status: 'void', voidedAt: expect.any(String), paidAmount: '0.000' },
+      sales: [{ id: saleId, status: 'void', paid_amount: '0.000' }],
+      parts: [...originals, { ...part, id: replacementPartId(tenantId, saleId), invoice: null }],
+      stock: opening, moves: [paid.moves[0], { ...move, type: 'in', reference_type: 'sale_void' }],
+      receipt: released.receipt, refs: [], ledger: [], payments: [], keys: paid.keys, wallet: paid.wallet })
+    expect(voided.gl).toEqual(expect.arrayContaining(paid.gl))
+    const afterVoid = [...saleLegs, ...receiptLegs, ...opposite(saleLegs)]
+    checkGL(voided, afterVoid)
+
+    as('accounts_manager')
+    const cancelled = await cancel(request(`${path}/${pe}/cancel`, 'POST', { cancellationReason: 'IV01 bank reversal' }), peParams)
+    expect(await readJson(cancelled)).toMatchObject({ id: pe, status: 'cancelled', cancelledBy: accountant })
+    as('owner')
+    const final = await snapshot()
+    checkVoidTime(final)
+    expect(final).toMatchObject({ ...voided, receipt: [{ id: pe, status: 'cancelled' }], gl: expect.arrayContaining(voided.gl) })
+    checkGL(final, [...afterVoid, ...opposite(receiptLegs)])
+    const retryQuiet = broadcastCount()
+    const retry = await attempt()
+    expect(retry.status).toBe(400)
+    const error = await retry.json()
+    expect(error.code ?? error.issue?.code).toBe('SALE_ALREADY_VOIDED')
+    const retried = await snapshot()
+    checkVoidTime(retried)
+    expect(retried).toStrictEqual(final)
+    expect(broadcastCount()).toBe(retryQuiet)
+  }, 120000)
+
   // Protection priority: the pending split attempt of the bill is a live
   // payment attempt on the same invoice, and its protection is answered
   // before the books are read, so the refusal carries the pending code and

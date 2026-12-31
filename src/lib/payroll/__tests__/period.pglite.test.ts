@@ -393,4 +393,161 @@ describe('payroll period slice', () => {
     expect(transferred.rows[1].occurrenceId).toBe(westOccId)
     expect(transferred.rows[1].state).toBe('missing')
   })
+
+  test('IV01-SALARY links persisted leave and partial overtime to the reviewed monthly slip', async () => {
+    jest.doMock('@/lib/db/storage-quota', () => ({ requireQuota: async () => null }))
+    jest.doMock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
+    jest.doMock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+    const { NextRequest } = await import('next/server')
+    const { authWithCompany } = await import('@/lib/auth')
+    const { POST: previewLeave } = await import('@/app/api/my/leave/preview/route')
+    const { POST: submitLeave } = await import('@/app/api/my/leave/route')
+    const { POST: decideLeave } = await import('@/app/api/leave/requests/[id]/decision/route')
+    const { POST: decideOvertime } = await import('@/app/api/leave/overtime/[occurrenceId]/decision/route')
+    const { POST: createSlip } = await import('@/app/api/salary-slips/route')
+    const { POST: reviewRun } = await import('@/app/api/payroll-runs/[id]/review/route')
+    const signIn = (id: string, role: 'owner' | 'cashier') => {
+      jest.mocked(authWithCompany).mockResolvedValue({
+        ...a.session(id), user: { ...a.session(id).user, role, businessType: 'salon' },
+      } as Awaited<ReturnType<typeof authWithCompany>>)
+    }
+    const post = (path: string, body: unknown) => new NextRequest(`https://example.test/api/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+      body: JSON.stringify(body),
+    })
+    const expectJson = async <T,>(res: Response, status: number): Promise<T> => {
+      const body: unknown = await res.json()
+      expect({ status: res.status, body }).toEqual({ status, body: expect.any(Object) })
+      return body as T
+    }
+    const { a, pg } = fixture
+    const { tenantId, branchId, owner } = a
+    const savedTime = fixture.now()
+    const userId = await a.person('cashier', branchId, 'active')
+    const { profileId } = await seedMonthlyEmployee(fixture, a, { userId, baseSalary: '312.000' })
+    const absence = { id: randomUUID(), date: '2026-11-10' }
+    const extra = { id: randomUUID(), date: '2026-11-12' }
+    const leaveDay = '2026-11-14'
+    const period = { from: '2026-11-01', to: '2026-11-30', userId, pageSize: 50 }
+    const definitionId = randomUUID(), typeId = randomUUID(), allowanceId = randomUUID()
+    const allowanceBalance = () => pg.query(`
+      select a.id, (a.opening_days + coalesce(sum(m.delta_days), 0))::int as days
+      from leave_allowances a left join leave_movements m on m.tenant_id = a.tenant_id and m.allowance_id = a.id
+      where a.tenant_id = $1 and a.id = $2 group by a.id, a.opening_days`, [tenantId, allowanceId])
+    const ledger = () => pg.query(`select id, account_id, voucher_id, voucher_type, debit::text, credit::text
+      from gl_entries where tenant_id = $1 order by id`, [tenantId])
+
+    try {
+      await fixture.setTime('2026-11-01T10:00:00Z')
+      await pg.transaction(async tx => {
+        await tx.query(`select set_config('app.tenant_id', $1, true)`, [tenantId])
+        await tx.query(`insert into attendance_shift_definitions
+          (tenant_id, updated_by, version, branch_id, id, name, start_time, end_time, retired)
+          values ($1,$2,1,$3,$4,'IV01 Day','08:00','16:00',false)`, [tenantId, owner, branchId, definitionId])
+        for (const shift of [absence, extra]) {
+          await tx.query(`insert into attendance_occurrences (tenant_id, published_by, published_at, branch_id, user_id,
+            definition_id, definition_version, id, name, working_date, end_date, time_zone, start_time, end_time,
+            start_offset_minutes, end_offset_minutes, starts_at, ends_at, grace_minutes, policy_version)
+            values ($1,$2,'2026-10-30T09:00:00Z',$3,$4,$5,1,$6,'IV01 Day',$7,$7,'Asia/Kuwait','08:00','16:00',180,180,$8,$9,0,1)`,
+          [tenantId, owner, branchId, userId, definitionId, shift.id, shift.date,
+            `${shift.date}T08:00:00+03:00`, `${shift.date}T16:00:00+03:00`])
+        }
+        await tx.query(`insert into leave_types(tenant_id,id,name,paid,created_by) values ($1,$2,'IV01 Unpaid',false,$3)`,
+          [tenantId, typeId, owner])
+        await tx.query(`insert into leave_allowances(tenant_id,id,user_id,type_id,calendar_year,opening_days,created_by)
+          values ($1,$2,$3,$4,2026,5,$5)`, [tenantId, allowanceId, userId, typeId, owner])
+      })
+      expect((await allowanceBalance()).rows).toEqual([{ id: allowanceId, days: 5 }])
+      const beforeLedger = (await ledger()).rows
+      signIn(userId, 'cashier')
+      const intent = { typeId, branchId, startDate: leaveDay, endDate: leaveDay }
+      const { previewRevision } = await expectJson<{ previewRevision: string }>(
+        await previewLeave(post('my/leave/preview', intent)), 200)
+      const submitted = await expectJson<{ id: string }>(
+        await submitLeave(post('my/leave', { ...intent, previewRevision })), 200)
+      expect(submitted).toMatchObject({ state: 'pending', version: 1 })
+      const requestId = submitted.id
+      signIn(owner, 'owner')
+      const approved = await expectJson(await decideLeave(post(`leave/requests/${requestId}/decision`, {
+        action: 'approve', expectedVersion: 1,
+      }), { params: Promise.resolve({ id: requestId }) }), 200)
+      expect(approved).toEqual({ id: requestId, state: 'approved', version: 2, quantities: [{ year: 2026, deltaDays: -1 }] })
+      const claims = await pg.query<{ id: string }>(`select id, day::text, branch_id, occurrence_id, active from leave_dates
+        where tenant_id = $1 and request_id = $2`, [tenantId, requestId])
+      expect(claims.rows).toEqual([{ id: expect.any(String), day: leaveDay, branch_id: branchId, occurrence_id: null, active: true }])
+      const leaveDateId = claims.rows[0].id
+      const movements = () => pg.query(`select id, allowance_id, request_id, kind, delta_days from leave_movements
+        where tenant_id = $1 and allowance_id = $2 order by id`, [tenantId, allowanceId])
+      const debit = (await movements()).rows
+      expect(debit).toEqual([{ id: expect.any(String), allowance_id: allowanceId, request_id: requestId, kind: 'debit', delta_days: -1 }])
+
+      await fixture.setTime('2026-12-10T10:00:00Z')
+      await pg.query(`insert into attendance_past_corrections (tenant_id, recorded_by, recorded_at, branch_id, user_id, kind,
+        reason, before_results, after_results, start_at, start_timezone, start_local_date, start_local_time, start_offset_minutes,
+        end_at, end_timezone, end_local_date, end_local_time, end_offset_minutes)
+        values ($1,$2,'2026-11-13T10:00:00Z',$3,$4,'visit','IV01 corrected visit','[]','[]',$5,'Asia/Kuwait',$6,'08:00',180,
+          $7,'Asia/Kuwait',$6,'17:30',180)`,
+      [tenantId, owner, branchId, userId, `${extra.date}T08:00:00+03:00`, extra.date, `${extra.date}T17:30:00+03:00`])
+      const proposal = (await locked(profileId, period)).rows.find(fact => fact.occurrenceId === extra.id)
+      expect(proposal).toMatchObject({ workingDate: extra.date, workedMinutes: 570, scheduledMinutes: 480,
+        proposedMinutes: 90, approvedMinutes: 0, decisionId: null })
+      if (!proposal?.sourceRevision) throw new Error('Expected the persisted shift to produce an overtime source revision')
+
+      const created = await expectJson<{ id: string; payrollRunId: string }>(await createSlip(post('salary-slips', {
+        employeeProfileId: profileId, payrollYear: 2026, payrollMonth: 11,
+      })), 201)
+      const { id: slipId, payrollRunId: runId } = created
+      type Evidence = { sourceDigest: string; confirmableAbsenceIds: string[]; facts: Row[] }
+      const loadSlip = async () => (await pg.query<{ evidence: Evidence }>(`select id, payroll_run_id, user_id,
+        employee_profile_id, status, base_salary::text, gross_pay::text, total_deductions::text, net_pay::text,
+        payment_days::text, evidence from salary_slips where tenant_id = $1 and id = $2`, [tenantId, slipId])).rows[0]
+      const draft = await loadSlip()
+      expect(draft).toMatchObject({ id: slipId, payroll_run_id: runId, user_id: userId, employee_profile_id: profileId,
+        net_pay: '301.600', payment_days: '29.0', evidence: { absenceReduction: '0.000', unpaidReduction: '10.400', overtimePay: '0.000' } })
+      const fact = draft.evidence.facts.find(row => row.occurrenceId === absence.id)
+      if (!fact) throw new Error('Expected the persisted unworked shift in the draft')
+      expect(fact).toMatchObject({ workingDate: absence.date, disposition: 'possible_absence', branchId })
+      expect(draft.evidence.confirmableAbsenceIds).toEqual([fact.id])
+
+      const decision = await expectJson<{ id: string }>(await decideOvertime(post(`leave/overtime/${extra.id}/decision`, {
+        action: 'partial', minutes: 60, reason: 'Approved portion only', sourceRevision: proposal.sourceRevision,
+      }), { params: Promise.resolve({ occurrenceId: extra.id }) }), 200)
+      expect(decision).toMatchObject({ state: 'partial', proposedMinutes: 90, approvedMinutes: 60, sourceRevision: proposal.sourceRevision })
+      expect((await pg.query(`select id, occurrence_id, branch_id, user_id, decided_by, source_revision, proposed_minutes, approved_minutes
+        from overtime_decisions where tenant_id = $1 and id = $2`, [tenantId, decision.id])).rows).toEqual([{
+        id: decision.id, occurrence_id: extra.id, branch_id: branchId, user_id: userId, decided_by: owner,
+        source_revision: proposal.sourceRevision, proposed_minutes: 90, approved_minutes: 60,
+      }])
+      const reviewed = await expectJson(await reviewRun(post(`payroll-runs/${runId}/review`, {
+        reviewVersion: 1, confirmations: [{ slipId, factId: fact.id, revision: fact.revision }],
+      }), { params: Promise.resolve({ id: runId }) }), 200)
+      expect(reviewed).toEqual({ id: runId, reviewVersion: 2, slipChanges: [{ slipId, changed: true }] })
+      const slip = await loadSlip()
+      expect(slip).toMatchObject({ id: slipId, payroll_run_id: runId, user_id: userId, employee_profile_id: profileId,
+        status: 'draft', base_salary: '312.000', gross_pay: '292.500', total_deductions: '0.000', net_pay: '292.500', payment_days: '28.0',
+        evidence: { currency: 'KWD', startDate: period.from, endDate: period.to, calendarDays: 30, sourceDigest: expect.any(String),
+          absenceReduction: '10.400', unpaidReduction: '10.400', overtimePay: '1.300', netPay: '292.500',
+          confirmations: [{ factId: fact.id, revision: fact.revision, confirmedBy: owner }],
+          facts: expect.arrayContaining([
+            expect.objectContaining({ id: fact.id, occurrenceId: absence.id, branchId, workingDate: absence.date }),
+            expect.objectContaining({ occurrenceId: null, branchId, workingDate: leaveDay, units: 1,
+              leave: { dateId: leaveDateId, paid: false, state: 'approved' } }),
+            expect.objectContaining({ occurrenceId: extra.id, branchId, workingDate: extra.date,
+              decisionId: decision.id, approvedMinutes: 60, overtimeStatus: 'partial' }),
+          ]),
+        },
+      })
+      expect(slip.evidence.sourceDigest).not.toBe(draft.evidence.sourceDigest)
+      expect((await pg.query(`select id, status, review_version, total_net_pay::text, posting from payroll_runs
+        where tenant_id = $1 and id = $2`, [tenantId, runId])).rows).toEqual([{
+        id: runId, status: 'draft', review_version: 2, total_net_pay: '292.500', posting: null,
+      }])
+      expect((await allowanceBalance()).rows).toEqual([{ id: allowanceId, days: 4 }])
+      expect((await movements()).rows).toEqual(debit)
+      expect((await ledger()).rows).toEqual(beforeLedger)
+    } finally {
+      jest.mocked(authWithCompany).mockReset()
+      await fixture.setTime(savedTime)
+    }
+  })
 })
