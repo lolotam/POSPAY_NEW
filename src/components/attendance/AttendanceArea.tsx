@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { useLocale, useTranslations } from 'next-intl'
@@ -34,6 +34,12 @@ export function AttendanceArea() {
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Submission>()
   const [revision, refresh] = useState(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -43,7 +49,14 @@ export function AttendanceArea() {
       const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal })
       if (controller.signal.aborted) return
       if (!response.ok) {
-        setMessage(response.status >= 500 ? 'service' : 'access')
+        if (response.status >= 500) {
+          setMessage('service')
+          return
+        }
+        setBranches(undefined)
+        setValues(undefined)
+        setPending(undefined)
+        setMessage('access')
         return
       }
       const data = await response.json()
@@ -66,18 +79,30 @@ export function AttendanceArea() {
         method: 'PUT', cache: 'no-store', body: intent.body,
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': intent.key },
       })
+      if (!mountedRef.current) return
       if (response.status >= 500) throw new Error('Unconfirmed')
-      const data = await response.json()
+      if ([401, 403, 404].includes(response.status)) {
+        setPending(undefined)
+        setBranches(undefined)
+        setValues(undefined)
+        setMessage('access')
+        return
+      }
+      const data = await response.json().catch(() => ({}))
+      if (!mountedRef.current) return
       setPending(undefined)
       setValues(undefined)
       if (response.ok || data.code === 'STALE_VERSION') {
         setMessage(response.ok ? 'policySaved' : 'policyStale')
         refresh(n => n + 1)
-      } else setMessage([401, 403, 404].includes(response.status) ? 'access' : 'service')
+      } else setMessage('service')
     } catch {
+      if (!mountedRef.current) return
       setPending(intent)
       setMessage('policyUnconfirmed')
-    } finally { setBusy(false) }
+    } finally {
+      if (mountedRef.current) setBusy(false)
+    }
   }
 
   const disabled = busy || !!pending

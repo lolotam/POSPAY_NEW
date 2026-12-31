@@ -3,6 +3,8 @@ import { createAgent } from '@ui-sdk/react/agent'
 import { mount, reply, branch } from '../test-support'
 import { AttendanceArea } from '../AttendanceArea'
 import Page from '@/app/c/[slug]/attendance/settings/page'
+import ar from '../../../../messages/ar/staff.json'
+import en from '../../../../messages/en/staff.json'
 
 jest.mock('@/hooks/useMyScope', () => ({ useMyScope: () => ({ scope: { mode: 'scoped', branchIds: ['shop'] } }) }))
 jest.mock('@/components/providers/CompanyContextProvider', () => ({ useCompany: () => ({ tenantId: 'a', userId: 'manager' }) }))
@@ -52,4 +54,88 @@ test('display-only operator cannot open an editor', async () => {
   mount(<AttendanceArea />)
   await screen.findByText(/access denied/i)
   expect(screen.queryByLabelText('Latitude')).toBeNull()
+})
+
+describe.each([
+  { locale: 'ar', labels: ar.attendance, branchName: /متجر/ },
+  { locale: 'en', labels: en.attendance, branchName: /Shop/ },
+] as const)('$locale manager access to a loaded attendance area', ({ locale, labels, branchName }) => {
+  const area = { branchId: branch.id, version: 1, latitude: 29.3759, longitude: 47.9774, radiusM: 100 }
+
+  async function openArea(next: Response) {
+    global.fetch = jest.fn().mockResolvedValueOnce(reply({ branches: [branch] }))
+      .mockResolvedValueOnce(reply(area))
+      .mockResolvedValueOnce(next)
+    mount(<AttendanceArea />, locale)
+    fireEvent.click(await screen.findByRole('button', { name: branchName }))
+    expect(await screen.findByLabelText(labels.latitude)).toHaveValue('29.3759')
+    expect(screen.getByLabelText(labels.longitude)).toHaveValue('47.9774')
+    expect(screen.getByLabelText(labels.radiusM)).toHaveValue('100')
+  }
+
+  function reloadArea() {
+    fireEvent.click(screen.getByRole('button', { name: branchName }))
+    const [url, options] = jest.mocked(fetch).mock.calls[2]
+    expect(url).toBe('/api/attendance/area?branchId=shop')
+    expect(options?.method ?? 'GET').toBe('GET')
+  }
+
+  function saveRadius() {
+    fireEvent.input(screen.getByLabelText(labels.radiusM), { target: { value: '125' } })
+    fireEvent.click(screen.getByRole('button', { name: labels.saveArea }))
+    const [url, options] = jest.mocked(fetch).mock.calls[2]
+    expect(url).toBe('/api/attendance/area')
+    expect(options?.method).toBe('PUT')
+    expect(JSON.parse(String(options?.body))).toMatchObject({ branchId: branch.id, radiusM: 125 })
+  }
+
+  async function expectAccessDenied() {
+    const notice = await screen.findByText(text => [labels.access, labels.policyUnconfirmed, labels.service].includes(text))
+    expect(notice).toHaveTextContent(labels.access)
+    expect(notice).toBeVisible()
+    expect(screen.queryByRole('button', { name: labels.retrySame })).toBeNull()
+    for (const label of [labels.latitude, labels.longitude, labels.radiusM]) {
+      expect(screen.queryByLabelText(label)).toBeNull()
+    }
+    expect(screen.queryByRole('button', { name: branchName })).toBeNull()
+  }
+
+  test.each([401, 403, 404])('GET %i removes the branch and area on reload', async status => {
+    await openArea(reply({}, status))
+    reloadArea()
+    await expectAccessDenied()
+  })
+
+  describe.each(['JSON', 'empty'])('PUT with %s response body', body => {
+    test.each([401, 403, 404])('status %i removes the branch and area without retry', async status => {
+      const response = reply({}, status)
+      if (body === 'empty') response.json = async () => { throw new SyntaxError('Unexpected end of JSON input') }
+      await openArea(response)
+      saveRadius()
+      await expectAccessDenied()
+    })
+  })
+
+  test('GET 500 reports a service error and keeps the branch available', async () => {
+    await openArea(reply({}, 500))
+    reloadArea()
+    expect(await screen.findByText(labels.service)).toBeVisible()
+    expect(screen.getByRole('button', { name: branchName })).toBeEnabled()
+  })
+
+  test('PUT 500 lets the manager retry the same change with the same idempotency key', async () => {
+    await openArea(reply({}, 500))
+    jest.mocked(fetch).mockResolvedValueOnce(reply({ branchId: branch.id, version: 2 }))
+      .mockResolvedValueOnce(reply({ ...area, version: 2, radiusM: 125 }))
+    saveRadius()
+    expect(await screen.findByText(labels.policyUnconfirmed)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: labels.retrySame }))
+    expect(await screen.findByText(labels.policySaved)).toBeVisible()
+    expect(await screen.findByLabelText(labels.radiusM)).toHaveValue('125')
+    const [, original] = jest.mocked(fetch).mock.calls[2]
+    expect(original?.headers).toMatchObject({ 'Idempotency-Key': expect.any(String) })
+    expect(fetch).toHaveBeenNthCalledWith(4, '/api/attendance/area', expect.objectContaining({
+      method: 'PUT', body: original?.body, headers: original?.headers,
+    }))
+  })
 })
