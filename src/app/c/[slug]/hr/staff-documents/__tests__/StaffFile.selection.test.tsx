@@ -231,6 +231,109 @@ describe.each(['ar', 'en'] as const)('Staff file selection (%s)', (locale) => {
     },
   )
 
+  describe('settled selection notices', () => {
+    const scope = locale === 'ar'
+      ? 'هذه الشاشة متاحة فقط للمستخدمين على مستوى الشركة.'
+      : 'This screen is only available to company-wide users.'
+    const permission = { code: 'PERMISSION_NOT_HELD' }
+    const company = { reason: 'COMPANY_SCOPE_REQUIRED' }
+    const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent)
+    const member = () => screen.getByRole('button', { name: name(alpha) })
+
+    async function displayedEmployee() {
+      const { first, user, read } = await mount({ withPicker: true })
+      await first.finish('success')
+      expectFile(alpha)
+      const input = screen.getByLabelText(picker)
+      const filter = screen.getByRole('combobox')
+
+      async function refuseDetail(body: typeof permission | typeof company, message: string) {
+        read.mockResolvedValueOnce(response(body, 403))
+        await user.click(member())
+        expect(await screen.findByRole('alert')).toBeVisible()
+        expect(alerts()).toEqual([message])
+        expect(screen.queryByText(loading)).not.toBeInTheDocument()
+        expect(screen.queryByRole('region')).not.toBeInTheDocument()
+        expect(screen.queryByLabelText(picker)).not.toBeInTheDocument()
+      }
+
+      function expectReads(...steps: ('active' | 'all' | 'Alpha' | 'Beta')[]) {
+        expect(read.mock.calls.map(([url, init]) => [init?.method ?? 'GET', url])).toEqual(
+          ['active', 'Alpha', ...steps].map((step) => ['GET', step === 'active' || step === 'all'
+            ? expect.stringMatching(new RegExp(`^${base}\\?.*\\bstatus=${step}\\b`))
+            : `${base}/${step}`]),
+        )
+      }
+      return { user, read, input, filter, refuseDetail, expectReads }
+    }
+
+    it.each([
+      { detail: permission, detailMessage: denied, list: company, listMessage: scope },
+      { detail: company, detailMessage: scope, list: permission, listMessage: denied },
+    ])('retires the published detail notice "$detailMessage" on list refusal and recovery', async ({
+      detail, detailMessage, list, listMessage,
+    }) => {
+      const { user, read, filter, refuseDetail, expectReads } = await displayedEmployee()
+      await refuseDetail(detail, detailMessage)
+      const headers = Promise.withResolvers<ReturnType<typeof response>>()
+      const body = Promise.withResolvers<unknown>()
+      read.mockImplementationOnce(() => headers.promise)
+      await user.selectOptions(filter, 'all')
+      expect(screen.getByText(loading)).toBeVisible()
+      expect(screen.getByText(detailMessage)).toBeVisible()
+      await act(async () => { headers.resolve({ ok: false, status: 403, json: () => body.promise }) })
+      expect(screen.queryByRole('button', { name: name(alpha) })).not.toBeInTheDocument()
+      const atRetirement = alerts()
+      await act(async () => { body.resolve(list) })
+      expect(screen.getByText(listMessage)).toBeVisible()
+      expect(screen.queryByText(loading)).not.toBeInTheDocument()
+      const afterRefusal = alerts()
+
+      await user.selectOptions(filter, 'active')
+      expect(member()).toBeVisible()
+      expect(screen.queryByText(loading)).not.toBeInTheDocument()
+      expect(screen.queryByRole('region')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText(picker)).not.toBeInTheDocument()
+      expectReads('Alpha', 'all', 'active')
+      expect({ atRetirement, afterRefusal, afterRecovery: alerts() }).toEqual({
+        atRetirement: [], afterRefusal: [listMessage], afterRecovery: [],
+      })
+    })
+
+    it('keeps a fresh detail refusal after list refusal and recovery until another choice', async () => {
+      const { user, read, filter, refuseDetail, expectReads } = await displayedEmployee()
+      read.mockResolvedValueOnce(response(company, 403))
+      await user.selectOptions(filter, 'all')
+      expect(screen.getByRole('alert')).toHaveTextContent(scope)
+      expect(screen.queryByRole('region')).not.toBeInTheDocument()
+      await user.selectOptions(filter, 'active')
+      expect(alerts()).toEqual([])
+      await refuseDetail(permission, denied)
+      await user.selectOptions(filter, 'all')
+      expect(screen.getByRole('alert')).toHaveTextContent(denied)
+      const next = pendingFile(beta, true)
+      read.mockImplementationOnce(() => next.promise)
+      await user.click(screen.getByRole('button', { name: name(beta) }))
+      expect(alerts()).toEqual([])
+      await next.finish('success')
+      expectFile(beta)
+      expectReads('all', 'active', 'Alpha', 'all', 'Beta')
+    })
+
+    it('preserves the valid detail and picker through a transient list 503 and recovery', async () => {
+      const { user, read, input, filter, expectReads } = await displayedEmployee()
+      read.mockResolvedValueOnce(response({ code: 'INTERNAL_ERROR' }, 503))
+      await user.selectOptions(filter, 'all')
+      expect(screen.getByRole('alert')).toHaveTextContent(failed)
+      expect(member()).toHaveAttribute('aria-pressed', 'true')
+      expect(within(screen.getByRole('region', { name: alpha.fullName })).getByLabelText(picker)).toBe(input)
+      await user.selectOptions(filter, 'active')
+      expectFile(alpha)
+      expect(screen.getByLabelText(picker)).toBe(input)
+      expectReads('all', 'active')
+    })
+  })
+
   async function chooseLocalFile() {
     const view = await mount({ withPicker: true })
     await view.first.finish('success')

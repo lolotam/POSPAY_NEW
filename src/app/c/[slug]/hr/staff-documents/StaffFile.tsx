@@ -119,16 +119,17 @@ export default function StaffFile() {
   }, [])
 
   // One retirement rule for the refusal of the list and the refusal of the
-  // detail: the detail, the local drafts, the picker and the confirmation
-  // leave the screen at once and the lifetime advances. Returns the new
-  // generation, which only the refusing request may use for its own notice
-  // once its optional message body arrives.
+  // detail: the detail, any published selection notice, the local drafts, the
+  // picker and the confirmation leave the screen at once and the lifetime
+  // advances. Returns the new generation, which only the refusing request may
+  // use for its own notice once its optional message body arrives.
   const retireSelection = useCallback(() => {
     selectionRef.current = {
       id: selectionRef.current.id,
       generation: selectionRef.current.generation + 1,
     }
     setFile(null)
+    setSelectionError(null)
     setPending(null)
     setExpiresOn({})
     return selectionRef.current.generation
