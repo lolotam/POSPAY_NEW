@@ -6,6 +6,7 @@ import { eq, and, sql, inArray, or, type SQL } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
 import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
@@ -448,6 +449,14 @@ export async function GET(
   }
 }
 
+type WorkOrderPutOutcome = {
+  response: NextResponse
+  notification?: {
+    event: 'work_order_completed' | 'work_order_invoiced'
+    context: Parameters<typeof triggerNotification>[2]
+  }
+}
+
 // PUT update work order
 export async function PUT(
   request: NextRequest,
@@ -469,8 +478,9 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    // Execute with RLS tenant context
-    return await withTenant(session, async (tenantDb) => {
+    // Execute with RLS tenant context. The broadcasts raised inside are queued
+    // and run only after the transaction committed and the response is a success.
+    const outcome = await withDeferredEffects(() => withTenant<WorkOrderPutOutcome>(session, async (tenantDb) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(tenantDb, session.user.tenantId)
 
@@ -1333,7 +1343,7 @@ export async function PUT(
       })
 
       // Build change description for activity log
-      if (result.error) return result.error
+      if (result.error) return { response: result.error }
       const { status, customerId, vehicleId, priority, costCenterId, warehouseId, customerComplaint,
         diagnosis, odometerIn, changesSummary } = result.input
       const prev = result.previousWorkOrder
@@ -1401,26 +1411,43 @@ export async function PUT(
         logAndBroadcast(session.user.tenantId, 'estimate', 'updated', result.modifiedEstimateId)
       }
 
-      // Fire-and-forget notification triggers for status changes
-      if (status === 'completed') {
-        triggerNotification(session.user.tenantId, 'work_order_completed', {
-          tenantId: session.user.tenantId,
-          customerId: result.workOrder.customerId,
-          workOrderId: id,
-          vehicleId: result.workOrder.vehicleId,
-        }).catch(() => {})
-      }
-      if (status === 'invoiced') {
-        triggerNotification(session.user.tenantId, 'work_order_invoiced', {
-          tenantId: session.user.tenantId,
-          customerId: result.workOrder.customerId,
-          workOrderId: id,
-          vehicleId: result.workOrder.vehicleId,
-        }).catch(() => {})
+      // Notification triggers for status changes run after the commit
+      let notification: WorkOrderPutOutcome['notification']
+      if (status === 'completed' || status === 'invoiced') {
+        notification = {
+          event: status === 'completed' ? 'work_order_completed' : 'work_order_invoiced',
+          context: {
+            tenantId: session.user.tenantId,
+            customerId: result.workOrder.customerId,
+            workOrderId: id,
+            vehicleId: result.workOrder.vehicleId,
+          },
+        }
       }
 
-      return NextResponse.json(result.workOrder)
-    })
+      return { response: NextResponse.json(result.workOrder), notification }
+    }))
+
+    // The outer transaction is committed and released at this point.
+    if (outcome.value.response.ok) {
+      flushEffects(outcome.effects)
+      if (outcome.value.notification) {
+        try {
+          void Promise.resolve(
+            triggerNotification(
+              session.user.tenantId,
+              outcome.value.notification.event,
+              outcome.value.notification.context,
+            ),
+          ).catch(() => {})
+        } catch {
+          // Post-commit notification errors must not fail the committed response
+        }
+      }
+    } else {
+      outcome.effects.length = 0
+    }
+    return outcome.value.response
   } catch (error) {
     // Spec 007: an unavailable supplied reference is the generic 400 of the
     // reference contract, mapped before every other handler.
@@ -1511,7 +1538,7 @@ export async function DELETE(
     // Spec 007, review round 1, finding R1-02: the objects are removed
     // AFTER this transaction committed, so the transaction is not returned
     // from here: the answer is written after the cleanup.
-    const deletedWorkOrder = await withTenant(session, async (tenantDb) => {
+    const { value: deletedWorkOrder, effects: deleteEffects } = await withDeferredEffects(() => withTenant(session, async (tenantDb) => {
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const deleted = await tenantDb.transaction(async (tx) => {
         // Spec 007, review round 3, finding CX-R3-04 (and CB-R3-02): the
@@ -1764,13 +1791,18 @@ export async function DELETE(
       logAndBroadcast(session.user.tenantId, 'work-order', 'deleted', id, {
         branchIds: [deleted.branchId],
       })
-      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
-        branchIds: deleted.appointmentBranchIds,
-      })
+      if (deleted.appointmentBranchIds.length > 0) {
+        logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
+          branchIds: deleted.appointmentBranchIds,
+        })
+      }
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', 'bulk')
 
       return deleted
-    })
+    }))
+
+    // The transaction is committed: the queued broadcasts run now.
+    flushEffects(deleteEffects)
 
     // The objects are removed after the commit of the transaction above, and
     // only when a scan of the whole tenant proved that no row names their

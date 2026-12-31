@@ -14,8 +14,18 @@ import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/bran
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 
+type PendingUnreconcileEvent =
+  | { kind: 'payment-entry'; tenantId: string; id: string }
+  | { kind: 'journal-entry'; tenantId: string; id: string }
+  | { kind: 'sale'; tenantId: string; id: string; branchId: string }
+  | { kind: 'purchase'; tenantId: string; id: string; branchId: string }
+
 // POST: Reverse a reconciliation (unallocate a payment entry reference)
 export async function POST(request: NextRequest) {
+  // Notifications are collected here and flushed only after the transaction
+  // commits and the route is about to return a successful response, so a
+  // rollback or a non-success answer never publishes an event.
+  const pendingEvents: PendingUnreconcileEvent[] = []
 
   let result
   try {
@@ -338,20 +348,20 @@ export async function POST(request: NextRequest) {
       await tx.delete(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.id, refId)))
 
       if (ref.paymentEntryId) {
-        logAndBroadcast(tenantId, 'payment-entry', 'updated', ref.paymentEntryId)
+        pendingEvents.push({ kind: 'payment-entry', tenantId, id: ref.paymentEntryId })
       }
       if (ref.sourceJeItemId) {
-        logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.sourceJeItemId)
+        pendingEvents.push({ kind: 'journal-entry', tenantId, id: ref.sourceJeItemId })
       }
       // Station 1.9b, review round 2: the invoice event is published only when
       // the branch of the invoice is known, so no event of a branch-bound type
       // is ever sent with an empty branch list (B17).
       if (ref.referenceType === 'sale' && referenceBranchId) {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: [referenceBranchId] })
+        pendingEvents.push({ kind: 'sale', tenantId, id: ref.referenceId, branchId: referenceBranchId })
       } else if (ref.referenceType === 'purchase' && referenceBranchId) {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: [referenceBranchId] })
+        pendingEvents.push({ kind: 'purchase', tenantId, id: ref.referenceId, branchId: referenceBranchId })
       } else if (ref.referenceType === 'journal_entry') {
-        logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.referenceId)
+        pendingEvents.push({ kind: 'journal-entry', tenantId, id: ref.referenceId })
       }
       unreconciled++
     }
@@ -368,6 +378,33 @@ export async function POST(request: NextRequest) {
     throw error
   }
 
-  if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!result) {
+    pendingEvents.length = 0
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (result.ok) {
+    for (const event of pendingEvents.splice(0)) {
+      try {
+        switch (event.kind) {
+          case 'payment-entry':
+            logAndBroadcast(event.tenantId, 'payment-entry', 'updated', event.id)
+            break
+          case 'journal-entry':
+            logAndBroadcast(event.tenantId, 'journal-entry', 'updated', event.id)
+            break
+          case 'sale':
+            logAndBroadcast(event.tenantId, 'sale', 'updated', event.id, { branchIds: [event.branchId] })
+            break
+          case 'purchase':
+            logAndBroadcast(event.tenantId, 'purchase', 'updated', event.id, { branchIds: [event.branchId] })
+            break
+        }
+      } catch (error) {
+        console.error('[Unreconcile] Post-commit broadcast failed:', error)
+      }
+    }
+  } else {
+    pendingEvents.length = 0
+  }
   return result
 }
