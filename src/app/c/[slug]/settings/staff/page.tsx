@@ -39,11 +39,11 @@ import {
   X,
 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { toast } from '@/components/ui/toast'
-import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
-import { hasPermission, canModifyUser, type UserRole } from '@/lib/auth/roles'
+import { canModifyUser, type UserRole } from '@/lib/auth/roles'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
@@ -125,9 +125,18 @@ const ROLE_LABEL_KEYS = {
 } as const
 
 export default function StaffPage() {
-  const { data: session } = useSession()
+  const { data: session, status: sessionStatus } = useSession()
   const t = useTranslations('settings')
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+  const {
+    permissions,
+    loading: permissionsLoading,
+    hasPermission: hasEffectivePermission,
+    stale: permissionsStale,
+  } = useEffectivePermissions()
+  const permissionsPending =
+    sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
+  const canManageUsers = !permissionsPending && hasEffectivePermission('manageUsers')
 
   const [users, setUsers] = useState<User[]>([])
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([])
@@ -170,6 +179,7 @@ export default function StaffPage() {
   )
 
   const fetchUsers = useCallback(async () => {
+    if (permissionsPending || !canManageUsers) return
     try {
       const res = await fetch('/api/users', { headers: errorContractHeaders() })
       if (res.ok) {
@@ -184,9 +194,10 @@ export default function StaffPage() {
     } finally {
       setLoading(false)
     }
-  }, [describeFailure, describeNetwork])
+  }, [permissionsPending, canManageUsers, describeFailure, describeNetwork])
 
   const fetchInvites = useCallback(async () => {
+    if (permissionsPending || !canManageUsers) return
     try {
       const res = await fetch('/api/users/invites', { headers: errorContractHeaders() })
       if (res.ok) {
@@ -196,15 +207,22 @@ export default function StaffPage() {
     } catch (err) {
       console.error('Error fetching invites:', err)
     }
-  }, [])
+  }, [permissionsPending, canManageUsers])
 
   // Real-time updates via WebSocket
-  useRealtimeData(fetchUsers, { entityType: 'user', refreshOnMount: false })
+  useRealtimeData(fetchUsers, { entityType: 'user', enabled: canManageUsers, refreshOnMount: false })
 
   useEffect(() => {
+    if (!permissionsPending && !canManageUsers) {
+      setUsers([])
+      setPendingInvites([])
+      setLoading(false)
+      return
+    }
+    if (permissionsPending || !canManageUsers) return
     fetchUsers()
     fetchInvites()
-  }, [fetchUsers, fetchInvites])
+  }, [permissionsPending, canManageUsers, fetchUsers, fetchInvites])
 
   /** The translated label of a role id, or null when the role is unknown. */
   const roleLabel = (role: string): string | null => {
@@ -272,11 +290,17 @@ export default function StaffPage() {
     )
   }, [])
 
-  // Check permission
-  if (session && !hasPermission(session.user.role, 'manageUsers')) {
+  // Check effective permissions (fail-closed while pending/stale/missing)
+  if (permissionsPending) {
+    return null
+  }
+
+  if (!canManageUsers) {
     return (
-      <div className="p-8 text-center">
-        <p className="text-pp-fg-muted">{t('staff.accessDenied')}</p>
+      <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+        <ShieldX size={48} className="text-pp-fg-muted" aria-hidden="true" />
+        <h2 className="text-xl font-semibold text-pp-fg-soft">{t('common.accessDeniedTitle')}</h2>
+        <p className="text-pp-fg-muted text-center max-w-md">{t('staff.accessDenied')}</p>
       </div>
     )
   }
@@ -598,16 +622,7 @@ export default function StaffPage() {
   }
 
   return (
-    <PermissionGuard
-      permission="manageUsers"
-      fallback={
-        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
-          <ShieldX size={48} className="text-pp-fg-muted" aria-hidden="true" />
-          <h2 className="text-xl font-semibold text-pp-fg-soft">{t('common.accessDeniedTitle')}</h2>
-          <p className="text-pp-fg-muted text-center max-w-md">{t('staff.accessDenied')}</p>
-        </div>
-      }
-    >
+    <>
     <ListPageLayout
       module={t('nav.settings')}
       moduleHref="/settings"
@@ -1229,6 +1244,6 @@ export default function StaffPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </PermissionGuard>
+    </>
   )
 }
