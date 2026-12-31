@@ -14,6 +14,8 @@ import { hashRequest } from '@/lib/idempotency'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
 import { logAndBroadcast, type BroadcastMessage } from '@/lib/websocket/broadcast'
 import type { LogActivityParams } from '@/lib/utils/activity-log'
+import { logActivity } from '@/lib/utils/activity-log'
+import { POST as cancelPaymentEntry } from '../accounting/payment-entries/[id]/cancel/route'
 import { POST as apply } from '../accounting/payment-reconciliation/reconcile/route'
 import { POST as unapply } from '../accounting/payment-reconciliation/unreconcile/route'
 import { PUT as voidSale } from '../sales/[id]/route'
@@ -816,5 +818,160 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
         ])
       } finally { observer.release() }
     } finally { writer.release() }
+  }, 75_000)
+
+  it('IV07-PE publishes an ordinary receipt cancellation only after the outer commit', async () => {
+    const f = await fixture()
+    await active(f)
+    await mockPool.query(`with original as (
+      insert into gl_entries (tenant_id, posting_date, account_id, debit, credit, party_type, party_id,
+        voucher_type, voucher_id, voucher_number, fiscal_year_id, remarks)
+      select p.tenant_id, p.posting_date, leg.account_id, leg.debit, leg.credit, leg.party_type, leg.party_id,
+        'payment_entry', p.id, p.entry_number, settings.current_fiscal_year_id, 'IV07 receipt'
+      from payment_entries p join accounting_settings settings on settings.tenant_id=p.tenant_id
+      cross join (values
+        ($3::uuid, $6::numeric, 0::numeric, null::party_type, null::uuid),
+        ($4::uuid, 0::numeric, $6::numeric, 'customer'::party_type, $5::uuid)
+      ) as leg(account_id, debit, credit, party_type, party_id)
+      where p.tenant_id=$1 and p.id=$2
+      returning account_id, debit, credit
+    ) update chart_of_accounts a set balance=a.balance+o.debit-o.credit
+      from original o where a.tenant_id=$1 and a.id=o.account_id`, [f.tenant, f.receipt, f.cash, f.ar, f.customer, APPLIED])
+    const reason = 'IV07 ordinary receipt cancellation'
+    const cancel = async () => reply(await cancelPaymentEntry(
+      request('accounting/payment-entries/' + f.receipt + '/cancel', 'POST', { cancellationReason: reason }),
+      { params: Promise.resolve({ id: f.receipt }) },
+    ))
+    const book = async (client: PoolClient) => ({
+      receipt: (await client.query('select * from payment_entries where tenant_id=$1 and id=$2', [f.tenant, f.receipt])).rows,
+      invoice: (await client.query(`select id, status, paid_amount, total-paid_amount as outstanding
+        from sales where tenant_id=$1 and id=$2`, [f.tenant, f.sale])).rows,
+      gl: (await client.query(`select * from gl_entries where tenant_id=$1 and voucher_id=$2 and voucher_type='payment_entry'
+        order by id`, [f.tenant, f.receipt])).rows,
+      balances: (await client.query(`select id, balance from chart_of_accounts where tenant_id=$1
+        and id in ($2,$3) order by account_number`, [f.tenant, f.cash, f.ar])).rows,
+      ledger: (await client.query(`select * from payment_ledger where tenant_id=$1 and voucher_id=$2
+        and voucher_type='payment_entry' order by id`, [f.tenant, f.receipt])).rows,
+    })
+    const activities = () => jest.mocked(logActivity).mock.calls
+      .filter(([entry]) => entry.tenantId === f.tenant)
+      .map(([{ entityType, entityId, action }]) => ({ entityType, entityId, action }))
+    const observer = await mockPool.connect()
+    try {
+      await delay(0)
+      const before = await book(observer)
+      const baseline = await snapshot(f, observer)
+      const observerId = await identity(observer)
+      expect(before.receipt).toMatchObject([{ id: f.receipt, status: 'submitted', cancelled_at: null, cancellation_reason: null }])
+      expect(before.invoice).toEqual([{ id: f.sale, status: 'partial', paid_amount: APPLIED, outstanding: '8.004' }])
+      expect(before.ledger).toMatchObject([{ against_voucher_id: f.sale, amount: '-2.003' }])
+      expect(before.gl).toHaveLength(2)
+      expect(before.gl).toEqual(expect.arrayContaining([
+        expect.objectContaining({ account_id: f.cash, debit: APPLIED, credit: '0.000', party_id: null }),
+        expect.objectContaining({ account_id: f.ar, debit: '0.000', credit: APPLIED, party_id: f.customer }),
+      ]))
+      expect(before.balances).toEqual([{ id: f.cash, balance: APPLIED }, { id: f.ar, balance: '8.004' }])
+
+      const issue = async (rollback: boolean) => {
+        const client = await mockPool.connect()
+        const pinned = connection(client, { sale: f.sale, rollback })
+        const eventStart = eventsOf(f).length
+        const activityStart = activities().length
+        const effects = () => ({ events: eventsOf(f).slice(eventStart), activity: activities().slice(activityStart) })
+        const observeCommit = async () => ({
+          writer: await identity(client), staged: await book(client), visible: await book(observer), effects: effects(),
+        })
+        const commits: Awaited<ReturnType<typeof observeCommit>>[] = []
+        const query = pinned.proxy.query
+        pinned.proxy.query = (async (...args: unknown[]) => {
+          const first = args[0] as string | { text: string }
+          if (/^commit\s*;?$/i.test((typeof first === 'string' ? first : first.text).trim())) {
+            commits.push(await observeCommit())
+          }
+          return Reflect.apply(query, pinned.proxy, args)
+        }) as PoolClient['query']
+        try {
+          const response = await as(f.accountant, pinned.proxy, cancel).catch((error: unknown) => {
+            if (rollback && isRollback(error)) return null
+            throw error
+          })
+          await delay(0)
+          expect(pinned.states).toEqual([])
+          expect(pinned.rolledBack()).toBe(rollback)
+          expect(commits).toHaveLength(1)
+          const [boundary] = commits
+          expect(boundary.writer).toEqual(pinned.after())
+          expect(boundary.writer.pid).not.toBe(observerId.pid)
+          expect(boundary.writer.xid).toMatch(/^\d+$/)
+          expect(boundary.visible).toEqual(before)
+          expect(pinned.trace).toContainEqual({ step: 'before outer commit', identity: boundary.writer })
+          expect(pinned.trace).toContainEqual({ step: rollback ? 'outer rollback' : 'commit' })
+          expect(await identity(client)).toEqual({ pid: boundary.writer.pid, xid: null })
+          return { response, boundary, trace: pinned.trace.slice(), ...effects() }
+        } finally { client.release() }
+      }
+
+      const expectReversed = (state: Awaited<ReturnType<typeof book>>) => {
+        expect(state.receipt).toEqual([{ ...before.receipt[0], status: 'cancelled', cancelled_at: expect.any(Date),
+          cancelled_by: f.accountant.id, cancellation_reason: reason, updated_at: expect.any(Date) }])
+        expect(state.invoice).toEqual([{ id: f.sale, status: 'pending', paid_amount: '0.000', outstanding: '10.007' }])
+        expect(state.ledger).toEqual([])
+        expect(state.balances).toEqual([{ id: f.cash, balance: '0.000' }, { id: f.ar, balance: '10.007' }])
+        expect(state.gl).toHaveLength(4)
+        expect(state.gl).toEqual(expect.arrayContaining(before.gl))
+        const reversed = state.gl.filter(row => !before.gl.some(original => original.id === row.id))
+        expect(reversed).toEqual(expect.arrayContaining(before.gl.map(original => expect.objectContaining({
+          voucher_type: 'payment_entry', voucher_id: f.receipt, voucher_number: 'REV-EX1 source', remarks: 'Reversal: IV07 receipt',
+          fiscal_year_id: original.fiscal_year_id, posting_date: original.posting_date, account_id: original.account_id,
+          party_type: original.party_type, party_id: original.party_id, debit: original.credit, credit: original.debit,
+        }))))
+      }
+
+      const failed = await issue(true)
+      expect(failed.response).toBeNull()
+      expectReversed(failed.boundary.staged)
+      expect(await book(observer)).toEqual(before)
+      expect(await snapshot(f, observer)).toEqual(baseline)
+
+      const retried = await issue(false)
+      expect(retried.response).toMatchObject({ status: 200, body: { id: f.receipt, status: 'cancelled', cancellationReason: reason } })
+      const committed = await book(observer)
+      expectReversed(committed)
+      expect(committed).toEqual(retried.boundary.staged)
+      const committedSnapshot = await snapshot(f, observer)
+      expect(committedSnapshot.refs).toEqual(baseline.refs)
+      expect(committedSnapshot.activity).toEqual(baseline.activity)
+
+      const eventCount = eventsOf(f).length
+      const activityCount = activities().length
+      expect(await single(f.accountant, cancel)).toEqual({ status: 400, body: { error: 'Only submitted entries can be cancelled' } })
+      await delay(0)
+      expect(await book(observer)).toEqual(committed)
+      expect(await snapshot(f, observer)).toEqual(committedSnapshot)
+      expect(eventsOf(f)).toHaveLength(eventCount)
+      expect(activities()).toHaveLength(activityCount)
+
+      const quiet = { events: [], activity: [] }
+      expect({ failedAtCommit: failed.boundary.effects, failedAfterRollback: { events: failed.events, activity: failed.activity },
+        retryAtCommit: retried.boundary.effects }).toEqual({ failedAtCommit: quiet, failedAfterRollback: quiet, retryAtCommit: quiet })
+      const expectedEvents = [
+        { tenant: f.tenant, type: 'gl-entry', action: 'created', id: f.receipt, branches: undefined },
+        { tenant: f.tenant, type: 'account', action: 'updated', id: f.cash, branches: undefined },
+        { tenant: f.tenant, type: 'account', action: 'updated', id: f.ar, branches: undefined },
+        { tenant: f.tenant, type: 'payment-entry', action: 'updated', id: f.receipt, branches: undefined },
+        { tenant: f.tenant, type: 'sale', action: 'updated', id: f.sale, branches: [f.branch] },
+      ]
+      expect(retried.events).toHaveLength(expectedEvents.length)
+      expect(retried.events).toEqual(expect.arrayContaining(expectedEvents))
+      expect(retried.activity).toHaveLength(expectedEvents.length)
+      expect(retried.activity).toEqual(expect.arrayContaining(expectedEvents.map(({ type, id, action }) => ({
+        entityType: type.replace(/-/g, '_'), entityId: id, action: action === 'created' ? 'create' : 'update',
+      }))))
+      const delivered = (entry: TraceEntry) => entry.step === 'processor' || entry.step === 'activity'
+      const commit = retried.trace.findIndex(entry => entry.step === 'commit')
+      expect(failed.trace.filter(delivered)).toEqual([])
+      expect(retried.trace.slice(0, commit).filter(delivered)).toEqual([])
+      expect(retried.trace.slice(commit + 1).filter(delivered)).toHaveLength(2 * expectedEvents.length)
+    } finally { observer.release() }
   }, 75_000)
 })

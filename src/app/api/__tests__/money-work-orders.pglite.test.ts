@@ -167,6 +167,20 @@ jest.mock('@/lib/ai/calculation-auditor', () => ({
   auditSaleCalculation: jest.fn(),
 }))
 
+jest.mock('@/lib/files/storage-lifecycle', () => ({
+  ...jest.requireActual<typeof import('@/lib/files/storage-lifecycle')>('@/lib/files/storage-lifecycle'),
+  deleteObjectIfUnreferenced: jest.fn(async () => undefined),
+}))
+
+jest.mock('@/lib/utils/file-cleanup', () => ({
+  ...jest.requireActual<typeof import('@/lib/utils/file-cleanup')>('@/lib/utils/file-cleanup'),
+  deleteWorkOrderInspectionFiles: jest.fn(async () => undefined),
+}))
+
+jest.mock('@/lib/notifications/auto-trigger', () => ({
+  triggerNotification: jest.fn(async () => undefined),
+}))
+
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { postWorkOrderPartsToGL } from '@/lib/accounting/auto-post'
 import { sumMoney } from '@/lib/money'
@@ -174,6 +188,7 @@ import { workOrderScreenTotals } from '@/lib/work-orders/screen-totals'
 import { POST as createSale } from '@/app/api/sales/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createWorkOrder } from '@/app/api/work-orders/route'
+import { DELETE as deleteWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
 import { PUT as updateWorkOrderPart } from '@/app/api/work-orders/[id]/parts/route'
@@ -1907,5 +1922,620 @@ describe('work order money at the currency decimals (PGlite)', () => {
     expect(receiptAfter).toMatchObject({
       unallocatedAmount: '6.000', totalAllocatedAmount: '0.000', status: 'submitted',
     })
+  }, 120_000)
+
+  async function removeAddedActivity(before: readonly { id: string }[]) {
+    const previousIds = new Set(before.map(row => row.id))
+    const current = await testDb.select({ id: schema.activityLogs.id }).from(schema.activityLogs)
+      .where(eq(schema.activityLogs.tenantId, KWD.tenantId))
+    const addedIds = current.filter(row => !previousIds.has(row.id)).map(row => row.id)
+    if (addedIds.length > 0) {
+      await testDb.delete(schema.activityLogs).where(inArray(schema.activityLogs.id, addedIds))
+    }
+  }
+
+  it('IV07-WORK rolls back a linked cancellation at outer commit without publishing and commits its retry once', async () => {
+    await configureLedger(KWD)
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id, orderNo } = await readWorkOrder(KWD)
+    await testDb.transaction((tx) => postWorkOrderPartsToGL(tx, KWD.tenantId, {
+      workOrderId: id, workOrderNo: orderNo, itemName: 'Oil Filter', quantity: 1, costPrice: 0.5,
+    }))
+    const params = { params: Promise.resolve({ id }) }
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 11.236, addOverpaymentToCredit: true,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json() as { id: string }
+    await testDb.insert(schema.loyaltyTransactions).values({
+      tenantId: KWD.tenantId, customerId: KWD.customerId, saleId, type: 'earn', points: 50, balanceAfter: 50,
+    })
+    await testDb.update(schema.customers).set({ loyaltyPoints: 50 }).where(eq(schema.customers.id, KWD.customerId))
+    const [appointment] = await testDb.insert(schema.appointments).values({
+      tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId, vehicleId: KWD.vehicleId,
+      workOrderId: id, status: 'arrived', scheduledDate: '2026-12-28', scheduledTime: '10:00:00',
+    }).returning()
+    const [estimate] = await testDb.insert(schema.insuranceEstimates).values({
+      tenantId: KWD.tenantId, estimateNo: 'IV07-WORK', customerId: KWD.customerId, vehicleId: KWD.vehicleId,
+      workOrderId: id, status: 'work_order_created',
+    }).returning()
+    const [estimateLine] = await testDb.insert(schema.insuranceEstimateItems).values({
+      tenantId: KWD.tenantId, estimateId: estimate.id, itemType: 'part', itemId: KWD.itemId,
+      status: 'approved', originalAmount: '10.000', convertedToWorkOrderId: id,
+    }).returning()
+
+    const snapshot = async () => ({
+      invoice: await invoiceState(),
+      parts: await testDb.select().from(schema.workOrderParts).orderBy(schema.workOrderParts.id),
+      services: await testDb.select().from(schema.workOrderServices).orderBy(schema.workOrderServices.id),
+      assignments: await testDb.select().from(schema.workOrderAssignmentHistory).orderBy(schema.workOrderAssignmentHistory.id),
+      appointments: await testDb.select().from(schema.appointments).orderBy(schema.appointments.id),
+      estimates: await testDb.select().from(schema.insuranceEstimates).orderBy(schema.insuranceEstimates.id),
+      estimateLines: await testDb.select().from(schema.insuranceEstimateItems).orderBy(schema.insuranceEstimateItems.id),
+      accounting: (await allocationSnapshots()).allocationBefore,
+      usage: await testDb.select().from(schema.tenantUsage).orderBy(schema.tenantUsage.tenantId),
+      statement: (await pglite.query<{ account_id: string; net: string }>(`
+        SELECT account_id, SUM(debit - credit)::numeric(16, 3)::text AS net
+        FROM gl_entries WHERE tenant_id = $1 GROUP BY account_id ORDER BY account_id
+      `, [KWD.tenantId])).rows,
+    })
+    const readActivity = () => testDb.select().from(schema.activityLogs)
+      .where(eq(schema.activityLogs.tenantId, KWD.tenantId)).orderBy(schema.activityLogs.id)
+    const before = await snapshot()
+    const activityBefore = await readActivity()
+    expect(before.invoice.orders[0]).toMatchObject({ id, saleId, status: 'invoiced' })
+    expect(before.invoice.sales[0]).toMatchObject({ id: saleId, status: 'completed', voidedAt: null })
+    expect(before.invoice.payments).toHaveLength(1)
+    expect(before.invoice.payments[0].voidedAt).toBeNull()
+    expect(before.invoice.customers.find(row => row.id === KWD.customerId)).toMatchObject({ balance: '1.236', loyaltyPoints: 50 })
+    expect(before.invoice.stock.find(row => row.itemId === KWD.itemId)?.currentStock).toBe('99.000')
+    expect(before.statement.some(row => row.net !== '0.000')).toBe(true)
+
+    const realDb = jest.requireActual<typeof import('@/lib/db')>('@/lib/db')
+    const mockedDb = jest.requireMock<typeof import('@/lib/db')>('@/lib/db')
+    const pool = jest.requireMock<typeof import('@/lib/db/pool')>('@/lib/db/pool')
+    const realBroadcast = jest.requireActual<typeof import('@/lib/websocket/broadcast')>('@/lib/websocket/broadcast')
+    const mockedBroadcast = jest.requireMock<typeof import('@/lib/websocket/broadcast')>('@/lib/websocket/broadcast')
+    const { logError } = jest.requireMock<typeof import('@/lib/ai/error-logger')>('@/lib/ai/error-logger')
+    jest.mocked(logError).mockClear()
+    const tenantWrapper = jest.mocked(mockedDb.withTenant)
+    const originalWrapper = tenantWrapper.getMockImplementation()!
+    const previousProcessor = globalThis.__broadcastProcessor
+    const adapter = pgliteAsPool(pglite)
+    const commitErrors: string[] = []
+    const errorMessage = (error: unknown) => {
+      if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {
+        return error.message.split(/\r?\n/, 1)[0]
+      }
+      return String(error)
+    }
+    let lastSqlCommand = '(none)'
+    let failedSqlCommand = '(none)'
+    let checkoutCount = 0
+    let checkedOut = false
+    let idle = Promise.resolve()
+    const localPool = {
+      async connect() {
+        const firstCheckout = checkoutCount++ === 0
+        const previous = idle
+        let release!: () => void
+        idle = new Promise<void>(resolve => { release = resolve })
+        await previous
+        const client = await adapter.connect()
+        checkedOut = true
+        return {
+          async query(queryOrText: Parameters<typeof client.query>[0], values?: unknown[]) {
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            const command = /^[a-z]+/i.exec(text.trim())?.[0].toLowerCase() ?? '(unknown)'
+            if (firstCheckout) lastSqlCommand = command
+            try {
+              return await client.query(queryOrText, values)
+            } catch (error) {
+              if (firstCheckout) failedSqlCommand = command
+              // PGlite is loaded outside Jest's VM; its DatabaseError is from another realm.
+              if (command === 'commit') commitErrors.push(errorMessage(error))
+              throw error
+            }
+          },
+          release() {
+            checkedOut = false
+            client.release()
+            release()
+          },
+        }
+      },
+    }
+    const drainActivity = async () => {
+      // The publisher starts the activity write from a fire-and-forget lazy import.
+      await new Promise<void>(resolve => setImmediate(resolve))
+      await idle
+    }
+    const deliveries: Array<{ tenantId: string; id: string; type: string; action: string; branchIds?: string[]; beforeRelease: boolean }> = []
+    const restorePool = jest.spyOn(pool, 'getTenantPool').mockImplementation(
+      () => localPool as unknown as ReturnType<typeof pool.getTenantPool>,
+    )
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('IV07-WORK egress prohibited'))
+    tenantWrapper.mockImplementation(realDb.withTenant)
+    jest.mocked(mockedBroadcast.logAndBroadcast).mockImplementation(realBroadcast.logAndBroadcast)
+    jest.mocked(mockedBroadcast.broadcastChange).mockImplementation(realBroadcast.broadcastChange)
+    realBroadcast.registerBroadcastProcessor(msg => {
+      deliveries.push({
+        tenantId: msg.tenantId, id: msg.id, type: msg.entityType, action: msg.action,
+        branchIds: msg.branchIds, beforeRelease: checkedOut,
+      })
+    })
+
+    const reason = 'IV07-WORK cancellation'
+    const dropTrigger = () => pglite.exec('DROP TRIGGER IF EXISTS iv07_work_fail_commit ON work_orders')
+    try {
+      // A deferred trigger does not fire when the route releases its savepoint.
+      await pglite.exec(`
+        CREATE FUNCTION iv07_work_fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          RAISE EXCEPTION 'IV07-WORK outer commit rejected';
+        END;
+        $$;
+        CREATE CONSTRAINT TRIGGER iv07_work_fail_commit AFTER UPDATE ON work_orders
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+        WHEN (OLD.status = 'invoiced' AND NEW.status = 'cancelled')
+        EXECUTE FUNCTION iv07_work_fail_commit();
+      `)
+      const failed = await updateWorkOrder(cancelRequest(id, reason), params)
+      await drainActivity()
+      const reportedErrors = jest.mocked(logError).mock.calls
+        .filter(([scope]) => scope === 'api/work-orders/[id]')
+        .map(([, error]) => {
+          const cause = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : undefined
+          return errorMessage(cause ?? error)
+        })
+      console.info('IV07-WORK failure probe', { lastSqlCommand, failedSqlCommand, reportedErrors })
+      expect(failed.status).toBe(500)
+      expect(commitErrors).toEqual(['IV07-WORK outer commit rejected'])
+      expect(logError).toHaveBeenCalledWith('api/work-orders/[id]', expect.any(Error))
+      const failedState = await snapshot()
+      const failedActivity = await readActivity()
+      const failedDeliveries = deliveries.splice(0)
+      expect({ failedDeliveries, failedActivity, failedState }).toEqual({
+        failedDeliveries: [], failedActivity: activityBefore, failedState: before,
+      })
+      expect(fetch).not.toHaveBeenCalled()
+
+      await dropTrigger()
+      const succeeded = await updateWorkOrder(cancelRequest(id, reason), params)
+      await drainActivity()
+      expect(succeeded.status).toBe(200)
+      const result = await succeeded.json() as { id: string; cancelledAt: string }
+      expect(result).toMatchObject({ id, cancelledAt: expect.any(String) })
+      const after = await snapshot()
+      const succeededActivity = (await readActivity()).filter(row => !failedActivity.some(old => old.id === row.id))
+      const { invoice } = after
+      expect(invoice.orders[0]).toMatchObject({ id, saleId, status: 'cancelled', cancellationReason: reason })
+      expect(invoice.sales[0]).toMatchObject({ id: saleId, status: 'void', voidReason: reason })
+      expect(invoice.payments).toHaveLength(1)
+      expect(invoice.payments[0]).toMatchObject({ id: before.invoice.payments[0].id, saleId })
+      expect(Number.isFinite(Date.prototype.getTime.call(invoice.sales[0].voidedAt))).toBe(true)
+      expect(Number.isFinite(Date.prototype.getTime.call(invoice.payments[0].voidedAt))).toBe(true)
+      // The unzoned SQL timestamps are UTC wall time, not the host's local time.
+      const { rows: clocks } = await pglite.query<{
+        sale_utc: Date; payment_utc: Date
+      }>(`
+        SELECT s.voided_at AT TIME ZONE 'UTC' AS sale_utc,
+               p.voided_at AT TIME ZONE 'UTC' AS payment_utc
+        FROM sales s JOIN payments p ON p.tenant_id = s.tenant_id AND p.sale_id = s.id
+        WHERE s.tenant_id = $1 AND s.id = $2 AND p.id = $3
+      `, [KWD.tenantId, saleId, before.invoice.payments[0].id])
+      expect(clocks).toHaveLength(1)
+      const saleInstant = Date.prototype.getTime.call(clocks[0].sale_utc)
+      const paymentInstant = Date.prototype.getTime.call(clocks[0].payment_utc)
+      expect(Number.isFinite(saleInstant)).toBe(true)
+      expect(Number.isFinite(paymentInstant)).toBe(true)
+      expect(paymentInstant).toBe(saleInstant)
+      expect(new Date(saleInstant).toISOString()).toBe(result.cancelledAt)
+      expect(invoice.customers.find(row => row.id === KWD.customerId)).toMatchObject({ balance: '0.000', loyaltyPoints: 0 })
+      expect(invoice.credits.filter(row => row.referenceType === 'work_order_cancelled')).toEqual([
+        expect.objectContaining({ referenceId: id, amount: '-1.236', balanceAfter: '0.000' }),
+      ])
+      expect(invoice.loyalty.filter(row => row.type === 'adjustment')).toEqual([
+        expect.objectContaining({ saleId, points: -50, balanceAfter: 0 }),
+      ])
+      expect(invoice.stock.find(row => row.itemId === KWD.itemId)?.currentStock).toBe('100.000')
+      expect(invoice.movements.filter(row => row.referenceType === 'work_order_cancelled')).toEqual([
+        expect.objectContaining({ referenceId: id, itemId: KWD.itemId, type: 'in', quantity: '1.000' }),
+      ])
+      expect(invoice.gl).toHaveLength(before.invoice.gl.length * 2)
+      expect(after.statement).toEqual(before.statement.map(row => ({ ...row, net: '0.000' })))
+      expect(after.appointments.find(row => row.id === appointment.id)).toMatchObject({ workOrderId: null, status: 'arrived' })
+      expect(after.estimates.find(row => row.id === estimate.id)).toMatchObject({ workOrderId: null, status: 'approved' })
+      expect(after.estimateLines.find(row => row.id === estimateLine.id)).toMatchObject({ convertedToWorkOrderId: null })
+      expect(after.accounting).toEqual(before.accounting)
+      const keys = <T>(rows: readonly T[], key: (row: T) => string) => rows.map(key).sort()
+      const ledgerKey = (row: typeof invoice.gl[number]) =>
+        JSON.stringify([row.tenantId, row.voucherType, row.voucherId, row.accountId, row.debit, row.credit])
+      const originalIds = new Set(before.invoice.gl.map(row => row.id))
+      expect(invoice.gl.filter(row => originalIds.has(row.id))).toEqual(before.invoice.gl)
+      const reversed = invoice.gl.filter(row => !originalIds.has(row.id))
+      expect(keys(reversed, ledgerKey)).toEqual(keys(before.invoice.gl, row =>
+        ledgerKey({ ...row, debit: row.credit, credit: row.debit }),
+      ))
+
+      const voucherKey = (row: typeof invoice.gl[number]) => JSON.stringify([row.voucherType, row.voucherId])
+      const vouchers = new Map<string, typeof reversed>()
+      for (const row of reversed) {
+        const key = voucherKey(row)
+        const batch = vouchers.get(key) ?? []
+        batch.push(row)
+        vouchers.set(key, batch)
+      }
+      expect([...vouchers.keys()].sort()).toEqual([
+        JSON.stringify(['sale', saleId]), JSON.stringify(['work_order_part', id]), JSON.stringify(['work_order_invoice', id]),
+      ].sort())
+      const delivery = (entityId: string, type: string, action: string, branchIds?: string[]) =>
+        ({ tenantId: KWD.tenantId, id: entityId, type, action, branchIds, beforeRelease: false })
+      const linked = [
+        delivery(id, 'work-order', 'updated', [KWD.branchId]),
+        delivery(appointment.id, 'appointment', 'updated', [KWD.branchId]),
+        delivery(estimate.id, 'estimate', 'updated'),
+      ]
+      // A voucher batch publishes by voucher ID, even when two types share that ID.
+      const ledgerDeliveries = [...vouchers.values()].flatMap(batch => [
+        delivery(batch[0].voucherId, 'gl-entry', 'created'),
+        ...[...new Set(batch.filter(row => row.debit !== '0.000' || row.credit !== '0.000').map(row => row.accountId))]
+          .map(accountId => delivery(accountId, 'account', 'updated')),
+      ])
+      const expected = [...linked, ...ledgerDeliveries]
+      const deliveryKey = (event: typeof deliveries[number]) =>
+        JSON.stringify([event.tenantId, event.id, event.type, event.action, event.branchIds, event.beforeRelease])
+      expect(deliveries).toHaveLength(expected.length)
+      expect(keys(deliveries, deliveryKey)).toEqual(keys(expected, deliveryKey))
+      expect(succeededActivity).toHaveLength(expected.length)
+      expect(keys(succeededActivity, row => JSON.stringify([row.tenantId, row.entityId, row.entityType, row.action])))
+        .toEqual(keys(expected, event => JSON.stringify([
+          event.tenantId, event.id, event.type.replace(/-/g, '_'),
+          event.type === 'work-order' ? 'cancel' : event.action === 'created' ? 'create' : 'update',
+        ])))
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      await drainActivity()
+      globalThis.__broadcastProcessor = previousProcessor
+      tenantWrapper.mockImplementation(originalWrapper)
+      jest.mocked(mockedBroadcast.logAndBroadcast).mockReset()
+      jest.mocked(mockedBroadcast.broadcastChange).mockReset()
+      restorePool.mockRestore()
+      fetch.mockRestore()
+      jest.mocked(logError).mockClear()
+      await dropTrigger()
+      await pglite.exec('DROP FUNCTION IF EXISTS iv07_work_fail_commit()')
+      await removeAddedActivity(activityBefore)
+      await testDb.delete(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id))
+      await testDb.delete(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id))
+      await testDb.delete(schema.appointments).where(eq(schema.appointments.id, appointment.id))
+    }
+  }, 120_000)
+
+  it('IV07-DELETE retains draft rows and effects on rollback, then publishes only the committed deletion', async () => {
+    const { deleteWorkOrderInspectionFiles } = jest.requireMock<typeof import('@/lib/utils/file-cleanup')>('@/lib/utils/file-cleanup')
+    const { deleteObjectIfUnreferenced } = jest.requireMock<typeof import('@/lib/files/storage-lifecycle')>('@/lib/files/storage-lifecycle')
+    const { triggerNotification } = jest.requireMock<typeof import('@/lib/notifications/auto-trigger')>('@/lib/notifications/auto-trigger')
+    jest.mocked(deleteWorkOrderInspectionFiles).mockClear()
+    jest.mocked(deleteObjectIfUnreferenced).mockClear()
+    jest.mocked(triggerNotification).mockClear()
+
+    const [order] = await testDb.insert(schema.workOrders).values({
+      tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId,
+      vehicleId: KWD.vehicleId, warehouseId: KWD.warehouseId, createdBy: KWD.userId,
+      orderNo: 'IV07-DELETE', status: 'draft', subtotal: '1.240', total: '1.240',
+    }).returning()
+    await testDb.insert(schema.workOrderParts).values({
+      tenantId: KWD.tenantId, workOrderId: order.id, itemId: KWD.itemId,
+      quantity: '1.000', unitPrice: '1.235', total: '1.235',
+    })
+    await testDb.insert(schema.workOrderServices).values({
+      tenantId: KWD.tenantId, workOrderId: order.id, serviceTypeId: KWD.serviceTypeId,
+      hours: '1.00', rate: '0.005', amount: '0.005',
+    })
+    const [appointment] = await testDb.insert(schema.appointments).values({
+      tenantId: KWD.tenantId, branchId: KWD.branchId, workOrderId: order.id, status: 'confirmed',
+      customerId: KWD.customerId, vehicleId: KWD.vehicleId, scheduledDate: '2026-12-28', scheduledTime: '10:00:00',
+    }).returning()
+    const [estimate] = await testDb.insert(schema.insuranceEstimates).values({
+      tenantId: KWD.tenantId, estimateNo: 'IV07-DELETE', customerId: KWD.customerId, vehicleId: KWD.vehicleId,
+      workOrderId: order.id, workOrderIds: [order.id], status: 'work_order_created',
+    }).returning()
+    const [estimateLine] = await testDb.insert(schema.insuranceEstimateItems).values({
+      tenantId: KWD.tenantId, estimateId: estimate.id, itemType: 'part', itemId: KWD.itemId,
+      status: 'approved', originalAmount: '1.235', convertedToWorkOrderId: order.id,
+    }).returning()
+
+    const snapshot = async () => ({
+      invoice: await invoiceState(),
+      parts: await readPartLines(KWD),
+      services: await readServiceLines(KWD),
+      appointments: await testDb.select().from(schema.appointments).where(eq(schema.appointments.id, appointment.id)),
+      estimates: await testDb.select().from(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id)),
+      estimateLines: await testDb.select().from(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id)),
+      inspections: await testDb.select().from(schema.vehicleInspections).where(eq(schema.vehicleInspections.workOrderId, order.id)),
+      files: await testDb.select().from(schema.files).where(and(eq(schema.files.tenantId, KWD.tenantId), eq(schema.files.attachedToId, order.id))),
+      usage: await testDb.select().from(schema.tenantUsage).orderBy(schema.tenantUsage.tenantId),
+      statement: (await pglite.query<{ total: string; reserved_parts: string }>(`
+        SELECT w.total::text AS total, SUM(p.quantity)::numeric(12,3)::text AS reserved_parts
+        FROM work_orders w JOIN work_order_parts p ON p.tenant_id = w.tenant_id AND p.work_order_id = w.id
+        WHERE w.tenant_id = $1 AND w.id = $2 GROUP BY w.id
+      `, [KWD.tenantId, order.id])).rows,
+    })
+    const readActivity = () => testDb.select().from(schema.activityLogs)
+      .where(eq(schema.activityLogs.tenantId, KWD.tenantId)).orderBy(schema.activityLogs.id)
+    const before = await snapshot()
+    const activityBefore = await readActivity()
+    expect(before.invoice.orders[0]).toMatchObject({ id: order.id, status: 'draft', saleId: null })
+    expect(before.statement).toEqual([{ total: '1.240', reserved_parts: '1.000' }])
+    expect(before.files).toEqual([])
+    expect(before.inspections).toEqual([])
+
+    const realDb = jest.requireActual<typeof import('@/lib/db')>('@/lib/db')
+    const mockedDb = jest.requireMock<typeof import('@/lib/db')>('@/lib/db')
+    const pool = jest.requireMock<typeof import('@/lib/db/pool')>('@/lib/db/pool')
+    type Broadcast = typeof import('@/lib/websocket/broadcast')
+    const realBroadcast = jest.requireActual<Broadcast>('@/lib/websocket/broadcast')
+    const mockedBroadcast = jest.requireMock<jest.Mocked<Broadcast>>('@/lib/websocket/broadcast')
+    const wrapper = jest.mocked(mockedDb.withTenant)
+    const previousWrapper = wrapper.getMockImplementation()
+    const previousProcessor = globalThis.__broadcastProcessor
+    const adapter = pgliteAsPool(pglite)
+    const commitErrors: string[] = []
+    type Delivery = { tenantId: string; type: string; action: string; id: string; branchIds?: string[]; committed: boolean }
+    const delivered: Delivery[] = []
+    let nextCheckoutIsDelete = false
+    let deleteCommitted = false
+    let successfulDeletes = 0
+    let idle = Promise.resolve()
+    const localPool = {
+      async connect() {
+        const isDelete = nextCheckoutIsDelete
+        nextCheckoutIsDelete = false
+        const previous = idle
+        let release!: () => void
+        idle = new Promise<void>(resolve => { release = resolve })
+        await previous
+        const client = await adapter.connect()
+        return {
+          async query(queryOrText: Parameters<typeof client.query>[0], values?: unknown[]) {
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            const isDeleteCommit = isDelete && /^\s*commit\s*;?\s*$/i.test(text)
+            try {
+              const result = await client.query(queryOrText, values)
+              if (isDeleteCommit) {
+                deleteCommitted = true
+                successfulDeletes += 1
+              }
+              return result
+            } catch (error) {
+              if (isDeleteCommit) {
+                commitErrors.push(typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error))
+              }
+              throw error
+            }
+          },
+          release() {
+            client.release()
+            release()
+          },
+        }
+      },
+    }
+    const drainActivity = async () => {
+      // The activity writer starts from a lazy import and takes the next PGlite checkout.
+      await new Promise<void>(resolve => setImmediate(resolve))
+      await idle
+    }
+    const restorePool = jest.spyOn(pool, 'getTenantPool').mockImplementation(
+      () => localPool as unknown as ReturnType<typeof pool.getTenantPool>,
+    )
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('IV07-DELETE network forbidden'))
+    wrapper.mockImplementation(realDb.withTenant)
+    mockedBroadcast.logAndBroadcast.mockImplementation(realBroadcast.logAndBroadcast)
+    mockedBroadcast.broadcastChange.mockImplementation(realBroadcast.broadcastChange)
+    realBroadcast.registerBroadcastProcessor(msg => {
+      delivered.push({
+        tenantId: msg.tenantId, type: msg.entityType, action: msg.action, id: msg.id,
+        branchIds: msg.branchIds, committed: deleteCommitted,
+      })
+    })
+    const remove = () => {
+      nextCheckoutIsDelete = true
+      deleteCommitted = false
+      return deleteWorkOrder(new NextRequest(`http://localhost/api/work-orders/${order.id}`, {
+        method: 'DELETE',
+      }), { params: Promise.resolve({ id: order.id }) })
+    }
+    const expectNoExternalCalls = () => {
+      expect(deleteWorkOrderInspectionFiles).not.toHaveBeenCalled()
+      expect(deleteObjectIfUnreferenced).not.toHaveBeenCalled()
+      expect(triggerNotification).not.toHaveBeenCalled()
+      expect(fetch).not.toHaveBeenCalled()
+    }
+    const dropTrigger = () => pglite.exec('DROP TRIGGER IF EXISTS iv07_delete_fail_commit ON work_orders')
+    try {
+      await pglite.exec(`
+        CREATE FUNCTION iv07_delete_fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          RAISE EXCEPTION 'IV07-DELETE outer commit rejected';
+        END;
+        $$;
+        CREATE CONSTRAINT TRIGGER iv07_delete_fail_commit AFTER DELETE ON work_orders
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.status = 'draft' AND OLD.order_no = 'IV07-DELETE')
+        EXECUTE FUNCTION iv07_delete_fail_commit();
+      `)
+      const failed = await remove()
+      await drainActivity()
+      expect(failed.status).toBe(500)
+      await expect(failed.json()).resolves.toEqual({ error: 'Failed to delete work order' })
+      expect(commitErrors).toEqual(['IV07-DELETE outer commit rejected'])
+      expect(successfulDeletes).toBe(0)
+      expectNoExternalCalls()
+      expect({ delivered, activity: await readActivity(), state: await snapshot() }).toEqual({
+        delivered: [], activity: activityBefore, state: before,
+      })
+
+      await dropTrigger()
+      const deleted = await remove()
+      await drainActivity()
+      expect(deleted.status).toBe(200)
+      await expect(deleted.json()).resolves.toEqual({ success: true })
+      expect(successfulDeletes).toBe(1)
+      const committedState = await snapshot()
+      expect(committedState.invoice).toEqual({ ...before.invoice, orders: [] })
+      expect(committedState.parts).toEqual([])
+      expect(committedState.services).toEqual([])
+      expect(committedState.statement).toEqual([])
+      expect(committedState.inspections).toEqual(before.inspections)
+      expect(committedState.files).toEqual(before.files)
+      expect(committedState.appointments).toEqual([{ ...appointment, workOrderId: null, updatedAt: committedState.appointments[0].updatedAt }])
+      expect(committedState.estimates).toEqual([{ ...estimate, workOrderId: null, workOrderIds: [], updatedAt: committedState.estimates[0].updatedAt }])
+      expect(committedState.estimateLines).toEqual([{ ...estimateLine, convertedToWorkOrderId: null }])
+      const signals: Delivery[] = [
+        { tenantId: KWD.tenantId, type: 'work-order', action: 'deleted', id: order.id, branchIds: [KWD.branchId], committed: true },
+        { tenantId: KWD.tenantId, type: 'appointment', action: 'updated', id: 'bulk', branchIds: [KWD.branchId], committed: true },
+        { tenantId: KWD.tenantId, type: 'estimate', action: 'updated', id: 'bulk', branchIds: undefined, committed: true },
+      ]
+      expect(delivered).toEqual(signals)
+      const committedActivity = await readActivity()
+      const oldActivityIds = new Set(activityBefore.map(row => row.id))
+      expect(committedActivity.filter(row => oldActivityIds.has(row.id))).toEqual(activityBefore)
+      const newActivity = committedActivity.filter(row => !oldActivityIds.has(row.id))
+      expect(newActivity).toHaveLength(3)
+      expect(newActivity).toEqual(expect.arrayContaining([
+        expect.objectContaining({ entityType: 'work_order', entityId: order.id, action: 'delete' }),
+        expect.objectContaining({ entityType: 'appointment', entityId: null, action: 'update' }),
+        expect.objectContaining({ entityType: 'estimate', entityId: null, action: 'update' }),
+      ]))
+      expectNoExternalCalls()
+
+      const replay = await remove()
+      await drainActivity()
+      expect(replay.status).toBe(404)
+      await expect(replay.json()).resolves.toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      expect(successfulDeletes).toBe(1)
+      expect(delivered).toEqual(signals)
+      expect(await readActivity()).toEqual(committedActivity)
+      expect(await snapshot()).toEqual(committedState)
+      expectNoExternalCalls()
+    } finally {
+      await drainActivity()
+      globalThis.__broadcastProcessor = previousProcessor
+      wrapper.mockImplementation(previousWrapper)
+      mockedBroadcast.logAndBroadcast.mockReset()
+      mockedBroadcast.broadcastChange.mockReset()
+      restorePool.mockRestore()
+      fetch.mockRestore()
+      jest.mocked(deleteWorkOrderInspectionFiles).mockClear()
+      jest.mocked(deleteObjectIfUnreferenced).mockClear()
+      jest.mocked(triggerNotification).mockClear()
+      await dropTrigger()
+      await pglite.exec('DROP FUNCTION IF EXISTS iv07_delete_fail_commit()')
+      await removeAddedActivity(activityBefore)
+      await testDb.delete(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id))
+      await testDb.delete(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id))
+      await testDb.delete(schema.appointments).where(eq(schema.appointments.id, appointment.id))
+    }
+  }, 120_000)
+
+  it('IV07-HOOKS notifies on completion only after a successful outer commit', async () => {
+    const [order] = await testDb.insert(schema.workOrders).values({
+      tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId,
+      vehicleId: KWD.vehicleId, warehouseId: KWD.warehouseId, createdBy: KWD.userId,
+      orderNo: 'IV07-HOOKS', status: 'in_progress', subtotal: '0.005', total: '0.005',
+    }).returning()
+    await testDb.insert(schema.workOrderServices).values({
+      tenantId: KWD.tenantId, workOrderId: order.id, serviceTypeId: KWD.serviceTypeId,
+      hours: '1.00', rate: '0.005', amount: '0.005',
+    })
+    const snapshot = async () => ({
+      invoice: await invoiceState(),
+      services: await readServiceLines(KWD),
+      statement: (await pglite.query<{ total: string; labour: string }>(`
+        SELECT w.total::text AS total, SUM(l.amount)::numeric(14,3)::text AS labour
+        FROM work_orders w JOIN work_order_services l ON l.tenant_id = w.tenant_id AND l.work_order_id = w.id
+        WHERE w.tenant_id = $1 AND w.id = $2 GROUP BY w.id
+      `, [KWD.tenantId, order.id])).rows,
+    })
+    const before = await snapshot()
+    expect(before.invoice.orders[0]).toMatchObject({ id: order.id, status: 'in_progress', saleId: null })
+    expect(before.statement).toEqual([{ total: '0.005', labour: '0.005' }])
+    const complete = () => updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${order.id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'completed' }),
+    }), { params: Promise.resolve({ id: order.id }) })
+
+    const realDb = jest.requireActual<typeof import('@/lib/db')>('@/lib/db')
+    const mockedDb = jest.requireMock<typeof import('@/lib/db')>('@/lib/db')
+    const { triggerNotification } = jest.requireMock<typeof import('@/lib/notifications/auto-trigger')>('@/lib/notifications/auto-trigger')
+    const wrapper = jest.mocked(mockedDb.withTenant)
+    const previousWrapper = wrapper.getMockImplementation()
+    const notification = jest.mocked(triggerNotification)
+    const previousNotification = notification.getMockImplementation()
+    const query = pglite.query.bind(pglite)
+    const commitErrors: string[] = []
+    const commitsAtCall: number[] = []
+    let completedCommits = 0
+    const marker = 'IV07-HOOKS completion commit rejected'
+    const dropTrigger = () => pglite.exec('DROP TRIGGER IF EXISTS iv07_hooks_fail_commit ON work_orders')
+    const probe = jest.spyOn(pglite, 'query').mockImplementation(async (text, params, options) => {
+      if (!/^\s*commit\s*;?\s*$/i.test(text)) return query(text, params, options)
+      try {
+        const result = await query(text, params, options)
+        completedCommits += 1
+        return result
+      } catch (error) {
+        // The native PGlite DatabaseError does not inherit from Jest's Error.
+        commitErrors.push(typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error))
+        throw error
+      }
+    })
+    wrapper.mockImplementation(realDb.withTenant)
+    notification.mockClear().mockImplementation(async () => { commitsAtCall.push(completedCommits) })
+    try {
+      await pglite.exec(`
+        CREATE FUNCTION iv07_hooks_fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          RAISE EXCEPTION 'IV07-HOOKS completion commit rejected';
+        END;
+        $$;
+        CREATE CONSTRAINT TRIGGER iv07_hooks_fail_commit AFTER UPDATE ON work_orders
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+        WHEN (OLD.status = 'in_progress' AND NEW.status = 'completed')
+        EXECUTE FUNCTION iv07_hooks_fail_commit();
+      `)
+      expect((await complete()).status).toBe(500)
+      expect(commitErrors).toEqual([marker])
+      expect(completedCommits).toBe(0)
+      expect(await snapshot()).toEqual(before)
+      expect(notification).not.toHaveBeenCalled()
+      expect(commitsAtCall).toEqual([])
+
+      await dropTrigger()
+      const retried = await complete()
+      expect(retried.status).toBe(200)
+      await expect(retried.json()).resolves.toMatchObject({ id: order.id, status: 'completed', saleId: null })
+      expect(completedCommits).toBe(1)
+      expect(notification.mock.calls).toEqual([[KWD.tenantId, 'work_order_completed', {
+        tenantId: KWD.tenantId, customerId: KWD.customerId, workOrderId: order.id, vehicleId: KWD.vehicleId,
+      }]])
+      expect(commitsAtCall).toEqual([1])
+      const after = await snapshot()
+      expect(after).toEqual({
+        ...before,
+        invoice: { ...before.invoice, orders: [
+          { ...before.invoice.orders[0], status: 'completed', updatedAt: after.invoice.orders[0].updatedAt },
+        ] },
+      })
+    } finally {
+      probe.mockRestore()
+      wrapper.mockImplementation(previousWrapper)
+      notification.mockReset().mockImplementation(previousNotification)
+      await dropTrigger()
+      await pglite.exec('DROP FUNCTION IF EXISTS iv07_hooks_fail_commit()')
+    }
   }, 120_000)
 })
