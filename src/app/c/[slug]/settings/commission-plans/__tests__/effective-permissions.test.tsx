@@ -133,3 +133,142 @@ describe.each(['en', 'ar'] as const)('commission access (%s)', (locale) => {
     })
   })
 })
+
+import userEvent from '@testing-library/user-event'
+
+const versionsPath = `${detailPath}/versions`
+const overridesPath = '/api/commission-service-overrides'
+const readsByScreen = {
+  plans: ['/api/commission-plans'],
+  detail: [detailPath, versionsPath, staffPath],
+  overrides: [overridesPath, staffPath, '/api/items'],
+}
+
+function recoveryBody(path: string, marker: string) {
+  switch (path) {
+    case '/api/commission-plans':
+      return { data: [{ ...plan, name: marker, staffCount: 1 }] }
+    case detailPath:
+      return { ...plan, name: marker, versionCount: 1 }
+    case versionsPath:
+      return { data: [{
+        id: 'version-1', planId: plan.id, userId: 'staff-1', userName: null, version: 1,
+        effectiveFrom: marker, wholePeriod: false, createdAt: plan.createdAt,
+      }] }
+    case staffPath:
+      return { data: [{ id: 'staff-1', fullName: marker, isActive: true }] }
+    case '/api/items':
+      return { data: [{ id: 'service-1', name: marker, kind: 'service' }] }
+    case overridesPath:
+      return { data: [{
+        id: 'override-1', userId: 'staff-1', userName: 'Stylist', serviceId: 'service-1',
+        serviceName: marker, ruleKind: 'ZERO', rulePctBps: null, ruleFixedAmount: null,
+        effectiveFrom: '2026-01-01', createdAt: plan.createdAt,
+      }] }
+    default:
+      throw new Error(`Unexpected commission read: ${path}`)
+  }
+}
+
+function deferredRead() {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  return { pending, finish: () => act(async () => { release() }) }
+}
+
+describe.each(['en', 'ar'] as const)('commission grant recovery (%s)', (locale) => {
+  const messages = { en, ar }[locale]
+  const reads = [
+    { page: 'plans', path: '/api/commission-plans' },
+    { page: 'detail', path: detailPath },
+    { page: 'detail', path: versionsPath },
+    { page: 'detail', path: staffPath },
+    { page: 'overrides', path: overridesPath },
+    { page: 'overrides', path: staffPath, filter: messages.overrides.filters.staff },
+    { page: 'overrides', path: '/api/items', filter: messages.overrides.filters.service },
+  ] as const
+
+  beforeAll(() => {
+    Element.prototype.getAnimations ??= () => []
+    HTMLElement.prototype.checkVisibility ??= function () { return !this.closest('[hidden]') }
+    global.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  })
+
+  describe.each(reads)('$page $path', (read) => {
+    it.each(['while revoked', 'after fresh data'] as const)('ignores a prior response arriving %s', async (arrival) => {
+      const user = userEvent.setup()
+      const params = Promise.resolve({ slug, id: plan.id })
+      const prior = deferredRead()
+      const fresh = deferredRead()
+      const oldValue = read.path === versionsPath ? '2026-02-01' : 'Prior grant'
+      const newValue = read.path === versionsPath ? '2026-03-01' : 'Current grant'
+      const requests: string[] = []
+      let regranted = false
+      global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input), 'https://example.test').pathname
+        requests.push(`${init?.method ?? 'GET'} ${path}`)
+        const current = regranted
+        if (path === read.path) await (current ? fresh : prior).pending
+        const marker = path === read.path ? (current ? newValue : oldValue)
+          : path === versionsPath ? '2026-01-01' : 'Unchanged'
+        return { ok: true, status: 200, json: async () => recoveryBody(path, marker) } as Response
+      })
+      mockUseSession.mockReturnValue({
+        status: 'authenticated', data: { user: { id: 'user-1', role: 'manager' } },
+      })
+      function view(granted: boolean) {
+        mockUseEffectivePermissions.mockReturnValue({
+          permissions: { manageCommissions: granted }, loading: false, stale: false,
+          hasPermission: (key: string) => key === 'manageCommissions' && granted,
+        })
+        return (
+          <CompanyContextProvider value={{
+            tenantId: 'tenant-1', tenantSlug: slug, tenantName: 'Glow Salon',
+            businessType: 'salon', role: 'manager', isOwner: false, locale,
+            currency: 'KWD', dateFormat: 'DD/MM/YYYY', timeFormat: '12h',
+          }}>
+            <Suspense fallback={null}>
+              {read.page === 'plans' && <CommissionPlansPage />}
+              {read.page === 'detail' && <CommissionPlanDetailPage params={params} />}
+              {read.page === 'overrides' && <CommissionServiceOverridesScreen />}
+            </Suspense>
+          </CompanyContextProvider>
+        )
+      }
+      async function visibleValues() {
+        if ('filter' in read) {
+          await user.click(screen.getByRole('combobox', { name: read.filter }))
+          expect(screen.getByRole('listbox')).toBeInTheDocument()
+        }
+        const values = [oldValue, newValue].filter((value) => screen.queryByText(value) !== null)
+        if ('filter' in read) await user.keyboard('{Escape}')
+        return values
+      }
+
+      const expected = readsByScreen[read.page].map((path) => `GET ${path}`).sort()
+      let rerender!: ReturnType<typeof renderWithIntl>['rerender']
+      await act(async () => {
+        rerender = renderWithIntl(view(true), { locale }).rerender
+      })
+      expect(requests.slice().sort()).toEqual(expected)
+      await act(async () => { rerender(view(false)) })
+      expect(screen.getByRole('alert')).toHaveTextContent(messages.common.accessDeniedTitle)
+      if (arrival === 'while revoked') await prior.finish()
+      expect(screen.queryByText(oldValue)).not.toBeInTheDocument()
+      expect(requests.slice().sort()).toEqual(expected)
+
+      regranted = true
+      await act(async () => { rerender(view(true)) })
+      expect(requests.slice().sort()).toEqual([...expected, ...expected].sort())
+      const duringReload = await visibleValues()
+      await fresh.finish()
+      expect(await visibleValues()).toEqual([newValue])
+      if (arrival === 'after fresh data') await prior.finish()
+      expect({ duringReload, settled: await visibleValues() }).toEqual({ duringReload: [], settled: [newValue] })
+    })
+  })
+})
