@@ -4,7 +4,10 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { getEntityConfig, getExportFields } from '@/lib/import-export/entity-config'
 import { generateCsv, generateXlsx, flattenParentChildRows } from '@/lib/import-export/export-utils'
-import { sql, ilike, and, or, gte, lte, inArray, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { sql, ilike, and, or, gte, lt, lte, inArray, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { resolveTimeZone } from '@/i18n/formatting'
+import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import * as schema from '@/lib/db/schema'
 import { logError } from '@/lib/ai/error-logger'
@@ -360,11 +363,29 @@ export async function GET(request: NextRequest) {
 
       // Date range filter
       if ('dateField' in queryConfig && queryConfig.dateField) {
-        if (startDate) {
-          conditions.push(gte(queryConfig.dateField, new Date(startDate)))
-        }
-        if (endDate) {
-          conditions.push(lte(queryConfig.dateField, new Date(endDate + 'T23:59:59')))
+        const dateField = queryConfig.dateField
+        if (entityName === 'sales' || entityName === 'refunds') {
+          // The days of the sales and the refunds of the export are the civil
+          // days of the tenant, with the same half-open bounds of the daily
+          // reports: a row at 23:59:59.500 belongs to its day and a row at
+          // midnight to the next day.
+          if (startDate || endDate) {
+            const settings = await getTenantPresentationSettings(db, session.user.tenantId)
+            const timeZone = resolveTimeZone({ tenantTimeZone: settings.timezone })
+            if (startDate) {
+              conditions.push(gte(dateField, zonedDayBounds(startDate, startDate, timeZone).start))
+            }
+            if (endDate) {
+              conditions.push(lt(dateField, zonedDayBounds(endDate, endDate, timeZone).endExclusive))
+            }
+          }
+        } else {
+          if (startDate) {
+            conditions.push(gte(dateField, new Date(startDate)))
+          }
+          if (endDate) {
+            conditions.push(lte(dateField, new Date(endDate + 'T23:59:59')))
+          }
         }
       }
 

@@ -4075,5 +4075,131 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         .orderBy(schema.refunds.amount))
       expect(refunds.map((row) => row.amount)).toEqual(['0.005', '0.009', '0.015'])
     })
+
+    it('LIVE-CAPBOOK refuses uncapped bank-transfer booking credit and applies the deposit once on exact payment', async () => {
+      const company = depositFixture.company!
+      const tenantId = company.tenantId
+      const itemId = depositFixture.regularItemId!
+      const appointmentId = await reserveFixture(depositQuery as never, company, { day: '2099-05-03' })
+      const depositId = randomUUID()
+      const receiptId = randomUUID()
+      mockAuthWithCompany.mockResolvedValue(depositSession())
+      mockResolveUserIdRequired.mockResolvedValue(company.actor)
+
+      await depositQuery(`INSERT INTO service_appointment_events
+        (tenant_id,appointment_id,version,actor_id,branch_id,staff_user_id,status,starts_at,blocked_until,kind)
+        SELECT tenant_id,id,version,created_by,branch_id,staff_user_id,status,starts_at,blocked_until,'created'
+        FROM service_appointments WHERE tenant_id=$1 AND id=$2`, [tenantId, appointmentId])
+      await depositQuery("UPDATE service_appointments SET status='arrived' WHERE tenant_id=$1 AND id=$2", [tenantId, appointmentId])
+      await depositQuery(`INSERT INTO service_appointment_lines
+        (tenant_id,appointment_id,item_id,position,service_name,duration_minutes,buffer_minutes)
+        VALUES ($1,$2,$3,1,'Fixture service',30,10)`, [tenantId, appointmentId, itemId])
+      await depositQuery(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+        agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]','2.000','0.750','KWD','awaiting',$5)`,
+      [depositId, tenantId, appointmentId, company.customer, company.actor])
+      await withTenant({ user: { id: company.actor, tenantId } } as never, async tx => {
+        await appendDepositEvent(tx, {
+          id: receiptId, tenantId, depositId, sequence: 1, operationId: randomUUID(),
+          kind: 'collect', amount: '0.750', currency: 'KWD', branchId: company.east,
+          actorId: company.actor, actorKind: 'staff', method: 'bank_transfer', tenderAccountId: company.bank,
+          transferReference: 'capbook-fixture-receipt', postingState: 'posted', advanceAccountId: company.advance,
+          occurredAt: new Date(),
+        }, {
+          appointmentId, customerId: company.customer, collectingBranchId: company.east,
+          currentBookingBranchId: company.east, initiatorId: company.actor, purpose: 'collection',
+          status: 'collected', beforeLiability: '0.000', afterLiability: '0.750',
+        }, { date: '2026-12-20', tenderAccountId: company.bank, originalAdvanceAccountId: company.advance })
+        await tx.update(schema.serviceDeposits)
+          .set({ collected: '0.750', state: 'held', collectingBranchId: company.east })
+          .where(and(eq(schema.serviceDeposits.tenantId, tenantId), eq(schema.serviceDeposits.id, depositId)))
+        await tx.update(schema.customers).set({ balance: '0.250' })
+          .where(and(eq(schema.customers.tenantId, tenantId), eq(schema.customers.id, company.customer)))
+      })
+
+      const snapshot = async () => {
+        const tables = [
+          'customers', 'sales', 'sale_items', 'payments', 'refunds', 'customer_credit_transactions',
+          'loyalty_transactions', 'chart_of_accounts', 'gl_entries', 'pos_opening_entries', 'pos_opening_balances',
+          'items', 'warehouse_stock', 'stock_movements', 'service_appointments', 'service_appointment_events',
+          'service_deposits', 'service_deposit_events', 'service_deposit_refunds', 'service_deposit_refund_instructions',
+          'document_counters', 'idempotency_keys', 'activity_logs',
+        ] as const
+        return Object.fromEntries(await Promise.all(tables.map(async table => [table,
+          (await depositQuery(`SELECT * FROM ${table} AS entry WHERE tenant_id=$1 ORDER BY to_jsonb(entry)`, [tenantId])).rows,
+        ] as const)))
+      }
+      const submit = (creditAmount: string, key: string) => createSale(saleRequest({
+        appointment: { id: appointmentId, version: 1, depositVersion: 1 },
+        customerId: company.customer, warehouseId: depositFixture.warehouseId!,
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [{ itemId, name: 'Regular item', quantity: 1, unitPrice: '2.000',
+          performers: [{ userId: company.staff, shareBps: 10000 }] }],
+        subtotal: '2.000', discount: 0, tax: 0, total: '2.000',
+        paymentMethod: 'bank_transfer', amountPaid: '1.000', creditAmount, addOverpaymentToCredit: false,
+      }, key))
+
+      expect(await customerBalanceOf(company.customer)).toBe('0.250')
+      expect(await depositRowOf(depositId)).toMatchObject({ state: 'held', collected: '0.750', applied: '0.000', sale_id: null })
+      const before = await snapshot()
+      expect(before.sales).toEqual([])
+      expect(before.payments).toEqual([])
+      expect(before.customer_credit_transactions).toEqual([])
+      expect(before.service_deposit_events).toMatchObject([{
+        id: receiptId, kind: 'collect', amount: '0.750', posting_state: 'posted',
+        tender_account_id: company.bank, advance_account_id: company.advance,
+      }])
+
+      // 0.251 is below the 1.250 due after the deposit. A cash-style cap after
+      // the bank tender would reduce it to 0.250 and hide insufficient credit.
+      const rejected = await submit('0.251', randomUUID())
+      expect(rejected.status).toBe(400)
+      expect(await rejected.json()).toMatchObject({ error: 'Insufficient customer credit balance' })
+      expect(await snapshot()).toEqual(before)
+
+      const accepted = await submit('0.250', randomUUID())
+      const body = await accepted.json()
+      expect([accepted.status, body.error ?? body.code ?? '', body.appointmentAdvance]).toEqual([200, '', '0.750'])
+      const saleId = body.id as string
+      expect(saleId).toEqual(expect.any(String))
+      expect(await depositRowOf(depositId)).toMatchObject({ state: 'settled', collected: '0.750', applied: '0.750', sale_id: saleId, version: 2 })
+
+      const after = await snapshot()
+      expect(after.sales).toMatchObject([{
+        id: saleId, branch_id: company.east, customer_id: company.customer,
+        total: '2.000', paid_amount: '2.000', change_amount: '0.000', status: 'completed',
+      }])
+      expect(after.payments).toHaveLength(2)
+      expect(after.payments).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: expect.any(String), sale_id: saleId, branch_id: company.east,
+          method: 'bank_transfer', amount: '1.000', applied_amount: '1.000', pos_opening_entry_id: null }),
+        expect.objectContaining({ id: expect.any(String), sale_id: saleId, branch_id: company.east,
+          method: 'credit', amount: '0.250', applied_amount: '0.250', pos_opening_entry_id: null }),
+      ]))
+      expect(after.customer_credit_transactions).toMatchObject([{
+        id: expect.any(String), customer_id: company.customer, reference_id: saleId, type: 'use',
+        amount: '0.250', balance_after: '0.000',
+      }])
+      expect(await customerBalanceOf(company.customer)).toBe('0.000')
+      expect(after.service_deposit_events.filter(row => row.kind !== 'collect')).toMatchObject([{
+        id: expect.any(String), deposit_id: depositId, sale_id: saleId, operation_id: saleId,
+        kind: 'apply', amount: '0.750', source_event_id: receiptId,
+        branch_id: company.east, advance_account_id: company.advance,
+      }])
+      expect(after.service_deposit_events.filter(row => row.kind === 'collect')).toEqual(before.service_deposit_events)
+      expect(after.service_deposit_refunds).toEqual(before.service_deposit_refunds)
+      expect(after.pos_opening_balances).toEqual(before.pos_opening_balances)
+      expect(after.stock_movements).toEqual(before.stock_movements)
+      expect(after.warehouse_stock).toEqual(before.warehouse_stock)
+
+      const gl = after.gl_entries.filter(row => row.voucher_type === 'sale' && row.voucher_id === saleId)
+      expect(after.gl_entries.filter(row => row.voucher_id !== saleId)).toEqual(before.gl_entries)
+      expect(gl.map(row => [row.account_id, row.debit, row.credit].join(':')).sort()).toEqual([
+        `${company.bank}:1.000:0.000`,
+        `${company.advance}:0.750:0.000`, `${company.advance}:0.250:0.000`,
+        `${depositFixture.receivableAccountId}:2.000:0.000`,
+        `${depositFixture.receivableAccountId}:0.000:1.000`, `${depositFixture.receivableAccountId}:0.000:1.000`,
+        `${depositFixture.incomeAccountId}:0.000:2.000`,
+      ].sort())
+    }, 120_000)
   })
 })

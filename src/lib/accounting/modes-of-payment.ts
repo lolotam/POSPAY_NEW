@@ -156,8 +156,15 @@ export async function readBankAccountId(
  * @param db - The handle of the caller (a transaction of the company)
  * @param tenantId - The company of the mode of payment
  */
-export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
-  const [mode] = await db
+export async function readKnetModeAccountId(db: DbOrTx, tenantId: string, lock = false): Promise<string | null> {
+  // Station 0189: the usage row (slot 12) precedes the mode row and the
+  // accounts of the ledger (slot 13). The mode row is taken FOR NO KEY UPDATE
+  // when the caller opts in: a later compare-and-set of the same row (group
+  // or empty account) is then owned by this transaction, and two writers
+  // never meet on a shared-to-update upgrade.
+  if (lock) await lockTenantUsageForGL(db, tenantId)
+
+  const query = db
     .select({ id: modesOfPayment.id, defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
@@ -170,7 +177,9 @@ export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promi
       eq(modesOfPayment.isEnabled, true),
     ))
     .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
-    .limit(1)
+  const [mode] = lock
+    ? await query.for('no key update').limit(1)
+    : await query.limit(1)
 
   return mode?.defaultAccountId ?? null
 }

@@ -28,6 +28,7 @@ import type { SalonStatementCsvSnapshot } from './csv'
 import { recordedZonesOf, salonStatementMonthCutoff } from './cutoff'
 import { salonStatementReviewDigest } from './review'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import { roundMoney } from '@/lib/money/money'
 
 /** The lifecycle of a statement, as the API speaks it. */
 export type SalonStatementState = 'DRAFT' | 'APPROVED' | 'PAID'
@@ -504,10 +505,11 @@ export async function readSalonStatement(
     state === 'APPROVED' && header.disposition === 'payable'
       ? classifyApprovalResult(due, header.currency).payable
       : null
-  const settled = header.settled_amount
+  const rawSettled = header.settled_amount
+  const settled = rawSettled !== null ? roundMoney(rawSettled, header.currency) : null
   const difference =
-    state === 'PAID' && settled !== null
-      ? fromThousandths(toThousandths(settled) - toThousandths(due))
+    state === 'PAID' && rawSettled !== null
+      ? fromThousandths(toThousandths(rawSettled) - toThousandths(due))
       : null
 
   const reviewDigest = salonStatementReviewDigest({
@@ -587,7 +589,7 @@ export async function readSalonStatement(
             at: header.paid_at,
             method: header.payment_method,
             reference: header.payment_reference,
-            settledAmount: header.settled_amount,
+            settledAmount: settled,
             autoPosted: header.auto_posted,
             postingNote: header.posting_note,
           }

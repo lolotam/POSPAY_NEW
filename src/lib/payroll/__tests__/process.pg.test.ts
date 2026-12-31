@@ -1522,4 +1522,573 @@ describePg('slice 4A salon payroll process concurrency (032 T025 / 033 T055)', (
     await expectConflict(process, 'PAYROLL_RUN_NOT_DRAFT')
     expect(await readEffects(fix)).toMatchObject(processed)
   }, TIMEOUT_MS)
+
+  type PeriodWriter = 'process' | 'cancel'
+  type PeriodIdentity = { pid: number; xid: string }
+  type PeriodAttempt = { before: PeriodIdentity; acquired?: PeriodIdentity; finished?: PeriodIdentity }
+
+  async function seedIv03Period(db: Client) {
+    const fix: ProcessFixture = {
+      tenantId: randomUUID(), actorId: randomUUID(), userId: randomUUID(), profileId: randomUUID(),
+      activityId: randomUUID(), branchId: randomUUID(), fiscalYearId: randomUUID(),
+      payoutId: randomUUID(), advanceId: randomUUID(), runId: '', slipId: '',
+    }
+    const { tenantId, actorId, userId, profileId, activityId, branchId, fiscalYearId, payoutId, advanceId } = fix
+    const salary = randomUUID(), payable = randomUUID(), asset = randomUUID()
+    await db.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+    try {
+      await db.query(`INSERT INTO tenants (id, name, slug, email, business_type, currency, tax_rate, tax_inclusive, timezone, status)
+        VALUES ($1, 'IV03 Period Salon', $2, $3, 'salon', 'KWD', '0', false, 'Asia/Kuwait', 'active')`,
+      [tenantId, `iv03-period-${tenantId}`, `iv03-period-${tenantId}@example.test`])
+      await db.query(`INSERT INTO activities (id, tenant_id, name, business_type, is_default, is_active)
+        VALUES ($1, $2, 'Salon', 'salon', true, true)`, [activityId, tenantId])
+      await db.query(`INSERT INTO branches (id, tenant_id, activity_id, name, code, is_default, is_active, timezone)
+        VALUES ($1, $2, $3, 'Main', 'MN', true, true, 'Asia/Kuwait')`, [branchId, tenantId, activityId])
+      await db.query(`INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+        VALUES ($1, $3, $4, $5, 'Fixture Owner', 'owner', 'company', true),
+               ($2, $3, $6, $5, 'Fixture Stylist', 'cashier', 'company', true)`,
+      [actorId, userId, tenantId, `owner-${actorId}@example.test`, randomUUID(), `stylist-${userId}@example.test`])
+      await db.query(`INSERT INTO employee_profiles (id, tenant_id, user_id, base_salary, salary_frequency, employment_status)
+        VALUES ($1, $2, $3, '281.250', 'monthly', 'active')`, [profileId, tenantId, userId])
+      await db.query(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
+        VALUES ($1, $2, 'FY-OPEN', '2020-01-01', '2035-12-31', false)`, [fiscalYearId, tenantId])
+      await db.query(`INSERT INTO chart_of_accounts (id, tenant_id, name, account_number, root_type, account_type,
+        is_group, currency, balance, is_active) VALUES
+        ($1, $4, 'Salary Expense', 'EXP-1', 'expense', 'expense_account', false, 'KWD', '0.000', true),
+        ($2, $4, 'Salary Payable', 'LIA-1', 'liability', 'current_liability', false, 'KWD', '0.000', true),
+        ($3, $4, 'Employee Advance', 'AST-1', 'asset', 'current_asset', false, 'KWD', '0.000', true)`,
+      [salary, payable, asset, tenantId])
+      await db.query(`INSERT INTO accounting_settings (id, tenant_id, auto_post_sales, auto_post_purchases,
+        current_fiscal_year_id, default_salary_expense_account_id, default_salary_payable_account_id, default_employee_advance_account_id)
+        VALUES ($1, $2, true, false, $3, $4, $5, $6)`, [randomUUID(), tenantId, fiscalYearId, salary, payable, asset])
+      await db.query(`INSERT INTO commission_payouts (id, tenant_id, payout_no, user_id, period_start, period_end,
+        total_amount, commissions_count, status, origin, employee_name, currency, edition, created_by, created_at)
+        VALUES ($1, $2, 'IV03-PERIOD', $3, '2026-10-01', '2026-10-31', '7.000', 1, 'draft', 'salon',
+        'Fixture Stylist', 'KWD', 1, $4, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`, [payoutId, tenantId, userId, actorId])
+      await db.query(`UPDATE commission_payouts SET status = 'approved', approved_by = $3,
+        approved_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC', disposition = 'payable' WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, payoutId, actorId])
+      await db.query(`INSERT INTO employee_advances (id, tenant_id, advance_no, employee_profile_id, user_id, employee_name,
+        requested_amount, approved_amount, disbursed_amount, recovered_amount, balance_amount,
+        recovery_method, recovery_amount_per_installment, status)
+        VALUES ($1, $2, $3, $4, $5, 'Fixture Stylist', '20.000', '20.000', '20.000', '0.000', '20.000',
+        'salary_deduction', '5.000', 'disbursed')`, [advanceId, tenantId, `ADV-${advanceId.slice(0, 8)}`, profileId, userId])
+      await db.query('COMMIT')
+    } catch (error) {
+      await db.query('ROLLBACK')
+      throw error
+    }
+
+    jest.mocked(authWithCompany).mockResolvedValue(ownerSessionOf(fix) as Awaited<ReturnType<typeof authWithCompany>>)
+    jest.mocked(resolveUserIdRequired).mockResolvedValue(actorId)
+    const draft = await createSlipRoute(makePostReq('https://example.test/api/salary-slips', {
+      employeeProfileId: profileId, payrollYear: 2026, payrollMonth: 10,
+    }, randomUUID()))
+    expect(draft.status).toBe(201)
+    const created = await draft.json() as { id: string; payrollRunId: string }
+    fix.runId = created.payrollRunId
+    fix.slipId = created.id
+    const { rows } = await db.query<{ run_no: string }>(`SELECT r.run_no, s.base_salary, s.commission_amount,
+      s.gross_pay, s.advance_deduction, s.net_pay FROM salary_slips s
+      JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+      WHERE s.tenant_id = $1 AND s.id = $2 AND r.id = $3`, [tenantId, fix.slipId, fix.runId])
+    expect(rows).toEqual([{ run_no: expect.any(String), base_salary: '281.250', commission_amount: '7.000',
+      gross_pay: '288.250', advance_deduction: '5.000', net_pay: '283.250' }])
+    return { fix, salary, payable, asset, runNo: rows[0]!.run_no }
+  }
+
+  async function raceIv03PeriodPosts(
+    fix: ProcessFixture, first: PeriodWriter, rollback: boolean, keys: Record<PeriodWriter, string>,
+    post: (writer: PeriodWriter) => Promise<Response>, opening: Awaited<ReturnType<typeof readEffects>>,
+  ) {
+    const second = first === 'process' ? 'cancel' : 'process'
+    const { logAndBroadcast } = await import('@/lib/websocket/broadcast')
+    const idempotency = jest.requireActual<typeof import('@/lib/idempotency/server')>('@/lib/idempotency/server')
+    const write = idempotency.runIdempotentWrite
+    const lockPeriods = periodProtection.lockPayrollPeriods
+    const held = deferred(), release = deferred(), atPeriod = deferred()
+    const attempts: PeriodAttempt[] = []
+    const identities = new Map<PeriodWriter, PeriodAttempt>()
+    const fault = new Error('IV03-PERIOD rollback after the first real public write and receipt')
+    const identity = async (tx: TenantDb): Promise<PeriodIdentity> => {
+      await assertAppUserTenant(tx, fix.tenantId)
+      const { rows: [row] } = await tx.execute<PeriodIdentity>(
+        sql`SELECT pg_backend_pid() AS pid, pg_current_xact_id()::xid::text AS xid`)
+      if (!row?.pid || !row.xid) throw new Error('Missing IV03-PERIOD writer transaction identity')
+      return row
+    }
+    // The public handlers borrow a separate connection for preflight; only the period call identifies the write transaction.
+    const lockSpy = jest.spyOn(periodProtection, 'lockPayrollPeriods').mockImplementation(async (tx, tenantId) => {
+      expect(tenantId).toBe(fix.tenantId)
+      const attempt: PeriodAttempt = { before: await identity(tx) }
+      attempts.push(attempt)
+      if (attempts.length === 2) atPeriod.resolve()
+      await lockPeriods(tx, tenantId)
+      attempt.acquired = await identity(tx)
+    })
+    const writeSpy = jest.spyOn(idempotency, 'runIdempotentWrite').mockImplementation(async (db, reservation, handler, options) => {
+      const tx = db as TenantDb
+      const writer = reservation?.scope === 'payroll.process' ? 'process' : 'cancel'
+      expect(reservation).toMatchObject({ tenantId: fix.tenantId, userId: fix.actorId,
+        scope: `payroll.${writer}`, key: keys[writer], routeResources: { id: fix.runId } })
+      const attempt = attempts[writer === first ? 0 : 1]
+      if (!attempt) throw new Error('Public write did not enter the IV03-PERIOD barrier')
+      expect(await identity(tx)).toEqual(attempt.acquired)
+      identities.set(writer, attempt)
+      let response: Awaited<ReturnType<typeof write>>
+      try {
+        response = await write(db, reservation, handler, options)
+      } catch (error) {
+        if (error instanceof idempotency.AbortWrite) attempt.finished = await identity(tx)
+        throw error
+      }
+      if (writer === first) {
+        expect(response.status).toBe(200)
+        const { rows } = await tx.execute(sql`SELECT r.status::text AS run_status, s.status::text AS slip_status,
+          a.balance_amount::text AS balance,
+          (SELECT count(*)::int FROM salon_payroll_allocations WHERE tenant_id = r.tenant_id AND slip_id = s.id) AS allocations,
+          (SELECT count(*)::int FROM advance_recovery_records WHERE tenant_id = r.tenant_id AND advance_id = a.id) AS recoveries,
+          (SELECT count(*)::int FROM gl_entries WHERE tenant_id = r.tenant_id AND voucher_id = r.id) AS gl,
+          (SELECT count(*)::int FROM activity_logs WHERE tenant_id = r.tenant_id AND entity_id = r.id
+             AND metadata->>'operation' = ${`payroll.${writer}`}) AS audits,
+          (SELECT count(*)::int FROM idempotency_keys WHERE tenant_id = r.tenant_id AND resource_id = r.id
+             AND scope = ${`payroll.${writer}`} AND key = ${keys[writer]} AND status = 'done') AS receipts
+          FROM payroll_runs r JOIN salary_slips s ON s.tenant_id = r.tenant_id AND s.payroll_run_id = r.id
+          JOIN employee_advances a ON a.tenant_id = r.tenant_id AND a.id = ${fix.advanceId}
+          WHERE r.tenant_id = ${fix.tenantId} AND r.id = ${fix.runId} AND s.id = ${fix.slipId}`)
+        expect(rows).toEqual([writer === 'process'
+          ? { run_status: 'completed', slip_status: 'submitted', balance: '15.000', allocations: 1, recoveries: 1, gl: 3, audits: 1, receipts: 1 }
+          : { run_status: 'cancelled', slip_status: 'cancelled', balance: '20.000', allocations: 0, recoveries: 0, gl: 0, audits: 1, receipts: 1 }])
+        held.resolve()
+        await release.promise
+      }
+      attempt.finished = await identity(tx)
+      if (writer === first && rollback) throw fault
+      return response
+    })
+
+    const holder = track(post(first))
+    let waiter: Promise<Settled<Response>> | undefined
+    try {
+      await awaitLockOrHolderExit(held.promise, holder, `IV03-PERIOD ${first} after mutation`)
+      waiter = track(post(second))
+      await awaitLockOrHolderExit(atPeriod.promise, waiter, `IV03-PERIOD ${second} at the barrier`)
+      const h = attempts[0]?.before, w = attempts[1]?.before
+      if (!h || !w) throw new Error('Missing both IV03-PERIOD writer identities')
+      expect(h.pid).not.toBe(w.pid)
+      expect(h.xid).not.toBe(w.xid)
+      const lock = await withAdmin(ready().cfg, 'iv03_period_observer', async (observer) => {
+        await waitBlockedBy(observer, w.pid, h.pid, `IV03-PERIOD ${second} waits for ${first}`)
+        const { rows } = await observer.query<{ classid: string; objid: string; objsubid: number }>(`
+          WITH expected AS (SELECT hashtextextended('attendance-payroll:' || $3::text, 0) AS tag)
+          SELECT h.classid::text, h.objid::text, h.objsubid,
+            h.mode AS holder_mode, w.mode AS waiter_mode, h.granted AS holder_granted, w.granted AS waiter_granted,
+            ha.backend_xid::text AS holder_xid, wa.backend_xid::text AS waiter_xid, wa.wait_event_type, wa.wait_event
+          FROM pg_locks h JOIN pg_locks w USING (locktype, database, classid, objid, objsubid)
+          JOIN pg_stat_activity ha ON ha.pid = h.pid
+          JOIN pg_stat_activity wa ON wa.pid = w.pid
+          CROSS JOIN expected
+          WHERE h.pid = $1 AND w.pid = $2 AND h.pid = ANY(pg_blocking_pids(w.pid))
+            AND h.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND h.locktype = 'advisory' AND h.objsubid = 1
+            AND h.classid::bigint = ((tag >> 32) & 4294967295::bigint)
+            AND h.objid::bigint = (tag & 4294967295::bigint)`, [h.pid, w.pid, fix.tenantId])
+        expect(rows).toEqual([{ classid: expect.any(String), objid: expect.any(String), objsubid: 1,
+          holder_mode: 'ExclusiveLock', waiter_mode: 'ExclusiveLock', holder_granted: true, waiter_granted: false,
+          holder_xid: h.xid, waiter_xid: w.xid, wait_event_type: 'Lock', wait_event: 'advisory' }])
+        return rows[0]!
+      })
+      expect(attempts[1]?.acquired).toBeUndefined()
+      expect(await readEffects(fix)).toEqual(opening)
+      expect(logAndBroadcast).not.toHaveBeenCalled()
+      release.resolve()
+      const [a, b] = await Promise.all([holder, waiter])
+      expect(lockSpy).toHaveBeenCalledTimes(2)
+      expect(writeSpy).toHaveBeenCalledTimes(2)
+      expect(identities.get(first)).toEqual({ before: h, acquired: h, finished: h })
+      expect(identities.get(second)).toEqual({ before: w, acquired: w, finished: w })
+      const { rows } = await ready().admin.query(`SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[])
+        AND (xact_start IS NOT NULL OR backend_xid IS NOT NULL)
+        UNION SELECT pid FROM pg_locks WHERE pid = ANY($1::int[]) AND locktype = 'advisory'`, [[h.pid, w.pid]])
+      expect(rows).toEqual([])
+      console.info('IV03-PERIOD lock IDs', { holder: h, waiter: w, classid: lock.classid, objid: lock.objid, objsubid: lock.objsubid })
+      return { holder: unwrap(a), waiter: unwrap(b), fault }
+    } finally {
+      release.resolve()
+      await Promise.all([holder, waiter])
+      writeSpy.mockRestore()
+      lockSpy.mockRestore()
+    }
+  }
+
+  it.each([
+    { first: 'process', rollback: false }, { first: 'cancel', rollback: false },
+    { first: 'process', rollback: true }, { first: 'cancel', rollback: true },
+  ] as const)('IV03-PERIOD public process vs cancel POST: $first first, rollback=$rollback', async ({ first, rollback }) => {
+    const { admin: db } = ready()
+    const { POST: processPost } = await import('@/app/api/payroll-runs/[id]/process/route')
+    const { POST: cancelPost } = await import('@/app/api/payroll-runs/[id]/cancel/route')
+    const { logAndBroadcast } = await import('@/lib/websocket/broadcast')
+    const { logError } = await import('@/lib/ai/error-logger')
+    const { fix, salary, payable, asset, runNo } = await seedIv03Period(db)
+    const { tenantId, actorId, userId, payoutId, slipId, runId, advanceId, fiscalYearId } = fix
+    const keys = { process: randomUUID(), cancel: randomUUID() }
+    const reason = 'IV03 period serialization'
+    const post = (writer: PeriodWriter) => {
+      const body = writer === 'process' ? { reviewVersion: 1 } : { reviewVersion: 1, cancellationReason: reason }
+      const request = makePostReq(`https://example.test/api/payroll-runs/${runId}/${writer}`, body, keys[writer])
+      return (writer === 'process' ? processPost : cancelPost)(request, { params: Promise.resolve({ id: runId }) })
+    }
+    const opening = { ...noEffects, balance: '20.000', run_status: 'draft', slip_status: 'draft',
+      advance_status: 'disbursed', review_version: 1, bank_gl: 0 }
+    expect(await readEffects(fix)).toEqual(opening)
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    const { holder, waiter, fault } = await raceIv03PeriodPosts(fix, first, rollback, keys, post, opening)
+    const processResponse = first === 'process' ? holder : waiter
+    const cancelResponse = first === 'cancel' ? holder : waiter
+    const processCommitted = (first === 'process') !== rollback
+    const cancelCommitted = !(first === 'cancel' && rollback)
+    const reversedPayroll = processCommitted && cancelCommitted
+    if (rollback) {
+      expect(holder.status).toBe(500)
+      expect(await holder.json()).toEqual({ error: `Failed to ${first} payroll run` })
+      expect(logError).toHaveBeenCalledTimes(1)
+      expect(jest.mocked(logError).mock.calls[0]?.[1]).toBe(fault)
+    } else {
+      expect(logError).not.toHaveBeenCalled()
+      if (first === 'cancel') await expectConflict(waiter, 'PAYROLL_RUN_NOT_DRAFT')
+    }
+
+    const voucher = { type: 'payroll_run', id: runId, number: runNo, fiscalYearId }
+    const posting = { outcome: 'posted', currency: 'KWD', voucher }
+    const processReceipt = processCommitted ? await processResponse.json() as { posting: { entryIds: string[] } } : null
+    const cancelReceipt = cancelCommitted ? await cancelResponse.json() : null
+    if (processCommitted) {
+      expect(processResponse.status).toBe(200)
+      expect(processReceipt).toMatchObject({ id: runId, status: 'completed', reviewVersion: 1,
+        submittedSlips: 1, slipIds: [slipId], posting: { ...posting, reversal: null } })
+    }
+    if (cancelCommitted) {
+      expect(cancelResponse.status).toBe(200)
+      expect(cancelReceipt).toMatchObject({ id: runId, status: 'cancelled', reviewVersion: 1, cancelledSlips: 1,
+        slipIds: [slipId], posting: reversedPayroll ? { ...posting, reversal: { reversedBy: actorId } } : null })
+    }
+    const actualEffects = await readEffects(fix)
+    expect(actualEffects).toEqual(!processCommitted
+      ? { ...opening, run_status: 'cancelled', slip_status: 'cancelled' }
+      : reversedPayroll ? { ...reversed, balance: '20.000', advance_status: 'disbursed', review_version: 1, bank_gl: 0 }
+        : { ...processed, balance: '15.000', advance_status: 'partially_recovered', review_version: 1, bank_gl: 0 })
+    expect((await db.query(`SELECT recovered_amount FROM employee_advances WHERE tenant_id = $1 AND id = $2`, [tenantId, advanceId])).rows)
+      .toEqual([{ recovered_amount: processCommitted && !reversedPayroll ? '5.000' : '0.000' }])
+    expect((await db.query(`SELECT payout_id, slip_id, user_id, created_by, currency, approved_due, payable, difference,
+      released_at IS NOT NULL AS released, released_by FROM salon_payroll_allocations WHERE tenant_id = $1`, [tenantId])).rows)
+      .toEqual(processCommitted ? [{ payout_id: payoutId, slip_id: slipId, user_id: userId, created_by: actorId,
+        currency: 'KWD', approved_due: '7.000', payable: '7.000', difference: '0.000',
+        released: reversedPayroll, released_by: reversedPayroll ? actorId : null }] : [])
+    expect((await db.query(`SELECT advance_id, salary_slip_id, user_id, amount, balance_after, applied_at IS NOT NULL AS applied,
+      reversed_at IS NOT NULL AS reversed, reversed_by FROM advance_recovery_records WHERE tenant_id = $1`, [tenantId])).rows)
+      .toEqual(processCommitted ? [{ advance_id: advanceId, salary_slip_id: slipId, user_id: userId, amount: '5.000',
+        balance_after: '15.000', applied: true, reversed: reversedPayroll, reversed_by: reversedPayroll ? actorId : null }] : [])
+
+    const { rows: ledger } = await db.query<{ id: string; account_id: string; debit: string; credit: string;
+      voucher_number: string; posting_date: string; voucher_type: string; voucher_id: string; fiscal_year_id: string }>(`
+      SELECT id, account_id, debit, credit, voucher_number, posting_date::text, voucher_type, voucher_id, fiscal_year_id
+      FROM gl_entries WHERE tenant_id = $1 ORDER BY debit DESC, credit DESC`, [tenantId])
+    const originals = ledger.filter((row) => row.voucher_number === runNo)
+    const reversals = ledger.filter((row) => row.voucher_number === `REV-${runNo}`)
+    const legs = [{ account_id: salary, debit: '288.250', credit: '0.000' },
+      { account_id: payable, debit: '0.000', credit: '283.250' }, { account_id: asset, debit: '0.000', credit: '5.000' }]
+    const ledgerLeg = (leg: typeof legs[number], number: string) => ({ ...leg, id: expect.any(String),
+      posting_date: expect.any(String), voucher_type: 'payroll_run', voucher_id: runId, fiscal_year_id: fiscalYearId, voucher_number: number })
+    expect(ledger).toHaveLength((processCommitted ? 3 : 0) + (reversedPayroll ? 3 : 0))
+    expect(originals).toEqual(processCommitted ? legs.map((leg) => ledgerLeg(leg, runNo)) : [])
+    if (processReceipt) expect(originals.map(({ id }) => id).sort()).toEqual([...processReceipt.posting.entryIds].sort())
+    if (reversedPayroll) {
+      expect(reversals).toEqual([originals[1]!, originals[2]!, originals[0]!].map((row) => ({ ...row,
+        id: expect.any(String), voucher_number: `REV-${runNo}`, debit: row.credit, credit: row.debit })))
+      expect(reversals.map(({ id }) => id).sort()).toEqual([...cancelReceipt.posting.reversal.entryIds].sort())
+      expect([...cancelReceipt.posting.entryIds].sort()).toEqual([...processReceipt!.posting.entryIds].sort())
+    }
+    const balances = await db.query<{ id: string; balance: string }>(`SELECT id, balance FROM chart_of_accounts WHERE tenant_id = $1`, [tenantId])
+    const live = processCommitted && !reversedPayroll
+    expect(Object.fromEntries(balances.rows.map(({ id, balance }) => [id, balance]))).toEqual({
+      [salary]: live ? '288.250' : '0.000', [payable]: live ? '-283.250' : '0.000', [asset]: live ? '-5.000' : '0.000',
+    })
+    const committed: PeriodWriter[] = [...(cancelCommitted ? ['cancel' as const] : []), ...(processCommitted ? ['process' as const] : [])]
+    expect((await db.query(`SELECT scope, key, status, resource_id, response_status FROM idempotency_keys WHERE tenant_id = $1
+      AND scope IN ('payroll.process', 'payroll.cancel') ORDER BY scope`, [tenantId])).rows).toEqual(committed.map((writer) => ({
+      scope: `payroll.${writer}`, key: keys[writer], status: 'done', resource_id: runId, response_status: 200,
+    })))
+    expect((await db.query(`SELECT entity_id, user_id, metadata->>'operation' AS operation, metadata->>'reason' AS reason
+      FROM activity_logs WHERE tenant_id = $1 AND metadata->>'operation' IN ('payroll.process', 'payroll.cancel')
+      ORDER BY operation`, [tenantId])).rows).toEqual(committed.map((writer) => ({
+      entity_id: runId, user_id: actorId, operation: `payroll.${writer}`, reason: writer === 'cancel' ? reason : 'payroll_processed',
+    })))
+    const runEvents = [[tenantId, 'payroll-run', 'updated', runId], [tenantId, 'salary-slip', 'updated', slipId]]
+    const moneyEvents = [[tenantId, 'employee-advance', 'updated', advanceId], [tenantId, 'gl-entry', 'updated', runId]]
+    const expectedEvents = [
+      ...(processCommitted ? [...runEvents, ...moneyEvents] : []),
+      ...(cancelCommitted ? [...runEvents, ...(reversedPayroll ? moneyEvents : [])] : []),
+    ]
+    expect(jest.mocked(logAndBroadcast).mock.calls.map((call) => JSON.stringify(call)).sort())
+      .toEqual(expectedEvents.map((call) => JSON.stringify(call)).sort())
+  }, TIMEOUT_MS)
+
+  async function seedEx2Claim(db: Client) {
+    const fix: ProcessFixture = {
+      tenantId: randomUUID(), actorId: randomUUID(), userId: randomUUID(), profileId: randomUUID(),
+      activityId: randomUUID(), branchId: randomUUID(), fiscalYearId: randomUUID(), payoutId: randomUUID(),
+      advanceId: randomUUID(), runId: '', slipId: '',
+    }
+    const { tenantId, actorId, userId, profileId, activityId, branchId, fiscalYearId, payoutId, advanceId } = fix
+    const cost = randomUUID(), bank = randomUUID(), salary = randomUUID(), payable = randomUUID(), asset = randomUUID()
+    await db.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+    try {
+      await db.query(`INSERT INTO tenants (id, name, slug, email, business_type, currency, tax_rate, tax_inclusive, timezone, status)
+        VALUES ($1, 'Claim Salon', $2, $3, 'salon', 'KWD', '0', false, 'Asia/Kuwait', 'active')`,
+      [tenantId, `claim-${tenantId}`, `claim-${tenantId}@example.test`])
+      await db.query(`INSERT INTO activities (id, tenant_id, name, business_type, is_default, is_active)
+        VALUES ($1, $2, 'Salon', 'salon', true, true)`, [activityId, tenantId])
+      await db.query(`INSERT INTO branches (id, tenant_id, activity_id, name, code, is_default, is_active, timezone)
+        VALUES ($1, $2, $3, 'Main', 'MN', true, true, 'Asia/Kuwait')`, [branchId, tenantId, activityId])
+      await db.query(`INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+        VALUES ($1, $3, $4, $5, 'Fixture Owner', 'owner', 'company', true),
+               ($2, $3, $6, $5, 'Fixture Stylist', 'cashier', 'company', true)`,
+      [actorId, userId, tenantId, `owner-${actorId}@example.test`, randomUUID(), `stylist-${userId}@example.test`])
+      await db.query(`INSERT INTO employee_profiles (id, tenant_id, user_id, base_salary, salary_frequency, employment_status)
+        VALUES ($1, $2, $3, '281.250', 'monthly', 'active')`, [profileId, tenantId, userId])
+      await db.query(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
+        VALUES ($1, $2, 'FY-OPEN', '2020-01-01', '2035-12-31', false)`, [fiscalYearId, tenantId])
+      await db.query(`INSERT INTO chart_of_accounts (id, tenant_id, name, account_number, root_type, account_type,
+        is_group, currency, balance, is_active) VALUES
+        ($1, $6, 'Commission cost', '5101', 'expense', 'expense_account', false, 'KWD', '0.000', true),
+        ($2, $6, 'Bank', '1102', 'asset', 'bank', false, 'KWD', '0.000', true),
+        ($3, $6, 'Salary Expense', 'EXP-1', 'expense', 'expense_account', false, 'KWD', '0.000', true),
+        ($4, $6, 'Salary Payable', 'LIA-1', 'liability', 'current_liability', false, 'KWD', '0.000', true),
+        ($5, $6, 'Employee Advance', 'AST-1', 'asset', 'current_asset', false, 'KWD', '0.000', true)`,
+      [cost, bank, salary, payable, asset, tenantId])
+      await db.query(`INSERT INTO accounting_settings (id, tenant_id, auto_post_sales, auto_post_purchases,
+        current_fiscal_year_id, default_cogs_account_id, default_bank_account_id, default_salary_expense_account_id,
+        default_salary_payable_account_id, default_employee_advance_account_id)
+        VALUES ($1, $2, true, false, $3, $4, $5, $6, $7, $8)`,
+      [randomUUID(), tenantId, fiscalYearId, cost, bank, salary, payable, asset])
+      await db.query(`INSERT INTO modes_of_payment (id, tenant_id, name, type, method_key, default_account_id, is_enabled)
+        VALUES ($1, $2, 'Bank transfer', 'bank', 'bank_transfer', $3, true)`, [randomUUID(), tenantId, bank])
+      await db.query(`INSERT INTO commission_payouts (id, tenant_id, payout_no, user_id, period_start, period_end,
+        total_amount, commissions_count, status, origin, employee_name, currency, edition, created_by, created_at)
+        VALUES ($1, $2, 'EX2-CLAIM', $3, '2026-10-01', '2026-10-31', '7.000', 1, 'draft', 'salon',
+        'Fixture Stylist', 'KWD', 1, $4, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`, [payoutId, tenantId, userId, actorId])
+      await db.query(`UPDATE commission_payouts SET status = 'approved', approved_by = $3,
+        approved_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC', disposition = 'payable' WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, payoutId, actorId])
+      await db.query(`INSERT INTO employee_advances (id, tenant_id, advance_no, employee_profile_id, user_id, employee_name,
+        requested_amount, approved_amount, disbursed_amount, recovered_amount, balance_amount,
+        recovery_method, recovery_amount_per_installment, status)
+        VALUES ($1, $2, $3, $4, $5, 'Fixture Stylist', '20.000', '20.000', '20.000', '0.000', '20.000',
+        'salary_deduction', '5.000', 'disbursed')`, [advanceId, tenantId, `ADV-${advanceId.slice(0, 8)}`, profileId, userId])
+      await db.query('COMMIT')
+    } catch (error) {
+      await db.query('ROLLBACK')
+      throw error
+    }
+
+    jest.mocked(authWithCompany).mockImplementation(async () =>
+      ownerSessionOf(fix) as Awaited<ReturnType<typeof authWithCompany>>)
+    jest.mocked(resolveUserIdRequired).mockResolvedValue(actorId)
+    const draft = await createSlipRoute(makePostReq('https://example.test/api/salary-slips', {
+      employeeProfileId: profileId, payrollYear: 2026, payrollMonth: 10,
+    }, randomUUID()))
+    if (draft.status !== 201) throw new Error(`EX2 draft ${draft.status}: ${await draft.text()}`)
+    const created = await draft.json() as { id: string; payrollRunId: string }
+    fix.runId = created.payrollRunId
+    fix.slipId = created.id
+    const { rows } = await db.query(`SELECT r.run_no, r.branch_id, s.base_salary, s.commission_amount, s.gross_pay,
+      s.advance_deduction, s.net_pay, s.evidence->'commissions'->'editions' AS editions
+      FROM salary_slips s JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+      WHERE s.tenant_id = $1 AND s.id = $2 AND r.id = $3`, [tenantId, fix.slipId, fix.runId])
+    expect(rows).toMatchObject([{
+      run_no: expect.any(String), branch_id: null, base_salary: '281.250', commission_amount: '7.000', gross_pay: '288.250',
+      advance_deduction: '5.000', net_pay: '283.250', editions: [{ payoutId, approvedDue: '7.000', payableDb: '7.000' }],
+    }])
+    const untouched = { ...noEffects, balance: '20.000', run_status: 'draft', slip_status: 'draft',
+      advance_status: 'disbursed', review_version: 1 }
+    expect(await readEffects(fix)).toEqual({ ...untouched, bank_gl: 0 })
+    return { fix, cost, bank, salary, payable, asset, untouched, runNo: rows[0].run_no as string }
+  }
+
+  type Ex2Writer = 'bank' | 'payroll'
+  async function raceEx2Posts(fix: ProcessFixture, first: Ex2Writer, rollback: boolean,
+    post: (writer: Ex2Writer) => Promise<Response>) {
+    const { admin: db } = ready()
+    const second = first === 'bank' ? 'payroll' : 'bank'
+    const held = deferred(), release = deferred(), connected = deferred()
+    const identity = async (tx: TenantDb) => {
+      await assertAppUserTenant(tx, fix.tenantId)
+      const { rows: [row] } = await tx.execute<{ pid: number; xid: string }>(
+        sql`SELECT pg_backend_pid() AS pid, pg_current_xact_id()::xid::text AS xid`)
+      if (!row) throw new Error('Missing EX2 transaction identity')
+      return row
+    }
+    const before = new Map<Ex2Writer, Awaited<ReturnType<typeof identity>>>()
+    const after = new Map<Ex2Writer, Awaited<ReturnType<typeof identity>>>()
+    const idempotency = jest.requireActual<typeof import('@/lib/idempotency/server')>('@/lib/idempotency/server')
+    const write = idempotency.runIdempotentWrite
+    const fault = new Error('EX2 rollback after the first real receipt, before tenant commit')
+    // The payroll route borrows a separate connection for its scope check. Only the keyed write owns the row.
+    const gate = jest.spyOn(idempotency, 'runIdempotentWrite').mockImplementation(async (dbHandle, reservation, handler, options) => {
+      const tx = dbHandle as TenantDb
+      const writer = reservation?.scope === 'payroll.process' ? 'payroll' : 'bank'
+      expect(reservation).toMatchObject({ tenantId: fix.tenantId, userId: fix.actorId,
+        scope: writer === 'bank' ? 'salon-statement.pay' : 'payroll.process' })
+      before.set(writer, await identity(tx))
+      if (writer === second) connected.resolve()
+      try {
+        const response = await write(dbHandle, reservation, handler, options)
+        if (writer === first) {
+          expect(response.status).toBe(200)
+          held.resolve()
+          await release.promise
+          if (rollback) throw fault
+        }
+        return response
+      } finally {
+        after.set(writer, await identity(tx))
+      }
+    })
+    const holder = track(post(first))
+    let waiter: Promise<Settled<Response>> | undefined
+    try {
+      await awaitLockOrHolderExit(held.promise, holder, `EX2 ${first} receipt`)
+      waiter = track(post(second))
+      await awaitLockOrHolderExit(connected.promise, waiter, `EX2 ${second} write`)
+      const h = before.get(first), w = before.get(second)
+      if (!h || !w) throw new Error('Missing EX2 writer identity')
+      expect(h.pid).not.toBe(w.pid)
+      expect(h.xid).not.toBe(w.xid)
+      await waitBlockedBy(db, w.pid, h.pid, `EX2 ${second} waits for ${first}`)
+      const { rows } = await db.query(`SELECT w.pid, w.backend_xid::text AS xid, h.pid AS blocker,
+        h.backend_xid::text AS blocking_xid, w.wait_event_type, w.wait_event, w.query
+        FROM pg_stat_activity w JOIN pg_stat_activity h ON h.pid = ANY(pg_blocking_pids(w.pid))
+        WHERE w.pid = $1 AND h.pid = $2 AND w.datname = current_database() AND h.datname = w.datname`, [w.pid, h.pid])
+      expect(rows).toEqual([{ ...w, blocker: h.pid, blocking_xid: h.xid, wait_event_type: 'Lock', wait_event: 'transactionid',
+        query: expect.stringMatching(/FROM\s+commission_payouts\b[\s\S]*FOR UPDATE/i) }])
+      expect((await db.query(`SELECT id, status, disposition, total_amount FROM commission_payouts WHERE tenant_id = $1`,
+        [fix.tenantId])).rows).toEqual([{ id: fix.payoutId, status: 'approved', disposition: 'payable', total_amount: '7.000' }])
+      release.resolve()
+      const [a, b] = await Promise.all([holder, waiter])
+      expect(gate).toHaveBeenCalledTimes(2)
+      expect(after).toEqual(before)
+      expect((await db.query(`SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[]) AND xact_start IS NOT NULL`,
+        [[h.pid, w.pid]])).rows).toEqual([])
+      console.info('EX2 payout lock', { first, rollback, payoutId: fix.payoutId, holder: h, waiter: w,
+        wait: rows[0].wait_event, after: Object.fromEntries(after) })
+      return { holder: unwrap(a), waiter: unwrap(b), fault }
+    } finally {
+      release.resolve()
+      await Promise.all([holder, waiter])
+      gate.mockRestore()
+    }
+  }
+
+  it.each([
+    { first: 'bank', rollback: false }, { first: 'payroll', rollback: false },
+    { first: 'bank', rollback: true }, { first: 'payroll', rollback: true },
+  ] as const)('EX2 public pay vs process POST KWD 7.000: $first first, rollback=$rollback', async ({ first, rollback }) => {
+    const { admin: db } = ready()
+    const { POST: pay } = await import('@/app/api/salon-statements/[id]/pay/route')
+    const { POST: process } = await import('@/app/api/payroll-runs/[id]/process/route')
+    const { logAndBroadcast } = await import('@/lib/websocket/broadcast')
+    const { logError } = await import('@/lib/ai/error-logger')
+    const { fix, cost, bank, salary, payable, asset, untouched, runNo } = await seedEx2Claim(db)
+    const { tenantId, actorId, userId, payoutId, slipId, runId, advanceId, fiscalYearId } = fix
+    const keys = { bank: randomUUID(), payroll: randomUUID() }
+    const post = (writer: Ex2Writer, key = keys[writer]): Promise<Response> => writer === 'bank'
+      ? pay(makePostReq(`https://example.test/api/salon-statements/${payoutId}/pay`, {
+        paymentMethod: 'bank_transfer', paymentReference: 'EX2 BANK',
+      }, key), { params: Promise.resolve({ id: payoutId }) })
+      : process(makePostReq(`https://example.test/api/payroll-runs/${runId}/process`, { reviewVersion: 1 }, key),
+        { params: Promise.resolve({ id: runId }) })
+    jest.mocked(logAndBroadcast).mockClear()
+    jest.mocked(logError).mockClear()
+    const { holder, waiter, fault } = await raceEx2Posts(fix, first, rollback, post)
+    const bankWins = (first === 'bank') !== rollback
+    const winner = bankWins ? 'bank' : 'payroll'
+    const success = rollback ? waiter : holder
+    expect(success.status).toBe(200)
+    expect(await success.clone().json()).toMatchObject(bankWins ? {
+      id: payoutId, status: 'PAID', due: '7.000', settled: '7.000', difference: '0.000', currency: 'KWD',
+      paidBy: actorId, paymentReference: 'EX2 BANK', autoPosted: true, voucher: { type: 'commission_payout', id: payoutId },
+    } : {
+      id: runId, status: 'completed', submittedSlips: 1, slipIds: [slipId], reviewVersion: 1,
+      posting: { outcome: 'posted', currency: 'KWD', voucher: { type: 'payroll_run', id: runId, number: runNo, fiscalYearId } },
+    })
+    const expectExcluded = async (response: Response) => {
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject(bankWins ? { code: 'PAYROLL_REVIEW_CHANGED' }
+        : { code: 'STATEMENT_IN_PAYROLL', payrollReference: { slipId, runId } })
+    }
+    if (rollback) {
+      expect(holder.status).toBe(500)
+      expect(await holder.json()).toMatchObject(first === 'bank' ? { code: 'SETTLEMENT_FAILED' }
+        : { error: 'Failed to process payroll run' })
+      expect(logError).toHaveBeenCalledTimes(1)
+      expect(jest.mocked(logError).mock.calls[0]?.[1]).toBe(fault)
+    } else {
+      await expectExcluded(waiter)
+    }
+    await expectReplay(success, await post(winner))
+    await expectExcluded(await post(bankWins ? 'payroll' : 'bank'))
+    await expectConflict(await post(winner, randomUUID()), bankWins ? 'INVALID_TRANSITION' : 'PAYROLL_RUN_NOT_DRAFT')
+    expect(logError).toHaveBeenCalledTimes(rollback ? 1 : 0)
+    expect(jest.mocked(logAndBroadcast).mock.calls).toEqual(bankWins ? [
+      [tenantId, 'commission-payout', 'updated', payoutId], [tenantId, 'gl-entry', 'created', payoutId],
+    ] : [
+      [tenantId, 'payroll-run', 'updated', runId], [tenantId, 'salary-slip', 'updated', slipId],
+      [tenantId, 'employee-advance', 'updated', advanceId], [tenantId, 'gl-entry', 'updated', runId],
+    ])
+    expect(await readEffects(fix)).toEqual(bankWins ? { ...untouched, bank_gl: 2 } : {
+      ...processed, balance: '15.000', advance_status: 'partially_recovered', review_version: 1, bank_gl: 0,
+    })
+    expect((await db.query(`SELECT scope, key, status, resource_id, response_status FROM idempotency_keys
+      WHERE tenant_id = $1 AND scope IN ('salon-statement.pay', 'payroll.process')`, [tenantId])).rows).toEqual([{
+      scope: bankWins ? 'salon-statement.pay' : 'payroll.process', key: keys[winner], status: 'done',
+      resource_id: bankWins ? payoutId : runId, response_status: 200,
+    }])
+    expect((await db.query(`SELECT entity_id, user_id FROM activity_logs WHERE tenant_id = $1
+      AND metadata->>'operation' = 'payroll.process'`, [tenantId])).rows).toEqual(bankWins ? [] : [{ entity_id: runId, user_id: actorId }])
+    expect((await db.query(`SELECT id, user_id, currency, total_amount, status, disposition, paid_at IS NOT NULL AS paid,
+      paid_by, payment_method, payment_reference, settled_amount, auto_posted FROM commission_payouts WHERE tenant_id = $1`,
+    [tenantId])).rows).toEqual([{
+      id: payoutId, user_id: userId, currency: 'KWD', total_amount: '7.000', status: bankWins ? 'paid' : 'approved',
+      disposition: 'payable', paid: bankWins, paid_by: bankWins ? actorId : null, payment_method: bankWins ? 'bank_transfer' : null,
+      payment_reference: bankWins ? 'EX2 BANK' : null, settled_amount: bankWins ? '7.000' : null, auto_posted: bankWins ? true : null,
+    }])
+    expect((await db.query(`SELECT payout_id, slip_id, user_id, created_by, currency, approved_due, payable, difference,
+      released_at FROM salon_payroll_allocations WHERE tenant_id = $1`, [tenantId])).rows).toEqual(bankWins ? [] : [{
+      payout_id: payoutId, slip_id: slipId, user_id: userId, created_by: actorId, currency: 'KWD', approved_due: '7.000',
+      payable: '7.000', difference: '0.000', released_at: null,
+    }])
+    expect((await db.query(`SELECT advance_id, salary_slip_id, amount, balance_after, reversed_at FROM advance_recovery_records
+      WHERE tenant_id = $1`, [tenantId])).rows).toEqual(bankWins ? [] : [{
+      advance_id: advanceId, salary_slip_id: slipId, amount: '5.000', balance_after: '15.000', reversed_at: null,
+    }])
+    const voucher = { fiscal_year_id: fiscalYearId, voucher_type: bankWins ? 'commission_payout' : 'payroll_run',
+      voucher_id: bankWins ? payoutId : runId, voucher_number: bankWins ? 'EX2-CLAIM' : runNo }
+    expect((await db.query(`SELECT fiscal_year_id, voucher_type, voucher_id, voucher_number, account_id, debit, credit
+      FROM gl_entries WHERE tenant_id = $1 ORDER BY debit DESC, credit DESC`, [tenantId])).rows).toEqual(bankWins ? [
+      { ...voucher, account_id: cost, debit: '7.000', credit: '0.000' },
+      { ...voucher, account_id: bank, debit: '0.000', credit: '7.000' },
+    ] : [
+      { ...voucher, account_id: salary, debit: '288.250', credit: '0.000' },
+      { ...voucher, account_id: payable, debit: '0.000', credit: '283.250' },
+      { ...voucher, account_id: asset, debit: '0.000', credit: '5.000' },
+    ])
+    const balances = await db.query<{ id: string; balance: string }>(
+      `SELECT id, balance FROM chart_of_accounts WHERE tenant_id = $1 AND currency = 'KWD'`, [tenantId])
+    expect(Object.fromEntries(balances.rows.map(({ id, balance }) => [id, balance]))).toEqual({
+      [cost]: bankWins ? '7.000' : '0.000', [bank]: bankWins ? '-7.000' : '0.000',
+      [salary]: bankWins ? '0.000' : '288.250', [payable]: bankWins ? '0.000' : '-283.250', [asset]: bankWins ? '0.000' : '-5.000',
+    })
+  }, TIMEOUT_MS)
 })

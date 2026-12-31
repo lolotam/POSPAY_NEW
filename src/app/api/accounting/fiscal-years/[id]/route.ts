@@ -62,7 +62,8 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(session!, async (db) => {
+    let changedId: string | null = null
+    const response = await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
@@ -72,9 +73,15 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
       const parsed = await validateBody(request, updateFiscalYearSchema)
       if (!parsed.success) return parsed.response
       const { name, startDate, endDate, isClosed } = parsed.data
-      const existing = await db.query.fiscalYears.findFirst({
-        where: eq(fiscalYears.id, id),
-      })
+      // Lock the company's year row for the rest of the transaction before any
+      // state or overlap decision: a concurrent settlement locks the same row
+      // FOR SHARE / KEY SHARE, so closing the year and posting to it serialize.
+      const [existing] = await db
+        .select()
+        .from(fiscalYears)
+        .where(and(eq(fiscalYears.id, id), eq(fiscalYears.tenantId, tenantId)))
+        .for('update')
+        .limit(1)
       if (!existing) {
         return NextResponse.json({ error: 'Fiscal year not found' }, { status: 404 })
       }
@@ -113,6 +120,7 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
           .from(fiscalYears)
           .where(
             and(
+              eq(fiscalYears.tenantId, tenantId),
               ne(fiscalYears.id, id),
               lte(fiscalYears.startDate, newEnd),
               gte(fiscalYears.endDate, newStart)
@@ -133,12 +141,18 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
 
       const [updated] = await db.update(fiscalYears)
         .set(updateData)
-        .where(eq(fiscalYears.id, id))
+        .where(and(eq(fiscalYears.id, id), eq(fiscalYears.tenantId, tenantId)))
         .returning()
 
-      logAndBroadcast(tenantId, 'fiscal-year', 'updated', id)
+      if (updated) changedId = updated.id
       return NextResponse.json(updated)
     })
+    // Published only after the transaction committed: a rollback or a failed
+    // commit must not broadcast or log the change.
+    if (changedId !== null) {
+      logAndBroadcast(tenantId, 'fiscal-year', 'updated', changedId)
+    }
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

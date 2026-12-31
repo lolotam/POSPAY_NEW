@@ -56,6 +56,25 @@ export interface ExpandedCartItem {
    * A sold line has no original line: the field is empty for it.
    */
   originalSaleItemId?: string
+  /**
+   * Station 6.1: the server-resolved unit evidence of a linked return line
+   * that answers a unit-structured original line. The route persists the
+   * commercial quantity and price of the selected unit and its snapshot from
+   * here; the expanded quantity and amounts of the line are in base units.
+   */
+  structuredReturn?: {
+    commercialQuantity: string
+    unitPrice: string
+    baseMills: bigint
+    baseQuantity: string
+    itemUnitId: string
+    unitCode: string
+    baseUnitCode: string
+    conversionFactor: string
+    quantityIncrement: string
+    unitVersion: number
+    pricingBaseAmount: string | null
+  }
 }
 
 /**
@@ -94,6 +113,13 @@ export interface ReturnSourceLine {
   lineKind?: string | null
   /** Station 5.2: the accepted eligible merchandise base of the line, when stored. */
   serviceEligibleBase?: string | number | null
+  /**
+   * Station 6.1 (018 FR-050–053): the stored physical base quantity of the
+   * line, signed like `quantity` (negative on a return line). It is present
+   * only on a unit-structured line; a legacy line carries none and its
+   * commercial quantity is its base quantity.
+   */
+  baseQuantity?: string | number | null
 }
 
 /** One line of the cart of the return: what the cashier picked. */
@@ -116,6 +142,14 @@ export interface ReturnCartLine {
    * else: the same service sold twice for two different people is two lines.
    */
   originalSaleItemId?: string | null
+  /**
+   * Station 6.1 (018 FR-050–053): the exact physical base quantity requested
+   * (positive), resolved by the server under the lock. When the caller
+   * supplies it, the whole computation runs in physical base units instead of
+   * commercial quantities; a caller that sends none keeps the commercial
+   * computation of the screen.
+   */
+  baseQuantity?: string | number | null
 }
 
 /** One line of the return, with the money it carries. */
@@ -179,15 +213,33 @@ interface SaleLineRefundState {
   refundedLineInvoiceDiscount: string
 }
 
+/**
+ * Station 6.1: the quantity of a line in thousandths. When the return runs in
+ * physical base units, a line that carries a stored base quantity (structured
+ * sale line, structured return line, or the server-resolved base quantity of
+ * the current return line) is measured by it; a legacy line carries none and
+ * keeps its commercial quantity.
+ */
+function quantityOfLine(
+  line: { quantity: number | string; baseQuantity?: number | string | null },
+  baseUnits: boolean,
+): number {
+  if (baseUnits && line.baseQuantity !== undefined && line.baseQuantity !== null) {
+    return parseQuantityMills(line.baseQuantity)
+  }
+  return parseQuantityMills(line.quantity)
+}
+
 /** The lines of the original sale, with the quantity that was sold on each. */
 function buildLineStates(
   originalLines: readonly ReturnSourceLine[],
   currency: string,
   zero: string,
+  baseUnits = false,
 ): SaleLineRefundState[] {
   return originalLines.filter((line) => line.lineKind !== 'service_charge').map((line) => ({
     item: line,
-    origQty: Math.abs(parseQuantityMills(line.quantity)),
+    origQty: Math.abs(quantityOfLine(line, baseUnits)),
     storedLineTotal: absMoney(moneyText(line.total, currency), currency),
     storedLineDiscount: absMoney(moneyText(line.discount || '0', currency), currency),
     storedLineTax: absMoney(moneyText(line.taxAmount || '0', currency), currency),
@@ -216,12 +268,13 @@ function attributeExistingReturns(
   existingReturnLines: readonly ReturnSourceLine[],
   exactSourceLinks: boolean,
   currency: string,
+  baseUnits = false,
 ): void {
   const attributeExistingReturnItem = (
     existingLine: ReturnSourceLine,
     candidates: SaleLineRefundState[],
   ) => {
-    let remainingQty = Math.abs(parseQuantityMills(existingLine.quantity))
+    let remainingQty = Math.abs(quantityOfLine(existingLine, baseUnits))
     if (remainingQty <= 0 || candidates.length === 0) return
 
     const existingTotal = absMoney(moneyText(existingLine.total, currency), currency)
@@ -400,6 +453,14 @@ export function computeReturnAmount(input: {
 }): { ok: true; amount: ReturnAmount; allOriginalLinesReturned: boolean } | { ok: false; error: ReturnAmountError } {
   const { currency } = input
   const zero = roundMoney('0', currency)
+  // Station 6.1: a linked return whose original line is unit-structured runs
+  // in physical base units (the stored base quantity of the original line,
+  // the prior return lines and this request's server-resolved base quantity).
+  // The base quantity of a cart line is supplied by the posting route under
+  // the lock; a screen that computes the amount before submitting supplies
+  // none and keeps the commercial computation of the cart.
+  const baseUnits = input.cartLines.some((cartLine) =>
+    cartLine.baseQuantity !== undefined && cartLine.baseQuantity !== null)
 
   const originalTotalText = absMoney(input.originalTotal, currency)
   const totalAlreadyReturnedText = sumMoney(
@@ -425,9 +486,9 @@ export function computeReturnAmount(input: {
   // A quantity the column cannot hold is refused here, before anything is prorated:
   // a non-zero fourth fractional digit is a different quantity, not a rounding.
   try {
-    for (const line of input.originalLines) parseQuantityMills(line.quantity)
-    for (const line of input.existingReturnLines) parseQuantityMills(line.quantity)
-    for (const cartLine of input.cartLines) parseQuantityMills(cartLine.quantity)
+    for (const line of input.originalLines) quantityOfLine(line, baseUnits)
+    for (const line of input.existingReturnLines) quantityOfLine(line, baseUnits)
+    for (const cartLine of input.cartLines) quantityOfLine(cartLine, baseUnits)
   } catch (error) {
     if (error instanceof QuantityError) {
       return {
@@ -441,12 +502,13 @@ export function computeReturnAmount(input: {
     throw error
   }
 
-  const lineStates = buildLineStates(input.originalLines, currency, zero)
+  const lineStates = buildLineStates(input.originalLines, currency, zero, baseUnits)
   attributeExistingReturns(
     lineStates,
     input.existingReturnLines,
     !!input.exactSourceLinks,
     currency,
+    baseUnits,
   )
 
   const storedSaleSubtotalText = absMoney(input.originalSubtotal, currency)
@@ -525,7 +587,7 @@ export function computeReturnAmount(input: {
   let returnedInvoiceDiscountText = zero
 
   for (const [cartIndex, cartItem] of input.cartLines.entries()) {
-    const returnQty = Math.abs(parseQuantityMills(cartItem.quantity))
+    const returnQty = Math.abs(quantityOfLine(cartItem, baseUnits))
     const matchesItem = (state: SaleLineRefundState) =>
       input.exactSourceLinks
         ? (state.item.itemId || null) === (cartItem.itemId || null)

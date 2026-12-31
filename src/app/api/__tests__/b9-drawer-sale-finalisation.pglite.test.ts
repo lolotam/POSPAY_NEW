@@ -2991,5 +2991,647 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
         await cleanupRecipeFixture()
       }
     })
+
+    it('LIVE-RESTOCK rolls back a posted recipe refund before commit and dispatches only the committed retry', async () => {
+      type Broadcast = typeof import('@/lib/websocket/broadcast')
+      type Message = import('@/lib/websocket/broadcast').BroadcastMessage
+      const actual = jest.requireActual<Broadcast>('@/lib/websocket/broadcast')
+      const channel = jest.requireMock<jest.Mocked<Broadcast>>('@/lib/websocket/broadcast')
+      const previous = globalThis.__broadcastProcessor
+      const delivered: Array<{ committed: boolean; message: Message }> = []
+      const w2 = crypto.randomUUID()
+      const key = crypto.randomUUID()
+      const location = { tenantId: TENANT_ID, branchId: BRANCH_ID }
+      const ingredient = { ...location, warehouseId: WAREHOUSE_ID, itemId: INGREDIENT_OF_RECIPE_ID, quantity: '4.000' }
+      const state = async () => ({
+        stock: await db.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
+        moves: await db.select().from(schema.stockMovements).orderBy(schema.stockMovements.id),
+        docs: await db.select().from(schema.sales).orderBy(schema.sales.id),
+        lines: await db.select().from(schema.saleItems).orderBy(schema.saleItems.id),
+        payments: await db.select().from(schema.payments).orderBy(schema.payments.id),
+        refunds: await db.select().from(schema.refunds).orderBy(schema.refunds.id),
+        gl: await db.select().from(schema.glEntries).orderBy(schema.glEntries.id),
+        accounts: await db.select({ id: schema.chartOfAccounts.id, currency: schema.chartOfAccounts.currency,
+          balance: schema.chartOfAccounts.balance }).from(schema.chartOfAccounts).orderBy(schema.chartOfAccounts.id),
+        party: await db.select({ id: schema.customers.id, balance: schema.customers.balance }).from(schema.customers)
+          .where(eq(schema.customers.id, CUSTOMER_ID)),
+        activity: await db.select().from(schema.activityLogs).orderBy(schema.activityLogs.id),
+        attempt: await db.select().from(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.key, key)),
+      })
+      type State = Awaited<ReturnType<typeof state>>
+      const legs = (s: State, id: string, type: string) => s.gl
+        .filter(row => row.tenantId === TENANT_ID && row.voucherId === id && row.voucherType === type)
+        .map(row => [row.accountId, row.debit, row.credit]).sort()
+      const pending: State[] = []
+      let committed = false
+      let rolledBack = false
+      let restoreQuery: (() => void) | undefined
+      try {
+        await seedUntrackedRecipe()
+        await insertSingleLineOrder({ itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 2,
+          unitPrice: '5.000', total: '10.000', orderNo: 'RO-LIVE-RESTOCK' })
+        const opening = await state()
+        expect(opening).toMatchObject({ docs: [], moves: [], gl: [], refunds: [], payments: [], attempt: [] })
+        expect(await ingredientStock()).toBe('100.000')
+        const settled = await completeOrderInDrawer([{ method: 'cash', amount: '10.000' }])
+        expect(settled.status).toBe(200)
+        expect(await ingredientStock()).toBe('96.000')
+
+        // The issuing query chooses the first eligible stock UUID, independent of the register.
+        await db.insert(schema.warehouses).values({ ...location, id: w2, name: 'Second', code: 'SECOND', isDefault: false })
+        await db.insert(schema.warehouseStock).values({ tenantId: TENANT_ID, warehouseId: w2,
+          itemId: INGREDIENT_OF_RECIPE_ID, currentStock: '7.000' })
+        await db.update(schema.warehouses).set({ isDefault: false }).where(eq(schema.warehouses.id, WAREHOUSE_ID))
+        await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, w2))
+        await db.update(schema.posProfiles).set({ warehouseId: w2 }).where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+        await db.update(schema.posOpeningEntries).set({ status: 'closed' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+        await openSecondShift()
+        await db.update(schema.posOpeningEntries).set({ warehouseId: w2 }).where(eq(schema.posOpeningEntries.id, SHIFT_ID_2))
+        await db.update(schema.posOpeningBalances).set({ openingAmount: OPENING_CASH })
+          .where(eq(schema.posOpeningBalances.openingEntryId, SHIFT_ID_2))
+        const before = await state()
+        expect(before.docs).toMatchObject([{ ...location, warehouseId: WAREHOUSE_ID, restaurantOrderId: ORDER_ID, total: '10.000' }])
+        const saleId = before.docs[0].id
+        expect(before.lines).toMatchObject([{ saleId, itemId: RECIPE_ITEM_ID, lineCogs: '4.000' }])
+        expect(before.moves).toMatchObject([{ ...ingredient, type: 'out', referenceType: 'restaurant_order', referenceId: ORDER_ID }])
+        const [out] = before.moves
+        const source = before.stock.find(row => row.itemId === ingredient.itemId && row.warehouseId === WAREHOUSE_ID)!
+        expect(source).toMatchObject({ tenantId: TENANT_ID, currentStock: '96.000' })
+        expect(before.stock.filter(row => row.warehouseId === w2)).toMatchObject([{ itemId: ingredient.itemId, currentStock: '7.000' }])
+        expect(before.gl).toHaveLength(6)
+        expect(legs(before, saleId, 'sale')).toEqual([
+          [ACCOUNTS.receivable, '10.000', '0.000'], [ACCOUNTS.receivable, '0.000', '10.000'],
+          [ACCOUNTS.cash, '10.000', '0.000'], [ACCOUNTS.income, '0.000', '10.000'],
+          [ACCOUNTS.cogs, '4.000', '0.000'], [ACCOUNTS.stock, '0.000', '4.000'],
+        ].sort())
+        const refund = () => createSale(new NextRequest('http://localhost/api/sales', {
+          method: 'POST', headers: { 'Idempotency-Key': key, 'content-type': 'application/json' },
+          body: JSON.stringify({ customerId: CUSTOMER_ID, warehouseId: w2, isReturn: true, returnAgainst: saleId,
+            refundMethod: 'cash', refundAmount: 10, subtotal: -10, discount: 0, tax: 0, total: -10,
+            cartItems: [{ itemId: RECIPE_ITEM_ID, name: 'Recipe Plate', quantity: -2, unitPrice: 5,
+              discount: 0, originalSaleItemId: before.lines[0].id }],
+          }),
+        }))
+        const restored = (s: State, id: string) => {
+          expect(s.docs.filter(row => row.isReturn)).toMatchObject([{ ...location, id, returnAgainst: saleId,
+            warehouseId: w2, posOpeningEntryId: SHIFT_ID_2, total: '10.000' }])
+          expect(s.lines.filter(row => row.saleId === id)).toMatchObject([{ originalSaleItemId: before.lines[0].id, returnedCogs: '4.000' }])
+          expect(s.stock.filter(row => row.id !== source.id)).toEqual(before.stock.filter(row => row.id !== source.id))
+          expect(s.stock.filter(row => row.id === source.id)).toMatchObject([{ warehouseId: WAREHOUSE_ID,
+            itemId: ingredient.itemId, currentStock: '100.000', reservedStock: source.reservedStock }])
+          expect(s.moves.filter(row => row.type !== 'in')).toEqual([out])
+          expect(s.moves.filter(row => row.type === 'in')).toMatchObject([{ ...ingredient, type: 'in', referenceType: 'return',
+            referenceId: id, notes: expect.stringContaining(`[recipeSourceMovement:${out.id}]`) }])
+          expect(s.refunds).toMatchObject([{ ...location, saleId: id, originalSaleId: saleId, method: 'cash', amount: '10.000' }])
+          expect(s.payments.filter(row => row.saleId === id)).toMatchObject([{ ...location, method: 'cash',
+            posOpeningEntryId: SHIFT_ID_2, amount: '-10.000' }])
+          expect(s.gl.filter(row => row.voucherId !== id)).toEqual(before.gl)
+          expect(s.gl).toHaveLength(before.gl.length + 4)
+          expect(legs(s, id, 'refund')).toEqual([
+            [ACCOUNTS.cash, '0.000', '10.000'], [ACCOUNTS.income, '10.000', '0.000'],
+            [ACCOUNTS.cogs, '0.000', '4.000'], [ACCOUNTS.stock, '4.000', '0.000'],
+          ].sort())
+          expect(s.accounts).toEqual(opening.accounts)
+          expect(s.party).toEqual(opening.party)
+          expect(s.attempt).toMatchObject([{ ...location, status: 'done', resourceId: id, responseStatus: 200 }])
+        }
+
+        // Only the asynchronous activity sink needs a second session. Transactional audit writes stay real.
+        jest.doMock('@/lib/utils/activity-log', () => ({
+          ...jest.requireActual('@/lib/utils/activity-log'), logActivity: jest.fn(async () => undefined),
+        }))
+        globalThis.__broadcastProcessor = message => { delivered.push({ committed, message }) }
+        channel.broadcastChange.mockClear().mockImplementation(actual.broadcastChange)
+        channel.logAndBroadcast.mockClear().mockImplementation(actual.logAndBroadcast)
+        const query = pglite.query.bind(pglite)
+        const probe = jest.spyOn(pglite, 'query').mockImplementation(async (sql, params, options) => {
+          const finalCommit = /^\s*commit\b/i.test(sql) && channel.broadcastChange.mock.calls.some(([, entity]) => entity === 'sale')
+          if (finalCommit && !pending.length) {
+            // All pool clients share this PGlite session, so these reads see the uncommitted voucher.
+            pending.push(await state())
+            throw new Error('Injected failure before recipe refund commit')
+          }
+          const result = await query(sql, params, options)
+          if (finalCommit) committed = true
+          if (/^\s*rollback\s*;?\s*$/i.test(sql) && pending.length) rolledBack = true
+          return result
+        })
+        restoreQuery = () => probe.mockRestore()
+        const failed = await refund()
+        expect({ status: failed.status, body: await failed.json() }).toMatchObject({ status: 500, body: { error: 'Failed to create sale' } })
+        expect(pending).toHaveLength(1)
+        const abortedId = pending[0].refunds[0].saleId
+        restored(pending[0], abortedId)
+        expect(channel.logAndBroadcast.mock.calls.some(([, entity]) => entity === 'warehouse-stock')).toBe(true)
+        expect(rolledBack).toBe(true)
+        expect(committed).toBe(false)
+        expect(delivered).toEqual([])
+        expect(await state()).toEqual(before)
+
+        channel.broadcastChange.mockClear()
+        channel.logAndBroadcast.mockClear()
+        const response = await refund()
+        const body = await response.json()
+        expect({ status: response.status, replay: response.headers.get('Idempotent-Replay'), body })
+          .toMatchObject({ status: 200, replay: null, body: { id: expect.any(String) } })
+        expect(body.id).not.toBe(abortedId)
+        const after = await state()
+        restored(after, body.id)
+        expect(committed).toBe(true)
+        expect(delivered.every(event => event.committed && event.message.tenantId === TENANT_ID)).toBe(true)
+        const events = delivered.map(event => event.message)
+        expect(events.filter(event => event.entityType === 'sale')).toMatchObject([{ action: 'created', id: body.id, branchIds: [BRANCH_ID] }])
+        expect(events.filter(event => event.entityType === 'gl-entry')).toMatchObject([{ action: 'created', id: body.id }])
+        const warehouses = events.filter(event => event.entityType === 'warehouse-stock')
+        console.info('LIVE-RESTOCK', JSON.stringify({ source: out.warehouseId, register: w2, outbound: out.id, abortedId,
+          returnId: body.id, inbound: after.moves.find(row => row.type === 'in')?.id, warehouses }))
+        // Observe the dispatch identity separately from the physical location; neither implies subscriber behaviour.
+        const requested = channel.logAndBroadcast.mock.calls.filter(([, entity]) => entity === 'warehouse-stock')
+          .map(([, , , id]) => id)
+        expect(requested.length).toBeGreaterThan(0)
+        expect(warehouses.map(event => event.id)).toEqual(requested)
+        expect(warehouses).toMatchObject(requested.map(id => ({ id, action: 'updated', branchIds: [BRANCH_ID] })))
+      } finally {
+        restoreQuery?.()
+        globalThis.__broadcastProcessor = previous
+        channel.broadcastChange.mockReset()
+        channel.logAndBroadcast.mockReset()
+        jest.dontMock('@/lib/utils/activity-log')
+        await cleanupRecipeFixture()
+        await db.delete(schema.posOpeningBalances).where(eq(schema.posOpeningBalances.openingEntryId, SHIFT_ID_2))
+        await db.delete(schema.posOpeningEntries).where(eq(schema.posOpeningEntries.id, SHIFT_ID_2))
+        await db.update(schema.posOpeningEntries).set({ status: 'open' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+        await db.update(schema.posProfiles).set({ warehouseId: WAREHOUSE_ID }).where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+        await db.delete(schema.warehouses).where(eq(schema.warehouses.id, w2))
+        await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, WAREHOUSE_ID))
+      }
+    })
+
+    it('LIVE-STOCKJOIN returns the recipe share to W1 and ordinary goods to W2 on one historical-cost refund', async () => {
+      const w2 = crypto.randomUUID()
+      const key = crypto.randomUUID()
+      const location = { tenantId: TENANT_ID, branchId: BRANCH_ID }
+      const component = INGREDIENT_OF_RECIPE_ID
+      const state = async () => ({
+        stock: await db.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
+        moves: await db.select().from(schema.stockMovements).orderBy(schema.stockMovements.id),
+        docs: await db.select().from(schema.sales).orderBy(schema.sales.id),
+        lines: await db.select().from(schema.saleItems).orderBy(schema.saleItems.id),
+        payments: await db.select().from(schema.payments).orderBy(schema.payments.id),
+        refunds: await db.select().from(schema.refunds).orderBy(schema.refunds.id),
+        gl: await db.select().from(schema.glEntries).orderBy(schema.glEntries.id),
+        accounts: await db.select({ id: schema.chartOfAccounts.id, currency: schema.chartOfAccounts.currency,
+          balance: schema.chartOfAccounts.balance }).from(schema.chartOfAccounts).orderBy(schema.chartOfAccounts.id),
+        customer: await db.select({ balance: schema.customers.balance }).from(schema.customers).where(eq(schema.customers.id, CUSTOMER_ID)),
+        attempt: await db.select().from(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.key, key)),
+      })
+      type State = Awaited<ReturnType<typeof state>>
+      const stock = (s: State) => s.stock.map(row => [row.tenantId, row.itemId, row.warehouseId, row.currentStock]).sort()
+      const legs = (s: State, id: string, type: string) => s.gl
+        .filter(row => row.tenantId === TENANT_ID && row.voucherId === id && row.voucherType === type)
+        .map(row => [row.accountId, row.debit, row.credit]).sort()
+      const evidence = (notes: string | null, pattern: RegExp) => {
+        const payload = notes?.match(pattern)?.[1]
+        expect(payload).toBeDefined()
+        return JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8'))
+      }
+      try {
+        await seedUntrackedRecipe()
+        await db.update(schema.items).set({ costPrice: '1.250' }).where(eq(schema.items.id, ITEM_ID))
+        await insertSingleLineOrder({ itemId: RECIPE_ITEM_ID, itemName: 'Recipe Plate', quantity: 3,
+          unitPrice: '5.000', total: '29.000', orderNo: 'RO-LIVE-STOCKJOIN' })
+        await db.insert(schema.restaurantOrderItems).values({ tenantId: TENANT_ID, orderId: ORDER_ID,
+          itemId: ITEM_ID, itemName: CART.name, quantity: 4, unitPrice: CART.unitPrice, status: 'served' })
+        const opening = await state()
+        expect(opening).toMatchObject({ moves: [], docs: [], lines: [], payments: [], refunds: [], gl: [], attempt: [] })
+        expect(stock(opening)).toEqual([
+          [TENANT_ID, component, WAREHOUSE_ID, '100.000'], [TENANT_ID, ITEM_ID, WAREHOUSE_ID, '100.000'],
+        ].sort())
+        const settle = await completeOrderInDrawer([{ method: 'cash', amount: '29.000' }])
+        expect({ status: settle.status, body: await settle.json() }).toMatchObject({ status: 200 })
+        const sold = await state()
+        expect(sold.docs).toMatchObject([{ ...location, warehouseId: WAREHOUSE_ID, restaurantOrderId: ORDER_ID, total: '29.000' }])
+        const saleId = sold.docs[0].id
+        expect(sold.lines).toHaveLength(2)
+        const plate = sold.lines.find(row => row.itemId === RECIPE_ITEM_ID)!
+        const goods = sold.lines.find(row => row.itemId === ITEM_ID)!
+        expect(plate).toMatchObject({ saleId, restaurantOrderItemId: expect.any(String), quantity: '3.000', lineCogs: '6.000' })
+        expect(goods).toMatchObject({ saleId, restaurantOrderItemId: expect.any(String), quantity: '4.000', lineCogs: '5.000' })
+        expect(goods.restaurantOrderItemId).not.toBe(plate.restaurantOrderItemId)
+        expect(stock(sold)).toEqual([
+          [TENANT_ID, component, WAREHOUSE_ID, '94.000'], [TENANT_ID, ITEM_ID, WAREHOUSE_ID, '96.000'],
+        ].sort())
+        expect(sold.moves).toHaveLength(2)
+        const issue = sold.moves.find(row => row.itemId === component)!
+        expect(issue).toMatchObject({ ...location, type: 'out', warehouseId: WAREHOUSE_ID,
+          referenceType: 'restaurant_order', referenceId: ORDER_ID, quantity: '6.000' })
+        expect(evidence(issue.notes, /\[recipeStockEvidence:v1:([\w-]+)\]/)).toMatchObject({
+          itemId: component, warehouseId: WAREHOUSE_ID, shares: [[plate.restaurantOrderItemId, '6', '1']],
+        })
+        expect(sold.moves.find(row => row.itemId === ITEM_ID)).toMatchObject({ ...location, type: 'out',
+          warehouseId: WAREHOUSE_ID, referenceType: 'sale', referenceId: saleId, quantity: '4.000' })
+        expect(sold.payments).toMatchObject([{ ...location, saleId, posOpeningEntryId: SHIFT_ID, method: 'cash', amount: '29.000' }])
+        expect(sold.gl).toHaveLength(6)
+        expect(legs(sold, saleId, 'sale')).toEqual([
+          [ACCOUNTS.receivable, '29.000', '0.000'], [ACCOUNTS.receivable, '0.000', '29.000'],
+          [ACCOUNTS.cash, '29.000', '0.000'], [ACCOUNTS.income, '0.000', '29.000'],
+          [ACCOUNTS.cogs, '11.000', '0.000'], [ACCOUNTS.stock, '0.000', '11.000'],
+        ].sort())
+
+        // The issuing query orders eligible ingredient stock by UUID, not by the default warehouse.
+        await db.insert(schema.warehouses).values({ ...location, id: w2, name: 'Second', code: 'SECOND', isDefault: false })
+        await db.insert(schema.warehouseStock).values([
+          { tenantId: TENANT_ID, warehouseId: w2, itemId: component, currentStock: '7.000' },
+          { tenantId: TENANT_ID, warehouseId: w2, itemId: ITEM_ID, currentStock: '13.000' },
+        ])
+        await db.update(schema.warehouses).set({ isDefault: false }).where(eq(schema.warehouses.id, WAREHOUSE_ID))
+        await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, w2))
+        await db.update(schema.posProfiles).set({ warehouseId: w2 }).where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+        await db.update(schema.posOpeningEntries).set({ status: 'closed' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+        await openSecondShift()
+        await db.update(schema.posOpeningEntries).set({ warehouseId: w2 }).where(eq(schema.posOpeningEntries.id, SHIFT_ID_2))
+        await db.update(schema.posOpeningBalances).set({ openingAmount: '20.000' })
+          .where(eq(schema.posOpeningBalances.openingEntryId, SHIFT_ID_2))
+        await db.update(schema.items).set({ costPrice: '9.875' }).where(eq(schema.items.id, ITEM_ID))
+        await db.update(schema.items).set({ costPrice: '3.000' }).where(eq(schema.items.id, RECIPE_ITEM_ID))
+        const before = await state()
+        expect(stock(before)).toEqual([...stock(sold), [TENANT_ID, component, w2, '7.000'], [TENANT_ID, ITEM_ID, w2, '13.000']].sort())
+        expect({ ...before, stock: before.stock.filter(row => row.warehouseId !== w2) }).toEqual(sold)
+        const send = () => createSale(new NextRequest('http://localhost/api/sales', {
+          method: 'POST', headers: { 'Idempotency-Key': key, 'content-type': 'application/json' },
+          body: JSON.stringify({ customerId: CUSTOMER_ID, warehouseId: w2, isReturn: true, returnAgainst: saleId,
+            refundMethod: 'cash', refundAmount: 17, subtotal: -17, discount: 0, tax: 0, total: -17,
+            cartItems: [
+              { itemId: ITEM_ID, name: CART.name, quantity: -2, unitPrice: 3.5, discount: 0, originalSaleItemId: goods.id },
+              { itemId: RECIPE_ITEM_ID, name: 'Recipe Plate', quantity: -2, unitPrice: 5, discount: 0, originalSaleItemId: plate.id },
+            ],
+          }),
+        }))
+        const response = await send()
+        const body = await response.json()
+        expect({ status: response.status, replay: response.headers.get('Idempotent-Replay'), body })
+          .toMatchObject({ status: 200, replay: null, body: { id: expect.any(String) } })
+        const id: string = body.id
+        const after = await state()
+        expect(after.docs).toHaveLength(2)
+        expect(after.docs.filter(row => row.isReturn)).toMatchObject([{ ...location, id, returnAgainst: saleId,
+          warehouseId: w2, posOpeningEntryId: SHIFT_ID_2, total: '17.000' }])
+        expect(after.lines.filter(row => row.saleId === saleId)).toEqual(sold.lines)
+        expect(after.lines).toHaveLength(4)
+        expect(after.lines.filter(row => row.saleId === id).map(row =>
+          [row.itemId, row.originalSaleItemId, row.quantity, row.returnedCogs]).sort()).toEqual([
+          [ITEM_ID, goods.id, '-2.000', '2.500'], [RECIPE_ITEM_ID, plate.id, '-2.000', '4.000'],
+        ].sort())
+        expect(stock(after)).toEqual([
+          [TENANT_ID, component, WAREHOUSE_ID, '98.000'], [TENANT_ID, ITEM_ID, WAREHOUSE_ID, '96.000'],
+          [TENANT_ID, component, w2, '7.000'], [TENANT_ID, ITEM_ID, w2, '15.000'],
+        ].sort())
+        const untouched = (s: State) => s.stock.filter(row => row.itemId === component
+          ? row.warehouseId === w2 : row.warehouseId === WAREHOUSE_ID)
+        expect(untouched(after)).toEqual(untouched(before))
+        expect(after.moves.filter(row => row.type !== 'in')).toEqual(sold.moves)
+        const received = after.moves.filter(row => row.type === 'in')
+        expect(received).toHaveLength(2)
+        const ref = { ...location, referenceType: 'return', referenceId: id }
+        expect(received.find(row => row.itemId === ITEM_ID)).toMatchObject({ ...ref, warehouseId: w2, quantity: '2.000' })
+        const restored = received.find(row => row.itemId === component)!
+        expect(restored).toMatchObject({ ...ref, warehouseId: WAREHOUSE_ID, quantity: '4.000',
+          notes: expect.stringContaining(`[recipeSourceMovement:${issue.id}]`) })
+        expect(evidence(restored.notes, /\[recipeRestoreEvidence:v1:([\w-]+)\]/)).toMatchObject({
+          sourceMovementId: issue.id, itemId: component, warehouseId: WAREHOUSE_ID, lines: [[plate.id, '4', '1']],
+        })
+        expect(after.refunds).toMatchObject([{ ...location, saleId: id, originalSaleId: saleId, method: 'cash', amount: '17.000' }])
+        expect(after.payments.filter(row => row.saleId !== id)).toEqual(sold.payments)
+        expect(after.payments.filter(row => row.saleId === id)).toMatchObject([{ ...location, posOpeningEntryId: SHIFT_ID_2,
+          method: 'cash', amount: '-17.000' }])
+        expect(after.gl.filter(row => row.voucherId !== id)).toEqual(sold.gl)
+        expect(after.gl).toHaveLength(10)
+        expect(legs(after, id, 'refund')).toEqual([
+          [ACCOUNTS.cash, '0.000', '17.000'], [ACCOUNTS.income, '17.000', '0.000'],
+          [ACCOUNTS.cogs, '0.000', '6.500'], [ACCOUNTS.stock, '6.500', '0.000'],
+        ].sort())
+        const net = new Map([[ACCOUNTS.cash, '12.000'], [ACCOUNTS.income, '-12.000'],
+          [ACCOUNTS.cogs, '4.500'], [ACCOUNTS.stock, '-4.500']])
+        expect(after.accounts).toEqual(opening.accounts.map(row => ({ ...row, balance: net.get(row.id) ?? row.balance })))
+        expect(after.customer).toEqual(opening.customer)
+        expect(after.attempt).toMatchObject([{ ...location, status: 'done', resourceId: id, responseStatus: 200 }])
+        const replay = await send()
+        expect({ status: replay.status, replay: replay.headers.get('Idempotent-Replay'), body: await replay.json() })
+          .toMatchObject({ status: 200, replay: 'true', body: { id } })
+        expect(await state()).toEqual(after)
+        console.info('LIVE-STOCKJOIN', JSON.stringify({ saleId, returnId: id, w1: WAREHOUSE_ID, w2, stock: stock(after),
+          moves: after.moves.map(row => [row.id, row.itemId, row.warehouseId, row.referenceId, row.type, row.quantity]),
+          lines: after.lines.map(row => [row.id, row.originalSaleItemId, row.lineCogs, row.returnedCogs]),
+          refund: after.refunds[0].id, voucher: legs(after, id, 'refund'), replay: replay.headers.get('Idempotent-Replay') }))
+      } finally {
+        await cleanupRecipeFixture()
+        await db.delete(schema.warehouseStock).where(and(eq(schema.warehouseStock.tenantId, TENANT_ID), eq(schema.warehouseStock.warehouseId, w2)))
+        await db.delete(schema.posOpeningBalances).where(eq(schema.posOpeningBalances.openingEntryId, SHIFT_ID_2))
+        await db.delete(schema.posOpeningEntries).where(eq(schema.posOpeningEntries.id, SHIFT_ID_2))
+        await db.update(schema.posOpeningEntries).set({ status: 'open' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+        await db.update(schema.posProfiles).set({ warehouseId: WAREHOUSE_ID }).where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+        await db.delete(schema.warehouses).where(eq(schema.warehouses.id, w2))
+        await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, WAREHOUSE_ID))
+        await db.update(schema.items).set({ costPrice: '1.500' }).where(eq(schema.items.id, ITEM_ID))
+      }
+    })
+  })
+})
+
+describe('LIVE-TENDER A-P07.1: service and stocked retail through POS', () => {
+  const service = {
+    itemId: '77777777-7777-4777-8777-777777777779', name: 'Haircut',
+    quantity: 1, unitPrice: '8.000', total: '8.000',
+  }
+  const retail = { itemId: ITEM_ID, name: 'Shampoo', quantity: 1, unitPrice: '2.000', total: '2.000' }
+  const tenderAccount = {
+    cash: '99999999-9999-4999-8999-999999999981',
+    card: '99999999-9999-4999-8999-999999999982',
+    credit: ACCOUNTS.advance,
+  }
+  type Tender = { method: keyof typeof tenderAccount; amount: string }
+  type SaleIdentity = { id: string; invoiceNo: string }
+  type Leg = [accountId: string, debit: string, credit: string]
+  const zero = '0.000'
+  const total = '10.000'
+  const accountIds = [...Object.values(ACCOUNTS), tenderAccount.cash, tenderAccount.card]
+  const saleBase = {
+    customerId: CUSTOMER_ID, warehouseId: WAREHOUSE_ID, posOpeningEntryId: SHIFT_ID,
+    tax: zero, discount: zero,
+  }
+  const creditUrl = `http://localhost/api/customers/${CUSTOMER_ID}/credit`
+  const customerParams = { params: Promise.resolve({ id: CUSTOMER_ID }) }
+
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    await seed()
+    const { initializeSalonActivation } = await import('@/lib/commissions/activation')
+    const { withoutTenant } = await import('@/lib/db/tenant-context')
+    await withoutTenant(async tx => {
+      await tx.update(schema.tenants)
+        .set({ businessType: 'salon', timezone: 'Asia/Kuwait', taxRate: '0', taxInclusive: false })
+        .where(eq(schema.tenants.id, TENANT_ID))
+      await tx.update(schema.activities).set({ businessType: 'salon' }).where(eq(schema.activities.id, BRANCH_ID))
+      await initializeSalonActivation(tx, TENANT_ID)
+    })
+    await db.update(schema.items)
+      .set({ name: retail.name, kind: 'product', sellingPrice: retail.unitPrice, costPrice: '1.250', trackStock: true })
+      .where(eq(schema.items.id, ITEM_ID))
+    await db.insert(schema.items).values({
+      id: service.itemId, tenantId: TENANT_ID, name: service.name, sku: 'LIVE-CUT', kind: 'service',
+      durationMinutes: 30, sellingPrice: service.unitPrice, costPrice: zero, trackStock: false,
+    })
+    await db.insert(schema.chartOfAccounts).values([
+      { id: tenderAccount.cash, tenantId: TENANT_ID, currency: 'KWD', name: 'Till cash', accountNumber: '1201', rootType: 'asset', accountType: 'cash' },
+      { id: tenderAccount.card, tenantId: TENANT_ID, currency: 'KWD', name: 'Card bank', accountNumber: '1211', rootType: 'asset', accountType: 'bank' },
+    ])
+    for (const method of ['cash', 'card'] as const) {
+      await db.update(schema.modesOfPayment).set({ defaultAccountId: tenderAccount[method] })
+        .where(and(eq(schema.modesOfPayment.tenantId, TENANT_ID), eq(schema.modesOfPayment.methodKey, method)))
+    }
+  }, 60000)
+
+  afterAll(async () => {
+    await closeAllPools()
+    await pglite?.close()
+  })
+
+  beforeEach(async () => {
+    const session = buildSession()
+    mockCompanySession = { ...session, user: { ...session.user, businessType: 'salon' } }
+    mockSqlLog.length = 0
+    await db.delete(schema.refunds).where(eq(schema.refunds.tenantId, TENANT_ID))
+    await db.delete(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.tenantId, TENANT_ID))
+    await db.delete(schema.customerCreditTransactions).where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+    // Ordinary POS stock movements reference sale_items, which resetSales deletes first.
+    await db.delete(schema.stockMovements).where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    await resetSales()
+    await db.update(schema.customers).set({ balance: zero }).where(eq(schema.customers.id, CUSTOMER_ID))
+    await db.update(schema.warehouseStock).set({ currentStock: '5.000' })
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(await stockOfCartItem()).toBe('5.000')
+    const { entry, summary } = await drawer()
+    expect(entry.sales).toEqual([])
+    expect(summary.expectedCash).toBe(OPENING_CASH)
+    await expectBalances({})
+    expect(await statement()).toMatchObject({ customerId: CUSTOMER_ID, balance: zero, transactions: [] })
+  })
+
+  async function ok(response: Response) {
+    const body = await response.json()
+    expect(response.ok ? response.status : { status: response.status, code: body.code, error: body.error }).toBe(200)
+    return body
+  }
+
+  async function drawer() {
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID)
+    if (!entry) throw new Error('Missing fixture drawer')
+    const summary = await computeShiftDrawerSummary({ db, tenantId: TENANT_ID, entry, currency: 'KWD' })
+    // Drizzle's relational JSON loses trailing zeros; keep raw rows and the actual drawer calculation unchanged.
+    const sales = entry.sales.map(sale => ({ ...sale, payments: sale.payments.map(payment => {
+      const raw = String(payment.amount)
+      if (!/^-?\d+(?:\.\d{1,3})?$/.test(raw)) throw new Error('Non-canonical drawer amount: ' + raw)
+      const [units, fraction = ''] = raw.split('.')
+      return { ...payment, amount: `${units}.${fraction.padEnd(3, '0')}` }
+    }) }))
+    return { entry: { ...entry, sales }, summary }
+  }
+
+  async function detail(saleId: string) {
+    const { GET } = await import('@/app/api/sales/[id]/route')
+    return ok(await GET(new NextRequest(`http://localhost/api/sales/${saleId}`), { params: Promise.resolve({ id: saleId }) }))
+  }
+
+  async function statement() {
+    const { GET } = await import('@/app/api/customers/[id]/credit/route')
+    return ok(await GET(new NextRequest(creditUrl), customerParams))
+  }
+
+  async function economicRows() {
+    return Promise.all([
+      'sales', 'sale_items', 'payments', 'refunds', 'stock_movements', 'warehouse_stock',
+      'gl_entries', 'chart_of_accounts', 'customers', 'customer_credit_transactions',
+    ].map(async table => (await pglite.query(`select * from ${table} where tenant_id=$1 order by id`, [TENANT_ID])).rows))
+  }
+
+  async function postOnce(payload: object, scope: 'sale.create' | 'sale.return'): Promise<SaleIdentity> {
+    const key = crypto.randomUUID()
+    const send = async () => ok(await createSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST', headers: { 'Idempotency-Key': key, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })))
+    const first = await send()
+    const persisted = await economicRows()
+    expect(await send()).toMatchObject({ id: first.id, invoiceNo: first.invoiceNo })
+    expect(await economicRows()).toEqual(persisted)
+    expect(await db.select().from(schema.idempotencyKeys).where(and(
+      eq(schema.idempotencyKeys.tenantId, TENANT_ID), eq(schema.idempotencyKeys.scope, scope),
+    ))).toMatchObject([{ key, branchId: BRANCH_ID, status: 'done', resourceId: first.id }])
+    return { id: first.id, invoiceNo: first.invoiceNo }
+  }
+
+  async function expectBalances(deltas: Record<string, string>) {
+    const rows = await db.select({ id: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance })
+      .from(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.tenantId, TENANT_ID))
+    expect(Object.fromEntries(rows.map(row => [row.id, row.balance]))).toEqual(
+      Object.fromEntries(accountIds.map(id => [id, deltas[id] ?? zero])),
+    )
+  }
+
+  async function expectVoucher(id: string, type: 'sale' | 'refund' | 'customer_credit', legs: Leg[]) {
+    const rows = await db.select().from(schema.glEntries).where(and(
+      eq(schema.glEntries.tenantId, TENANT_ID), eq(schema.glEntries.voucherId, id),
+    ))
+    expect(rows.map(row => [row.accountId, row.debit, row.credit]).sort()).toEqual(legs.sort())
+    for (const row of rows) {
+      expect(row).toMatchObject({ voucherType: type, fiscalYearId: FISCAL_YEAR_ID })
+      if (row.accountId === ACCOUNTS.receivable || row.accountId === ACCOUNTS.advance) {
+        expect(row).toMatchObject({ partyId: CUSTOMER_ID, partyType: 'customer' })
+      }
+    }
+  }
+
+  async function sell(tenders: Tender[], expectedCash: string, fundingId?: string) {
+    const sale = await postOnce({
+      ...saleBase, cartItems: [service, retail], subtotal: total, total,
+      ...(fundingId ? { paymentMethod: 'cash', amountPaid: zero, creditAmount: total } : { payments: tenders }),
+    }, 'sale.create')
+    expect(await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))).toMatchObject([{
+      ...sale, branchId: BRANCH_ID, customerId: CUSTOMER_ID, posOpeningEntryId: SHIFT_ID,
+      status: 'completed', isReturn: false, taxAmount: zero, total, paidAmount: total,
+    }])
+    const lines = await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, sale.id))
+      .orderBy(schema.saleItems.itemId)
+    expect(lines).toMatchObject([
+      { itemId: ITEM_ID, quantity: '1.000', total: '2.000', taxAmount: zero, lineCogs: '1.250' },
+      { itemId: service.itemId, quantity: '1.000', total: '8.000', taxAmount: zero },
+    ])
+    expect(await db.select().from(schema.stockMovements).where(eq(schema.stockMovements.tenantId, TENANT_ID)))
+      .toMatchObject([{
+        branchId: BRANCH_ID, warehouseId: WAREHOUSE_ID, itemId: ITEM_ID, saleItemId: lines[0].id,
+        referenceId: sale.id, referenceType: 'sale', type: 'out', quantity: '1.000',
+      }])
+    expect(await stockOfCartItem()).toBe('4.000')
+
+    const payment = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      .orderBy(schema.payments.sortOrder)
+    expect(payment).toMatchObject(tenders.map(tender => ({
+      ...tender, saleId: sale.id, branchId: BRANCH_ID, appliedAmount: tender.amount,
+      posOpeningEntryId: tender.method === 'cash' ? SHIFT_ID : null,
+    })))
+    const { entry, summary } = await drawer()
+    expect(entry.sales).toMatchObject([{ id: sale.id }])
+    expect(entry.sales[0].payments).toHaveLength(payment.length)
+    expect(entry.sales[0].payments).toEqual(expect.arrayContaining(payment.map(({ method, amount, posOpeningEntryId }) =>
+      expect.objectContaining({ method, amount, posOpeningEntryId }),
+    )))
+    expect(summary.expectedCash).toBe(expectedCash)
+    expect(summary.expectedByMethod.card ?? zero).toBe(tenders.find(tender => tender.method === 'card')?.amount ?? zero)
+    expect(await detail(sale.id)).toMatchObject({
+      ...sale, balanceDue: zero, totalPaid: total,
+      receipt: { currency: 'KWD', payments: payment.map(({ id, amount, method }) => ({ id, amount, method })) },
+    })
+    await expectVoucher(sale.id, 'sale', [
+      [ACCOUNTS.receivable, total, zero], [ACCOUNTS.receivable, zero, total], [ACCOUNTS.income, zero, total],
+      [ACCOUNTS.cogs, '1.250', zero], [ACCOUNTS.stock, zero, '1.250'],
+      ...tenders.map<Leg>(({ method, amount }) => [tenderAccount[method], amount, zero]),
+    ])
+    expect((await snapshot()).glLines).toHaveLength(5 + tenders.length + (fundingId ? 2 : 0))
+    await expectBalances({
+      [ACCOUNTS.income]: '-10.000', [ACCOUNTS.cogs]: '1.250', [ACCOUNTS.stock]: '-1.250',
+      [tenderAccount.cash]: fundingId ? total : tenders.find(tender => tender.method === 'cash')?.amount ?? zero,
+      [tenderAccount.card]: tenders.find(tender => tender.method === 'card')?.amount ?? zero,
+    })
+    expect(await db.select({ balance: schema.customers.balance }).from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))).toEqual([{ balance: zero }])
+    if (!fundingId) expect(await statement()).toMatchObject({ customerId: CUSTOMER_ID, balance: zero, transactions: [] })
+    return { sale, retailLineId: lines[0].id }
+  }
+
+  it('cash 10.000; A-P07.3 cross-proof: return only the 2.000 retail unit', async () => {
+    const { sale, retailLineId } = await sell([{ method: 'cash', amount: total }], '20.000')
+    expect(await detail(sale.id)).toMatchObject({ refundableMoneyTotal: total })
+    const returned = await postOnce({
+      ...saleBase, cartItems: [{ ...retail, originalSaleItemId: retailLineId, quantity: -1, total: '-2.000' }],
+      subtotal: '-2.000', total: '-2.000', isReturn: true, returnAgainst: sale.id,
+      paymentMethod: 'cash', refundMethod: 'cash', amountPaid: zero, refundAmount: '2.000',
+    }, 'sale.return')
+    expect(await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))).toHaveLength(2)
+    expect(await db.select().from(schema.sales).where(eq(schema.sales.id, returned.id))).toMatchObject([{
+      ...returned, branchId: BRANCH_ID, status: 'completed', isReturn: true, returnAgainst: sale.id, total: '2.000',
+    }])
+    expect(await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, returned.id))).toMatchObject([{
+      itemId: ITEM_ID, originalSaleItemId: retailLineId, quantity: '-1.000', total: '-2.000', returnedCogs: '1.250',
+    }])
+    expect(await db.select().from(schema.refunds).where(eq(schema.refunds.tenantId, TENANT_ID))).toMatchObject([{
+      branchId: BRANCH_ID, saleId: returned.id, originalSaleId: sale.id, amount: '2.000', method: 'cash',
+    }])
+    const paymentsAfterReturn = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      .orderBy(schema.payments.amount)
+    expect(paymentsAfterReturn).toMatchObject([
+      { saleId: returned.id, branchId: BRANCH_ID, method: 'cash', amount: '-2.000', posOpeningEntryId: SHIFT_ID },
+      { saleId: sale.id, branchId: BRANCH_ID, method: 'cash', amount: total, posOpeningEntryId: SHIFT_ID },
+    ])
+    const { entry, summary } = await drawer()
+    expect(entry.sales.find(row => row.id === returned.id)).toMatchObject({
+      payments: [{ method: 'cash', amount: '-2.000', posOpeningEntryId: SHIFT_ID }],
+    })
+    expect(summary.expectedCash).toBe('18.000')
+    expect(await stockOfCartItem()).toBe('5.000')
+    const movements = await db.select().from(schema.stockMovements).where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    expect(movements).toHaveLength(2)
+    expect(movements.filter(row => row.referenceId === returned.id)).toMatchObject([{
+      branchId: BRANCH_ID, warehouseId: WAREHOUSE_ID, itemId: ITEM_ID, referenceType: 'return', type: 'in', quantity: '1.000',
+    }])
+    await expectVoucher(returned.id, 'refund', [
+      [ACCOUNTS.income, '2.000', zero], [tenderAccount.cash, zero, '2.000'],
+      [ACCOUNTS.stock, '1.250', zero], [ACCOUNTS.cogs, zero, '1.250'],
+    ])
+    expect((await snapshot()).glLines).toHaveLength(10)
+    await expectBalances({ [ACCOUNTS.income]: '-8.000', [tenderAccount.cash]: '8.000' })
+    expect(await detail(sale.id)).toMatchObject({
+      balanceDue: zero, refundableMoneyTotal: '8.000', refundableTenders: [{ method: 'cash', refundable: '8.000' }],
+    })
+    expect(await statement()).toMatchObject({ customerId: CUSTOMER_ID, balance: zero, transactions: [] })
+  })
+
+  it('non-terminal card 10.000 posts to its mapped bank, not the cash drawer', async () => {
+    await sell([{ method: 'card', amount: total }], OPENING_CASH)
+  })
+
+  it('split 4.000 cash and 6.000 non-terminal card posts both mapped legs', async () => {
+    await sell([{ method: 'cash', amount: '4.000' }, { method: 'card', amount: '6.000' }], '14.000')
+  })
+
+  it('funded customer wallet 10.000 debits Advances without a second cash receipt', async () => {
+    const { POST } = await import('@/app/api/customers/[id]/credit/route')
+    const funded = await ok(await POST(new NextRequest(creditUrl, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'add', amount: total }),
+    }), customerParams))
+    const fundingId: string = funded.transaction.id
+    expect(funded).toMatchObject({ newBalance: total, transaction: { tenantId: TENANT_ID, customerId: CUSTOMER_ID, type: 'add' } })
+    const add = { id: fundingId, type: 'add', amount: total, balanceAfter: total, referenceType: 'manual', referenceId: null }
+    expect(await statement()).toMatchObject({ customerId: CUSTOMER_ID, balance: total, transactions: [add] })
+    await expectVoucher(fundingId, 'customer_credit', [[tenderAccount.cash, total, zero], [ACCOUNTS.advance, zero, total]])
+    await expectBalances({ [tenderAccount.cash]: total, [ACCOUNTS.advance]: '-10.000' })
+    const opening = await drawer()
+    expect(opening.summary.expectedCash).toBe(OPENING_CASH)
+    expect(opening.entry.sales).toEqual([])
+
+    const { sale } = await sell([{ method: 'credit', amount: total }], OPENING_CASH, fundingId)
+    const history = await db.select().from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID)).orderBy(schema.customerCreditTransactions.type)
+    expect(history).toMatchObject([
+      { ...add, customerId: CUSTOMER_ID },
+      { customerId: CUSTOMER_ID, type: 'use', amount: total, balanceAfter: zero, referenceType: 'sale', referenceId: sale.id },
+    ])
+    const use = {
+      id: history[1].id, type: 'use', amount: total, balanceAfter: zero, referenceType: 'sale', referenceId: sale.id,
+    }
+    const readback = await statement()
+    expect(readback).toMatchObject({ customerId: CUSTOMER_ID, balance: zero })
+    expect(readback.transactions).toHaveLength(2)
+    expect(readback.transactions).toEqual(expect.arrayContaining([expect.objectContaining(add), expect.objectContaining(use)]))
   })
 })

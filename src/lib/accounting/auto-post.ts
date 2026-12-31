@@ -135,12 +135,13 @@ function preparedBankAccountCheck(
 async function resolvePaymentAccountFromMode(
   tx: DbOrTx,
   tenantId: string,
-  paymentMethod: string
+  paymentMethod: string,
+  lock = false
 ): Promise<string | null> {
   const methodKey = normalizeMethodKey(paymentMethod)
   if (!methodKey) return null
 
-  const [mode] = await tx.select({
+  const query = tx.select({
     defaultAccountId: modesOfPayment.defaultAccountId,
   })
     .from(modesOfPayment)
@@ -150,7 +151,9 @@ async function resolvePaymentAccountFromMode(
       eq(modesOfPayment.isEnabled, true),
     ))
     .orderBy(sql`(${modesOfPayment.methodKey} = ${methodKey}) desc`, modesOfPayment.id)
-    .limit(1)
+  const [mode] = lock
+    ? await query.for('share').limit(1)
+    : await query.limit(1)
 
   if (mode?.defaultAccountId) return mode.defaultAccountId
 
@@ -2189,8 +2192,8 @@ async function resolveGiftCardTenderAccount(
     throw new GiftCardTenderIsLiabilityError()
   }
   const mappedAccountId = knet
-    ? await readKnetModeAccountId(tx, tenantId)
-    : await resolvePaymentAccountFromMode(tx, tenantId, method)
+    ? await readKnetModeAccountId(tx, tenantId, true)
+    : await resolvePaymentAccountFromMode(tx, tenantId, method, true)
   if (mappedAccountId === liabilityAccountId) throw new GiftCardTenderIsLiabilityError()
 
   const needsBank = key === 'card' || key === 'bank_transfer'

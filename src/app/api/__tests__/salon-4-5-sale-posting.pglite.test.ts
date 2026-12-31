@@ -1416,4 +1416,93 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
       })
     }
   })
+
+  it('IV07-RULE: A-P08.1 refuses 9999 and 10001 bps and an inactive second performer without partial writes', async () => {
+    const snapshot = async () => {
+      const state: Record<string, unknown[]> = {}
+      for (const table of ['sales', 'sale_items', 'sale_item_performers', 'payments', 'gl_entries', 'chart_of_accounts',
+        'customers', 'customer_credit_transactions', 'stock_movements', 'warehouse_stock', 'document_counters',
+        'idempotency_keys', 'salon_commission_entries', 'salon_commission_periods', 'commission_payouts', 'salon_statement_lines']) {
+        state[table] = (await pglite.query(`SELECT to_jsonb(t)::text FROM ${table} t WHERE tenant_id=$1 ORDER BY 1`, [TENANT_ID])).rows
+      }
+      return state
+    }
+    const refuse = async (second: number, reason: 'SUM' | 'NOT_ALLOWED') => {
+      const before = await snapshot()
+      const response = await createSale(makeRequest('http://localhost/api/sales', salePayload({
+        cartItems: [{ ...salePayload().cartItems[0], performers: [
+          { userId: USER_STYLIST_A, shareBps: 5000 }, { userId: USER_STYLIST_B, shareBps: second },
+        ] }],
+      }), { 'Idempotency-Key': `11111111-1111-4111-8111-11111111${second}` }))
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'PERFORMERS_INVALID', line: 1, reason })
+      expect(await snapshot()).toEqual(before)
+    }
+    await refuse(4999, 'SUM')
+    await refuse(5001, 'SUM')
+    const active = (value: boolean) => pglite.query('UPDATE users SET is_active=$3 WHERE tenant_id=$1 AND id=$2 RETURNING id',
+      [TENANT_ID, USER_STYLIST_B, value])
+    try {
+      expect((await active(false)).rows).toEqual([{ id: USER_STYLIST_B }])
+      await refuse(5000, 'NOT_ALLOWED')
+    } finally {
+      await active(true)
+    }
+  })
+
+  it('IV07-RULE: A-P08.1 stores the UUID remainder and service override priority at equal and different plan starts', async () => {
+    const { POST: prepare } = jest.requireActual<typeof import('@/app/api/salon-statements/route')>('@/app/api/salon-statements/route')
+    const { GET: detail } = jest.requireActual<typeof import('@/app/api/salon-statements/[id]/route')>('@/app/api/salon-statements/[id]/route')
+    const overrideA = 'aaaaaaaa-1111-4111-8111-111111114702'
+    const overrideB = 'bbbbbbbb-1111-4111-8111-111111114701'
+    await pglite.query(`INSERT INTO commission_service_overrides
+      (tenant_id, user_id, service_id, id, rule_kind, rule_pct_bps, effective_from, created_at) VALUES
+      ($1,$2,$4,$5,'PCT',5000,'2020-01-01','2024-01-01 10:00:00+00'),
+      ($1,$2,$4,'aaaaaaaa-1111-4111-8111-111111114701','PCT',300,'2022-01-01','2024-01-01 10:00:00+00'),
+      ($1,$3,$4,$6,'PCT',3000,'2019-01-01','2024-01-01 10:00:00.000002+00'),
+      ($1,$3,$4,'bbbbbbbb-1111-4111-8111-111111114702','PCT',700,'2022-01-01','2024-01-01 10:00:00.000001+00')`,
+    [TENANT_ID, USER_STYLIST_A, USER_STYLIST_B, SERVICE_ITEM_ID, overrideA, overrideB])
+    const response = await createSale(makeRequest('http://localhost/api/sales', salePayload({
+      subtotal: 10.001, total: 10.001, amountPaid: 10.001,
+      cartItems: [{ ...salePayload().cartItems[0], unitPrice: 10.001, performers: [
+        { userId: USER_STYLIST_B, shareBps: 7500 }, { userId: USER_STYLIST_A, shareBps: 2500 },
+      ] }],
+    }), { 'Idempotency-Key': '11111111-1111-4111-8111-111111117501' }))
+    expect(response.status).toBe(200)
+    const { id } = await response.json() as { id: string }
+    const lines = (await pglite.query<{ id: string }>(`SELECT id, sale_id, item_id, total FROM sale_items WHERE tenant_id=$1`,
+      [TENANT_ID])).rows
+    expect(lines).toEqual([{ id: expect.any(String), sale_id: id, item_id: SERVICE_ITEM_ID, total: '10.001' }])
+    const lineId = lines[0].id
+    expect((await pglite.query('SELECT sale_id, method, amount FROM payments WHERE tenant_id=$1', [TENANT_ID])).rows)
+      .toEqual([{ sale_id: id, method: 'cash', amount: '10.001' }])
+    const journal = (await pglite.query<{ id: string; month: string }>(`SELECT id, kind, event_sale_id, event_line_id,
+      source_sale_id, source_line_id, item_id, user_id, share_bps, base_delta, commission_amount, currency,
+      version_id, override_id, rule_kind, to_char(statement_month,'YYYY-MM') AS month
+      FROM salon_commission_entries WHERE tenant_id=$1 ORDER BY user_id`, [TENANT_ID])).rows
+    const expected = [
+      { user_id: USER_STYLIST_A, share_bps: 2500, version_id: VERSION_A, override_id: overrideA,
+        base_delta: '2.501', commission_amount: '1.251' },
+      { user_id: USER_STYLIST_B, share_bps: 7500, version_id: VERSION_B, override_id: overrideB,
+        base_delta: '7.500', commission_amount: '2.250' },
+    ]
+    expect(journal).toEqual(expected.map(row => ({ ...row, id: expect.any(String), kind: 'earn', rule_kind: 'PCT',
+      currency: 'KWD', item_id: SERVICE_ITEM_ID, event_sale_id: id, source_sale_id: id, event_line_id: lineId,
+      source_line_id: lineId, month: expect.stringMatching(/^\d{4}-\d{2}$/) })))
+    for (const [index, row] of expected.entries()) {
+      const { month, id: eventId } = journal[index]
+      const draft = await prepare(makeRequest('http://localhost/api/salon-statements', {
+        userId: row.user_id, month, currency: 'KWD',
+      }))
+      expect(draft.status).toBe(201)
+      const { id: statementId } = await draft.json() as { id: string }
+      const statement = await detail(new NextRequest(`http://localhost/api/salon-statements/${statementId}`),
+        { params: Promise.resolve({ id: statementId }) })
+      expect(statement.status).toBe(200)
+      expect(await statement.json()).toMatchObject({ employee: { id: row.user_id }, month, currency: 'KWD',
+        eventCount: 1, totals: { gross: row.commission_amount, due: row.commission_amount },
+        events: { items: [{ id: eventId, sourceSaleId: id, sourceLineId: lineId, shareBps: row.share_bps,
+          commissionAmount: row.commission_amount }] } })
+    }
+  })
 })

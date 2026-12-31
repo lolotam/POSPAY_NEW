@@ -101,6 +101,7 @@ import { errorResponse as catalogueErrorResponse } from '@/lib/errors/response'
 import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
+import { planStructuredSaleReturn, type StructuredSaleReturnPlan } from '@/lib/uom/sale-return-posting'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
@@ -3261,6 +3262,7 @@ export async function POST(request: NextRequest) {
             let partSources: (typeof saleItems.$inferSelect)[]=[]
             let originalSaleItems: (typeof saleItems.$inferSelect)[] = []
             let existingReturnItems: (typeof saleItems.$inferSelect)[] = []
+            let structuredReturnPlan: StructuredSaleReturnPlan | null = null
             let originalSaleRestaurantOrderId: string | null = null
             let originalLoyaltySaleTotal = '0'
             let allOriginalLinesReturned = false
@@ -4195,8 +4197,64 @@ export async function POST(request: NextRequest) {
               // off what it gives back: the proportion of the goods below runs
               // on an ordinary sale only.
               loyaltyProportionApplies = loyaltyBasis.applies && !returnPart
+              // Station 6.1 (018 FR-050–053): a linked return whose original
+              // line carries a published unit snapshot runs in physical base
+              // units. The selected unit of every structured line is resolved
+              // under the lock of the original sale, the physical quantity is
+              // allocated against the prior accepted returns and the original
+              // line, and the historical components of the line are allocated
+              // to this return. A return with no structured original line
+              // keeps the commercial computation below.
+              // A sale that is already fully returned keeps its own refusal
+              // (SALE_FULLY_RETURNED) ahead of any line allocation.
+              const guardOriginalTotal = absMoney(loyaltyProportionApplies
+                ? originalLineTotalText
+                : moneyText(originalSale.total, currency), currency)
+              const guardPriorTotal = sumMoney(existingReturns.map((returned) => absMoney(
+                loyaltyProportionApplies ? lineTotalOf(returned, currency) : moneyText(returned.total, currency),
+                currency,
+              )), currency)
+              const saleAlreadyFullyReturned = compareMoney(
+                guardOriginalTotal, roundMoney('0', currency), currency,
+              ) > 0 && compareMoney(guardPriorTotal, guardOriginalTotal, currency) >= 0
+              if (!returnPart && !saleAlreadyFullyReturned) {
+                structuredReturnPlan = await planStructuredSaleReturn({
+                  db: tx as unknown as TenantDb,
+                  tenantId: session.user.tenantId,
+                  currency,
+                  originalSale: originalSale,
+                  originalLines: originalSaleItems,
+                  priorReturns: existingReturns,
+                  priorReturnLines: existingReturnItems,
+                  giftItemIds: originalGiftCardItemIds,
+                  giftLineIds: originalGiftEvidence.lineIds,
+                  discountPolicy: (
+                    originalSale.restaurantOrderId !== null ||
+                    originalSale.restaurantBillPartId !== null ||
+                    originalSaleItems.some((line) => line.restaurantOrderItemId !== null)
+                  ) ? 'restaurant' : 'retail',
+                  uomEvidence,
+                  cartItems: cartItems.map((requestLine, cartIndex) => ({ cartIndex, requestLine })),
+                })
+              }
+              const returnCartLines = structuredReturnPlan
+                ? cartItems.map((requestLine, cartIndex) => {
+                    const planLine = structuredReturnPlan!.byCartIndex.get(cartIndex)
+                    return planLine
+                      ? {
+                          itemId: requestLine.itemId,
+                          name: requestLine.name,
+                          unitPrice: requestLine.unitPrice,
+                          quantity: requestLine.quantity,
+                          serialNumberIds: requestLine.serialNumberIds,
+                          originalSaleItemId: requestLine.originalSaleItemId,
+                          baseQuantity: structuredReturnPlan!.baseQuantityByCartIndex.get(cartIndex),
+                        }
+                      : requestLine
+                  })
+                : cartItems
               const computedReturn = returnPart ? computeSplitReturn(returnPart,originalSaleItems,existingReturnItems,
-                existingReturns,cartItems,await tx.select().from(restaurantBillPartLines).where(and(
+                existingReturns,returnCartLines,await tx.select().from(restaurantBillPartLines).where(and(
                   eq(restaurantBillPartLines.tenantId,session.user.tenantId),eq(restaurantBillPartLines.branchId,returnPart.branchId),
                   eq(restaurantBillPartLines.orderId,returnPart.restaurantOrderId!),eq(restaurantBillPartLines.partId,returnPart.restaurantBillPartId!)
                 )),performersByOriginalLine,currency,restored) : computeReturnAmount({
@@ -4216,7 +4274,7 @@ export async function POST(request: NextRequest) {
                     : null,
                 })),
                 existingReturnLines: existingReturnItems,
-                cartLines: cartItems,
+                cartLines: returnCartLines,
                 costPriceOf: (itemId) =>
                   tenantItems.find((item) => item.id === itemId)?.costPrice ?? 0,
                 // Station 4.3: the people of the original lines and the gift
@@ -4243,6 +4301,23 @@ export async function POST(request: NextRequest) {
                 }
               }
 
+              // Station 6.1 (018 FR-053.AC-4): a v1 return that submits the
+              // refund total it expects is checked against the entitlement the
+              // server calculated from the original line's stored evidence. The
+              // submitted amount never decides the refund.
+              if (isReturn && uomEvidence && uomEvidence.refundAmount !== undefined
+                  && !loyaltyProportionApplies && !serviceEvidence.hasPositiveService) {
+                let submittedRefundMinor: bigint
+                try {
+                  submittedRefundMinor = minorFromAmount(absMoney(uomEvidence.refundAmount, currency), currency)
+                } catch {
+                  throw uomError('UOM_TOTAL_MISMATCH')
+                }
+                if (submittedRefundMinor !== minorFromAmount(computedReturn.amount.total, currency)) {
+                  throw uomError('UOM_TOTAL_MISMATCH')
+                }
+              }
+
               // Station 5.2 (D4): the commercial service entitlement of the
               // return comes from the stored service line of the original
               // invoice. It is settled before any historical GL lookup: a
@@ -4256,8 +4331,19 @@ export async function POST(request: NextRequest) {
               } else if (serviceEvidence.hasPositiveService) {
                 const entitlement = serviceChargeEntitlementForReturn({
                   evidence: serviceEvidence,
-                  originalLines: originalSaleItems,
-                  priorReturnLines: existingReturnItems,
+                  // Station 6.1: a structured return measures the goods in
+                  // physical base units, so the original and prior lines are
+                  // read in the same space, the way the preview reads them.
+                  originalLines: structuredReturnPlan
+                    ? originalSaleItems.map((line) => line.lineKind === 'service_charge'
+                      ? line
+                      : { ...line, quantity: line.baseQuantity ?? line.quantity })
+                    : originalSaleItems,
+                  priorReturnLines: structuredReturnPlan
+                    ? existingReturnItems.map((line) => line.lineKind === 'service_charge'
+                      ? line
+                      : { ...line, quantity: line.baseQuantity ?? line.quantity })
+                    : existingReturnItems,
                   currentReturnLines: computedReturn.amount.lines.map((line) => line.expanded),
                   priorReversals: priorServiceReversalsText,
                   currency,
@@ -4443,13 +4529,44 @@ export async function POST(request: NextRequest) {
               }
 
               returnPlan = planned.plan
-              txCartItems = computedReturn.amount.lines.map((line) => line.expanded)
+              txCartItems = computedReturn.amount.lines.map((line) => {
+                const planLine = structuredReturnPlan?.byCartIndex.get(line.expanded.cartIndex)
+                if (!planLine) return line.expanded
+                const structured = {
+                  commercialQuantity: planLine.commercialQuantityText,
+                  unitPrice: planLine.unitPrice,
+                  baseMills: planLine.signedBaseMills,
+                  baseQuantity: planLine.snapshot.baseQuantity,
+                  itemUnitId: planLine.snapshot.itemUnitId,
+                  unitCode: planLine.snapshot.unitCode,
+                  baseUnitCode: planLine.snapshot.baseUnitCode,
+                  conversionFactor: planLine.snapshot.conversionFactor,
+                  quantityIncrement: planLine.snapshot.quantityIncrement,
+                  unitVersion: planLine.snapshot.unitVersion,
+                  pricingBaseAmount: planLine.snapshot.pricingBaseAmount,
+                }
+                return {
+                  ...line.expanded,
+                  // The money of the line stays what the shared return amount
+                  // computed from the original line's stored evidence; the
+                  // price is the selected unit's price derived from that same
+                  // original line.
+                  unitPrice: moneyNumber(planLine.unitPrice, currency),
+                  structuredReturn: structured,
+                }
+              })
               txOriginalSaleTotal = moneyNumber(computedReturn.amount.originalTotal, currency)
 
               if (coveredSource) {
                 preparedReturn = await prepareSalonReturnReversals(
                   tx, originalSale, originalSaleItems,
-                  txCartItems.map((line) => ({ ...line, quantity: String(line.quantity) })),
+                  txCartItems.map((line) => ({
+                    ...line,
+                    quantity: structuredReturnPlan?.byCartIndex.has(line.cartIndex)
+                      ? line.structuredReturn!.commercialQuantity
+                      : String(line.quantity),
+                    ...(line.structuredReturn ? { baseQuantity: line.structuredReturn.baseQuantity } : {}),
+                  })),
                   currency, returnInstant,
                 )
               }
@@ -4654,15 +4771,19 @@ export async function POST(request: NextRequest) {
                   if (!line.originalSaleItemId) return []
                   const originalSaleLine = originalSaleItems.find((candidate) => candidate.id === line.originalSaleItemId)
                   if (!originalSaleLine) return []
+                  const structuredRecipeLine = structuredReturnPlan?.byCartIndex.has(cartIndex) ?? false
                   return [{
                     cartIndex,
                     originalSaleLine: {
                       id: originalSaleLine.id,
                       itemId: originalSaleLine.itemId,
                       restaurantOrderItemId: originalSaleLine.restaurantOrderItemId,
-                      quantity: String(originalSaleLine.quantity),
+                      quantity: structuredRecipeLine
+                        ? String(originalSaleLine.baseQuantity ?? originalSaleLine.quantity)
+                        : String(originalSaleLine.quantity),
                     },
-                    returnQuantity: String(Math.abs(line.quantity)),
+                    returnQuantity: structuredReturnPlan?.baseQuantityByCartIndex.get(cartIndex)
+                      ?? String(Math.abs(line.quantity)),
                   }]
                 })
               : []
@@ -5210,6 +5331,7 @@ export async function POST(request: NextRequest) {
             )
             let lineCogs: string | null = null
             let returnedCogs: string | null = null
+            const structuredReturnLine = structuredReturnPlan?.byCartIndex.get(cartItem.cartIndex)
             if (isReturn) {
               let reversalMinor = BigInt(0)
               const returnQuantityMills = (() => {
@@ -5219,7 +5341,11 @@ export async function POST(request: NextRequest) {
                   return BigInt(0)
                 }
               })()
-              if (returnPart) {
+              if (structuredReturnLine) {
+                // Station 6.1: the exact historical cost allocated to the
+                // physical base quantity this structured return restores.
+                reversalMinor = structuredReturnLine.allocated.cost
+              } else if (returnPart) {
                 const restoredCost = restored.get(cartItem.originalSaleItemId!)?.cost
                 reversalMinor = restoredCost !== undefined && restoredCost !== null
                   ? minorFromAmount(restoredCost, currency)
@@ -5336,11 +5462,23 @@ export async function POST(request: NextRequest) {
               saleId: newSale.id,
               itemId: cartItem.itemId || null,
               itemName: cartItem.name,
-              quantity: lockedLine?.commercialQuantity ?? String(cartItem.quantity), // Negative for returns; a quantity is not money
+              quantity: structuredReturnLine?.commercialQuantityText
+                ?? lockedLine?.commercialQuantity ?? String(cartItem.quantity), // Negative for returns; a quantity is not money
               unitPrice: toDbAmount(lockedLine?.measuredQuantity != null
                 ? addMoney(lockedLine.pricing!.subtotal, modifiersPerUnit(cartItem.cartIndex), currency)
                 : cartItem.unitPrice, currency, { integerDigits: 11 }),
-              ...(lockedLine ? saleUnitSnapshot(lockedLine) : legacySnapshot),
+              ...(structuredReturnLine
+                ? {
+                    itemUnitId: structuredReturnLine.snapshot.itemUnitId,
+                    unitCode: structuredReturnLine.snapshot.unitCode,
+                    baseUnitCode: structuredReturnLine.snapshot.baseUnitCode,
+                    conversionFactor: structuredReturnLine.snapshot.conversionFactor,
+                    quantityIncrement: structuredReturnLine.snapshot.quantityIncrement,
+                    unitVersion: structuredReturnLine.snapshot.unitVersion,
+                    baseQuantity: structuredReturnLine.snapshot.baseQuantity,
+                    pricingBaseAmount: structuredReturnLine.snapshot.pricingBaseAmount,
+                  }
+                : lockedLine ? saleUnitSnapshot(lockedLine) : legacySnapshot),
               ...(lineCogs !== null ? { lineCogs } : {}),
               ...(returnedCogs !== null ? { returnedCogs } : {}),
               discount: toDbAmount(cartItem.discount || 0, currency, { integerDigits: 11 }),
@@ -5424,6 +5562,7 @@ export async function POST(request: NextRequest) {
                   itemId: cartItem.itemId,
                   name: cartItem.name,
                   quantity: cartItem.quantity,
+                  ...(structuredReturnLine ? { baseMills: structuredReturnLine.signedBaseMills } : {}),
                   serialNumberIds: cartItem.serialNumberIds ?? null,
                   ...(!isReturn && !part && !restaurant ? { saleItemId: insertedSaleItem.id } : {}),
                 },
