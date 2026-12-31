@@ -18,7 +18,7 @@ import {SplitError} from '@/lib/pos/restaurant-bill-split'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { flushEffects } from '@/lib/effects/scope'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, items, itemSerialNumbers, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
@@ -885,7 +885,7 @@ export async function PUT(
     const { voidReason } = parsed.data
 
     // Execute with RLS tenant context
-    const result = await withTenant(session, async (db) => {
+    const { value: result, effects } = await withDeferredEffects(() => withTenant(session, async (db) => {
       // Use transaction for atomic operations
       return db.transaction(async (tx) => {
         await setBookingLockTimeout(tx)
@@ -1837,8 +1837,9 @@ export async function PUT(
         const affectedItemIds = [...new Set(saleItemsList.map(i => i.itemId).filter(Boolean))] as string[]
         return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId, updatedOrder, reclaimedTableId, needsTable }
       })
-    })
+    }))
 
+    flushEffects(effects)
     flushEffects([() => {
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'sale', 'updated', id, {
