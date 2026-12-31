@@ -1934,6 +1934,12 @@ describe('work order money at the currency decimals (PGlite)', () => {
     }
   }
 
+  const iv07FixtureCleanups: Array<() => PromiseLike<unknown>> = []
+
+  afterEach(async () => {
+    for (const cleanup of iv07FixtureCleanups.splice(0).reverse()) await cleanup()
+  })
+
   it('IV07-WORK rolls back a linked cancellation at outer commit without publishing and commits its retry once', async () => {
     await configureLedger(KWD)
     const created = await createWorkOrder(workOrderRequest(KWD, {
@@ -1958,14 +1964,17 @@ describe('work order money at the currency decimals (PGlite)', () => {
       tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId, vehicleId: KWD.vehicleId,
       workOrderId: id, status: 'arrived', scheduledDate: '2026-12-28', scheduledTime: '10:00:00',
     }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.appointments).where(eq(schema.appointments.id, appointment.id)))
     const [estimate] = await testDb.insert(schema.insuranceEstimates).values({
       tenantId: KWD.tenantId, estimateNo: 'IV07-WORK', customerId: KWD.customerId, vehicleId: KWD.vehicleId,
       workOrderId: id, status: 'work_order_created',
     }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id)))
     const [estimateLine] = await testDb.insert(schema.insuranceEstimateItems).values({
       tenantId: KWD.tenantId, estimateId: estimate.id, itemType: 'part', itemId: KWD.itemId,
       status: 'approved', originalAmount: '10.000', convertedToWorkOrderId: id,
     }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id)))
 
     const snapshot = async () => ({
       invoice: await invoiceState(),
@@ -2209,9 +2218,6 @@ describe('work order money at the currency decimals (PGlite)', () => {
       await dropTrigger()
       await pglite.exec('DROP FUNCTION IF EXISTS iv07_work_fail_commit()')
       await removeAddedActivity(activityBefore)
-      await testDb.delete(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id))
-      await testDb.delete(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id))
-      await testDb.delete(schema.appointments).where(eq(schema.appointments.id, appointment.id))
     }
   }, 120_000)
 
@@ -2220,7 +2226,9 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const { deleteObjectIfUnreferenced } = jest.requireMock<typeof import('@/lib/files/storage-lifecycle')>('@/lib/files/storage-lifecycle')
     const { triggerNotification } = jest.requireMock<typeof import('@/lib/notifications/auto-trigger')>('@/lib/notifications/auto-trigger')
     jest.mocked(deleteWorkOrderInspectionFiles).mockClear()
-    jest.mocked(deleteObjectIfUnreferenced).mockClear()
+    const deleteObject = jest.mocked(deleteObjectIfUnreferenced)
+    const previousDeleteObject = deleteObject.getMockImplementation()
+    deleteObject.mockClear()
     jest.mocked(triggerNotification).mockClear()
 
     const [order] = await testDb.insert(schema.workOrders).values({
@@ -2240,14 +2248,28 @@ describe('work order money at the currency decimals (PGlite)', () => {
       tenantId: KWD.tenantId, branchId: KWD.branchId, workOrderId: order.id, status: 'confirmed',
       customerId: KWD.customerId, vehicleId: KWD.vehicleId, scheduledDate: '2026-12-28', scheduledTime: '10:00:00',
     }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.appointments).where(eq(schema.appointments.id, appointment.id)))
     const [estimate] = await testDb.insert(schema.insuranceEstimates).values({
       tenantId: KWD.tenantId, estimateNo: 'IV07-DELETE', customerId: KWD.customerId, vehicleId: KWD.vehicleId,
       workOrderId: order.id, workOrderIds: [order.id], status: 'work_order_created',
     }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id)))
     const [estimateLine] = await testDb.insert(schema.insuranceEstimateItems).values({
       tenantId: KWD.tenantId, estimateId: estimate.id, itemType: 'part', itemId: KWD.itemId,
       status: 'approved', originalAmount: '1.235', convertedToWorkOrderId: order.id,
     }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id)))
+
+    const readFiles = () => testDb.select().from(schema.files)
+      .where(and(eq(schema.files.tenantId, KWD.tenantId), eq(schema.files.attachedToId, order.id)))
+    const filesBeforeAttachment = await readFiles()
+    expect(filesBeforeAttachment).toEqual([])
+    const [attachment] = await testDb.insert(schema.files).values({
+      tenantId: KWD.tenantId, branchId: KWD.branchId, attachedToType: 'work_order', attachedToId: order.id,
+      fileName: 'iv07-delete.pdf', fileUrl: 'https://storage.invalid/iv07-delete.pdf',
+      fileSize: 1, fileType: 'application/pdf',
+    }).returning()
+    iv07FixtureCleanups.push(() => testDb.delete(schema.files).where(eq(schema.files.id, attachment.id)))
 
     const snapshot = async () => ({
       invoice: await invoiceState(),
@@ -2257,7 +2279,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
       estimates: await testDb.select().from(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id)),
       estimateLines: await testDb.select().from(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id)),
       inspections: await testDb.select().from(schema.vehicleInspections).where(eq(schema.vehicleInspections.workOrderId, order.id)),
-      files: await testDb.select().from(schema.files).where(and(eq(schema.files.tenantId, KWD.tenantId), eq(schema.files.attachedToId, order.id))),
+      files: await readFiles(),
       usage: await testDb.select().from(schema.tenantUsage).orderBy(schema.tenantUsage.tenantId),
       statement: (await pglite.query<{ total: string; reserved_parts: string }>(`
         SELECT w.total::text AS total, SUM(p.quantity)::numeric(12,3)::text AS reserved_parts
@@ -2271,7 +2293,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const activityBefore = await readActivity()
     expect(before.invoice.orders[0]).toMatchObject({ id: order.id, status: 'draft', saleId: null })
     expect(before.statement).toEqual([{ total: '1.240', reserved_parts: '1.000' }])
-    expect(before.files).toEqual([])
+    expect(before.files).toEqual([attachment])
     expect(before.inspections).toEqual([])
 
     const realDb = jest.requireActual<typeof import('@/lib/db')>('@/lib/db')
@@ -2350,14 +2372,23 @@ describe('work order money at the currency decimals (PGlite)', () => {
         method: 'DELETE',
       }), { params: Promise.resolve({ id: order.id }) })
     }
-    const expectNoExternalCalls = () => {
+    const expectNoOtherExternalCalls = () => {
       expect(deleteWorkOrderInspectionFiles).not.toHaveBeenCalled()
-      expect(deleteObjectIfUnreferenced).not.toHaveBeenCalled()
       expect(triggerNotification).not.toHaveBeenCalled()
       expect(fetch).not.toHaveBeenCalled()
     }
+    const cleanupAtCommit: number[] = []
+    const expectCommittedCleanup = () => {
+      expect(deleteObject.mock.calls).toEqual([[KWD.tenantId, attachment.fileUrl, KWD.slug, 'work_orders.delete:file']])
+      expect(cleanupAtCommit).toEqual([1])
+      expectNoOtherExternalCalls()
+    }
     const dropTrigger = () => pglite.exec('DROP TRIGGER IF EXISTS iv07_delete_fail_commit ON work_orders')
     try {
+      deleteObject.mockImplementation(async () => {
+        cleanupAtCommit.push(successfulDeletes)
+        return { deleted: true, kept: false, referenceCount: 0, failed: false }
+      })
       await pglite.exec(`
         CREATE FUNCTION iv07_delete_fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -2374,7 +2405,8 @@ describe('work order money at the currency decimals (PGlite)', () => {
       await expect(failed.json()).resolves.toEqual({ error: 'Failed to delete work order' })
       expect(commitErrors).toEqual(['IV07-DELETE outer commit rejected'])
       expect(successfulDeletes).toBe(0)
-      expectNoExternalCalls()
+      expect(deleteObject).not.toHaveBeenCalled()
+      expectNoOtherExternalCalls()
       expect({ delivered, activity: await readActivity(), state: await snapshot() }).toEqual({
         delivered: [], activity: activityBefore, state: before,
       })
@@ -2391,7 +2423,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
       expect(committedState.services).toEqual([])
       expect(committedState.statement).toEqual([])
       expect(committedState.inspections).toEqual(before.inspections)
-      expect(committedState.files).toEqual(before.files)
+      expect(committedState.files).toEqual(filesBeforeAttachment)
       expect(committedState.appointments).toEqual([{ ...appointment, workOrderId: null, updatedAt: committedState.appointments[0].updatedAt }])
       expect(committedState.estimates).toEqual([{ ...estimate, workOrderId: null, workOrderIds: [], updatedAt: committedState.estimates[0].updatedAt }])
       expect(committedState.estimateLines).toEqual([{ ...estimateLine, convertedToWorkOrderId: null }])
@@ -2411,7 +2443,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
         expect.objectContaining({ entityType: 'appointment', entityId: null, action: 'update' }),
         expect.objectContaining({ entityType: 'estimate', entityId: null, action: 'update' }),
       ]))
-      expectNoExternalCalls()
+      expectCommittedCleanup()
 
       const replay = await remove()
       await drainActivity()
@@ -2421,7 +2453,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
       expect(delivered).toEqual(signals)
       expect(await readActivity()).toEqual(committedActivity)
       expect(await snapshot()).toEqual(committedState)
-      expectNoExternalCalls()
+      expectCommittedCleanup()
     } finally {
       await drainActivity()
       globalThis.__broadcastProcessor = previousProcessor
@@ -2431,18 +2463,15 @@ describe('work order money at the currency decimals (PGlite)', () => {
       restorePool.mockRestore()
       fetch.mockRestore()
       jest.mocked(deleteWorkOrderInspectionFiles).mockClear()
-      jest.mocked(deleteObjectIfUnreferenced).mockClear()
+      deleteObject.mockReset().mockImplementation(previousDeleteObject)
       jest.mocked(triggerNotification).mockClear()
       await dropTrigger()
       await pglite.exec('DROP FUNCTION IF EXISTS iv07_delete_fail_commit()')
       await removeAddedActivity(activityBefore)
-      await testDb.delete(schema.insuranceEstimateItems).where(eq(schema.insuranceEstimateItems.id, estimateLine.id))
-      await testDb.delete(schema.insuranceEstimates).where(eq(schema.insuranceEstimates.id, estimate.id))
-      await testDb.delete(schema.appointments).where(eq(schema.appointments.id, appointment.id))
     }
   }, 120_000)
 
-  it('IV07-HOOKS notifies on completion only after a successful outer commit', async () => {
+  it('IV07-HOOKS notifies only after a committed completion and does not notify again on replay', async () => {
     const [order] = await testDb.insert(schema.workOrders).values({
       tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId,
       vehicleId: KWD.vehicleId, warehouseId: KWD.warehouseId, createdBy: KWD.userId,
@@ -2530,6 +2559,12 @@ describe('work order money at the currency decimals (PGlite)', () => {
           { ...before.invoice.orders[0], status: 'completed', updatedAt: after.invoice.orders[0].updatedAt },
         ] },
       })
+
+      const replay = await complete()
+      expect(replay.status).toBe(200)
+      await expect(replay.json()).resolves.toMatchObject({ id: order.id, status: 'completed', saleId: null })
+      expect(notification).toHaveBeenCalledTimes(1)
+      expect(commitsAtCall).toEqual([1])
     } finally {
       probe.mockRestore()
       wrapper.mockImplementation(previousWrapper)

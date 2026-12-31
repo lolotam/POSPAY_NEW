@@ -771,6 +771,50 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
     }
   }, 75_000)
 
+  it('R1-P2 commits sale void and continues dispatch when the sale processor throws synchronously', async () => {
+    const f = await fixture()
+    const before = await opening(f)
+    const activityStart = jest.mocked(logActivity).mock.calls.length
+    const writer = await mockPool.connect()
+    const processor = globalThis.__broadcastProcessor
+    const dispatch = jest.fn((message: BroadcastMessage) => {
+      if (message.entityType === 'sale' && message.id === f.sale && message.action === 'updated') {
+        recordDispatch('processor', message.entityType, message.id, message.action)
+        throw new Error('R1-P2 injected synchronous sale publication failure')
+      }
+      processor?.(message)
+    })
+    globalThis.__broadcastProcessor = dispatch
+    try {
+      const route = connection(writer, { sale: f.sale })
+      const response = await as(f.owner, route.proxy, () => call(f, 'void'))
+      expect(response).toMatchObject({ status: 200, body: { id: f.sale, status: 'void' } })
+      checkVoid(f, before, await snapshot(f))
+      const commit = route.trace.findIndex(({ step }) => step === 'commit')
+      expect(commit).toBeGreaterThanOrEqual(0)
+      expect(route.trace.findIndex(({ step, type, id }) => step === 'processor' && type === 'sale' && id === f.sale))
+        .toBeGreaterThan(commit)
+
+      const attempts = dispatch.mock.calls.map(([{ tenantId: tenant, entityType: type, action, id, branchIds: branches }]) =>
+        ({ tenant, type, action, id, branches })).filter(({ type }) =>
+        type === 'sale' || type === 'item' || type === 'warehouse-stock')
+      const activity = jest.mocked(logActivity).mock.calls.slice(activityStart)
+        .filter(([{ entityType }]) => entityType === 'sale')
+        .map(([{ tenantId, userId, entityId, action }]) => ({ tenantId, userId, entityId, action }))
+      expect({ attempts, activity }).toStrictEqual({
+        attempts: [
+          { tenant: f.tenant, type: 'sale', action: 'updated', id: f.sale, branches: [f.branch] },
+          { tenant: f.tenant, type: 'item', action: 'updated', id: f.item, branches: [f.branch] },
+          { tenant: f.tenant, type: 'warehouse-stock', action: 'updated', id: f.warehouse, branches: [f.branch] },
+        ],
+        activity: [{ tenantId: f.tenant, userId: f.owner.id, entityId: f.sale, action: 'cancel' }],
+      })
+    } finally {
+      globalThis.__broadcastProcessor = processor
+      writer.release()
+    }
+  }, 75_000)
+
   it('IV07-UNAPPLY suppresses rollback notifications and publishes receipt then invoice after commit', async () => {
     const f = await fixture()
     const original = await opening(f)
@@ -788,6 +832,7 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
         expect((await identity(observer)).pid).not.toBe(pid)
         const beforeCommit = { step: 'before outer commit', identity: { pid, xid: expect.stringMatching(/^\d+$/) } }
         const before = await snapshot(f, observer)
+        const globalAttemptStart = jest.mocked(logAndBroadcast).mock.calls.length
         const failed = connection(writer, { sale: f.sale, rollback: true })
         const failure = await as(f.accountant, failed.proxy, () => call(f, 'unapply', ref)).catch((error: unknown) => {
           if (!isRollback(error)) throw error
@@ -796,6 +841,7 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
         expect(failure).toBe(true)
         expect(timeline(failed.trace)).toEqual([beforeCommit, { step: 'outer rollback' }])
         expect(await snapshot(f, observer)).toEqual(before)
+        expect(jest.mocked(logAndBroadcast).mock.calls.slice(globalAttemptStart)).toEqual([])
         expect(attemptsOf(f).slice(attemptStart)).toEqual([])
         expect(eventsOf(f).slice(eventStart)).toEqual([])
 
