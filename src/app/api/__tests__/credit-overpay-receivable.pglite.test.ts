@@ -4350,7 +4350,11 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         sales: [], lines: [], payments: [], cards: [], entries: [], wallet: [], giftMovements: [],
         refunds: [], idempotency: [], publications: [0, 0],
       })
-      expect(opening.accountBalances).toHaveLength(Object.keys(KWD_LEDGER.accounts).length)
+      const sourceAccountIds = Object.values(KWD_LEDGER.accounts).sort()
+      const sourceAccountIdSet = new Set(sourceAccountIds)
+      const openingSourceAccounts = opening.accountBalances.filter(({ accountId }) => sourceAccountIdSet.has(accountId))
+      expect(openingSourceAccounts).toHaveLength(sourceAccountIds.length)
+      expect(openingSourceAccounts).toEqual(sourceAccountIds.map(accountId => ({ accountId, balance: '0.000' })))
       expect(opening.accountBalances.every(({ balance }) => balance === '0.000')).toBe(true)
 
       const response = await issue()

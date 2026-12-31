@@ -158,17 +158,22 @@ it('EX2 confirms a 1.500 manual bank refund against its selected account and sou
   expect((await drawerSummaries(a)).map(d => d.expectedCash)).toEqual(['20.000', '20.000'])
 })
 
-it('IV01-BOOKING characterizes manual cash collection in a closed fiscal year with auto-post on and explicitly off', async () => {
+it('IV01-BOOKING refuses required cash posting while the year is closed and preserves manual receipt evidence', async () => {
   for (const enabled of [false, true]) {
     const { a, id, ctx, depositId } = await fixture()
-    const period = (await pg.query<{ id: string }>(
-      'UPDATE fiscal_years SET is_closed = true WHERE tenant_id = $1 RETURNING id', [a.tenantId])).rows
-    expect(period).toHaveLength(1)
+    const periods = (await pg.query<{ id: string; is_closed: boolean; covers_today: boolean }>(
+      `UPDATE fiscal_years f SET is_closed = true FROM service_appointments b
+       WHERE f.tenant_id = $1 AND b.tenant_id = f.tenant_id AND b.id = $2
+       RETURNING f.id, f.is_closed,
+         (clock_timestamp() AT TIME ZONE b.time_zone)::date BETWEEN f.start_date AND f.end_date AS covers_today`,
+      [a.tenantId, id])).rows
+    expect(periods).toEqual([{ id: expect.any(String), is_closed: true, covers_today: true }])
+    const yearId = periods[0].id
     await pg.query('UPDATE accounting_settings SET auto_post_sales = $2, current_fiscal_year_id = $3 WHERE tenant_id = $1',
-      [a.tenantId, enabled, period[0].id])
+      [a.tenantId, enabled, yearId])
     const config = (await pg.query(
       'SELECT auto_post_sales, current_fiscal_year_id FROM accounting_settings WHERE tenant_id = $1', [a.tenantId])).rows
-    expect(config).toEqual([{ auto_post_sales: enabled, current_fiscal_year_id: period[0].id }])
+    expect(config).toEqual([{ auto_post_sales: enabled, current_fiscal_year_id: yearId }])
 
     const accounts = async () => (await pg.query(
       'SELECT id, currency, balance FROM chart_of_accounts WHERE tenant_id = $1 ORDER BY account_number', [a.tenantId])).rows
@@ -180,23 +185,44 @@ it('IV01-BOOKING characterizes manual cash collection in a closed fiscal year wi
       { id: a.bank, currency: 'KWD', balance: '0.000' },
       { id: a.advance, currency: 'KWD', balance: advances },
     ]
-    const deposit = { id: depositId, quotedTotal: '12.000', agreedAmount: '2.000', currency: 'KWD' }
-    expect((await result(await read(request(), ctx), 200)).deposit).toMatchObject({
-      ...deposit, state: 'awaiting', version: 1, collected: '0.000', remaining: '0.000', collectingBranchId: null,
-    })
-    expect((await drawerSummaries(a)).map(d => d.expectedCash)).toEqual(['20.000', '20.000'])
-    expect(await accounts()).toEqual(balances('0.000', '0.000'))
-    expect(await movementEvents(a)).toEqual([])
-    expect(await ledger(a)).toEqual([])
-    expect(await audit()).toEqual([])
-
     const key = randomUUID()
-    const response = await collect(request('POST', {
+    const collectKeys = async () => (await pg.query(
+      'SELECT scope, status, response_status, response_body, resource_id, branch_id FROM idempotency_keys WHERE tenant_id = $1 AND key = $2',
+      [a.tenantId, key])).rows
+    const snapshot = async () => ({
+      view: await result(await read(request(), ctx), 200),
+      drawers: (await drawerSummaries(a)).map(d => d.expectedCash),
+      accounts: await accounts(),
+      movements: await movementEvents(a),
+      journal: await ledger(a),
+      audit: await audit(),
+      keys: await collectKeys(),
+    })
+    const before = await snapshot()
+    const deposit = { id: depositId, quotedTotal: '12.000', agreedAmount: '2.000', currency: 'KWD' }
+    expect(before).toEqual({
+      view: expect.objectContaining({ deposit: expect.objectContaining({
+        ...deposit, state: 'awaiting', version: 1, collected: '0.000', remaining: '0.000', collectingBranchId: null,
+      }) }),
+      drawers: ['20.000', '20.000'], accounts: balances('0.000', '0.000'), movements: [], journal: [], audit: [], keys: [],
+    })
+    const post = () => collect(request('POST', {
       method: 'cash', amount: '2.000', branchId: a.east, expectedAppointmentVersion: 1, expectedDepositVersion: 1,
       openingId: a.register.openingId, profileId: a.register.profileId,
     }, key), ctx)
-    // The enabled assertion records the candidate's behavior, not permission to post in a closed year.
-    const receipt = await result(response, 200)
+
+    if (enabled) {
+      const { broadcastChange } = jest.requireMock('@/lib/websocket/broadcast')
+      const broadcasts = broadcastChange.mock.calls.length
+      expect((await post()).status).toBe(503)
+      expect(await snapshot()).toEqual(before)
+      expect(broadcastChange.mock.calls).toHaveLength(broadcasts)
+      const reopened = (await pg.query(`UPDATE fiscal_years SET is_closed = false
+        WHERE tenant_id = $1 AND id = $2 AND is_closed RETURNING id, is_closed`, [a.tenantId, yearId])).rows
+      expect(reopened).toEqual([{ id: yearId, is_closed: false }])
+    }
+
+    const receipt = await result(await post(), 200)
     expect(receipt).toEqual({ id: depositId, eventId: expect.any(String), state: 'held', amount: '2.000', version: 2 })
     const postingState = enabled ? 'posted' : 'disabled'
     expect((await result(await read(request(), ctx), 200)).deposit).toMatchObject({
@@ -213,9 +239,7 @@ it('IV01-BOOKING characterizes manual cash collection in a closed fiscal year wi
       eventId: receipt.eventId, operationId: key, appointmentId: id, customerId: a.customer,
       collectingBranchId: a.east, openingEntryId: a.register.openingId, postingState,
     }) }])
-    expect((await pg.query(
-      'SELECT scope, status, response_status, response_body, resource_id, branch_id FROM idempotency_keys WHERE tenant_id = $1 AND key = $2',
-      [a.tenantId, key])).rows).toEqual([{
+    expect(await collectKeys()).toEqual([{
       scope: 'service-deposit:collect', status: 'done', response_status: 200, response_body: receipt,
       resource_id: id, branch_id: a.east,
     }])
@@ -228,13 +252,19 @@ it('IV01-BOOKING characterizes manual cash collection in a closed fiscal year wi
         leg(receipt.eventId, a.cash, '2.000', '0.000'), leg(receipt.eventId, a.advance, '0.000', '2.000'),
       ]))
     }
+    const receiptPeriods = (await pg.query<{ receipt_day: string }>(`
+      SELECT f.id, f.is_closed, (e.occurred_at AT TIME ZONE b.time_zone)::date::text AS receipt_day,
+        (e.occurred_at AT TIME ZONE b.time_zone)::date BETWEEN f.start_date AND f.end_date AS covers_receipt
+      FROM service_deposit_events e
+      JOIN service_appointments b ON b.tenant_id = e.tenant_id AND b.id = $3
+      JOIN fiscal_years f ON f.tenant_id = e.tenant_id AND f.id = $4
+      WHERE e.tenant_id = $1 AND e.id = $2`, [a.tenantId, receipt.eventId, id, yearId])).rows
+    expect(receiptPeriods).toEqual([{ id: yearId, is_closed: !enabled, receipt_day: expect.any(String), covers_receipt: true }])
     const periodLinks = (await pg.query(
-      'SELECT g.fiscal_year_id FROM gl_entries g WHERE g.tenant_id = $1 AND g.voucher_id = $2',
+      'SELECT g.fiscal_year_id, g.posting_date::text AS posting_day FROM gl_entries g WHERE g.tenant_id = $1 AND g.voucher_id = $2',
       [a.tenantId, receipt.eventId])).rows
-    expect(periodLinks).toEqual(enabled ? [{ fiscal_year_id: null }, { fiscal_year_id: null }] : [])
-    expect((await pg.query(
-      "SELECT f.id FROM fiscal_years f JOIN service_deposit_events e ON e.tenant_id = f.tenant_id WHERE f.tenant_id = $1 AND e.id = $2 AND f.is_closed AND (e.occurred_at AT TIME ZONE 'UTC')::date BETWEEN f.start_date AND f.end_date",
-      [a.tenantId, receipt.eventId])).rows).toEqual(period)
+    const posting = { fiscal_year_id: yearId, posting_day: receiptPeriods[0].receipt_day }
+    expect(periodLinks).toEqual(enabled ? [posting, posting] : [])
   }
 })
 
@@ -248,7 +278,7 @@ describe('IV01-PERIOD', () => {
     const yearId = periods[0].id
     await pg.query('UPDATE accounting_settings SET auto_post_sales = $2, current_fiscal_year_id = $3 WHERE tenant_id = $1',
       [a.tenantId, enabled, yearId])
-    const rows = async (sql: string, ...params: string[]) => (await pg.query(sql, [a.tenantId, ...params])).rows
+    const rows = async <T = unknown>(sql: string, ...params: string[]) => (await pg.query<T>(sql, [a.tenantId, ...params])).rows
     expect(await rows('SELECT auto_post_sales, current_fiscal_year_id FROM accounting_settings WHERE tenant_id = $1'))
       .toEqual([{ auto_post_sales: enabled, current_fiscal_year_id: yearId }])
     expect(await rows('SELECT role FROM users WHERE tenant_id = $1 AND id = $2', a.actor)).toEqual([{ role: 'manager' }])
@@ -316,7 +346,7 @@ describe('IV01-PERIOD', () => {
       user_id: a.actor, resource_id: id, branch_id: a.east,
     })]))
     expect(after.drawers).toEqual(['22.000', '20.000'])
-    const [day] = await f.rows(
+    const [day] = await f.rows<{ receipt_date: string; is_closed: boolean; covers_receipt: boolean }>(
       "SELECT (e.occurred_at AT TIME ZONE 'UTC')::date::text AS receipt_date, f.is_closed, (e.occurred_at AT TIME ZONE 'UTC')::date BETWEEN f.start_date AND f.end_date AS covers_receipt FROM service_deposit_events e JOIN fiscal_years f ON f.tenant_id = e.tenant_id AND f.id = $3 WHERE e.tenant_id = $1 AND e.id = $2",
       receipt.eventId, f.yearId)
     expect(day).toEqual({ receipt_date: expect.any(String), is_closed: postingState === 'disabled', covers_receipt: true })

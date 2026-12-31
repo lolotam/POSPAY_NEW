@@ -18,7 +18,13 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }
 
 type Scenario = ReturnType<typeof splitScenario>
 
-interface MarginRow {
+interface MarginCostAvailability {
+  recognizedCost: number
+  estimatedCost: number
+  costAvailability: 'recognized' | 'estimated' | 'mixed' | null
+}
+
+interface MarginRow extends MarginCostAvailability {
   name: string
   sku: string
   totalRevenue: number
@@ -29,7 +35,7 @@ interface MarginRow {
 }
 
 interface MarginResponse {
-  summary: {
+  summary: MarginCostAvailability & {
     totalRevenue: number
     totalCost: number
     totalProfit: number
@@ -217,12 +223,22 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
     const mainsId = await createCategory(s, 'Mains')
     const drinksId = await createCategory(s, 'Drinks')
 
-    await settleChargedSimpleBill(s, 'Lamb Kebab', instant, {
+    const { invoice: charged } = await settleChargedSimpleBill(s, 'Lamb Kebab', instant, {
       categoryId: mainsId, costPrice: '2.000', quantity: 2, unitPrice: '5.000',
     })
-    await settleUnchargedControlBill(s, 'Mint Tea', instant, {
+    const { invoice: uncharged } = await settleUnchargedControlBill(s, 'Mint Tea', instant, {
       categoryId: drinksId, costPrice: '1.000', quantity: 1, unitPrice: '5.000',
     })
+
+    expect(await s.rows(
+      `select item_name, line_cogs, returned_cogs from sale_items
+       where tenant_id = $1 and sale_id in ($2, $3) and item_id is not null
+       order by item_name`,
+      [s.f.a.tenantId, charged.id, uncharged.id],
+    )).toEqual([
+      { item_name: 'Lamb Kebab', line_cogs: null, returned_cogs: null },
+      { item_name: 'Mint Tea', line_cogs: null, returned_cogs: null },
+    ])
 
     const itemRes = await marginAnalysisRoute(
       listRequest('reports/margin-analysis', { fromDate: day, toDate: day, groupBy: 'item' }),
@@ -236,6 +252,9 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
       totalProfit: 10,
       overallMarginPct: 66.7,
       itemCount: 2,
+      recognizedCost: 0,
+      estimatedCost: 5,
+      costAvailability: 'estimated',
     })
     expect(itemBody.data).toHaveLength(2)
     expect(itemBody.data.find((row) => row.name === 'Service charge')).toBeUndefined()
@@ -246,6 +265,9 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
       grossProfit: 6,
       marginPct: 60,
       unitsSold: 2,
+      recognizedCost: 0,
+      estimatedCost: 4,
+      costAvailability: 'estimated',
     })
     expect(itemBody.data.find((row) => row.name === 'Mint Tea')).toMatchObject({
       name: 'Mint Tea',
@@ -254,6 +276,9 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
       grossProfit: 4,
       marginPct: 80,
       unitsSold: 1,
+      recognizedCost: 0,
+      estimatedCost: 1,
+      costAvailability: 'estimated',
     })
 
     const categoryRes = await marginAnalysisRoute(
@@ -268,6 +293,9 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
       totalProfit: 10,
       overallMarginPct: 66.7,
       itemCount: 2,
+      recognizedCost: 0,
+      estimatedCost: 5,
+      costAvailability: 'estimated',
     })
     expect(categoryBody.data).toHaveLength(2)
     expect(categoryBody.data.find((row) => row.name === 'Uncategorized')).toBeUndefined()
@@ -278,6 +306,9 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
       grossProfit: 6,
       marginPct: 60,
       unitsSold: 2,
+      recognizedCost: 0,
+      estimatedCost: 4,
+      costAvailability: 'estimated',
     })
     expect(categoryBody.data.find((row) => row.name === 'Drinks')).toMatchObject({
       name: 'Drinks',
@@ -286,6 +317,9 @@ describe('service charge non-stock sale-line consumers (T071 / N05)', () => {
       grossProfit: 4,
       marginPct: 80,
       unitsSold: 1,
+      recognizedCost: 0,
+      estimatedCost: 1,
+      costAvailability: 'estimated',
     })
   })
 

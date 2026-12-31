@@ -69,6 +69,9 @@ const snapshotTables = [
 ] as const
 
 type SnapshotTable = typeof snapshotTables[number]
+type SnapshotRow<T extends SnapshotTable> = T extends 'service_deposit_events'
+  ? { id: string; sequence: number }
+  : T extends 'customer_credit_transactions' ? { id: string } : unknown
 
 const compositeSnapshotOrder: Partial<Record<SnapshotTable, string>> = {
   service_appointment_events: 'tenant_id, appointment_id, version',
@@ -81,7 +84,7 @@ it('EX2 AC1/AC2 redeems exactly one posted no-show credit without fee, drawer mo
   const { tenantId, customer, actor, item, east, cash, advance, register, otherRegister } = company
   const fiscalYear = randomUUID()
   const revenue = randomUUID()
-  const receivable = randomUUID()
+  const receivable: string = randomUUID()
   await pg.query(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
     VALUES ($1,$2,'EX2 posting year',date_trunc('year', CURRENT_DATE)::date,
       (date_trunc('year', CURRENT_DATE) + interval '1 year - 1 day')::date,false)`, [fiscalYear, tenantId])
@@ -109,7 +112,7 @@ it('EX2 AC1/AC2 redeems exactly one posted no-show credit without fee, drawer mo
   } satisfies NonNullable<Awaited<ReturnType<typeof authWithCompany>>>
   jest.mocked(authWithCompany).mockResolvedValue(session)
 
-  const rows = async (table: SnapshotTable) => (await pg.query(
+  const rows = async <T extends SnapshotTable>(table: T) => (await pg.query<SnapshotRow<T>>(
     `SELECT * FROM ${table} WHERE tenant_id=$1 ORDER BY ${compositeSnapshotOrder[table] ?? 'id'}`, [tenantId],
   )).rows
   const drawer = (openingId: string) => withTenant(session, async tx => {
@@ -123,14 +126,14 @@ it('EX2 AC1/AC2 redeems exactly one posted no-show credit without fee, drawer mo
     tables: await Promise.all(snapshotTables.map(rows)), drawers: await drawers(),
     effects: [jest.mocked(broadcastChange).mock.calls.length, jest.mocked(logAndBroadcast).mock.calls.length],
   })
-  const journal = async (id: string, type: string, legs: string[][]) => {
+  const journal = async (id: string, type: string, expectedFiscalYearId: string, legs: string[][]) => {
     const entries = (await pg.query<{ account_id: string; debit: string; credit: string }>(
       `SELECT tenant_id, fiscal_year_id, voucher_id, voucher_type, account_id, debit, credit, party_type, party_id
        FROM gl_entries WHERE tenant_id=$1 AND voucher_id=$2 ORDER BY id`, [tenantId, id],
     )).rows
     for (const entry of entries) {
       expect(entry).toMatchObject({
-        tenant_id: tenantId, voucher_id: id, voucher_type: type, fiscal_year_id: type === 'sale' ? fiscalYear : null,
+        tenant_id: tenantId, voucher_id: id, voucher_type: type, fiscal_year_id: expectedFiscalYearId,
       })
       if (type === 'sale' && [advance, receivable].includes(entry.account_id)) {
         expect(entry).toMatchObject({ party_type: 'customer', party_id: customer })
@@ -160,7 +163,7 @@ it('EX2 AC1/AC2 redeems exactly one posted no-show credit without fee, drawer mo
     currency: 'KWD', operation_id: collectKey, branch_id: east, pos_opening_entry_id: register.openingId,
     posting_state: 'posted', advance_account_id: advance, tender_account_id: cash, source_event_id: null,
   }])
-  await journal(receipt.eventId, 'service_deposit', [[cash, '2.000', '0.000'], [advance, '0.000', '2.000']])
+  await journal(receipt.eventId, 'service_deposit', fiscalYear, [[cash, '2.000', '0.000'], [advance, '0.000', '2.000']])
   const heldGL = await rows('gl_entries')
   expect(heldGL).toHaveLength(2)
   expect(await drawers()).toEqual(['22.000', '20.000'])
@@ -237,7 +240,7 @@ it('EX2 AC1/AC2 redeems exactly one posted no-show credit without fee, drawer mo
     reference_type: 'sale', reference_id: sale.id,
   }))
   expect(await balance()).toEqual([{ balance: '0.000' }])
-  await journal(sale.id, 'sale', [
+  await journal(sale.id, 'sale', fiscalYear, [
     [advance, '2.000', '0.000'], [revenue, '0.000', '2.000'],
     [receivable, '2.000', '0.000'], [receivable, '0.000', '2.000'],
   ])

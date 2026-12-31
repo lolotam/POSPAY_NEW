@@ -129,14 +129,14 @@ async function partInvoiceOnCredit(scenario: Awaited<ReturnType<typeof deliveryB
 
 /** A submitted customer receipt paid in cash at the header (company-level accounting screen). */
 async function cashReceipt(rows: Rows, tenantId: string, customerId: string, cashier: string,
-  receivable: string, cash: string, amount: string, label: string) {
+  receivable: string, cash: string, amount: string, entryNumber: string) {
   const id = crypto.randomUUID()
   await rows(
     `insert into payment_entries(id,tenant_id,entry_number,payment_type,party_type,party_id,posting_date,
       paid_amount,received_amount,unallocated_amount,total_allocated_amount,status,created_by,
       paid_from_account_id,paid_to_account_id)
      values($1,$2,$3,'receive','customer',$4,current_date,$5,$5,$5,'0.000','submitted',$6,$7,$8)`,
-    [id, tenantId, 'PE-SALEVOID-' + label, customerId, amount, cashier, receivable, cash],
+    [id, tenantId, entryNumber, customerId, amount, cashier, receivable, cash],
   )
   return { id, amount }
 }
@@ -203,8 +203,8 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     const receivable = f.accounts.accounts.receivable
     const cash = f.accounts.accounts.cash
     const { orderId, saleId } = await partInvoiceOnCredit(scenario)
-    const first = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500', 'BLOCKED1')
-    const second = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.250', 'BLOCKED2')
+    const first = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500', 'PE-0001')
+    const second = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.250', 'PE-0002')
 
     // The batch of 0.500 + 0.250 settles the 0.750 outstanding of the part.
     const settled = await reconcilePayments(reconcileRequestOf([
@@ -281,8 +281,8 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     const receivable = f.accounts.accounts.receivable
     const cash = f.accounts.accounts.cash
     const { orderId, saleId } = await partInvoiceOnCredit(scenario)
-    const first = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500', 'UNREC1')
-    const second = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.250', 'UNREC2')
+    const first = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.500', 'PE-0003')
+    const second = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash, '0.250', 'PE-0004')
     const settled = await reconcilePayments(reconcileRequestOf([
       { paymentEntryId: first.id, referenceType: 'sale', referenceId: saleId, allocatedAmount: '0.500' },
       { paymentEntryId: second.id, referenceType: 'sale', referenceId: saleId, allocatedAmount: '0.250' },
@@ -375,7 +375,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     // A leftover of a cancelled receipt: the source is not submitted any
     // more, so the reference it left behind is stale and must not block.
     const cancelled = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-      '0.750', 'CANCELLED')
+      '0.750', 'PE-0005')
     await rows("update payment_entries set status='cancelled' where id=$1", [cancelled.id])
     await rows(
       `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
@@ -411,7 +411,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
    *  receipt settled through the real reconciliation route. */
   async function partInvoiceBehindLiveReceipt(
     scenario: Awaited<ReturnType<typeof deliveryBill>>,
-    label: string,
+    entryNumber: string,
     amount = '0.750',
   ) {
     const { f, rows } = scenario
@@ -419,7 +419,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     const cash = f.accounts.accounts.cash
     const { saleId } = await partInvoiceOnCredit(scenario)
     const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-      amount, label)
+      amount, entryNumber)
     const settled = await reconcilePayments(reconcileRequestOf([
       { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: saleId, allocatedAmount: amount },
     ]))
@@ -437,7 +437,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
   it('blocks the branch-scoped manager of the invoice branch behind an active payment-entry allocation', async () => {
     const scenario = await deliveryBill()
     const { f, rows } = scenario
-    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'SCOPEDIN')
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'PE-0006')
 
     actAs(f.waiter, f.a.tenantId)
     const quiet = broadcastCount()
@@ -459,7 +459,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
   it('answers the manager of another branch with the invoice not found and leaves the allocation intact', async () => {
     const scenario = await deliveryBill()
     const { f, rows } = scenario
-    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'SCOPEDOUT')
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'PE-0007')
 
     actAs(f.otherBranch, f.a.tenantId)
     const quiet = broadcastCount()
@@ -485,7 +485,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     const cash = f.accounts.accounts.cash
     const { saleId } = await partInvoiceOnCredit(scenario)
     const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-      '0.001', 'FIL')
+      '0.001', 'PE-0008')
     const settled = await reconcilePayments(reconcileRequestOf([
       { paymentEntryId: receipt.id, referenceType: 'sale', referenceId: saleId, allocatedAmount: '0.001' },
     ]))
@@ -516,7 +516,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     const cash = f.accounts.accounts.cash
     const { saleId } = await partInvoiceOnCredit(scenario)
     const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-      '0.500', 'ZEROREF')
+      '0.500', 'PE-0009')
     await rows(
       `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
         total_amount,outstanding_amount,allocated_amount)
@@ -568,7 +568,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     // A receipt that never left the accountant's desk: the source is a
     // DRAFT, so the reference it carries is not money the company collected.
     const draft = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-      '0.750', 'DRAFTPE')
+      '0.750', 'PE-0010')
     await rows("update payment_entries set status='draft' where id=$1", [draft.id])
     await rows(
       `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
@@ -598,7 +598,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     try {
       const { saleId } = await partInvoiceOnCredit(scenario)
       const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-        '0.500', 'SARFIL')
+        '0.500', 'PE-0011')
       await rows(
         `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
           total_amount,outstanding_amount,allocated_amount)
@@ -630,7 +630,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     try {
       const { saleId } = await partInvoiceOnCredit(scenario)
       const receipt = await cashReceipt(rows, f.a.tenantId, f.unlimited.id, f.cashier, receivable, cash,
-        '0.500', 'SARZERO')
+        '0.500', 'PE-0012')
       await rows(
         `insert into payment_entry_references(id,tenant_id,payment_entry_id,reference_type,reference_id,
           total_amount,outstanding_amount,allocated_amount)
@@ -655,7 +655,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
   it('answers the active-return protection before the allocation refusal', async () => {
     const scenario = await deliveryBill()
     const { db, f, rows } = scenario
-    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'RETURNPRI')
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'PE-0013')
 
     // An active return against the invoice: not voided, so the protection
     // applies. The return carries the part and the order of its parent (the
@@ -702,7 +702,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
   it('answers the already-voided protection before the allocation refusal', async () => {
     const scenario = await deliveryBill()
     const { rows } = scenario
-    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'VOIDPRI')
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'PE-0014')
 
     await rows("update sales set status='void' where id=$1", [saleId])
 
@@ -923,7 +923,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
   it('answers the pending split attempt of the bill before the allocation refusal', async () => {
     const scenario = await deliveryBill()
     const { rows } = scenario
-    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'PENDING', '1.250')
+    const { saleId, receiptId } = await partInvoiceBehindLiveReceipt(scenario, 'PE-0016', '1.250')
 
     // A payment attempt on the invoice is waiting for its terminal: the part
     // of the invoice carries the attempt key while the attempt is pending.

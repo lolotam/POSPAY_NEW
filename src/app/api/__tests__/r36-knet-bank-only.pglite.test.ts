@@ -2992,8 +2992,21 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
     })
 
     it.each([true, false])('commits exactly one cash reload with autoPostSales=%s', async (autoPostSales) => {
+      function balanceInFils(accountId: string, balance: unknown): bigint {
+        if (typeof balance !== 'string' || !/^-?(?:0|[1-9]\d*)\.\d{3}$/.test(balance)) {
+          throw new Error(`Expected a three-decimal KWD balance for ${accountId}, got ${String(balance)}`)
+        }
+        return BigInt(balance.replace('.', ''))
+      }
+
       const { cardId, costCenterId } = await configureReload(autoPostSales ? 'open' : 'closed', autoPostSales)
       const before = await reloadSnapshot(cardId)
+      const {
+        [ACC_CASH]: cashBefore, [ACC_GIFT_LIABILITY]: liabilityBefore, ...otherBalancesBefore
+      } = before.accountBalances
+      const openingCash = balanceInFils(ACC_CASH, cashBefore)
+      const openingLiability = balanceInFils(ACC_GIFT_LIABILITY, liabilityBefore)
+      expect(before).toMatchObject({ transactions: [], events: [] })
       const answer = await cashReload(cardId)
       const after = await reloadSnapshot(cardId)
 
@@ -3025,8 +3038,19 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         expect.objectContaining({ ...voucher, accountId: ACC_CASH, debit: '2.000', credit: '0.000' }),
         expect.objectContaining({ ...voucher, accountId: ACC_GIFT_LIABILITY, debit: '0.000', credit: '2.000' }),
       ]))
-      expect(after.accountBalances).toEqual({ ...before.accountBalances, [ACC_CASH]: '2.000', [ACC_GIFT_LIABILITY]: '-2.000' })
-      expect(after.events).toContainEqual([TENANT_ID, 'gl-entry', 'created', transaction.id])
+      const {
+        [ACC_CASH]: cashAfter, [ACC_GIFT_LIABILITY]: liabilityAfter, ...otherBalancesAfter
+      } = after.accountBalances
+      expect(balanceInFils(ACC_CASH, cashAfter) - openingCash).toBe(BigInt('2000'))
+      expect(balanceInFils(ACC_GIFT_LIABILITY, liabilityAfter) - openingLiability).toBe(BigInt('-2000'))
+      expect(otherBalancesAfter).toEqual(otherBalancesBefore)
+      expect(after.events).toHaveLength(4)
+      expect(after.events).toEqual(expect.arrayContaining([
+        [TENANT_ID, 'gift-card', 'updated', cardId],
+        [TENANT_ID, 'gl-entry', 'created', transaction.id],
+        [TENANT_ID, 'account', 'updated', ACC_CASH],
+        [TENANT_ID, 'account', 'updated', ACC_GIFT_LIABILITY],
+      ]))
     })
   })
 })
