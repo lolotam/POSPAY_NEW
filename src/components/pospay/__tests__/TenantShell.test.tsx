@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { TenantShell, type TenantShellProps } from '@/components/pospay/TenantShell'
 import { getModuleSidebar } from '@/lib/navigation/module-sidebar'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
+import * as effectivePermissions from '@/hooks/useEffectivePermissions'
+import type { UseMyScopeResult } from '@/hooks/useMyScope'
 
 const mockUsePathname = jest.fn<string, []>()
 const mockUseSearchParams = jest.fn<URLSearchParams, []>()
@@ -445,6 +447,89 @@ describe('TenantShell', () => {
       expect(wrapper).not.toBeNull()
       expect(wrapper).toHaveClass('p-5')
       expect(wrapper?.parentElement?.tagName).toBe('MAIN')
+    })
+  })
+
+  describe.each(['desktop account menu', 'mobile drawer'] as const)('S094 Activity Log in the %s', (surface) => {
+    const mobile = surface === 'mobile drawer'
+    const role = mobile ? 'link' : 'menuitem'
+    const companyScope: UseMyScopeResult = { scope: { mode: 'company' }, loading: false }
+    const activityGrant = { viewActivityLogs: true, viewReports: false }
+
+    function setAccess(permissions: Record<string, boolean> | null, scope = companyScope, stale = false) {
+      mockUseMyScope.mockReturnValue(scope)
+      jest.spyOn(effectivePermissions, 'useEffectivePermissions').mockReturnValue({
+        permissions,
+        allowedOrderTypes: null,
+        canDispatchDelivery: null,
+        canRecordRestaurantPickup: null,
+        canConfigureDelivery: null,
+        canOverrideDeliveryException: null,
+        deliveryPlatformAccess: null,
+        loading: permissions === null,
+        hasPermission: (permission) => permissions?.[permission] === true,
+        refresh: jest.fn(),
+        stale,
+        failed: false,
+      })
+    }
+
+    async function openAccountLinks(user: ReturnType<typeof userEvent.setup>) {
+      renderShell()
+      await user.click(screen.getByRole('button', { name: mobile ? 'Open navigation' : 'Account' }))
+      return mobile
+        ? screen.findByRole('dialog', { name: 'Module navigation' })
+        : screen.findByRole('menu')
+    }
+
+    beforeEach(() => {
+      viewport = createMatchMediaController({ md: !mobile, xl: !mobile })
+      mockUseSession.mockReturnValue({
+        data: { user: { name: 'Ada Lovelace', role: 'system_manager', businessType: 'salon' } },
+        status: 'authenticated',
+      })
+    })
+
+    it.each([
+      ['Activity Log', '/c/acme/activity-log'],
+      ['Settings', '/c/acme/settings'],
+    ])('lets a company activity-only reader open %s without viewReports', async (name, href) => {
+      setAccess(activityGrant)
+      const user = userEvent.setup({ delay: null })
+      const panel = await openAccountLinks(user)
+      const link = within(panel).getByRole(role, { name })
+      expect(link).toHaveAttribute('href', href)
+      expect(link).toBeVisible()
+
+      const preventJSDOMNavigation = (event: MouseEvent) => event.preventDefault()
+      document.addEventListener('click', preventJSDOMNavigation)
+      try {
+        await user.click(link)
+      } finally {
+        document.removeEventListener('click', preventJSDOMNavigation)
+      }
+      await waitFor(() => expect(panel).not.toBeVisible())
+    })
+
+    const deniedCases: Array<[string, Record<string, boolean> | null, UseMyScopeResult, boolean]> = [
+      ['company reader with viewReports alone', { viewActivityLogs: false, viewReports: true }, companyScope, false],
+      ['company reader with unknown grants', null, companyScope, false],
+      ['reader with unknown scope', activityGrant, { scope: null, loading: true }, false],
+      ['company reader with a stale activity grant', activityGrant, companyScope, true],
+      ['branch-scoped reader with a current activity grant', activityGrant, { scope: { mode: 'scoped', branchIds: ['branch-1'] }, loading: false }, false],
+    ]
+
+    it.each(deniedCases)('hides Activity Log but keeps Settings for a %s', async (_actor, permissions, scope, stale) => {
+      setAccess(permissions, scope, stale)
+      const panel = await openAccountLinks(userEvent.setup({ delay: null }))
+      const links = within(panel)
+      const settings = mobile
+        ? links.getAllByRole('link', { name: 'Settings' }).find(
+            (link) => link.parentElement === links.getByText('Account').parentElement,
+          )
+        : links.getByRole('menuitem', { name: 'Settings' })
+      expect(settings).toHaveAttribute('href', '/c/acme/settings')
+      expect(links.queryByRole(role, { name: 'Activity Log' })).not.toBeInTheDocument()
     })
   })
 

@@ -155,6 +155,10 @@ export function TenantShell({
   // refuses (station 1.9c, part C, R-C3).
   const isCompanyScope = resolvedScope?.mode === 'company'
 
+  const canSeeActivityLog = isCompanyScope
+    && !!permissions && !loading && !stale && !failed
+    && hasPermission('viewActivityLogs')
+
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
   const isTablet = isMdUp && !isXlUp
@@ -702,10 +706,12 @@ export function TenantShell({
             <Settings aria-hidden="true" className="size-[14px]" />
             {tNav('settings')}
           </MenuItem>
+          {canSeeActivityLog ? (
           <MenuItem className="min-h-[44px]" render={<Link href={`${basePath}/activity-log`} />}>
             <User aria-hidden="true" className="size-[14px]" />
             {tNav('activityLog')}
           </MenuItem>
+          ) : null}
           <MenuSeparator />
           <LanguageMenuGroup />
           <MenuSeparator />
@@ -1040,6 +1046,7 @@ export function TenantShell({
           <Settings aria-hidden="true" className="size-[16px] shrink-0" />
           {tNav('settings')}
         </Link>
+        {canSeeActivityLog ? (
         <Link
           href={`${basePath}/activity-log`}
           onClick={() => setPanelOpen('drawer', false)}
@@ -1048,6 +1055,7 @@ export function TenantShell({
           <User aria-hidden="true" className="size-[16px] shrink-0" />
           {tNav('activityLog')}
         </Link>
+        ) : null}
         <Button
           type="button"
           pendingAnnouncement=""

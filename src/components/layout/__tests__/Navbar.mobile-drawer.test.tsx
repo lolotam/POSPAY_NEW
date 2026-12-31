@@ -51,8 +51,10 @@ beforeAll(() => {
 
 let mockPathname = '/c/acme/dashboard'
 const mockUseMyScope = jest.fn()
-const mockHasPermission = jest.fn((permission: string) => mockGrants[permission] === true)
+const mockHasPermission = jest.fn((permission: string) => !mockPermissionsUnknown && mockGrants[permission] === true)
 const mockGrants: Record<string, boolean> = {}
+let mockPermissionsUnknown = false
+let mockPermissionsStale = false
 const mockIsModuleEnabled = jest.fn<boolean, [string]>(() => true)
 /** The fallback shell is exercised at the phone width of 390 px. */
 const mockIsDesktop = jest.fn(() => false)
@@ -96,11 +98,11 @@ jest.mock('@/hooks/useModuleAccess', () => ({
 jest.mock('@/hooks/useMyScope', () => ({ useMyScope: () => mockUseMyScope() }))
 jest.mock('@/hooks/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
-    permissions: mockGrants,
-    loading: false,
+    permissions: mockPermissionsUnknown ? null : mockGrants,
+    loading: mockPermissionsUnknown,
     hasPermission: mockHasPermission,
     refresh: jest.fn(),
-    stale: false,
+    stale: mockPermissionsStale,
     failed: false,
   }),
 }))
@@ -133,7 +135,7 @@ const COMPANY: CompanyContext = {
 function shellTree() {
   return (
     <SidebarProvider>
-      <CompanyContextProvider value={COMPANY}>
+      <CompanyContextProvider value={{ ...COMPANY, role: mockSessionRole.value }}>
         <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" appVersion="1.0.0" companySlug="acme" />
         <ConditionalSidebar companySlug="acme" />
       </CompanyContextProvider>
@@ -150,6 +152,8 @@ function resetState(): void {
   mockPathname = '/c/acme/dashboard'
   mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
   for (const key of Object.keys(mockGrants)) delete mockGrants[key]
+  mockPermissionsUnknown = false
+  mockPermissionsStale = false
   mockIsModuleEnabled.mockImplementation(() => true)
   mockIsDesktop.mockReturnValue(false)
   mockSessionRole.value = 'technician'
@@ -158,6 +162,63 @@ function resetState(): void {
     json: async () => ({}),
   }) as unknown as typeof fetch
 }
+
+describe.each(['desktop profile', 'mobile menu'] as const)('S094 Activity Log in the legacy %s', (surface) => {
+  const desktop = surface === 'desktop profile'
+
+  beforeEach(() => {
+    resetState()
+    mockIsDesktop.mockReturnValue(desktop)
+    mockSessionRole.value = 'system_manager'
+    mockGrants.viewActivityLogs = true
+    mockGrants.viewReports = false
+  })
+
+  afterEach(() => {
+    delete (global as { fetch?: unknown }).fetch
+  })
+
+  async function openAccountLinks() {
+    renderShell()
+    const user = userEvent.setup({ delay: null })
+    await user.click(screen.getByRole('button', { name: desktop ? 'AL' : 'More actions' }))
+    if (desktop) return screen
+    const menu = await screen.findByRole('dialog', { name: 'More actions' })
+    const actions = within(menu).getByRole('button', { name: 'Logout' }).parentElement!
+    return within(actions)
+  }
+
+  it('links a company reader to Activity Log without viewReports', async () => {
+    const links = await openAccountLinks()
+    expect(links.getByRole('link', { name: 'Activity Log' })).toHaveAttribute('href', '/c/acme/activity-log')
+    expect(links.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/c/acme/settings')
+  })
+
+  it.each([
+    ['company reader with viewReports alone', () => {
+      mockGrants.viewActivityLogs = false
+      mockGrants.viewReports = true
+    }],
+    ['company reader with unknown grants', () => {
+      delete mockGrants.viewActivityLogs
+      mockPermissionsUnknown = true
+    }],
+    ['reader with unknown scope', () => {
+      mockUseMyScope.mockReturnValue({ scope: null, loading: true })
+    }],
+    ['company reader with a stale activity grant', () => {
+      mockPermissionsStale = true
+    }],
+    ['branch-scoped reader with a current activity grant', () => {
+      mockUseMyScope.mockReturnValue({ scope: { mode: 'scoped', branchIds: ['branch-1'] }, loading: false })
+    }],
+  ] as const)('hides Activity Log but keeps Settings for a %s', async (_actor, setAccess) => {
+    setAccess()
+    const links = await openAccountLinks()
+    expect(links.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/c/acme/settings')
+    expect(links.queryByRole('link', { name: 'Activity Log' })).not.toBeInTheDocument()
+  })
+})
 
 describe('the mobile drawer control of the fallback shell (issue #570, 010:T077)', () => {
   beforeEach(() => {

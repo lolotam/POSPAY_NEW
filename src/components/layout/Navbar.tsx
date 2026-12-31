@@ -203,10 +203,14 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   // with the SAME effective permissions as the sidebar: a person that was
   // given the permission of the staff file through an override sees the
   // entry of the HR module, and a person that lost it does not.
-  const { permissions, hasPermission: hasEffectivePermission, stale } = useEffectivePermissions()
+  const { permissions, loading: permissionsLoading, hasPermission: hasEffectivePermission, stale, failed: permissionsFailed } = useEffectivePermissions()
   const effectivePermission = permissions
     ? (permission: Parameters<typeof hasEffectivePermission>[0]) => hasEffectivePermission(permission)
     : undefined
+
+  const canSeeActivityLog = isCompanyScope
+    && !!permissions && !permissionsLoading && !stale && !permissionsFailed
+    && hasEffectivePermission('viewActivityLogs')
 
   const sellingEnabled = isModuleEnabled('selling', userRole)
   const hasBookingPermission = Boolean(permissions && !stale && hasEffectivePermission('manageServiceAppointments'))
@@ -255,7 +259,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
     { label: t('navbar.dashboard'), href: `${basePath}/dashboard`, icon: Home },
     { label: t('navbar.staffChat'), onClick: () => chatStore.toggleWidget(), icon: MessageCircle },
     { label: t('navbar.settings'), href: `${basePath}/settings`, icon: Settings },
-    { label: t('navbar.activity'), href: `${basePath}/activity-log`, icon: User },
+    ...(canSeeActivityLog ? [{ label: t('navbar.activity'), href: `${basePath}/activity-log`, icon: User }] : []),
     { label: t('navbar.reportBug'), onClick: () => setBugReportOpen(true), icon: Bug },
     { label: t('navbar.help'), onClick: () => setHelpMenuOpen(true), icon: HelpCircle },
     { label: t('navbar.logout'), onClick: async () => {
@@ -569,6 +573,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   <Settings size={14} className="text-gray-400" />
                   {t('navbar.settings')}
                 </Link>
+                {canSeeActivityLog ? (
                 <Link
                   href={`${basePath}/activity-log`}
                   onClick={() => setUserMenuOpen(false)}
@@ -577,6 +582,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   <User size={14} className="text-gray-400" />
                   {t('navbar.activity')}
                 </Link>
+                ) : null}
               </div>
               {/* Logout */}
               <div className="border-t border-gray-100 dark:border-gray-700 py-1">
