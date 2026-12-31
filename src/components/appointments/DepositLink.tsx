@@ -58,6 +58,7 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
   const parentDeadline = Number.isNaN(parsedDeadline) ? undefined : parsedDeadline
   const ownParentDeadline = depositVersion >= activeVersion ? parentDeadline : undefined
   const limit = Math.min(g?.deadline ?? Infinity, ownParentDeadline ?? Infinity)
+  const closed = Boolean(g?.closed) || limit <= Date.now()
   useEffect(() => {
     if (ownParentDeadline === undefined) return
     setGuard(previous => tightenGuard(previous, path, depositVersion, ownParentDeadline))
@@ -65,14 +66,22 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
   const [missing, setMissing] = useState<Missing>()
   const [revision, refresh] = useState(0)
   const [provider, setProvider] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busyPath, setBusyPath] = useState<string | null>(null)
+  const busy = busyPath === path
   const [noticeState, setNotice] = useState<Notice>()
+  const mountedRef = useRef(true)
+  const pathRef = useRef(path)
+  pathRef.current = path
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const versionRef = useRef({ path, version: depositVersion })
   const parentRef = useRef({ path, version: depositVersion, deadline: pendingDeadline })
   const { pending, remember, clear } = usePendingBookingWrite<object, string>('deposit-link', appointmentId)
   const view = known?.version === activeVersion ? known.view : undefined
   const offered = view?.attempt
-  const attempt = offered && !g?.closed ? offered : null
+  const attempt = offered && !closed ? offered : null
   const preparing = attempt?.url === null && !view?.creationUnknown
   useEffect(() => {
     const prev = parentRef.current
@@ -128,7 +137,7 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     load()
     return () => { active = false; clearTimeout(timer) }
   }, [path, depositVersion, preparing, revision])
-  const attemptDeadline = offered ? Date.parse(offered.expiresAt) : NaN
+  const hasAttempt = Boolean(offered)
   useEffect(() => {
     if (!g || g.closed || g.deadline === Infinity) return
     const delay = g.deadline - Date.now()
@@ -136,10 +145,10 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     const timer = setTimeout(() => {
       setGuard(previous => previous?.path === path && previous.version === activeVersion
         ? { ...previous, closed: true } : previous)
-      if (attemptDeadline === g.deadline) refresh(value => value + 1)
+      if (hasAttempt) refresh(value => value + 1)
     }, Math.max(delay, 0))
     return () => clearTimeout(timer)
-  }, [path, activeVersion, g, attemptDeadline])
+  }, [path, activeVersion, g, hasAttempt])
 
   // A click can land after the deadline but before the timer fires, so the
   // handler rechecks the same boundary the timer uses and closes it once.
@@ -159,24 +168,41 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     // suffix), not to whichever attempt happens to be shown when it settles.
     const target = (intent.display ?? '').split('/')[1] ?? ''
     const origin = `${identity}|${target}`
-    setBusy(true)
+    const originPath = path
+    setBusyPath(originPath)
     setNotice({ key: origin })
     try {
       await bookingRequest(path + (intent.display ?? ''), bookingWrite('POST', intent.body, intent.key))
       clear(intent)
+      if (!mountedRef.current || pathRef.current !== originPath) return
       if (intent.display?.endsWith('/send')) setNotice({ key: origin, queued: true })
       onChange?.()
     } catch (cause) {
-      setNotice({ key: origin, error: describe(cause) })
       if (isDecisiveBookingError(cause) && cause.status < 500) clear(intent)
+      if (!mountedRef.current || pathRef.current !== originPath) return
+      setNotice({ key: origin, error: describe(cause) })
     } finally {
-      setBusy(false)
-      refresh(value => value + 1)
+      if (mountedRef.current && pathRef.current === originPath) {
+        setBusyPath(null)
+        refresh(value => value + 1)
+      }
     }
   }
 
   if (!view) {
-    if (!pendingText || missing?.path !== path || missing.version !== activeVersion || g?.closed) return null
+    const showMissingPending = Boolean(pendingText) && missing?.path === path && missing.version === activeVersion && !closed
+    if (pending) {
+      const pendingTarget = (pending.display ?? '').split('/')[1] ?? ''
+      const pendingNotice = noticeState?.key === `${identity}|${pendingTarget}` ? noticeState : undefined
+      return <section className="grid gap-2" aria-label={t('title')}>
+        {showMissingPending && <p role="status">{pendingText}</p>}
+        {pendingNotice?.error && <p role="alert">{pendingNotice.error}</p>}
+        <Button className={button} disabled={busy} onClick={() => act(pending.display ?? '', pending.body)}>
+          {t('retry')}
+        </Button>
+      </section>
+    }
+    if (!showMissingPending) return null
     return <section className="grid gap-2" aria-label={t('title')}>
       <p role="status">{pendingText}</p>
     </section>

@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import ar from '../../../../messages/ar/serviceAppointments.json'
 import en from '../../../../messages/en/serviceAppointments.json'
 import { DepositCollection } from '../DepositCollection'
+import { DepositLink } from '../DepositLink'
 
 const start = Date.parse('2026-12-30T09:00:00Z')
 const deadline = 1000
@@ -631,6 +632,56 @@ describe.each(['en', 'ar'] as const)('deposit link read continuity (%s)', locale
     expect(screen.queryByRole('link', { name: link.whatsapp })).toBeNull()
   }
 
+  it('refreshes a live attempt at the earlier parent deadline', async () => {
+    parent = { ...active, pendingLinkExpiresAt: attempt('first').expiresAt }
+    details = { ...active, attempt: attempt('first', 30_000) }
+    render(card())
+    await advance(0)
+    const initialReads = completedLinks
+    await advance(deadline - 1)
+    expect(screen.getByRole('button', { name: link.sms })).toBeEnabled()
+    expect(completedLinks).toBe(initialReads)
+    const replacement = attempt('replacement', 60_000)
+    details = { ...active, version: 2, attempt: replacement }
+    await advance(1)
+    expect(completedLinks).toBe(initialReads + 1)
+    expect(screen.getByRole('link', { name: link.whatsapp })).toHaveAttribute('href',
+      `https://wa.me/96512345678?text=${encodeURIComponent(replacement.url)}`)
+  })
+
+  it.each([
+    { role: 'viewer', version: 1, reason: 'elapsed', bound: new Date(start - 1).toISOString() },
+    { role: 'collector', version: 2, reason: 'null', bound: null },
+  ])('hides $role pending and sharing in the first commit when the deadline becomes $reason', async ({ role, version, bound }) => {
+    // The collector's child already knows v2 when the parent catches up.
+    details = role === 'viewer' ? null : { ...active, version, attempt: attempt('first', 30_000) }
+    const observe = jest.fn()
+    function panel(depositVersion: number, pendingDeadline: string | null, capture = false) {
+      return <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+        <div dir={locale === 'ar' ? 'rtl' : 'ltr'} ref={node => {
+          // Capture primitive values during commit, before passive effects can retire the link.
+          if (!node || !capture) return
+          const ui = within(node)
+          observe({
+            pending: !!ui.queryByText(deposit.pending),
+            buttons: [link.sms, link.email, link.cancel].filter(name => ui.queryByRole('button', { name })),
+            whatsapp: !!ui.queryByRole('link', { name: link.whatsapp }),
+          })
+        }}>
+          <DepositLink appointmentId="one" branchId="east" appointmentVersion={1} depositVersion={depositVersion}
+            pendingText={deposit.pending} pendingDeadline={pendingDeadline} />
+        </div>
+      </NextIntlClientProvider>
+    }
+    const ui = render(panel(1, attempt('first', 30_000).expiresAt))
+    await advance(0)
+    expect(screen.getByText(deposit.pending)).toBeVisible()
+    if (role === 'collector') expect(screen.getByRole('button', { name: link.sms })).toBeEnabled()
+    else expectNoDelivery()
+    await act(async () => { ui.rerender(panel(version, bound, true)) })
+    expect(observe).toHaveBeenNthCalledWith(1, { pending: false, buttons: [], whatsapp: false })
+  })
+
   it.each([1000, 3000])('shows a ready link when every read takes %i ms', async ms => {
     latency = ms
     const ready = attempt('slow', 60_000)
@@ -778,8 +829,10 @@ describe.each(['en', 'ar'] as const)('deposit link read continuity (%s)', locale
       await advance(deadline - 1)
       expectReadOnly()
       const before = screen.queryAllByRole('status').map(status => status.textContent)
+      const beforeReads = reads.length
       await advance(1)
       expectReadOnly()
+      expect(reads).toHaveLength(beforeReads)
       expect(screen.queryByText(deposit.pending)).toBeNull()
       expect(before).toContain(deposit.pending)
     })

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { NextIntlClientProvider } from 'next-intl'
 import messages from '../../../../messages/en/serviceAppointments.json'
 import { DepositCollection } from '../DepositCollection'
+import { DepositLink } from '../DepositLink'
 
 const labels = messages.depositLink
 const catalog = { serviceAppointments: messages }
@@ -20,11 +21,13 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-async function mount(fixture: string, operation: 'send' | 'cancel' = 'send') {
+async function mount(fixture: string, operation: 'send' | 'cancel' = 'send', onChange?: () => void) {
   const depositPath = `/api/service-appointments/feedback-${fixture}/deposit`
   const linkPath = `${depositPath}/payment-link`
   let snapshot = { version: 1, attempt: 'original' as string | null }
   let generation = 0
+  let failRead = false
+  const failedRead = jest.fn(() => response(503, {}))
   let complete: ((value: Response) => void) | undefined
   const writes: RequestInit[] = []
   const unexpected: string[] = []
@@ -38,6 +41,10 @@ async function mount(fixture: string, operation: 'send' | 'cancel' = 'send') {
       canAgree: false, methods: [], openings: [], salonMobile: null,
       deposit: { state, version, agreedAmount: '2.000', remaining: '0.000', pendingLinkExpiresAt: attempt ? expiresAt : null },
     })
+    if (!init?.method && path === linkPath && failRead) {
+      failRead = false
+      return failedRead()
+    }
     if (!init?.method && path === linkPath) return response(200, {
       state, version, providers: ['tap'],
       attempt: attempt && { id: attempt, url: url(attempt), expiresAt, phone: '+96512345678' },
@@ -50,13 +57,19 @@ async function mount(fixture: string, operation: 'send' | 'cancel' = 'send') {
     throw new Error(`Unexpected fixture request: ${unexpected.at(-1)}`)
   })
   const panel = () => <NextIntlClientProvider locale="en" timeZone="UTC" messages={catalog}>
-    <DepositCollection appointmentId={`feedback-${fixture}`} refresh={generation} />
+    {onChange
+      ? <DepositLink appointmentId={`feedback-${fixture}`} branchId="east" appointmentVersion={1}
+          depositVersion={1} onChange={onChange} />
+      : <DepositCollection appointmentId={`feedback-${fixture}`} refresh={generation} />}
   </NextIntlClientProvider>
-  const { rerender } = render(panel())
+  const { rerender, unmount } = render(panel())
   await act(async () => {})
   expect(card().getByRole('link', { name: labels.whatsapp })).toHaveAttribute('href', whatsapp('original'))
   return {
     writes,
+    unmount,
+    failNextLinkRead: () => { failRead = true },
+    failedRead,
     replace: async () => {
       const linkReads = () => jest.mocked(global.fetch).mock.calls.filter(([input]) => input === linkPath).length
       const before = linkReads()
@@ -172,4 +185,69 @@ it.each([
     queued: card().queryByText(labels.queued)?.textContent ?? null,
     error: card().queryByRole('alert')?.textContent ?? null,
   }).toEqual({ queued: null, error: null })
+})
+
+it('keeps the alert and retries the identical SMS after both POST and refresh return 503', async () => {
+  const fixture = await mount('double-503')
+  fireEvent.click(button(labels.sms))
+  expect(button(labels.retry)).toBeDisabled()
+  fixture.failNextLinkRead()
+  await fixture.finish(503)
+  expect(fixture.failedRead).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('region', { name: labels.title })).toBeVisible()
+  expect(card().getByRole('alert')).toBeVisible()
+  expect(button(labels.retry)).toBeVisible()
+  expect(card().getByRole('alert')).toHaveTextContent(messages.errors.uncertain)
+  expect(button(labels.retry)).toBeEnabled()
+  expect(fixture.writes).toHaveLength(1)
+  const [original] = fixture.writes
+  expect(original).toMatchObject({
+    headers: { 'Idempotency-Key': expect.stringMatching(/\S/) },
+    body: JSON.stringify({ branchId: 'east', channel: 'sms', locale: 'en' }),
+  })
+  fireEvent.click(button(labels.retry))
+  expect(fixture.writes).toEqual([original, original])
+  await fixture.finish(202)
+  expect(card().getByText(labels.queued)).toHaveAttribute('role', 'status')
+  expect(card().queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('hides stale link controls on a transient read failure without a pending write', async () => {
+  const fixture = await mount('decisive')
+  fireEvent.click(button(labels.sms))
+  fixture.failNextLinkRead()
+  await fixture.finish(409, { code: 'DEPOSIT_LINK_CHANGED' })
+  expect(fixture.failedRead).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('region', { name: labels.title })).not.toBeInTheDocument()
+  expect(screen.getByRole('region', { name: messages.deposit.title })).toBeVisible()
+})
+
+it.each([202, 409, 503])('ignores an SMS response with status %i after unmount', async status => {
+  const onChange = jest.fn()
+  const fixture = await mount(`unmounted-${status}`, 'send', onChange)
+  fireEvent.click(button(labels.sms))
+  expect(button(labels.retry)).toBeDisabled()
+  expect(fixture.writes).toHaveLength(1)
+  const error = jest.spyOn(console, 'error')
+  const warn = jest.spyOn(console, 'warn')
+  try {
+    fixture.unmount()
+    await fixture.finish(status, status === 409 ? { code: 'DEPOSIT_LINK_CHANGED' } : {})
+    expect(error).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+  } finally {
+    error.mockRestore()
+    warn.mockRestore()
+  }
+})
+
+it('notifies the mounted parent once when the SMS is accepted', async () => {
+  const onChange = jest.fn()
+  const fixture = await mount('mounted-202', 'send', onChange)
+  fireEvent.click(button(labels.sms))
+  expect(onChange).not.toHaveBeenCalled()
+  await fixture.finish(202)
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(card().getByText(labels.queued)).toHaveAttribute('role', 'status')
 })
