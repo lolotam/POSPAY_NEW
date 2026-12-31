@@ -266,3 +266,73 @@ describe('the company layout business-type route guards', () => {
     }
   })
 })
+
+describe('DEF-ACCESS-001 workshop layout guard', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    companyContextMounted = false
+    mockAuth.mockResolvedValue(SESSION)
+    loadCompanyTenant.mockResolvedValue(BASE_TENANT)
+    loadCompanyMembership.mockResolvedValue({ id: 'user-1', role: 'owner' })
+  })
+
+  const workshopRoutes = [
+    ['/c/acme/work-orders', 'wo-123'],
+    ['/c/acme/vehicles', 'veh-123'],
+    ['/c/acme/service-types', 'st-1'],
+    ['/c/acme/insurance-estimates', 'est-1'],
+    ['/c/acme/insurance-companies', 'co-1'],
+    ['/c/acme/auto-service', 'sub'],
+    ['/c/acme/settings/vehicle-types', 'vt-1'],
+    ['/c/acme/settings/inspection-templates', 'it-1'],
+    ['/c/acme/settings/labor-guides', 'lg-1'],
+  ]
+
+  it.each([
+    ...workshopRoutes.flatMap(([prefix, id]) => [prefix, `${prefix}/${id}`]),
+    '/c/acme/work-orders/',
+    '/c/acme//work-orders',
+    '/c/acme/work-orders?tab=open',
+    '/c/acme/work-orders#details',
+    '/c/acme/%77ork-orders',
+  ])('rejects salon workshop path %s before loading the shell', async pathname => {
+    currentPathname = pathname
+
+    await expect(renderLayout()).rejects.toThrow('NEXT_NOT_FOUND')
+
+    expect(mockNotFound).toHaveBeenCalledTimes(1)
+    expect(mockGetLocale).not.toHaveBeenCalled()
+    expect(mockGetSalonTerms).not.toHaveBeenCalled()
+    expect(companyContextMounted).toBe(false)
+    expect(mockChildRender).not.toHaveBeenCalled()
+  })
+
+  async function expectAllowedScreen(pathname: string) {
+    currentPathname = pathname
+    await renderCompanyScreen()
+
+    expect(mockNotFound).not.toHaveBeenCalled()
+    expect(companyContextMounted).toBe(true)
+    expect(mockChildRender).toHaveBeenCalledTimes(1)
+  }
+
+  describe.each([
+    'auto_service', 'dealership', 'retail', 'restaurant', 'supermarket', null, undefined, '',
+  ])('businessType=%p', businessType => {
+    it.each(workshopRoutes)('renders workshop path %s', async pathname => {
+      loadCompanyTenant.mockResolvedValue({ ...BASE_TENANT, businessType })
+      await expectAllowedScreen(pathname)
+    })
+  })
+
+  it.each([
+    '/c/acme/service-appointments',
+    '/c/acme/settings/commission-plans',
+    '/c/acme/settings/commission-service-overrides',
+    '/c/acme/settings/salon-statements',
+    '/c/acme/dashboard',
+    '/c/acme/work-orders-extra',
+    '/c/acme/settings/vehicle-types-extra',
+    '/c/acme/settings%2Fvehicle-types',
+  ])('renders salon path %s', expectAllowedScreen)
+})

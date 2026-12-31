@@ -3,6 +3,22 @@ import {
   isServiceCapableBusinessType,
 } from '@/lib/business-type'
 
+const SALON_FORBIDDEN_TOP_LEVEL_SEGMENTS = new Set([
+  'work-orders',
+  'vehicles',
+  'service-types',
+  'insurance-estimates',
+  'insurance-companies',
+  'auto-service',
+])
+
+const SALON_FORBIDDEN_SETTINGS_SEGMENTS = new Set([
+  'commissions',
+  'vehicle-types',
+  'inspection-templates',
+  'labor-guides',
+])
+
 /** Decodes one segment of a pathname without throwing on a malformed escape. */
 function decodeSegment(segment: string): string {
   try {
@@ -17,9 +33,8 @@ function decodeSegment(segment: string): string {
  *
  * The guard answers before the shell renders, so a request of a forbidden
  * module gets the first-hop HTTP 404 instead of a streamed 200 of the page
- * of "not found". The appointments belong to the service center, and the
- * legacy commissions and the self-service of the commissions belong to every
- * company except the salon.
+ * of "not found". Appointments require a service-capable business type, while
+ * commissions and workshop-only routes are forbidden for salons.
  *
  * @param pathname - The resolved pathname of the request
  * @param slug - The slug of the company of the request
@@ -49,7 +64,15 @@ export function isBusinessTypeForbiddenTenantPath(
     return !isServiceCapableBusinessType(businessType)
   }
 
-  if (first === 'settings' && second === 'commissions') {
+  if (SALON_FORBIDDEN_TOP_LEVEL_SEGMENTS.has(first)) {
+    return isSalonBusinessType(businessType)
+  }
+
+  if (
+    first === 'settings' &&
+    second !== undefined &&
+    SALON_FORBIDDEN_SETTINGS_SEGMENTS.has(second)
+  ) {
     return isSalonBusinessType(businessType)
   }
 

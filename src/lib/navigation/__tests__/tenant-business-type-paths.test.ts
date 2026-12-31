@@ -116,3 +116,47 @@ describe('isBusinessTypeForbiddenTenantPath', () => {
     expect(isBusinessTypeForbiddenTenantPath('/c/acme/my/commissions/history', SLUG, businessType)).toBe(expectedForbidden)
   })
 })
+
+describe('DEF-ACCESS-001 workshop path guard', () => {
+  const workshopRoutes = [
+    ['/c/acme/work-orders', 'wo-123'],
+    ['/c/acme/vehicles', 'veh-123'],
+    ['/c/acme/service-types', 'st-1'],
+    ['/c/acme/insurance-estimates', 'est-1'],
+    ['/c/acme/insurance-companies', 'co-1'],
+    ['/c/acme/auto-service', 'sub'],
+    ['/c/acme/settings/vehicle-types', 'vt-1'],
+    ['/c/acme/settings/inspection-templates', 'it-1'],
+    ['/c/acme/settings/labor-guides', 'lg-1'],
+  ]
+
+  it.each([
+    ...workshopRoutes.flatMap(([prefix, id]) => [prefix, `${prefix}/${id}`]),
+    '/c/acme/work-orders/',
+    '/c/acme//work-orders',
+    '/c/acme/work-orders?tab=open',
+    '/c/acme/work-orders#details',
+    '/c/acme/%77ork-orders',
+  ])('forbids salon workshop path %s', pathname => {
+    expect(isBusinessTypeForbiddenTenantPath(pathname, SLUG, 'salon')).toBe(true)
+  })
+
+  describe.each(ALL_BUSINESS_TYPES.filter(type => type !== 'salon'))('businessType=%p', businessType => {
+    it.each(workshopRoutes)('allows workshop path %s', pathname => {
+      expect(isBusinessTypeForbiddenTenantPath(pathname, SLUG, businessType)).toBe(false)
+    })
+  })
+
+  it.each([
+    '/c/acme/service-appointments',
+    '/c/acme/settings/commission-plans',
+    '/c/acme/settings/commission-service-overrides',
+    '/c/acme/settings/salon-statements',
+    '/c/acme/dashboard',
+    '/c/acme/work-orders-extra',
+    '/c/acme/settings/vehicle-types-extra',
+    '/c/acme/settings%2Fvehicle-types',
+  ])('allows salon path %s', pathname => {
+    expect(isBusinessTypeForbiddenTenantPath(pathname, SLUG, 'salon')).toBe(false)
+  })
+})
