@@ -15,6 +15,12 @@ The following upstream notes document decisions and verification at their record
 - [034 kitchen integration](../specs/034-restaurant-phase5-e2e-closure/kitchen-integration-evidence.md) and [supervision verification](../specs/034-restaurant-phase5-e2e-closure/supervision-verification.md)
 - [035 inventory readiness](../specs/035-inventory-phase6-e2e-closure/scope-readiness.md) and [integration evidence](../specs/035-inventory-phase6-e2e-closure/integration-evidence.md)
 
+## Project inventory snapshot (26 December 2026)
+
+[API routes](project-audit/api.csv) · [Documents](project-audit/documents.csv) · [Pages](project-audit/pages.csv) · [Source files](project-audit/source.csv) · [Tables](project-audit/tables.csv)
+
+These CSVs predate the documentation reorganization. For example, the document inventory still lists `docs/pospay/MODELS.md`. Use the [current source catalog](management/SOURCES.md) for active paths. The snapshot records static observations, not test results or release approvals.
+
 ## Start with the assignment
 
 Follow the [interactive T3 workflow](../agents/shared/WORKFLOW.md).
