@@ -833,7 +833,7 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
     {
       title: 'Other',
       items: [
-        { href: '/activity-log', label: 'Activity Log', icon: 'Activity', permission: 'viewReports' },
+        { href: '/activity-log', label: 'Activity Log', icon: 'Activity', permission: 'viewActivityLogs' },
         { href: '/accounting/reports/saved', label: 'Saved Reports', icon: 'Bookmark', permission: 'viewReports' },
         { href: '/reports/aged-payables', label: 'Aged Payables', icon: 'Clock', permission: 'managePurchases' },
         { href: '/reports/supplier-performance', label: 'Supplier Performance', icon: 'TrendingUp', permission: 'managePurchases' },
@@ -1132,6 +1132,11 @@ export function getModuleSidebar(
           // governs.
           if (restrictedPermissions && (!item.permission || !restrictedPermissions.includes(item.permission))) return false
           if (!isCompanyScope(scope) && isCompanyOnlyItem(item.href)) return false
+          // S094: /activity-log reads a company-only route beside a
+          // branch-visible one, so the generator keeps it in
+          // PARTLY_COMPANY_SCREENS and the rule above does not hide it. A
+          // scoped person is refused by the API, so the entry hides here.
+          if (item.href === '/activity-log' && !isCompanyScope(scope)) return false
           return true
         })
         .map((item) => {

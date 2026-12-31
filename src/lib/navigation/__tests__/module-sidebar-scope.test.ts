@@ -237,6 +237,11 @@ describe.each([
     permission: 'manageModuleAccess', deniedRole: 'system_manager', allowedRole: 'owner',
     siblingHref: '/settings/system-audit',
   },
+  {
+    id: 'S094', moduleKey: 'reports', href: '/activity-log',
+    permission: 'viewActivityLogs', deniedRole: 'report_user', allowedRole: 'manager',
+    siblingHref: '/accounting/reports/saved',
+  },
 ] as const)('$id: salon navigation to $href', ({ moduleKey, href, permission, deniedRole, allowedRole, siblingHref }) => {
   const links = (role: string, scope: NavScope, effective?: EffectivePermissionResolver) =>
     hrefsOf(getModuleSidebar(moduleKey, 'salon', role, undefined, scope, effective))

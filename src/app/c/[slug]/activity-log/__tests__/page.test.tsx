@@ -1,6 +1,8 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
+import type { UseMyScopeResult } from '@/hooks/useMyScope'
+import type { Permission } from '@/lib/auth/roles'
 
 jest.mock('next/server', () => ({
   NextResponse: {
@@ -8,13 +10,20 @@ jest.mock('next/server', () => ({
   },
 }))
 
-const mockUseSession = jest.fn(() => ({
-  data: { user: { role: 'owner' } },
-  status: 'authenticated',
-}))
+const mockUseSession = jest.fn()
+const mockUseEffectivePermissions = jest.fn()
+const mockUseMyScope = jest.fn<UseMyScopeResult, []>()
 
 jest.mock('next-auth/react', () => ({
   useSession: () => mockUseSession(),
+}))
+
+jest.mock('@/hooks/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => mockUseEffectivePermissions(),
+}))
+
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => mockUseMyScope(),
 }))
 
 jest.mock('next/navigation', () => ({
@@ -201,9 +210,32 @@ function createFetchMock(
   })
 }
 
-function renderPage(locale: 'en' | 'ar' = 'en') {
+function setAccess(
+  role: string,
+  permissions: Record<'viewActivityLogs' | 'viewReports', boolean> & { manageUsers?: boolean },
+  { stale = false, scope = { mode: 'company' } }: {
+    stale?: boolean
+    scope?: NonNullable<UseMyScopeResult['scope']>
+  } = {},
+) {
+  const grants: Partial<Record<Permission, boolean>> = permissions
+  mockUseSession.mockReturnValue({
+    data: { user: { id: 'user-1', tenantId: KWD_COMPANY.tenantId, role } },
+    status: 'authenticated',
+  })
+  mockUseEffectivePermissions.mockReturnValue({
+    permissions: grants,
+    loading: false,
+    stale,
+    failed: stale,
+    hasPermission: (permission: Permission) => grants[permission] === true,
+  })
+  mockUseMyScope.mockReturnValue({ scope, loading: false })
+}
+
+function renderPage(locale: 'en' | 'ar' = 'en', role = 'owner') {
   return render(
-    <CompanyContextProvider value={{ ...KWD_COMPANY, locale }}>
+    <CompanyContextProvider value={{ ...KWD_COMPANY, locale, role, isOwner: role === 'owner', userId: 'user-1' }}>
       <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
         <ActivityLogPage />
       </div>
@@ -228,10 +260,7 @@ describe('ActivityLogPage', () => {
       })
     }
     jest.clearAllMocks()
-    mockUseSession.mockReturnValue({
-      data: { user: { role: 'owner' } },
-      status: 'authenticated',
-    })
+    setAccess('owner', { viewActivityLogs: true, viewReports: true, manageUsers: true })
     global.fetch = createFetchMock()
   })
 
@@ -478,15 +507,95 @@ describe('ActivityLogPage', () => {
     )
   })
 
-  it('renders Access Denied when session role lacks viewReports permission', async () => {
-    mockUseSession.mockReturnValue({
-      data: { user: { role: 'cashier' } },
-      status: 'authenticated',
-    })
+  it('renders Access Denied for a cashier without either grant', async () => {
+    setAccess('cashier', { viewActivityLogs: false, viewReports: false })
 
-    renderPage()
+    renderPage('en', 'cashier')
 
     expect(await screen.findByRole('heading', { name: 'Access Denied' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1, name: 'Activity Log' })).not.toBeInTheDocument()
+  })
+
+  describe('S094 direct page access', () => {
+    beforeEach(() => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      jest.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
+    function pageState() {
+      return {
+        activityLog: !!screen.queryByRole('heading', { level: 1, name: 'Activity Log' }),
+        entry: !!screen.queryByText('Moved work order to completed'),
+        exportButton: !!screen.queryByRole('button', { name: 'Export' }),
+        requests: jest.mocked(global.fetch).mock.calls.map(([url]) => String(url)).sort(),
+        consoleErrors: jest.mocked(console.error).mock.calls.length,
+        consoleWarnings: jest.mocked(console.warn).mock.calls.length,
+      }
+    }
+
+    it.each([
+      { role: 'report_user', viewReports: true, description: 'lets a company report viewer with an effective activity grant read and see Export' },
+      { role: 'system_manager', viewReports: false, description: 'lets a company activity-only reader read without a users query or Export' },
+    ])('$description', async ({ role, viewReports }) => {
+      setAccess(role, { viewActivityLogs: true, viewReports, manageUsers: false })
+
+      await act(async () => { renderPage('en', role) })
+
+      expect(pageState()).toEqual({
+        activityLog: true,
+        entry: true,
+        exportButton: viewReports,
+        requests: ['/api/activity-logs?page=1&limit=50'],
+        consoleErrors: 0,
+        consoleWarnings: 0,
+      })
+    })
+
+    it.each([
+      {
+        description: 'denies a company report viewer with viewReports alone',
+        role: 'report_user', grants: { viewActivityLogs: false, viewReports: true },
+        denialTitle: 'Access Denied',
+      },
+      {
+        description: 'denies a manager whose effective grants were revoked',
+        role: 'manager', grants: { viewActivityLogs: false, viewReports: false },
+        denialTitle: 'Access Denied',
+      },
+      {
+        description: 'fails closed on a stale effective grant',
+        role: 'manager', grants: { viewActivityLogs: true, viewReports: true },
+        options: { stale: true },
+      },
+      {
+        description: 'denies a branch-scoped manager even with both grants',
+        role: 'manager', grants: { viewActivityLogs: true, viewReports: true },
+        options: { scope: { mode: 'scoped' as const, branchIds: ['branch-1'] } },
+        denialTitle: 'This screen is available at company level only',
+      },
+    ])('$description without starting page requests', async ({ role, grants, options, denialTitle }) => {
+      setAccess(role, grants, options)
+
+      await act(async () => { renderPage('en', role) })
+
+      expect({
+        ...pageState(),
+        denial: denialTitle ? !!screen.queryByRole('heading', { name: denialTitle }) : undefined,
+        errorToasts: jest.mocked(toast.error).mock.calls.length,
+      }).toEqual({
+        activityLog: false,
+        entry: false,
+        exportButton: false,
+        requests: [],
+        consoleErrors: 0,
+        consoleWarnings: 0,
+        denial: denialTitle ? true : undefined,
+        errorToasts: 0,
+      })
+    })
   })
 })

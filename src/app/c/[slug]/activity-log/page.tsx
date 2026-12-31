@@ -1,10 +1,13 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
-import { Activity, ChevronLeft, ChevronRight, User, FileText, Wrench, Car, Package, Calendar, ShoppingCart, Download, X, Settings, CreditCard, Truck, Warehouse, ClipboardList, Users, Tag, Gift, BarChart3 } from 'lucide-react'
+import { Activity, ChevronLeft, ChevronRight, User, FileText, Wrench, Car, Package, Calendar, ShoppingCart, Download, X, Settings, CreditCard, Truck, Warehouse, ClipboardList, Users, Tag, Gift, BarChart3, ShieldX } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { useActivityEntityLabel } from '@/hooks/useActivityEntityLabel'
 import { useExport } from '@/hooks/useExport'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -13,7 +16,45 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { PermissionGuard } from '@/components/auth/PermissionGuard'
+
+function ActivityLogAccessDenied() {
+  const tAuth = useTranslations('auth')
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+      <ShieldX size={48} className="text-pp-fg-muted" />
+      <h2 className="text-xl font-semibold text-pp-fg-soft">{tAuth('permissionGuard.denied')}</h2>
+      <p className="text-pp-fg-muted text-center max-w-md">
+        {tAuth('permissionGuard.description')}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * S094: the single fail-closed gate of the activity log. The reader below
+ * only mounts for an authenticated user of this tenant with a fresh
+ * effective map that carries viewActivityLogs. Anything else renders
+ * nothing (pending, stale or failed map) or Access Denied, so no log or
+ * user-filter request can start there. viewReports and manageUsers are
+ * passed down as flags: export and the user filter stay separate grants.
+ */
+function ActivityLogAccessGate({ children }: {
+  children: (flags: { canExport: boolean; canReadUsers: boolean; identityKey: string }) => React.ReactNode
+}) {
+  const { data: session, status } = useSession()
+  const { permissions, loading, stale, failed, hasPermission } = useEffectivePermissions(true)
+  const userId = session?.user?.id
+  const tenantId = session?.user?.tenantId
+
+  if (status !== 'authenticated' || !userId || !tenantId) return null
+  if (loading || stale || failed || !permissions) return null
+  if (!hasPermission('viewActivityLogs')) return <ActivityLogAccessDenied />
+
+  const identityKey = `${userId}::${tenantId}`
+  return (
+    <>{children({ canExport: hasPermission('viewReports'), canReadUsers: hasPermission('manageUsers'), identityKey })}</>
+  )
+}
 
 interface UserOption {
   id: string
@@ -99,7 +140,13 @@ const entityIcons: Record<string, React.ReactNode> = {
   warehouse_stock: <Warehouse size={16} />,
 }
 
-export default function ActivityLogPage() {
+function ActivityLogPageInner({ canExport, canReadUsers, identityKey }: {
+  canExport: boolean
+  canReadUsers: boolean
+  // The auth identity the reader was mounted for. A change remounts the
+  // reader (see below), so no row of a previous user is ever shown here.
+  identityKey: string
+}) {
   const t = useTranslations('staff')
   const entityLabel = useActivityEntityLabel()
   // One context and one moment for the whole page (station 2.7): the rows
@@ -142,11 +189,28 @@ export default function ActivityLogPage() {
     export: t('activityLog.actions.export'),
   }
 
-  // Fetch users for filter dropdown
+  // The mount state of this reader: a retired answer (unmounted, or a
+  // newer request) applies nothing — no rows, no loading flip, no toast.
+  const mountedRef = useRef(true)
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // Fetch users for filter dropdown. Only a manageUsers holder may start
+  // this read; anyone else keeps an empty user filter and the log itself.
+  useEffect(() => {
+    if (!canReadUsers) {
+      setUsers([])
+      return
+    }
+    let retired = false
     fetch('/api/users?all=true')
       .then(res => res.ok ? res.json() : [])
       .then(data => {
+        if (retired || !mountedRef.current) return
         const list = Array.isArray(data) ? data : data.data || []
         setUsers(list.map((u: { id: string; fullName?: string; email?: string }) => ({
           id: u.id,
@@ -154,7 +218,10 @@ export default function ActivityLogPage() {
         })))
       })
       .catch(() => {})
-  }, [])
+    return () => {
+      retired = true
+    }
+  }, [canReadUsers])
 
   // Track current request to ignore stale responses
   const requestCounterRef = useRef(0)
@@ -164,6 +231,9 @@ export default function ActivityLogPage() {
   const fetchLogs = useCallback(async () => {
     const thisRequest = ++requestCounterRef.current
     currentRequestRef.current = thisRequest
+    // The identity this attempt started for: a newer identity (or an
+    // unmount) retires it before it may touch state or toast.
+    const startedIdentity = identityKey
 
     try {
       const params = new URLSearchParams({
@@ -179,11 +249,12 @@ export default function ActivityLogPage() {
 
       const res = await fetch(`/api/activity-logs?${params}`)
 
-      // Ignore stale responses
-      if (currentRequestRef.current !== thisRequest) return
+      // Ignore retired responses: superseded, unmounted, or another identity.
+      if (!mountedRef.current || currentRequestRef.current !== thisRequest || startedIdentity !== identityKey) return
 
       if (res.ok) {
         const data = await res.json()
+        if (!mountedRef.current || currentRequestRef.current !== thisRequest || startedIdentity !== identityKey) return
         setLogs(data.logs)
         setServerPagination(data.pagination)
       } else if (res.status === 403) {
@@ -192,16 +263,16 @@ export default function ActivityLogPage() {
         toast.error(t('activityLog.messages.loadFailed'))
       }
     } catch (error) {
-      if (currentRequestRef.current === thisRequest) {
+      if (mountedRef.current && currentRequestRef.current === thisRequest && startedIdentity === identityKey) {
         console.error('Error fetching activity logs:', error)
         toast.error(t('activityLog.messages.loadFailed'))
       }
     } finally {
-      if (currentRequestRef.current === thisRequest) {
+      if (mountedRef.current && currentRequestRef.current === thisRequest && startedIdentity === identityKey) {
         setLoading(false)
       }
     }
-  }, [page, filters, t])
+  }, [page, filters, t, identityKey])
 
   useEffect(() => {
     setLoading(true)
@@ -241,12 +312,13 @@ export default function ActivityLogPage() {
   const lastEntry = Math.min(serverPagination.page * serverPagination.limit, serverPagination.total)
 
   return (
-    <PermissionGuard permission="viewReports">
+    <>
     <ListPageLayout
       module={t('activityLog.module')}
       moduleHref="/reports"
       title={t('activityLog.title')}
       actionContent={
+        canExport ? (
         <Button
           type="button"
           variant="outline"
@@ -256,6 +328,7 @@ export default function ActivityLogPage() {
           <Download size={14} />
           {t('activityLog.export')}
         </Button>
+        ) : undefined
       }
       onRefresh={fetchLogs}
       filterContent={
@@ -558,12 +631,39 @@ export default function ActivityLogPage() {
       </div>
     </ListPageLayout>
 
+    {canExport ? (
     <ExportDialog
       isOpen={showExportDialog}
       onClose={closeExport}
       entity="activity-logs"
       currentFilters={{ entityType: filters.entityType || '', action: filters.action || '', userId: filters.userId || '', startDate: filters.startDate || '', endDate: filters.endDate || '' }}
     />
-    </PermissionGuard>
+    ) : null}
+    </>
+  )
+}
+
+/**
+ * S094: the page mounts its reader only for a company-scope reader with the
+ * current viewActivityLogs grant, keyed by auth identity. A scoped person
+ * gets <CompanyOnlyScreen /> and the reader never mounts; a denied, stale
+ * or failed grant renders nothing or Access Denied. The Reports tab itself
+ * is untouched: reachability of a legitimate reader without viewReports
+ * stays the queued account-menu work.
+ */
+export default function ActivityLogPage() {
+  return (
+    <CompanyScopeGuard>
+      <ActivityLogAccessGate>
+        {({ canExport, canReadUsers, identityKey }) => (
+          <ActivityLogPageInner
+            key={identityKey}
+            canExport={canExport}
+            canReadUsers={canReadUsers}
+            identityKey={identityKey}
+          />
+        )}
+      </ActivityLogAccessGate>
+    </CompanyScopeGuard>
   )
 }
