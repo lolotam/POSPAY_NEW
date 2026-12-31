@@ -1,6 +1,6 @@
 # Evidence required per candidate
 
-Apply these checks by scope under the [interactive workflow](WORKFLOW.md). Keep binding gates, explain non-applicable checks and distinguish test design from execution.
+Apply these checks by scope under the [interactive workflow](WORKFLOW.md) and [incremental verification policy](../../docs/delivery-pipeline.md#incremental-verification-and-batched-final-gates). Every brief specifies task and candidate, prior proof, missing criteria, allowed and protected paths, exact verification budget, evidence destination and stop condition. Delegates report PASS, FAIL, BLOCKED or justified N/A per criterion. No unassigned full gates, review, repeat of valid evidence or subdelegation. The coordinator retains every open parent criterion. Keep binding gates, explain non-applicable checks and distinguish test design from execution.
 
 Read [testing](../../docs/engineering/TESTING.md), [invariants](../../docs/engineering/BUSINESS-INVARIANTS.md), [frontend](../../docs/engineering/FRONTEND.md), [constitution](../../.specify/memory/constitution.md) and [policy](../../docs/delivery-pipeline.md). Record exact SHA, task, actor, environment, commands, time, result and private sanitized evidence references. Use PASS, FAIL, BLOCKED, NOT RUN or INCONCLUSIVE. Justify every N/A by affected boundary. A blocked mandatory check prevents closure.
 
