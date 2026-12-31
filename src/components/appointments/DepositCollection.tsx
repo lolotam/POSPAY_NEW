@@ -47,6 +47,12 @@ function settle(current: Choices, detail: Detail): Choices {
 const EMPTY: Choices = { method: '', openingId: '', reference: '', confirmed: false }
 
 export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
+  // Bind card local state and descendant lifetimes (e.g. DepositLink) to
+  // appointmentId when a mounted host switches appointments.
+  return <DepositCollectionCard key={appointmentId} appointmentId={appointmentId} refresh={refresh} />
+}
+
+function DepositCollectionCard({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit`

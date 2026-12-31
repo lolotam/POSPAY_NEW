@@ -208,6 +208,102 @@ describe.each(['en', 'ar'] as const)('deposit link deadline (%s)', locale => {
     expectReplaceable()
   })
 
+  describe.each(['viewer', 'collector'] as const)('mounted appointment switch (%s)', role => {
+    const first = attempt('first')
+    const second = attempt('second', 3000)
+    const previous = [
+      { boundary: 'retired', prior: null },
+      { boundary: 'shorter', prior: first },
+    ]
+
+    async function switchAppointment(prior: typeof first | null, version: number) {
+      const parent = delay()
+      const child = delay()
+      global.fetch = async (input, init) => {
+        const path = String(input)
+        const read = `${init?.method ?? 'GET'} ${path}`
+        reads.push(read)
+        if (!allowedRead.test(read) || reads.length > readLimit) throw new Error('Unexpected deposit read or write')
+        const isSecond = path.includes('/two/')
+        const isLink = path.endsWith('/payment-link')
+        const current = isSecond ? second : prior
+        const snapshot = { state: 'link_pending', version: isSecond ? version : 1 }
+        const live = current && Date.parse(current.expiresAt) > Date.now() ? current : null
+        if (isSecond) await (isLink ? child : parent).promise
+        if (isLink && role === 'viewer') {
+          return { ok: false, status: 404, json: async () => ({ code: 'NOT_FOUND' }) } as Response
+        }
+        const body = isLink ? { ...snapshot, attempt: live, providers: ['tap'] } : {
+          appointmentVersion: 1, branchId: 'east', currency: 'KWD', quotedTotal: null,
+          canAgree: false, methods: [], openings: [], salonMobile: null,
+          deposit: { ...snapshot, agreedAmount: isSecond ? '7.000' : '2.000', remaining: '0.000',
+            pendingLinkExpiresAt: live?.expiresAt ?? null },
+        }
+        return { ok: true, status: 200, json: async () => body } as Response
+      }
+      const refresh = await mount()
+      expect(screen.getByText(/2\.000/)).toBeVisible()
+      if (!prior) expectNoSharing()
+      else if (role === 'collector') expectActive(first.id)
+      else expect(screen.getByText(deposit.pending)).toBeVisible()
+      await refresh(1, 'two')
+      expect(reads).toContain('GET /api/service-appointments/two/deposit')
+      return { parent, child }
+    }
+
+    it.each(previous)('hides the $boundary appointment while the next deposit is loading', async ({ prior }) => {
+      const { parent, child } = await switchAppointment(prior, 1)
+      await advance(100)
+      const oldAmount = screen.queryByText(/2\.000/) !== null
+      expectNoSharing()
+      expect(screen.queryByRole('button', { name: link.create })).toBeNull()
+      await parent.release()
+      expect(screen.getByText(/7\.000/)).toBeVisible()
+      expect(screen.queryByText(/2\.000/)).toBeNull()
+      expectNoSharing()
+      await child.release()
+      expect(oldAmount).toBe(false)
+    })
+
+    it.each([
+      ...previous.map(row => ({ ...row, version: 1 })),
+      { boundary: 'retired', prior: null, version: 3 },
+    ])('isolates the $boundary deadline from the second appointment v$version', async ({ prior, version }) => {
+      const { parent, child } = await switchAppointment(prior, version)
+      await advance(100)
+      await parent.release()
+      await advance(100)
+      await child.release()
+      expect(screen.getByText(/7\.000/)).toBeVisible()
+      expect(screen.queryByText(/2\.000/)).toBeNull()
+      const shared = role === 'collector'
+      function state() {
+        const pending = screen.queryByText(deposit.pending)
+        if (pending) expect(pending).toBeVisible()
+        const buttons = [link.sms, link.email, link.cancel, link.create].filter(name => {
+          const button = screen.queryByRole('button', { name })
+          if (button) expect(button).toBeEnabled()
+          return !!button
+        })
+        const href = screen.queryByRole('link', { name: link.whatsapp })?.getAttribute('href') ?? null
+        return { pending: !!pending, buttons, href }
+      }
+      const live = { pending: true, buttons: shared ? [link.sms, link.email, link.cancel] : [],
+        href: shared ? `https://wa.me/96512345678?text=${encodeURIComponent(second.url)}` : null }
+      const loaded = state()
+      await advance(deadline - 200 - 1)
+      const before = state()
+      await advance(1)
+      const equal = state()
+      await advance(3000 - deadline - 1)
+      const last = state()
+      await advance(1)
+      expectNoSharing()
+      if (!shared) expect(screen.queryByRole('button', { name: link.create })).toBeNull()
+      expect({ loaded, before, equal, last }).toEqual({ loaded: live, before: live, equal: live, last: live })
+    })
+  })
+
   it('preserves pending while an unexpired link is preparing without offering delivery', async () => {
     current = { ...active, attempt: { ...attempt('preparing'), url: null } }
     await mount()
