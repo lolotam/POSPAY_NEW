@@ -883,7 +883,7 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
     {
       title: 'System',
       items: [
-        { href: '/settings/module-access', label: 'Module Access', icon: 'Shield', permission: 'manageSettings' },
+        { href: '/settings/module-access', label: 'Module Access', icon: 'Shield', permission: 'manageModuleAccess' },
         { href: '/settings/system-audit', label: 'System Audit', icon: 'ShieldCheck', permission: 'manageSettings' },
       ],
     },

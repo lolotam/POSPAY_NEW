@@ -81,9 +81,9 @@ describe('the settings module for a manager of the commissions', () => {
         '/settings/staff',
         '/settings/notifications',
         '/settings/warehouses',
-        '/settings/module-access',
       ])
     )
+    expect(hrefs).not.toContain('/settings/module-access')
   })
 
   it('maps the 2 new commission settings routes to the settings module', () => {

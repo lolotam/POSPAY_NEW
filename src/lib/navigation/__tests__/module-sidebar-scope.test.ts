@@ -24,6 +24,7 @@ import {
   type ModuleTab,
   type NavScope,
 } from '@/lib/navigation/module-sidebar'
+import { hasPermission } from '@/lib/auth/roles'
 import { COMPANY_ONLY_SCREENS } from '@/lib/navigation/company-only'
 import { buildShortcutCatalog } from '@/lib/workspace/shortcut-catalog'
 
@@ -229,6 +230,47 @@ function visibleTabs(scope: NavScope): ModuleTab[] {
     isModuleTabVisible(candidate, 'retail', 'owner', undefined, scope),
   )
 }
+
+describe.each([
+  {
+    id: 'S111', moduleKey: 'settings', href: '/settings/module-access',
+    permission: 'manageModuleAccess', deniedRole: 'system_manager', allowedRole: 'owner',
+    siblingHref: '/settings/system-audit',
+  },
+] as const)('$id: salon navigation to $href', ({ moduleKey, href, permission, deniedRole, allowedRole, siblingHref }) => {
+  const links = (role: string, scope: NavScope, effective?: EffectivePermissionResolver) =>
+    hrefsOf(getModuleSidebar(moduleKey, 'salon', role, undefined, scope, effective))
+
+  it('hides the destination for a role without the required permission and after effective revocation', () => {
+    expect(hasPermission(deniedRole, permission)).toBe(false)
+    const deniedLinks = links(deniedRole, COMPANY)
+    expect(deniedLinks).toContain(siblingHref)
+
+    let granted = true
+    const effective: EffectivePermissionResolver = (key) =>
+      key === permission ? granted : hasPermission(allowedRole, key)
+
+    const before = links(allowedRole, COMPANY, effective)
+    granted = false
+    const afterRevocation = links(allowedRole, COMPANY, effective)
+    granted = true
+    const afterRestoration = links(allowedRole, COMPANY, effective)
+    expect(afterRevocation).toContain(siblingHref)
+
+    expect({
+      deniedRole: deniedLinks.includes(href),
+      before: before.includes(href),
+      afterRevocation: afterRevocation.includes(href),
+      afterRestoration: afterRestoration.includes(href),
+    }).toEqual({ deniedRole: false, before: true, afterRevocation: false, afterRestoration: true })
+  })
+
+  it('keeps the link for the authorized company role but not for its scoped assignment', () => {
+    expect(hasPermission(allowedRole, permission)).toBe(true)
+    expect(links(allowedRole, COMPANY)).toContain(href)
+    expect(links(allowedRole, SCOPED)).not.toContain(href)
+  })
+})
 
 describe('Station 1.9c part C: a company person keeps the navigation of today', () => {
   it('gets the pinned sections, item for item', () => {
