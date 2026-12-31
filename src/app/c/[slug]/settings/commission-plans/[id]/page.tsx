@@ -56,7 +56,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
-import { hasPermission } from '@/lib/auth/roles'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { cn } from '@/lib/utils'
 
 interface PlanDetail {
@@ -115,12 +115,19 @@ function CommissionPlanDetailPageInner({
   params: Promise<{ slug: string; id: string }>
 }) {
   const { id } = use(params)
-  const { data: session, status: sessionStatus } = useSession()
-  const { tenantSlug, role: companyRole } = useCompany()
+  const { status: sessionStatus } = useSession()
+  const { tenantSlug } = useCompany()
   const t = useTranslations('commissions')
+  const {
+    permissions,
+    loading: permissionsLoading,
+    hasPermission,
+    stale: permissionsStale,
+  } = useEffectivePermissions()
 
-  const role = companyRole || session?.user?.role || ''
-  const canManage = sessionStatus !== 'loading' && hasPermission(role, 'manageCommissions')
+  const permissionsPending =
+    sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
+  const canManage = !permissionsPending && hasPermission('manageCommissions')
 
   const [plan, setPlan] = useState<PlanDetail | null>(null)
   const [versions, setVersions] = useState<VersionRow[]>([])
@@ -244,31 +251,33 @@ function CommissionPlanDetailPageInner({
   }, [canManage, id, messageOf, page])
 
   const loadStaffList = useCallback(async () => {
+    if (!canManage) return
     const result = await loadStaff()
     if (result.ok) {
       setStaff(result.rows)
       return
     }
     setPageError(messageOf(commissionErrorKey(result.status, null)))
-  }, [messageOf])
+  }, [canManage, messageOf])
 
   const refreshAll = useCallback(async () => {
+    if (!canManage) return
     await Promise.all([loadPlan(), loadVersions(), loadStaffList()])
-  }, [loadPlan, loadStaffList, loadVersions])
+  }, [canManage, loadPlan, loadStaffList, loadVersions])
 
   useEffect(() => {
-    if (sessionStatus === 'loading') return
+    if (permissionsPending) return
     if (!canManage) {
       setLoading(false)
       return
     }
     void Promise.all([loadPlan(), loadStaffList()])
-  }, [sessionStatus, canManage, loadPlan, loadStaffList])
+  }, [permissionsPending, canManage, loadPlan, loadStaffList])
 
   useEffect(() => {
-    if (!canManage) return
+    if (permissionsPending || !canManage) return
     void loadVersions()
-  }, [canManage, loadVersions])
+  }, [permissionsPending, canManage, loadVersions])
 
   async function handleEditSubmit(values: PlanFormValues) {
     setEditSubmitting(true)
@@ -383,7 +392,8 @@ function CommissionPlanDetailPageInner({
     }
   }
 
-  if (sessionStatus !== 'loading' && !canManage) {
+  if (permissionsPending) return null
+  if (!canManage) {
     return <CommissionAccessDenied tenantSlug={tenantSlug} />
   }
 
