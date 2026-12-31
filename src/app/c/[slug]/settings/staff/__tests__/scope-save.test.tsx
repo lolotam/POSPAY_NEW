@@ -15,6 +15,7 @@
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
+import { invalidateSharedRead } from '@/lib/client/shared-read'
 import {
   CompanyContextProvider,
   type CompanyContext,
@@ -174,6 +175,14 @@ function createDeferred<T>(): Deferred<T> {
 }
 
 function renderStaffPage() {
+  const effectivePermissionsUrl = '/api/role-permissions/effective'
+  invalidateSharedRead(effectivePermissionsUrl)
+  const fetchFixture = global.fetch
+  global.fetch = (input, init) =>
+    String(input) === effectivePermissionsUrl && (init?.method ?? 'GET') === 'GET'
+      ? Promise.resolve(jsonResponse({ permissions: { manageUsers: true } }))
+      : fetchFixture(input, init)
+
   return renderWithIntl(
     <CompanyContextProvider value={COMPANY}>
       <StaffPage />
