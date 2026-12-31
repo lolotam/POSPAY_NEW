@@ -150,6 +150,87 @@ describe.each(['ar', 'en'] as const)('Staff file selection (%s)', (locale) => {
     },
   )
 
+  it.each(['restored list', 'unreadable body with list notice', 'new retry pending'] as const)(
+    'ignores a stale detail 403 after list retirement: %s', async (order) => {
+      const { first, user, read } = await mount({ withPicker: true })
+      await first.finish('success')
+      expectFile(alpha)
+      const input = screen.getByLabelText(picker)
+      const member = () => screen.getByRole('button', { name: name(alpha) })
+      const filter = screen.getByRole('combobox')
+      const headers = Promise.withResolvers<ReturnType<typeof response>>()
+      const body = Promise.withResolvers<void>()
+      read.mockImplementationOnce(() => headers.promise)
+      await user.click(member())
+      expect(screen.getByText(loading)).toBeVisible()
+      expect(screen.getByLabelText(picker)).toBe(input)
+
+      const scope = locale === 'ar'
+        ? 'هذه الشاشة متاحة فقط للمستخدمين على مستوى الشركة.'
+        : 'This screen is only available to company-wide users.'
+      read.mockResolvedValueOnce(response({ code: 'COMPANY_SCOPE_REQUIRED' }, 403))
+      await user.selectOptions(filter, 'all')
+      expect(await screen.findByRole('alert')).toHaveTextContent(scope)
+      expect(screen.queryByRole('button', { name: name(alpha) })).not.toBeInTheDocument()
+      expect(input).not.toBeInTheDocument()
+      expect(screen.getByText(loading)).toBeVisible()
+
+      const listStillRefused = order === 'unreadable body with list notice'
+      if (!listStillRefused) {
+        await user.selectOptions(filter, 'active')
+        expect(member()).toBeVisible()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.getByText(loading)).toBeVisible()
+      }
+      const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent)
+      await act(async () => {
+        headers.resolve({
+          ok: false, status: 403,
+          json: async () => {
+            await body.promise
+            if (listStillRefused) throw new SyntaxError('Unreadable response')
+            return { code: 'PERMISSION_NOT_HELD' }
+          },
+        })
+      })
+      const atStatus = alerts()
+      expect(screen.queryByRole('region')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText(picker)).not.toBeInTheDocument()
+
+      const fresh = pendingFile(alpha, true)
+      async function retry() {
+        read.mockImplementationOnce(() => fresh.promise)
+        await user.click(member())
+        expect(screen.getByText(loading)).toBeVisible()
+      }
+      if (order === 'new retry pending') await retry()
+      await act(async () => { body.resolve() })
+      const afterBody = alerts()
+      expect(screen.queryByRole('region')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText(picker)).not.toBeInTheDocument()
+      if (order === 'new retry pending') {
+        expect(screen.getByText(loading)).toBeVisible()
+      } else {
+        expect(screen.queryByText(loading)).not.toBeInTheDocument()
+        if (listStillRefused) await user.selectOptions(filter, 'active')
+        await retry()
+      }
+      await fresh.finish('success')
+      expectFile(alpha)
+      expect(screen.getByLabelText(picker)).not.toBe(input)
+      expect(read.mock.calls.map(([url, init]) => [init?.method ?? 'GET', url])).toEqual([
+        ['GET', expect.stringMatching(/^\/api\/hr\/staff-documents\?.*\bstatus=active\b/)],
+        ['GET', `${base}/Alpha`],
+        ['GET', `${base}/Alpha`],
+        ['GET', expect.stringMatching(/^\/api\/hr\/staff-documents\?.*\bstatus=all\b/)],
+        ['GET', expect.stringMatching(/^\/api\/hr\/staff-documents\?.*\bstatus=active\b/)],
+        ['GET', `${base}/Alpha`],
+      ])
+      const expected = listStillRefused ? [scope] : []
+      expect({ atStatus, afterBody }).toEqual({ atStatus: expected, afterBody: expected })
+    },
+  )
+
   async function chooseLocalFile() {
     const view = await mount({ withPicker: true })
     await view.first.finish('success')

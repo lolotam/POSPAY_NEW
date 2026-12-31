@@ -222,9 +222,12 @@ export default function StaffFile() {
     detailRequestRef.current = request
     setFileLoading(true)
     setSelectionError(null)
-    // The request owns its loading until a newer request starts; only the
-    // selection lifetime that issued it owns the detail payload.
+    // The latest request alone owns its loading finalizer; only the same
+    // request still within its original selection lifetime may retire or
+    // update the selection.
     const ownsRequest = () => mountedRef.current && detailRequestRef.current === request
+    const ownsSelection = (expectedGeneration = generation) =>
+      ownsRequest() && isCurrentSelection(userId, expectedGeneration)
     try {
       const response = await fetch(`/api/hr/staff-documents/${userId}`)
       // The status decides the refusal before the optional body is read.
@@ -232,7 +235,7 @@ export default function StaffFile() {
       const refused = !response.ok && !transient
       let refusalGeneration = 0
       if (refused) {
-        refusalGeneration = ownsRequest() ? retireSelection() : 0
+        refusalGeneration = ownsSelection() ? retireSelection() : 0
       }
       let body: unknown = null
       let parsed = false
@@ -243,7 +246,7 @@ export default function StaffFile() {
         parsed = false
       }
       if (!refused) {
-        if (!ownsRequest() || !isCurrentSelection(userId, generation)) return
+        if (!ownsSelection()) return
         if (!parsed) {
           // An unreadable body is no usable answer: only a transient
           // server failure keeps the shown detail and the local drafts.
@@ -270,11 +273,7 @@ export default function StaffFile() {
       // A refusal publishes only into the lifetime it retired: a later
       // deliberate recovery or newer read owns the screen and this notice
       // is dropped.
-      if (
-        !refusalGeneration ||
-        !ownsRequest() ||
-        !isCurrentSelection(userId, refusalGeneration)
-      ) {
+      if (!refusalGeneration || !ownsSelection(refusalGeneration)) {
         return
       }
       const record = (parsed && body && typeof body === 'object' ? body : {}) as {
@@ -283,7 +282,7 @@ export default function StaffFile() {
       }
       setSelectionError(record.code ?? record.reason ?? 'INTERNAL_ERROR')
     } catch {
-      if (!ownsRequest() || !isCurrentSelection(userId, generation)) return
+      if (!ownsSelection()) return
       setSelectionError('INTERNAL_ERROR')
     } finally {
       if (ownsRequest()) setFileLoading(false)
