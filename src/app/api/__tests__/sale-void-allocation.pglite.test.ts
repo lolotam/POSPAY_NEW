@@ -47,6 +47,10 @@ import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { errorContractHeaders } from '@/lib/errors/contract'
+import { ERROR_MESSAGE_KEYS } from '@/lib/errors/message-keys'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import ar from '../../../../messages/ar/errors.json'
+import en from '../../../../messages/en/errors.json'
 import { PUT as voidSale } from '../sales/[id]/route'
 import { POST as reconcilePayments } from '../accounting/payment-reconciliation/reconcile/route'
 import { POST as unreconcilePayments } from '../accounting/payment-reconciliation/unreconcile/route'
@@ -912,6 +916,211 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
     expect(retried).toStrictEqual(final)
     expect(broadcastCount()).toBe(retryQuiet)
   }, 120000)
+
+  describe('IV08-A-P04.1: mixed sources against a 2.500 KWD delivery part', () => {
+    async function fixture() {
+      const scenario = await deliveryBill()
+      const { f, rows, t7 } = scenario
+      const tenantId = f.a.tenantId
+      const customerId = f.unlimited.id
+      const { branchId, warehouseId } = f.a1
+      const { receivable, cash } = f.accounts.accounts
+      const [line] = t7.sources
+      await rows('update restaurant_order_items set unit_price=2.250 where tenant_id=$1 and id=$2',
+        [tenantId, line.id])
+      await rows('update restaurant_orders set subtotal=4.500, total=4.500 where tenant_id=$1 and id=$2',
+        [tenantId, t7.order.id])
+      line.unitPrice = '2.250'
+      const stock = () => rows(`select current_stock::text as current, reserved_stock::text as reserved
+        from warehouse_stock where tenant_id=$1 and warehouse_id=$2 and item_id=$3`,
+      [tenantId, warehouseId, line.itemId])
+      const openingStock = await stock()
+      const { saleId, orderId, invoiceNo } = await partInvoiceOnCredit(scenario)
+      expect(await rows(`select tenant_id, branch_id, warehouse_id, customer_id, invoice_no
+        from sales where id=$1`, [saleId])).toEqual([{
+        tenant_id: tenantId, branch_id: branchId, warehouse_id: warehouseId,
+        customer_id: customerId, invoice_no: invoiceNo,
+      }])
+      const invoice = () => rows(`select total::text as total, paid_amount::text as paid,
+        (total - paid_amount)::text as due, status from sales where tenant_id=$1 and id=$2`, [tenantId, saleId])
+      expect(await invoice()).toEqual([{ total: '2.500', paid: '0.000', due: '2.500', status: 'pending' }])
+      const cancel = (locale: 'ar' | 'en' = 'en', key = crypto.randomUUID()) => voidSale(
+        new NextRequest('http://localhost/api/sales/' + saleId, {
+          method: 'PUT',
+          headers: { ...errorContractHeaders(), 'Content-Type': 'application/json', 'Accept-Language': locale,
+            'Idempotency-Key': key },
+          body: JSON.stringify({ voidReason: 'The customer cancelled' }),
+        }), { params: Promise.resolve({ id: saleId }) })
+      return { ...scenario, tenantId, customerId, branchId, warehouseId, line, receivable, cash, saleId,
+        orderId, invoiceNo, invoice, stock, openingStock, cancel }
+    }
+
+    it('refuses real voids without effects, requires explicit releases, then voids exactly once', async () => {
+      const s = await fixture()
+      const { rows, db, f, tenantId, customerId, saleId, orderId, branchId, warehouseId, invoiceNo,
+        receivable, cash, line } = s
+      const accountantId = crypto.randomUUID()
+      await db.insert(schema.users).values({ id: accountantId, tenantId, role: 'accounts_manager',
+        fullName: 'EX1 Accountant', email: 'ex1-accountant@example.test', passwordHash: 'fixture' })
+      const asActor = (accounting: boolean) => {
+        const auth = jest.requireMock('@/lib/auth') as { authWithCompany: jest.Mock }
+        auth.authWithCompany.mockResolvedValue({ user: {
+          id: accounting ? accountantId : f.cashier, tenantId, tenantSlug: 'kitchen-a',
+          role: accounting ? 'accounts_manager' : 'owner', isOwner: !accounting,
+          mode: 'company', businessType: 'restaurant',
+        } })
+      }
+      const pe = await cashReceipt(rows, tenantId, customerId, accountantId, receivable, cash, '1.250', 'EX1-MIXED')
+      const je = await journalReceipt(db, tenantId, customerId, accountantId, receivable, cash,
+        f.accounts.fiscalYearId, '1.000', 'EX1-MIXED')
+      const references = () => rows(`select id, reference_id, reference_number, payment_entry_id, source_je_item_id,
+        allocated_amount::text as amount, total_amount::text as total, outstanding_amount::text as prior_due
+        from payment_entry_references where tenant_id=$1 and reference_id=$2 and reference_type='sale'
+        order by allocated_amount desc`, [tenantId, saleId])
+      const allocations = () => rows(`select voucher_type, voucher_id, against_voucher_type, against_voucher_id,
+        account_type, account_id, party_type, party_id, amount::text as amount
+        from payment_ledger where tenant_id=$1 and voucher_id=any($2::uuid[]) and against_voucher_id=$3
+        order by amount::numeric`, [tenantId, [pe.id, je.entryId], saleId])
+      const sources = () => rows(`select pe.id as receipt, pe.status as receipt_status,
+        pe.paid_amount::text as paid, pe.received_amount::text as received,
+        pe.unallocated_amount::text as unallocated, pe.total_allocated_amount::text as receipt_allocated,
+        pe.paid_from_account_id, pe.paid_to_account_id, je.id as journal, je.status as journal_status,
+        item.id as journal_line, item.account_id, item.credit::text as credit,
+        (select coalesce(sum(r.allocated_amount),0)::numeric(16,3)::text from payment_entry_references r
+         where r.tenant_id=je.tenant_id and r.source_je_item_id=item.id) as journal_allocated
+        from payment_entries pe, journal_entries je join journal_entry_items item
+        on item.tenant_id=je.tenant_id and item.journal_entry_id=je.id
+        where pe.tenant_id=$1 and pe.id=$2 and je.tenant_id=$1 and je.id=$3 and item.id=$4`,
+      [tenantId, pe.id, je.entryId, je.sourceJeItemId])
+      const sourceBalances = (receiptAllocated: string, unallocated: string, journalAllocated: string) => [{
+        receipt: pe.id, receipt_status: 'submitted', paid: '1.250', received: '1.250',
+        receipt_allocated: receiptAllocated, unallocated, paid_from_account_id: receivable, paid_to_account_id: cash,
+        journal: je.entryId, journal_status: 'submitted', journal_line: je.sourceJeItemId,
+        account_id: receivable, credit: '1.000', journal_allocated: journalAllocated,
+      }]
+      const gl = () => rows(`select account_id, debit::text as debit, credit::text as credit,
+        voucher_number, fiscal_year_id from gl_entries where tenant_id=$1 and voucher_type='sale' and voucher_id=$2`,
+      [tenantId, saleId])
+      const snapshot = async () => ({
+        sale: await rows('select row_to_json(s)::text as row from sales s where tenant_id=$1 and id=$2', [tenantId, saleId]),
+        order: await rows('select row_to_json(o)::text as row from restaurant_orders o where tenant_id=$1 and id=$2', [tenantId, orderId]),
+        parts: await rows('select row_to_json(p)::text as row from restaurant_bill_parts p where tenant_id=$1 and order_id=$2 order by id', [tenantId, orderId]),
+        customer: await rows('select row_to_json(c)::text as row from customers c where tenant_id=$1 and id=$2', [tenantId, customerId]),
+        credit: await rows('select row_to_json(c)::text as row from customer_credit_transactions c where tenant_id=$1 and customer_id=$2 order by id', [tenantId, customerId]),
+        stock: await s.stock(),
+        movements: await rows('select row_to_json(m)::text as row from stock_movements m where tenant_id=$1 order by id', [tenantId]),
+        payments: await rows('select row_to_json(p)::text as row from payments p where tenant_id=$1 and sale_id=$2 order by id', [tenantId, saleId]),
+        sources: await sources(),
+        references: await references(),
+        ledger: await rows('select row_to_json(l)::text as row from payment_ledger l where tenant_id=$1 order by id', [tenantId]),
+        gl: await rows('select row_to_json(g)::text as row from gl_entries g where tenant_id=$1 order by id', [tenantId]),
+        accounts: await rows('select id, currency, balance::text as balance from chart_of_accounts where tenant_id=$1 order by id', [tenantId]),
+        events: broadcastCount(),
+      })
+      const originalGL = await gl()
+      expect(originalGL).toEqual(expect.arrayContaining([
+        { account_id: receivable, debit: '2.500', credit: '0.000', voucher_number: invoiceNo,
+          fiscal_year_id: f.accounts.fiscalYearId },
+        { account_id: f.accounts.accounts.cogs, debit: '0.025', credit: '0.000', voucher_number: invoiceNo,
+          fiscal_year_id: f.accounts.fiscalYearId },
+      ]))
+      expect(await sources()).toEqual(sourceBalances('0.000', '1.250', '0.000'))
+      const beforeApply = await snapshot()
+      asActor(true)
+      const applied = await reconcilePayments(reconcileRequestOf([
+        { paymentEntryId: pe.id, referenceType: 'sale', referenceId: saleId, referenceNumber: invoiceNo,
+          allocatedAmount: '1.250' },
+        { sourceJeItemId: je.sourceJeItemId, referenceType: 'sale', referenceId: saleId, referenceNumber: invoiceNo,
+          allocatedAmount: '1.000' },
+      ]))
+      await expect(readJson(applied)).resolves.toMatchObject({ success: true, reconciled: 2 })
+      expect(await s.invoice()).toEqual([{ total: '2.500', paid: '2.250', due: '0.250', status: 'partial' }])
+      expect(await sources()).toEqual(sourceBalances('1.250', '0.000', '1.000'))
+      const [peRef, jeRef, ...extraRefs] = await references()
+      const refTarget = { reference_id: saleId, reference_number: invoiceNo, total: '2.500' }
+      expect(extraRefs).toEqual([])
+      expect(peRef).toMatchObject({ ...refTarget, payment_entry_id: pe.id, source_je_item_id: null,
+        amount: '1.250', prior_due: '2.500' })
+      expect(jeRef).toMatchObject({ ...refTarget, payment_entry_id: null, source_je_item_id: je.sourceJeItemId,
+        amount: '1.000', prior_due: '1.250' })
+      const ledgerTarget = { against_voucher_type: 'sale', against_voucher_id: saleId,
+        account_type: 'receivable', account_id: receivable, party_type: 'customer', party_id: customerId }
+      const receiptLedger = { ...ledgerTarget, voucher_type: 'payment_entry', voucher_id: pe.id, amount: '-1.250' }
+      expect(await allocations()).toEqual([receiptLedger,
+        { ...ledgerTarget, voucher_type: 'journal_entry', voucher_id: je.entryId, amount: '-1.000' }])
+      const noPosting = { customer: beforeApply.customer, credit: beforeApply.credit, stock: beforeApply.stock,
+        movements: beforeApply.movements, gl: beforeApply.gl, accounts: beforeApply.accounts }
+      expect(await snapshot()).toMatchObject(noPosting)
+
+      const languages = [
+        { locale: 'en', messages: en, expected: /accountant must release the allocation first/i },
+        { locale: 'ar', messages: ar, expected: /يجب على المحاسب تحرير التخصيص أولًا/ },
+      ] as const
+      async function expectBlockedInBothLanguages() {
+        asActor(false)
+        const before = await snapshot()
+        for (const { locale, messages, expected } of languages) {
+          const response = await s.cancel(locale)
+          const localized = response.clone()
+          await expectVoidBlocked(response, `IV08 ${locale} allocation refusal`)
+          const issue = resolveErrorDescriptor(await localized.json())
+          if (issue?.code !== 'SALE_HAS_ACCOUNTING_ALLOCATIONS') throw new Error('Missing allocation error descriptor')
+          expect(messages).toHaveProperty(ERROR_MESSAGE_KEYS[issue.code], expect.stringMatching(expected))
+          expect(await snapshot()).toEqual(before)
+        }
+      }
+      const release = (id: unknown) => unreconcilePayments(request('accounting/payment-reconciliation/unreconcile',
+        'POST', { paymentEntryReferenceIds: [id] }))
+      await expectBlockedInBothLanguages()
+
+      asActor(true)
+      await expect(readJson(await release(jeRef.id))).resolves.toMatchObject({ success: true, unreconciled: 1 })
+      expect(await s.invoice()).toEqual([{ total: '2.500', paid: '1.250', due: '1.250', status: 'partial' }])
+      expect(await sources()).toEqual(sourceBalances('1.250', '0.000', '0.000'))
+      expect(await references()).toEqual([peRef])
+      expect(await allocations()).toEqual([receiptLedger])
+      expect(await snapshot()).toMatchObject(noPosting)
+      await expectBlockedInBothLanguages()
+
+      asActor(true)
+      await expect(readJson(await release(peRef.id))).resolves.toMatchObject({ success: true, unreconciled: 1 })
+      expect(await s.invoice()).toEqual([{ total: '2.500', paid: '0.000', due: '2.500', status: 'pending' }])
+      expect(await sources()).toEqual(sourceBalances('0.000', '1.250', '0.000'))
+      expect(await references()).toEqual([])
+      expect(await allocations()).toEqual([])
+      expect(await snapshot()).toMatchObject(noPosting)
+
+      asActor(false)
+      const broadcast = jest.requireMock('@/lib/websocket/broadcast') as { logAndBroadcast: jest.Mock }
+      const quiet = broadcastCount()
+      const key = crypto.randomUUID()
+      await expect(readJson(await s.cancel('en', key))).resolves.toMatchObject({ id: saleId, status: 'void' })
+      expect(await saleOf(rows, saleId)).toEqual([{ total: '2.500', paid: '0.000', status: 'void' }])
+      expect(await sources()).toEqual(sourceBalances('0.000', '1.250', '0.000'))
+      expect(await references()).toEqual([])
+      expect(await allocations()).toEqual([])
+      expect(await s.stock()).toMatchObject([{ current: s.openingStock[0].current }])
+      expect(await rows(`select branch_id, warehouse_id, item_id, type, quantity::text as quantity
+        from stock_movements where tenant_id=$1 and reference_type='sale_void' and reference_id=$2`, [tenantId, saleId]))
+        .toEqual([{ branch_id: branchId, warehouse_id: warehouseId, item_id: line.itemId, type: 'in', quantity: '1.000' }])
+      const afterGL = await gl()
+      expect(afterGL).toHaveLength(2 * originalGL.length)
+      expect(afterGL).toEqual(expect.arrayContaining([...originalGL, ...originalGL.map(entry => ({
+        ...entry, voucher_number: 'REV-' + invoiceNo, debit: entry.credit, credit: entry.debit,
+      }))]))
+      expect(broadcast.logAndBroadcast.mock.calls.slice(quiet).filter(call => call[1] === 'sale')).toEqual([
+        [tenantId, 'sale', 'updated', saleId, expect.objectContaining({ activityAction: 'cancel', branchIds: [branchId] })],
+      ])
+      const after = await snapshot()
+      for (const retryKey of [key, crypto.randomUUID()]) {
+        const retry = await s.cancel('en', retryKey)
+        expect(retry.status).toBe(400)
+        await expect(retry.json()).resolves.toMatchObject({ issue: { code: 'SALE_ALREADY_VOIDED' } })
+        expect(await snapshot()).toEqual(after)
+      }
+    }, 120000)
+
+  })
 
   // Protection priority: the pending split attempt of the bill is a live
   // payment attempt on the same invoice, and its protection is answered
