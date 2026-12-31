@@ -188,6 +188,7 @@ export default function StaffFile() {
         if (response.status < 500) {
           retireSelection()
           setStaff([])
+          setPagination({ page: 1, pageSize, total: 0, totalPages: 0 })
         }
         const body = await response.json().catch(() => null)
         if (!ownsList()) return
@@ -335,6 +336,7 @@ export default function StaffFile() {
           if (isCurrentSelection(target.userId, generation)) setSelectionError(code)
           return
         }
+        if (!isCurrentSelection(target.userId, generation)) return
         toast.success(
           body.operation === 'replaced' ? t('messages.replaced') : t('messages.filed'),
         )
@@ -342,7 +344,7 @@ export default function StaffFile() {
       } catch {
         if (isCurrentSelection(target.userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
-        setUploading(null)
+        if (mountedRef.current) setUploading(null)
       }
     },
     [expiresOn, isCurrentSelection, loadFile, t],
@@ -384,12 +386,13 @@ export default function StaffFile() {
           return
         }
 
+        if (!isCurrentSelection(target.userId, generation)) return
         toast.success(t('messages.removed'))
         await loadFile(target.userId, generation)
       } catch {
         if (isCurrentSelection(target.userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
-        setRemoving(null)
+        if (mountedRef.current) setRemoving(null)
       }
     },
     [isCurrentSelection, loadFile, t],
@@ -456,7 +459,9 @@ export default function StaffFile() {
           return
         }
 
+        if (!isCurrentSelection(userId, generation)) return
         const blob = await response.blob()
+        if (!isCurrentSelection(userId, generation)) return
         const disposition = response.headers.get('content-disposition') ?? ''
         const match = /filename="([^"]+)"/.exec(disposition)
         const name = match ? match[1] : slot.documentType
@@ -472,7 +477,7 @@ export default function StaffFile() {
       } catch {
         if (isCurrentSelection(userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
-        setDownloading(null)
+        if (mountedRef.current) setDownloading(null)
       }
     },
     [file, isCurrentSelection],

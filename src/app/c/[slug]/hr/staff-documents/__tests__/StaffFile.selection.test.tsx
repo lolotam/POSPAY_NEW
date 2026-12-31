@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
+import { toast } from '@/components/ui/toast'
 import StaffFile from '../StaffFile'
 
 jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn() } }))
@@ -534,6 +535,239 @@ describe.each(['ar', 'en'] as const)('Staff file selection (%s)', (locale) => {
       expect(view.region).toBeVisible()
       expect(screen.getByLabelText(picker)).toBe(view.input)
       view.expectReads(2)
+    })
+  })
+
+  describe('staff pagination', () => {
+    const next = locale === 'ar' ? 'الصفحة التالية' : 'Next page'
+    const previous = locale === 'ar' ? 'الصفحة السابقة' : 'Previous page'
+
+    function expectSecondPage() {
+      expect(screen.getByText('26-50 / 60')).toBeVisible()
+      const pager = within(screen.getByRole('navigation'))
+      expect(pager.getByText('2 / 3')).toBeVisible()
+      expect(pager.getByRole('button', { name: previous })).toBeEnabled()
+      expect(pager.getByRole('button', { name: next })).toBeEnabled()
+    }
+
+    it.each([403, 500])('shows only authorized page information after list HTTP %i', async (status) => {
+      const user = userEvent.setup()
+      const scope = locale === 'ar'
+        ? 'هذه الشاشة متاحة فقط للمستخدمين على مستوى الشركة.'
+        : 'This screen is only available to company-wide users.'
+      const read = jest.fn(async (url: string) => {
+        const params = new URLSearchParams(url.split('?')[1])
+        if (params.get('status') === 'all') {
+          return response({ code: status === 403 ? 'COMPANY_SCOPE_REQUIRED' : 'INTERNAL_ERROR' }, status)
+        }
+        const page = Number(params.get('page'))
+        return response({ data: [alpha, beta], pagination: { page, pageSize: 25, total: 60, totalPages: 3 } })
+      })
+      Object.assign(globalThis, { fetch: read })
+      renderWithIntl(<StaffFile />, { locale })
+      await user.click(await screen.findByRole('button', { name: next }))
+      expectSecondPage()
+      await user.selectOptions(screen.getByRole('combobox'), 'all')
+      expect(await screen.findByRole('alert')).toHaveTextContent(status === 403 ? scope : failed)
+      if (status === 500) {
+        expectSecondPage()
+        return
+      }
+      expect(screen.queryByRole('button', { name: name(alpha) })).not.toBeInTheDocument()
+      expect({
+        range: screen.queryByText('26-50 / 60')?.textContent,
+        page: screen.queryByText('2 / 3')?.textContent,
+        navigation: screen.queryAllByRole('navigation').length,
+      }).toEqual({ range: undefined, page: undefined, navigation: 0 })
+    })
+  })
+
+  describe('document operations', () => {
+    const download = locale === 'ar' ? 'تحميل المستند' : 'Download the document'
+    const submit = locale === 'ar' ? 'رفع المستند' : 'File the document'
+    const remove = locale === 'ar' ? 'إزالة المستند' : 'Remove the document'
+    const confirm = locale === 'ar' ? 'تأكيد' : 'Confirm'
+    const filed = locale === 'ar' ? 'تم رفع المستند.' : 'The document was filed.'
+    const removed = locale === 'ar' ? 'تمت إزالة المستند.' : 'The document was removed.'
+
+    beforeEach(() => {
+      jest.mocked(toast.success).mockClear()
+    })
+
+    async function start(action: 'upload' | 'remove' | 'download') {
+      const user = userEvent.setup()
+      const operation = Promise.withResolvers<ReturnType<typeof response>>()
+      const revision = action === 'upload' ? null : {
+        id: 'doc-1', expiresOn: '2027-12-31', uploadedAt: '2026-12-01T00:00:00Z',
+        fileSize: 1, mimeType: 'application/pdf',
+      }
+      const [method, path] = {
+        upload: ['POST', 'upload'],
+        remove: ['DELETE', 'doc-1'],
+        download: ['GET', 'doc-1/download'],
+      }[action]
+      const request = jest.fn(async (url: string, init?: RequestInit) => {
+        if (url === `${base}/Alpha/${path}` && (init?.method ?? 'GET') === method) return operation.promise
+        if (url.startsWith(`${base}?`)) return response({ data: [alpha, beta] })
+        if (url === `${base}/Alpha` || url === `${base}/Beta`) {
+          const staff = url === `${base}/Alpha` ? alpha : beta
+          return response({
+            staff, asOfDate: '2026-12-30', timeZone: 'Asia/Kuwait',
+            documents: staff === alpha
+              ? [{ documentType: 'residence_permit', status: revision ? 'valid' : 'missing', document: revision }]
+              : [],
+          })
+        }
+        throw new Error('Unexpected staff request')
+      })
+      Object.assign(globalThis, { fetch: request })
+      renderWithIntl(<div dir={locale === 'ar' ? 'rtl' : 'ltr'}><StaffFile /></div>, { locale })
+      await user.click(await screen.findByRole('button', { name: name(alpha) }))
+      expectFile(alpha)
+      if (action === 'upload') {
+        await user.upload(screen.getByLabelText(picker), new File(['x'], 'permit.pdf', { type: 'application/pdf' }))
+        const button = screen.getByRole('button', { name: submit })
+        await user.click(button)
+        expect(button).toBeDisabled()
+      } else if (action === 'remove') {
+        await user.click(screen.getByRole('button', { name: remove }))
+        const dialog = await screen.findByRole('dialog')
+        await user.click(within(dialog).getByRole('button', { name: confirm }))
+      } else {
+        await user.click(screen.getByRole('button', { name: download }))
+      }
+      expect(request.mock.calls.map(([url, init]) => [init?.method ?? 'GET', url])).toEqual([
+        ['GET', expect.stringMatching(/^\/api\/hr\/staff-documents\?/)],
+        ['GET', `${base}/Alpha`],
+        [method, `${base}/Alpha/${path}`],
+      ])
+
+      async function switchToBeta() {
+        await user.click(screen.getByRole('button', { name: name(beta) }))
+        expectFile(beta)
+      }
+      async function finish(result: ReturnType<typeof response>) {
+        await act(async () => { operation.resolve(result) })
+      }
+      return { switchToBeta, finish }
+    }
+
+    describe('download', () => {
+      const originalURL = globalThis.URL
+      const objectURL = 'blob:staff-permit'
+      const create = jest.fn(() => objectURL)
+      const revoke = jest.fn()
+      const click = jest.fn()
+      let anchorClick: jest.SpiedFunction<typeof HTMLAnchorElement.prototype.click>
+
+      beforeEach(() => {
+        create.mockClear()
+        revoke.mockClear()
+        click.mockClear()
+        globalThis.URL = class extends originalURL {
+          static createObjectURL = create
+          static revokeObjectURL = revoke
+        }
+        anchorClick = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+          click(this.href, this.download)
+        })
+      })
+
+      afterEach(() => {
+        anchorClick.mockRestore()
+        globalThis.URL = originalURL
+      })
+
+      function attachment(blob: () => Promise<Blob>) {
+        return {
+          ...response(null),
+          headers: { get: (key: string) => key.toLowerCase() === 'content-disposition'
+            ? 'attachment; filename="server-permit.pdf"' : null },
+          blob,
+        }
+      }
+
+      it.each(['fetch', 'blob'] as const)('discards Alpha bytes when Beta is selected during %s', async (stage) => {
+        const view = await start('download')
+        const bytes = Promise.withResolvers<Blob>()
+        const blob = jest.fn(() => bytes.promise)
+        if (stage === 'blob') {
+          await view.finish(attachment(blob))
+          expect(blob).toHaveBeenCalledTimes(1)
+        }
+        await view.switchToBeta()
+        await act(async () => { bytes.resolve(new Blob(['x'])) })
+        if (stage === 'fetch') await view.finish(attachment(blob))
+        expectFile(beta)
+        expect({
+          bodyReads: blob.mock.calls.length,
+          urlsCreated: create.mock.calls.length,
+          clicks: click.mock.calls,
+        }).toEqual({ bodyReads: stage === 'fetch' ? 0 : 1, urlsCreated: 0, clicks: [] })
+      })
+
+      it.each([403, 500])('keeps Beta free of late Alpha download HTTP %i alerts', async (status) => {
+        const view = await start('download')
+        await view.switchToBeta()
+        await view.finish(response({ code: status === 403 ? 'PERMISSION_NOT_HELD' : 'INTERNAL_ERROR' }, status))
+        expectFile(beta)
+        expect(create).not.toHaveBeenCalled()
+        expect(click).not.toHaveBeenCalled()
+      })
+
+      it('downloads the current document under the server filename and revokes its URL', async () => {
+        const view = await start('download')
+        const bytes = new Blob(['x'])
+        await view.finish(attachment(async () => bytes))
+        expectFile(alpha)
+        expect(create).toHaveBeenCalledTimes(1)
+        expect(create).toHaveBeenCalledWith(bytes)
+        expect(click).toHaveBeenCalledTimes(1)
+        expect(click).toHaveBeenCalledWith(objectURL, 'server-permit.pdf')
+        expect(revoke).toHaveBeenCalledTimes(1)
+        expect(revoke).toHaveBeenCalledWith(objectURL)
+        expect(click.mock.invocationCallOrder[0]).toBeLessThan(revoke.mock.invocationCallOrder[0])
+      })
+    })
+
+    describe.each(['upload', 'remove'] as const)('%s', (action) => {
+      const success = response({ operation: action === 'upload' ? 'filed' : 'removed' })
+
+      // The confirmation dialog checks CSS support when locking scroll in jsdom.
+      const needsSupports = action === 'remove' && typeof CSS.supports !== 'function'
+      beforeAll(() => {
+        if (needsSupports) Object.defineProperty(CSS, 'supports', { value: () => false, configurable: true })
+      })
+      afterAll(() => {
+        if (needsSupports) Reflect.deleteProperty(CSS, 'supports')
+      })
+
+      it('suppresses late Alpha success after switching to Beta', async () => {
+        const view = await start(action)
+        await view.switchToBeta()
+        await view.finish(success)
+        expectFile(beta)
+        expect(toast.success).not.toHaveBeenCalled()
+      })
+
+      it('announces success for the current selection', async () => {
+        const view = await start(action)
+        await view.finish(success)
+        expectFile(alpha)
+        expect(toast.success).toHaveBeenCalledTimes(1)
+        expect(toast.success).toHaveBeenCalledWith(action === 'upload' ? filed : removed)
+      })
+    })
+
+    it.each([403, 500, 200])('reports non-JSON upload HTTP %i and enables retry', async (status) => {
+      const view = await start('upload')
+      await view.finish({
+        ok: status === 200, status,
+        json: async () => { throw new SyntaxError('Unexpected end of JSON input') },
+      })
+      expect(screen.getByRole('alert')).toHaveTextContent(failed)
+      expect(screen.getByRole('button', { name: submit })).toBeEnabled()
+      expect(toast.success).not.toHaveBeenCalled()
     })
   })
 
