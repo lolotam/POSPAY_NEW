@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { employeeAdvances } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { employeeAdvances, tenants } from '@/lib/db/schema'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateEmployeeAdvanceSchema } from '@/lib/validation/schemas/hr'
@@ -73,7 +74,7 @@ export async function PUT(
     const permError = requirePermission(session, 'approveAdvances')
     if (permError) return permError
 
-    return await withTenant(session, async (db) => {
+    const { value: result, effects } = await withDeferredEffects(() => withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -84,10 +85,26 @@ export async function PUT(
       if (!parsed.success) return parsed.response
       const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason, notes: advNotes } = parsed.data
 
-      const currency = await getTenantCurrency(db, session.user.tenantId)
-      const existing = await db.query.employeeAdvances.findFirst({
-        where: eq(employeeAdvances.id, id),
-      })
+      const tenantId = session.user.tenantId
+
+      // Station 0189: lock tenants FOR KEY SHARE before employee_advances
+      // (FOR UPDATE), matching company deletion (tenants FOR UPDATE -> child
+      // tables).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Lock the advance row FOR UPDATE so an edit serializes with a
+      // concurrent approval, edit or cancellation of the same document. Both
+      // predicates are bound to the session tenant.
+      const [existing] = await db
+        .select()
+        .from(employeeAdvances)
+        .where(and(eq(employeeAdvances.tenantId, tenantId), eq(employeeAdvances.id, id)))
+        .for('update')
 
       if (!existing) {
         return NextResponse.json({ error: 'Employee advance not found' }, { status: 404 })
@@ -96,6 +113,8 @@ export async function PUT(
       if (existing.status !== 'draft' && existing.status !== 'pending_approval') {
         return NextResponse.json({ error: 'Only draft or pending advances can be edited' }, { status: 400 })
       }
+
+      const currency = await getTenantCurrency(db, tenantId)
 
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
       if (requestedAmount !== undefined) {
@@ -118,13 +137,20 @@ export async function PUT(
       const [updated] = await db
         .update(employeeAdvances)
         .set(updateData)
-        .where(eq(employeeAdvances.id, id))
+        .where(and(eq(employeeAdvances.tenantId, tenantId), eq(employeeAdvances.id, id)))
         .returning()
 
-      logAndBroadcast(session.user.tenantId, 'employee-advance', 'updated', id)
+      // Inside the effect scope the broadcast waits for the commit of the
+      // transaction: a failed commit must not announce an edit.
+      if (updated) {
+        logAndBroadcast(tenantId, 'employee-advance', 'updated', id)
+      }
 
       return NextResponse.json(updated)
-    })
+    }))
+
+    flushEffects(effects)
+    return result
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

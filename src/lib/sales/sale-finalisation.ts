@@ -1572,6 +1572,17 @@ export async function issueGiftCardsForSale(input: {
   const { tx, tenantId, currency, lines, giftCardItemIds } = input
   const generated: { cardNumber: string; balance: number }[] = []
 
+  // A gift card is a discrete liability: a fractional quantity cannot issue
+  // whole cards that reconcile with the money the sale collected. Refuse
+  // before the first card insert so every line is checked ahead of any write.
+  for (const line of lines) {
+    if (!line.itemId || !giftCardItemIds.has(line.itemId)) continue
+    if (line.quantity <= 0) continue
+    if (!Number.isInteger(line.quantity)) {
+      throw uomError('UOM_QTY_NOT_DIVISIBLE', 'Gift card quantity must be a whole number')
+    }
+  }
+
   for (const line of lines) {
     if (!line.itemId || !giftCardItemIds.has(line.itemId)) continue
     if (line.quantity <= 0) continue

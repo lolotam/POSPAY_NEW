@@ -2907,4 +2907,150 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(accountId).toBe(ACC_BANK)
     })
   })
+
+  describe('EX2: cash gift-card reload and mandatory fiscal posting', () => {
+    const { logAndBroadcast } = jest.requireMock<typeof import('@/lib/websocket/broadcast')>(
+      '@/lib/websocket/broadcast',
+    )
+    const broadcasts = jest.mocked(logAndBroadcast)
+    const yearScope = and(eq(schema.fiscalYears.tenantId, TENANT_ID), eq(schema.fiscalYears.id, FY_ID))
+
+    afterEach(async () => {
+      await db.update(schema.fiscalYears).set({ isClosed: false }).where(yearScope)
+      await setSettings({ defaultCostCenterId: null, currentFiscalYearId: FY_ID, autoPostSales: true })
+    })
+
+    async function configureReload(year: 'open' | 'closed' | 'unset' | 'foreign', autoPostSales: boolean) {
+      const [costCenter] = await db.insert(schema.costCenters).values({
+        tenantId: TENANT_ID, name: 'EX2 Reload',
+      }).returning()
+      const [card] = await db.insert(schema.giftCards).values({
+        tenantId: TENANT_ID, cardNumber: 'EX2-CASH-RELOAD', initialBalance: '1.000', currentBalance: '1.000',
+        status: 'active', issuedTo: CUSTOMER_ID, createdBy: USER_ID,
+      }).returning()
+      await db.update(schema.customers).set({ balance: '0.236' }).where(and(
+        eq(schema.customers.tenantId, TENANT_ID), eq(schema.customers.id, CUSTOMER_ID),
+      ))
+      const currentFiscalYearId = year === 'unset' ? null : year === 'foreign' ? OTHER_TENANT_FY_ID : FY_ID
+      await db.update(schema.fiscalYears).set({ isClosed: year === 'closed' }).where(yearScope)
+      await setSettings({ currentFiscalYearId, autoPostSales, defaultCostCenterId: costCenter.id })
+      return { cardId: card.id, costCenterId: costCenter.id }
+    }
+
+    async function reloadSnapshot(cardId: string) {
+      const [card] = await db.select({
+        id: schema.giftCards.id, status: schema.giftCards.status, initialBalance: schema.giftCards.initialBalance,
+        currentBalance: schema.giftCards.currentBalance, issuedTo: schema.giftCards.issuedTo,
+      }).from(schema.giftCards).where(and(eq(schema.giftCards.id, cardId), eq(schema.giftCards.tenantId, TENANT_ID)))
+      const [customer] = await db.select({ balance: schema.customers.balance }).from(schema.customers).where(and(
+        eq(schema.customers.tenantId, TENANT_ID), eq(schema.customers.id, CUSTOMER_ID),
+      ))
+      const walletTransactions = await db.select().from(schema.customerCreditTransactions)
+        .where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+      const transactions = await db.select().from(schema.giftCardTransactions)
+        .where(eq(schema.giftCardTransactions.tenantId, TENANT_ID))
+      const accounts = await db.select({ id: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance })
+        .from(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.tenantId, TENANT_ID))
+      return {
+        card, wallet: customer.balance, walletTransactions, transactions, ledger: await glRows(),
+        accountBalances: Object.fromEntries(accounts.map(account => [account.id, account.balance])),
+        events: [...broadcasts.mock.calls],
+      }
+    }
+
+    async function cashReload(cardId: string) {
+      return readAnswer(await reloadGiftCard(
+        postRequest(`http://localhost/api/gift-cards/${cardId}/reload`, { amount: '2.000', paymentMethod: 'cash' }),
+        idParams(cardId),
+      ))
+    }
+
+    it.each(['closed', 'unset', 'foreign'] as const)('refuses a cash reload with posting enabled and a %s year', async (year) => {
+      const { cardId } = await configureReload(year, true)
+      const before = await reloadSnapshot(cardId)
+      expect(before).toMatchObject({
+        card: { currentBalance: '1.000', status: 'active' }, wallet: '0.236', walletTransactions: [],
+        transactions: [], ledger: [], events: [],
+      })
+
+      const answer = await cashReload(cardId)
+      const after = await reloadSnapshot(cardId)
+      expect({
+        status: answer.status,
+        isClientRefusal: answer.status >= 400 && answer.status < 500,
+        body: answer.body,
+        after,
+      }).toEqual({
+        status: year === 'closed' ? expect.any(Number) : 400,
+        isClientRefusal: true,
+        body: expect.objectContaining({
+          error: expect.stringMatching(/\S/),
+          code: year === 'closed' ? expect.stringMatching(/\S/) : 'GL_FISCAL_YEAR_NOT_FOUND',
+        }),
+        after: before,
+      })
+    })
+
+    it.each([true, false])('commits exactly one cash reload with autoPostSales=%s', async (autoPostSales) => {
+      function balanceInFils(accountId: string, balance: unknown): bigint {
+        if (typeof balance !== 'string' || !/^-?(?:0|[1-9]\d*)\.\d{3}$/.test(balance)) {
+          throw new Error(`Expected a three-decimal KWD balance for ${accountId}, got ${String(balance)}`)
+        }
+        return BigInt(balance.replace('.', ''))
+      }
+
+      const { cardId, costCenterId } = await configureReload(autoPostSales ? 'open' : 'closed', autoPostSales)
+      const before = await reloadSnapshot(cardId)
+      const {
+        [ACC_CASH]: cashBefore, [ACC_GIFT_LIABILITY]: liabilityBefore, ...otherBalancesBefore
+      } = before.accountBalances
+      const openingCash = balanceInFils(ACC_CASH, cashBefore)
+      const openingLiability = balanceInFils(ACC_GIFT_LIABILITY, liabilityBefore)
+      expect(before).toMatchObject({ transactions: [], events: [] })
+      const answer = await cashReload(cardId)
+      const after = await reloadSnapshot(cardId)
+
+      expect(answer).toMatchObject({ status: 200, body: { previousBalance: 1, newBalance: 3, amountReloaded: 2 } })
+      expect(after.card).toEqual({ ...before.card, currentBalance: '3.000' })
+      expect(after.wallet).toBe('0.236')
+      expect(after.walletTransactions).toEqual(before.walletTransactions)
+      expect(after.transactions).toMatchObject([{
+        tenantId: TENANT_ID, giftCardId: cardId, type: 'reload', amount: '2.000', balanceAfter: '3.000',
+        saleId: null, createdBy: USER_ID,
+      }])
+      const [transaction] = after.transactions
+      expect(answer.body).toMatchObject({ transaction: { id: transaction.id } })
+      expect(after.events.filter(([, entity]) => entity === 'gift-card')).toEqual([
+        [TENANT_ID, 'gift-card', 'updated', cardId],
+      ])
+
+      if (!autoPostSales) {
+        expect(after.ledger).toEqual(before.ledger)
+        expect(after.accountBalances).toEqual(before.accountBalances)
+        expect(after.events).toEqual([[TENANT_ID, 'gift-card', 'updated', cardId]])
+        return
+      }
+
+      const voucher = { tenantId: TENANT_ID, fiscalYearId: FY_ID, costCenterId, voucherType: 'gift_card_reload',
+        voucherId: transaction.id, partyType: null, partyId: null }
+      expect(after.ledger).toHaveLength(2)
+      expect(after.ledger).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ...voucher, accountId: ACC_CASH, debit: '2.000', credit: '0.000' }),
+        expect.objectContaining({ ...voucher, accountId: ACC_GIFT_LIABILITY, debit: '0.000', credit: '2.000' }),
+      ]))
+      const {
+        [ACC_CASH]: cashAfter, [ACC_GIFT_LIABILITY]: liabilityAfter, ...otherBalancesAfter
+      } = after.accountBalances
+      expect(balanceInFils(ACC_CASH, cashAfter) - openingCash).toBe(BigInt('2000'))
+      expect(balanceInFils(ACC_GIFT_LIABILITY, liabilityAfter) - openingLiability).toBe(BigInt('-2000'))
+      expect(otherBalancesAfter).toEqual(otherBalancesBefore)
+      expect(after.events).toHaveLength(4)
+      expect(after.events).toEqual(expect.arrayContaining([
+        [TENANT_ID, 'gift-card', 'updated', cardId],
+        [TENANT_ID, 'gl-entry', 'created', transaction.id],
+        [TENANT_ID, 'account', 'updated', ACC_CASH],
+        [TENANT_ID, 'account', 'updated', ACC_GIFT_LIABILITY],
+      ]))
+    })
+  })
 })

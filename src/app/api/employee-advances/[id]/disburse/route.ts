@@ -3,8 +3,9 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction } from '@/lib/db'
 import { employeeAdvances, accountingSettings, tenants } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -32,7 +33,7 @@ export async function POST(
 
     const tenantId = session.user.tenantId
 
-    const result = await withTenantTransaction(session, async (tx) => {
+    const { value: result, effects } = await withDeferredEffects(() => withTenantTransaction(session, async (tx) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -43,30 +44,35 @@ export async function POST(
       if (!parsed.success) return parsed.response
       const { disbursementMethod, disbursementReference } = parsed.data
 
-      const advance = await tx.query.employeeAdvances.findFirst({
-        where: eq(employeeAdvances.id, id),
-      })
+      // Station 0189: lock tenants FOR KEY SHARE before employee_advances
+      // (FOR UPDATE) and createGLEntries (tenant_usage, slot 12), matching
+      // company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Lock the advance row FOR UPDATE so disbursement serializes with a
+      // concurrent disbursement or cancellation of the same document. Both
+      // predicates are bound to the session tenant.
+      const [advance] = await tx
+        .select()
+        .from(employeeAdvances)
+        .where(and(eq(employeeAdvances.tenantId, tenantId), eq(employeeAdvances.id, id)))
+        .for('update')
 
       if (!advance) throw new Error('NOT_FOUND')
       if (advance.status !== 'approved') throw new Error('INVALID_STATUS')
 
-      const disbursedAmount = Number(advance.approvedAmount || advance.requestedAmount)
+      const disbursedAmount = advance.approvedAmount || advance.requestedAmount
 
       // Load accounting settings for default accounts
       const [settings] = await tx
         .select()
         .from(accountingSettings)
         .where(eq(accountingSettings.tenantId, tenantId))
-        .limit(1)
-
-      // Station 0189: lock tenants FOR KEY SHARE before createGLEntries takes
-      // tenant_usage (slot 12), matching company deletion (tenants FOR UPDATE
-      // -> child tables -> tenant_usage).
-      await tx
-        .select({ id: tenants.id })
-        .from(tenants)
-        .where(eq(tenants.id, tenantId))
-        .for('key share')
         .limit(1)
 
       // Create GL entries if accounting settings are configured
@@ -77,7 +83,7 @@ export async function POST(
           {
             accountId: settings.defaultEmployeeAdvanceAccountId,
             debit: disbursedAmount,
-            credit: 0,
+            credit: '0',
             partyType: 'employee',
             partyId: advance.userId,
             remarks: `Advance disbursed: ${advance.advanceNo}`,
@@ -87,7 +93,7 @@ export async function POST(
             accountId: disbursementMethod === 'bank_transfer' && settings.defaultBankAccountId
               ? settings.defaultBankAccountId
               : settings.defaultCashAccountId,
-            debit: 0,
+            debit: '0',
             credit: disbursedAmount,
             remarks: `Advance payment: ${advance.advanceNo}`,
           },
@@ -109,21 +115,24 @@ export async function POST(
         .update(employeeAdvances)
         .set({
           status: 'disbursed',
-          disbursedAmount: String(disbursedAmount),
-          balanceAmount: String(disbursedAmount),
+          disbursedAmount,
+          balanceAmount: disbursedAmount,
           disbursedAt: new Date(),
           disbursedBy: session.user.id,
           disbursementMethod: disbursementMethod || null,
           disbursementReference: disbursementReference || null,
           updatedAt: new Date(),
         })
-        .where(eq(employeeAdvances.id, id))
+        .where(and(eq(employeeAdvances.tenantId, tenantId), eq(employeeAdvances.id, id)))
         .returning()
 
       return updated
-    })
+    }))
 
     if (result instanceof NextResponse) return result
+    // The ledger's broadcasts and activity rows waited for the commit; release
+    // them before the advance's own broadcast.
+    flushEffects(effects)
     logAndBroadcast(tenantId, 'employee-advance', 'updated', result.id)
     logAndBroadcast(tenantId, 'gl-entry', 'created', result.id)
 

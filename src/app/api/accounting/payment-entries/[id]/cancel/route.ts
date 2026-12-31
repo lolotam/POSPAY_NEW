@@ -10,6 +10,7 @@ import { reversePurchasePayment } from '@/lib/purchases/balance'
 import { addMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { flushEffects, withDeferredEffects, type DeferredEffect } from '@/lib/effects/scope'
 import { reverseGLEntries, lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { validateBody } from '@/lib/validation'
 import { cancelPaymentEntrySchema } from '@/lib/validation/schemas/accounting'
@@ -27,8 +28,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (quotaError) return quotaError
 
   let result
+  let effects: DeferredEffect[] = []
   try {
-  result = await withAuthTenantTransaction(async (session, tx) => {
+  const outcome = await withDeferredEffects(() => withAuthTenantTransaction(async (session, tx) => {
     // Station 1.9b, review round 2 (finding 1 and section 3b): an accounting
     // screen has no branch dimension, so a scoped person is refused before any
     // read (B7, OD-3). Without this guard a scoped accountant could cancel a
@@ -188,6 +190,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
           status: sql`CASE
+            WHEN ${sales.status} = 'void' THEN 'void'
             WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) <= 0 THEN 'pending'
             WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) < CAST(${sales.total} AS numeric) THEN 'partial'
             ELSE ${sales.status}
@@ -281,7 +284,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     return NextResponse.json(updated)
-  })
+  }))
+  result = outcome.value
+  effects = outcome.effects
 
   } catch (error) {
     // Station 1.9: the refusal of the branch scope and the missing row are
@@ -292,6 +297,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     throw error
   }
 
-  if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!result) {
+    effects.length = 0
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (result.ok) {
+    flushEffects(effects)
+  } else {
+    effects.length = 0
+  }
   return result
 }

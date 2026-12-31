@@ -1282,7 +1282,7 @@ async function loadMappingRowByUnitCode(
   return row ?? null
 }
 
-interface OriginalLineUnitSnapshot {
+export interface OriginalLineUnitSnapshot {
   itemUnitId: string | null
   unitCode: string | null
   baseUnitCode: string | null
@@ -1307,7 +1307,7 @@ interface ResolveReturnUnitInput {
   baseQuantityAssertion?: ExactDecimal
 }
 
-interface ResolvedReturnUnit {
+export interface ResolvedReturnUnit {
   itemUnitId: string
   unitId: string
   unitCode: string
@@ -1318,6 +1318,45 @@ interface ResolvedReturnUnit {
   baseMills: bigint
   factor: ConversionFactor
   matchedOriginal: boolean
+}
+
+/**
+ * Station 6.1 (018 FR-050–053): resolves the unit of one line of a customer
+ * return posted through POST /api/sales, with the same validator the return
+ * preview and the supplier return use. The selected mapping is named by the
+ * server-side plan of the route; the original snapshot is the locked line.
+ */
+export async function resolveSaleReturnUnitPosting(input: {
+  db: TenantDb
+  tenantId: string
+  itemId: string
+  original: OriginalLineUnitSnapshot
+  selectedItemUnitId: string
+  unitVersion: number
+  quantity: ExactDecimal
+  conversionFactorAssertion?: ConversionFactor
+  baseQuantityAssertion?: ExactDecimal
+}): Promise<ResolvedReturnUnit> {
+  if (!isValidUuid(input.itemId)) throw uomError('UOM_REFERENCE_INVALID')
+  const itemCache = new Map<string, ItemContext | null>()
+  const item = await loadCachedItem(itemCache, input.db, input.tenantId, input.itemId)
+  if (!item) throw uomError('UOM_REFERENCE_INVALID')
+  return resolveReturnUnit({
+    db: input.db,
+    tenantId: input.tenantId,
+    context: 'sale',
+    item,
+    original: input.original,
+    selectedItemUnitId: input.selectedItemUnitId,
+    unitVersion: input.unitVersion,
+    quantity: input.quantity,
+    ...(input.conversionFactorAssertion !== undefined
+      ? { conversionFactorAssertion: input.conversionFactorAssertion }
+      : {}),
+    ...(input.baseQuantityAssertion !== undefined
+      ? { baseQuantityAssertion: input.baseQuantityAssertion }
+      : {}),
+  })
 }
 
 async function resolveReturnUnit(input: ResolveReturnUnitInput): Promise<ResolvedReturnUnit> {

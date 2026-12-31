@@ -382,6 +382,42 @@ async function enablePosting(company: SeededCompany): Promise<void> {
 }
 
 suite('station 4.6 review P2-6: the real interleaving of the settlement (PostgreSQL)', () => {
+  // Both route scopes use the same cached route imports and their mock exports.
+  const authWithCompany = jest.fn();
+  const resolveUserIdRequired = jest.fn();
+  const logError = jest.fn();
+  const audits: Promise<void>[] = [];
+
+  beforeAll(() => {
+    jest.doMock('@/lib/auth', () => ({ auth: jest.fn(), resolveUserId: jest.fn(), authWithCompany, resolveUserIdRequired }));
+    jest.doMock('@/lib/ai/error-logger', () => ({ logError }));
+    jest.doMock('@/lib/utils/activity-log', () => {
+      const actual = jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log');
+      return { ...actual, logActivity: (args: Parameters<typeof actual.logActivity>[0]) => {
+        const task = actual.logActivity(args);
+        audits.push(task);
+        return task;
+      } };
+    });
+  });
+
+  beforeEach(() => {
+    authWithCompany.mockReset();
+    resolveUserIdRequired.mockReset();
+    logError.mockClear();
+  });
+
+  afterAll(() => {
+    jest.dontMock('@/lib/auth');
+    jest.dontMock('@/lib/ai/error-logger');
+    jest.dontMock('@/lib/utils/activity-log');
+  });
+
+  async function drain() {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await Promise.all(audits.splice(0));
+  }
+
   afterEach(async () => {
     // The pool of a test never outlives it, whatever the test left open.
     if (mockPool) {
@@ -656,5 +692,718 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
       first.client.release();
       second.client.release();
     }
+  });
+
+  describe('public bank payment POST versus fiscal close PUT', () => {
+    type Operation = 'close' | 'pay';
+    type Identity = { pid: number; xid: string };
+    type Writer = {
+      op: Operation;
+      begin?: Identity;
+      end?: Identity;
+      outcome?: string;
+      lock?: Identity & { id: string; closed: boolean; role: string; tenant: string; sql: string };
+      mutation?: Identity;
+      legs: string[];
+    };
+    const originalRole = process.env.DATABASE_APP_ROLE;
+    const originalProcessor = globalThis.__broadcastProcessor;
+    const sent: string[] = [];
+    const sqlErrors: string[] = [];
+    const locks = {
+      close: /from "fiscal_years"[\s\S]*for update\b/i,
+      pay: /from fiscal_years[\s\S]*for share\b/i,
+    };
+
+    beforeAll(() => {
+      process.env.DATABASE_APP_ROLE = 'app_user';
+    });
+    beforeEach(() => {
+      sent.length = sqlErrors.length = 0;
+      globalThis.__broadcastProcessor = m => { sent.push(`${m.tenantId}:${m.entityType}:${m.action}:${m.id}`); };
+    });
+    afterAll(() => {
+      globalThis.__broadcastProcessor = originalProcessor;
+      if (originalRole === undefined) delete process.env.DATABASE_APP_ROLE;
+      else process.env.DATABASE_APP_ROLE = originalRole;
+    });
+
+    async function approveSeven(company: SeededCompany) {
+      await postEarning(company, '70.000');
+
+      const prepared = await openTenant(company.pool, company.tenantId);
+      let statementId = '';
+      try {
+        const result = await prepareSalonStatement(prepared.db, {
+          tenantId: company.tenantId,
+          actorId: company.managerId,
+          userId: company.stylistId,
+          month: '2026-11',
+          currency: 'KWD',
+        });
+        if (result.kind !== 'statement') {
+          throw new Error('The fixture could not prepare a statement: ' + result.kind);
+        }
+        statementId = result.body.id;
+        await prepared.client.query('COMMIT');
+      } catch (error) {
+        await prepared.client.query('ROLLBACK');
+        throw error;
+      } finally {
+        prepared.client.release();
+      }
+
+      const reviewed = await openTenant(company.pool, company.tenantId);
+      try {
+        const detail = await readSalonStatement(reviewed.db, company.tenantId, statementId, {
+          page: 1,
+          pageSize: 25,
+        });
+        if (!detail) throw new Error('The prepared statement could not be read');
+        const approval = await approveSalonStatement(reviewed.db, {
+          tenantId: company.tenantId,
+          actorId: company.managerId,
+          statementId,
+          reviewDigest: detail.reviewDigest,
+        });
+        if (approval.kind !== 'approved') {
+          throw new Error('The fixture could not approve the statement: ' + approval.kind);
+        }
+        await reviewed.client.query('COMMIT');
+      } catch (error) {
+        await reviewed.client.query('ROLLBACK');
+        throw error;
+      } finally {
+        reviewed.client.release();
+      }
+
+      return statementId;
+    }
+
+    function observe(writer: Writer, hold?: () => Promise<void>) {
+      return (client: pg.PoolClient) => {
+        const query = client.query;
+        const raw = query.bind(client) as (q: string | pg.QueryConfig, values?: unknown[]) => Promise<pg.QueryResult>;
+        const identity = async (): Promise<Identity> => (await raw(
+          'SELECT pg_backend_pid() AS pid, pg_current_xact_id()::text AS xid',
+        )).rows[0];
+        client.query = (async (q: string | pg.QueryConfig, values?: unknown[]) => {
+          const text = (typeof q === 'string' ? q : q.text).trim();
+          const boundary = /^(commit|rollback)$/i.exec(text)?.[1]?.toLowerCase();
+          if (boundary === 'commit') await hold?.();
+          if (boundary && !sqlErrors.length) writer.end = await identity();
+          const result = await raw(q, values).catch(error => {
+            sqlErrors.push(error.code);
+            throw error;
+          });
+          if (/^begin\b/i.test(text)) writer.begin = await identity();
+          if (boundary) {
+            writer.outcome = boundary;
+            client.query = query;
+          }
+          const row = result.rows[0];
+          const field = (key: string) => Array.isArray(row)
+            ? row[result.fields.findIndex(col => col.name === key)] : row?.[key];
+          if (!writer.lock && locks[writer.op].test(text)) {
+            const ctx = (await raw("SELECT current_user AS role, current_setting('app.tenant_id') AS tenant")).rows[0];
+            writer.lock = { ...await identity(), id: field('id'), closed: field('is_closed'),
+              role: ctx.role, tenant: ctx.tenant, sql: text };
+          }
+          if (/^insert into gl_entries\b/i.test(text)) writer.legs.push(field('id'));
+          const update = writer.op === 'close' ? /^update "fiscal_years"/i : /^update commission_payouts\b/i;
+          if (update.test(text) && result.rowCount === 1) writer.mutation = await identity();
+          return result;
+        }) as unknown as pg.PoolClient['query'];
+      };
+    }
+
+    it.each([
+      { holder: 'pay', end: 'commit', paid: true, closed: true },
+      { holder: 'close', end: 'commit', paid: false, closed: true },
+      { holder: 'close', end: 'rollback', paid: true, closed: false },
+      { holder: 'pay', end: 'rollback', paid: false, closed: true },
+    ] as const)('LIVE-CLOSE $holder first ($end): 7.000 KWD, exact locks, ledger and effects', async scenario => {
+      const { holder, end, paid, closed } = scenario;
+      const { NextRequest } = await import('next/server');
+      const { PUT: closeFiscalYear } = await import('@/app/api/accounting/fiscal-years/[id]/route');
+      const { POST: settleStatement } = await import('@/app/api/salon-statements/[id]/pay/route');
+      const company = await seedCompany();
+      const { pool, tenantId, payerId, stylistId, branchId } = company;
+      mockPool = pool;
+      expect((await pool.query('SHOW server_version_num')).rows[0].server_version_num).toBe('180007');
+      await enablePosting(company);
+      const [mapping] = await privileged<{ year: string; cost: string; bank: string }>(pool, `
+        SELECT s.current_fiscal_year_id AS year, s.default_cogs_account_id AS cost, m.default_account_id AS bank
+          FROM accounting_settings s JOIN modes_of_payment m ON m.tenant_id = s.tenant_id
+         WHERE s.tenant_id = $1 AND m.method_key = 'bank_transfer' AND m.is_enabled AND s.auto_post_sales
+      `, [tenantId]);
+      const { year: fiscalYearId, cost: costId, bank: bankId } = mapping;
+      const fallbackBankId = randomUUID(), expenseId = randomUUID(), salaryId = randomUUID();
+      await privileged(pool, `
+        INSERT INTO chart_of_accounts
+          (id, tenant_id, name, account_number, root_type, account_type, is_group, currency, balance, is_active)
+        VALUES ($2, $1, 'Default bank', '1103', 'asset', 'bank', false, 'KWD', '0.000', true),
+               ($3, $1, 'General expense', '5102', 'expense', 'expense_account', false, 'KWD', '0.000', true),
+               ($4, $1, 'Salary expense', '5103', 'expense', 'expense_account', false, 'KWD', '0.000', true)
+      `, [tenantId, fallbackBankId, expenseId, salaryId]);
+      await privileged(pool, `
+        UPDATE accounting_settings SET default_bank_account_id = $2, default_expense_account_id = $3,
+          default_salary_expense_account_id = $4 WHERE tenant_id = $1
+      `, [tenantId, fallbackBankId, expenseId, salaryId]);
+      const statementId = await approveSeven(company);
+      const paymentReference = 'LIVE-FISCAL-' + statementId;
+      const user: import('@/lib/auth').CompanySession['user'] = {
+        id: payerId, accountId: null, email: 'payer@interleave.test', name: 'Payer',
+        role: 'accounts_manager', tenantId, tenantSlug: 'salon-interleave-' + tenantId.slice(0, 8),
+        tenantName: 'Salon interleave', businessType: 'salon', aiEnabled: false,
+        isSuperAdmin: false, isOwner: false, mode: 'company',
+      };
+      authWithCompany.mockImplementation(async () => ({ user: { ...user } }));
+      resolveUserIdRequired.mockResolvedValue(payerId);
+      async function run(op: Operation) {
+        const close = op === 'close';
+        const id = close ? fiscalYearId : statementId;
+        const path = close ? `accounting/fiscal-years/${id}` : `salon-statements/${id}/pay`;
+        const request = new NextRequest(`http://localhost/api/${path}`, {
+          method: close ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(close ? { isClosed: true } : { paymentMethod: 'bank_transfer', paymentReference }),
+        });
+        const response = await (close ? closeFiscalYear : settleStatement)(request, { params: Promise.resolve({ id }) });
+        return { status: response.status, body: await response.json() as Record<string, unknown> };
+      }
+
+      async function snapshot() {
+        const read = (sql: string) => privileged(pool, sql, [tenantId]);
+        const year = await read(`SELECT id, tenant_id, is_closed, closed_by, start_date::text, end_date::text,
+          to_char(closed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS closed_at FROM fiscal_years WHERE tenant_id=$1`);
+        const header = await read(`SELECT id, tenant_id, payout_no, user_id, currency, status, disposition, total_amount::text,
+          paid_by, payment_method, payment_reference, settled_amount::text, auto_posted, posting_note,
+          to_char(paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at FROM commission_payouts WHERE tenant_id=$1`);
+        const members = await read(`SELECT l.tenant_id, l.payout_id, l.event_id, l.carry_from_id, l.claimed, e.branch_id,
+          e.event_sale_id, e.event_line_id, e.user_id, e.kind, e.currency, e.commission_amount::text
+          FROM salon_statement_lines l LEFT JOIN salon_commission_entries e ON e.tenant_id=l.tenant_id AND e.id=l.event_id
+          WHERE l.tenant_id=$1`);
+        const allocations = await read('SELECT * FROM salon_payroll_allocations WHERE tenant_id=$1');
+        const legs = await read(`SELECT id, tenant_id, voucher_type, voucher_id, voucher_number, fiscal_year_id, account_id,
+          posting_date::text, debit::text, credit::text, against_voucher_id, party_id FROM gl_entries
+          WHERE tenant_id=$1 ORDER BY debit DESC, id`);
+        const balances = Object.fromEntries((await read('SELECT id, balance::text FROM chart_of_accounts WHERE tenant_id=$1'))
+          .map(row => [String(row.id), row.balance]));
+        const audit = await read('SELECT id, entity_type, action, entity_id FROM activity_logs WHERE tenant_id=$1 ORDER BY id');
+        return { year, header, members, allocations, legs, balances, audit, events: [...sent] };
+      }
+      const zero = Object.fromEntries([costId, bankId, fallbackBankId, expenseId, salaryId].map(id => [id, '0.000']));
+      await drain();
+      const before = await snapshot();
+      expect(before).toMatchObject({
+        year: [{ id: fiscalYearId, tenant_id: tenantId, is_closed: false, closed_by: null, closed_at: null,
+          start_date: '2020-01-01', end_date: '2035-12-31' }],
+        header: [{ id: statementId, tenant_id: tenantId, payout_no: expect.any(String), user_id: stylistId,
+          currency: 'KWD', status: 'approved', disposition: 'payable', total_amount: '7.000', paid_by: null,
+          payment_method: null, payment_reference: null, settled_amount: null, paid_at: null }],
+        members: [{ tenant_id: tenantId, payout_id: statementId, event_id: expect.any(String), carry_from_id: null,
+          claimed: true, branch_id: branchId, event_sale_id: expect.any(String), event_line_id: expect.any(String),
+          user_id: stylistId, kind: 'earn', currency: 'KWD', commission_amount: '7.000' }],
+        allocations: [], legs: [], audit: [], events: [],
+      });
+      expect(before.balances).toEqual(zero);
+
+      const leader: Writer = { op: holder, legs: [] };
+      const follower: Writer = { op: holder === 'pay' ? 'close' : 'pay', legs: [] };
+      const payer = holder === 'pay' ? leader : follower;
+      const abort = new Error('LIVE-CLOSE forced pre-COMMIT rollback');
+      const gate = Promise.withResolvers<void>();
+      let held = false;
+      const firstHook = observe(leader, async () => {
+        held = true;
+        await gate.promise;
+        if (end === 'rollback') throw abort;
+      });
+      const secondHook = observe(follower);
+      pool.once('acquire', firstHook);
+      const first = run(holder);
+      let second: ReturnType<typeof run> | undefined;
+      let blocked: Record<string, unknown>[] = [];
+      let pending: Awaited<ReturnType<typeof snapshot>> | undefined;
+      try {
+        await Promise.race([waitFor(() => held), first.then(result => {
+          throw new Error('Missing leader barrier: ' + JSON.stringify(result));
+        })]);
+        await expect(pool.query('SELECT id FROM fiscal_years WHERE tenant_id=$1 AND id=$2 FOR UPDATE NOWAIT',
+          [tenantId, fiscalYearId])).rejects.toMatchObject({ code: '55P03' });
+        pool.once('acquire', secondHook);
+        second = run(follower.op);
+        await waitFor(async () => {
+          if (!follower.begin) return false;
+          blocked = await privileged(pool, `
+            SELECT h.pid AS holder, h.backend_xid::text AS holder_xid, h.state AS holder_state,
+                   w.pid AS waiter, w.backend_xid::text AS waiter_xid, w.state AS waiter_state,
+                   w.wait_event_type, w.wait_event, pg_blocking_pids(w.pid) AS blockers, w.query AS statement,
+                   l.transactionid::text AS waited_xid, l.mode AS wait_mode, g.mode AS grant_mode
+              FROM pg_stat_activity h JOIN pg_stat_activity w ON h.datname=w.datname
+              JOIN pg_locks l ON l.pid=w.pid AND l.locktype='transactionid' AND NOT l.granted
+              JOIN pg_locks g ON g.pid=h.pid AND g.locktype='transactionid' AND g.granted AND g.transactionid=l.transactionid
+             WHERE h.datname=current_database() AND h.pid=$1 AND w.pid=$2
+          `, [leader.begin?.pid, follower.begin.pid]);
+          return blocked.length > 0;
+        });
+        await drain();
+        pending = await snapshot();
+      } finally {
+        pool.removeListener('acquire', firstHook);
+        pool.removeListener('acquire', secondHook);
+        gate.resolve();
+        await Promise.allSettled([first, second]);
+        await drain();
+      }
+      if (!second) throw new Error('Missing fiscal waiter');
+      const payment = await (holder === 'pay' ? first : second);
+      const closure = await (holder === 'close' ? first : second);
+      const after = await snapshot();
+      const transactions = await privileged(pool, `SELECT pid FROM pg_stat_activity
+        WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL`);
+      const borrowed = pool.totalCount - pool.idleCount;
+      console.log('LIVE-CLOSE', JSON.stringify({ holder, end, leader, follower, blocked, before, pending,
+        payment, closure, after, transactions, borrowed, sqlErrors }));
+      expect(sqlErrors).not.toContain('40P01');
+      expect(sqlErrors).toEqual([]);
+      expect(transactions).toEqual([]);
+      expect(borrowed).toBe(0);
+      expect(pending).toEqual(before);
+      const refused = holder === 'close' && end === 'commit';
+      for (const writer of [leader, follower]) {
+        expect(writer.begin).toEqual({ pid: expect.any(Number), xid: expect.stringMatching(/^\d+$/) });
+        expect(writer.end).toEqual(writer.begin);
+        expect(writer.lock).toEqual({ ...writer.begin, id: fiscalYearId, closed: writer === payer && refused,
+          role: 'app_user', tenant: tenantId, sql: expect.stringMatching(locks[writer.op]) });
+        expect(writer.mutation).toEqual(writer === payer && refused ? undefined : writer.begin);
+        expect(writer.legs).toHaveLength(writer === payer && !refused ? 2 : 0);
+      }
+      expect(leader.begin!.pid).not.toBe(follower.begin!.pid);
+      expect(leader.begin!.xid).not.toBe(follower.begin!.xid);
+      expect(leader.outcome).toBe(end);
+      expect(follower.outcome).toBe(refused ? 'rollback' : 'commit');
+      expect(blocked).toEqual([{
+        holder: leader.begin!.pid, holder_xid: leader.begin!.xid, holder_state: 'idle in transaction',
+        waiter: follower.begin!.pid, waiter_xid: follower.begin!.xid, waiter_state: 'active',
+        wait_event_type: 'Lock', wait_event: 'transactionid', blockers: [leader.begin!.pid],
+        statement: expect.stringMatching(locks[follower.op]), waited_xid: expect.stringMatching(/^\d+$/),
+        wait_mode: 'ShareLock', grant_mode: 'ExclusiveLock',
+      }]);
+      expect(String(blocked[0].statement).trim()).toBe(follower.lock!.sql);
+      const source = holder === 'close' ? 'api/accounting/fiscal-years/[id]' : 'api/salon-statements/[id]/pay';
+      expect(logError.mock.calls).toEqual(end === 'rollback' ? [[source, expect.objectContaining({
+        message: expect.stringMatching(/^Failed query: commit\b/i), cause: abort,
+      })]] : []);
+      if (end === 'rollback') expect(logError.mock.calls[0][1].cause).toBe(abort);
+      if (closed) {
+        expect(closure).toMatchObject({ status: 200, body: {
+          id: fiscalYearId, tenantId, isClosed: true, closedBy: payerId, closedAt: expect.any(String),
+        } });
+      } else {
+        expect(closure).toEqual({ status: 500, body: { error: 'Failed to update fiscal year' } });
+      }
+      if (paid) {
+        expect(payment).toEqual({ status: 200, body: {
+          id: statementId, status: 'PAID', currency: 'KWD', due: '7.000', settled: '7.000', difference: '0.000',
+          paymentMethod: 'bank_transfer', paymentReference, paidBy: payerId, paidAt: expect.any(String),
+          autoPosted: true, postingNote: null, voucher: { type: 'commission_payout', id: statementId },
+        } });
+      } else if (refused) {
+        expect(payment).toEqual({ status: 409, body: {
+          code: 'ACCOUNTING_PERIOD_CLOSED', error: 'The payment date is outside the open financial period of the company.',
+        } });
+      } else {
+        expect(payment).toEqual({ status: 500, body: {
+          code: 'SETTLEMENT_FAILED', error: 'The settlement could not be completed.',
+        } });
+      }
+      expect(after.year).toEqual(closed ? [{ ...before.year[0], is_closed: true,
+        closed_by: payerId, closed_at: closure.body.closedAt }] : before.year);
+      expect(after.header).toEqual(paid ? [{ ...before.header[0], status: 'paid', paid_by: payerId,
+        payment_method: 'bank_transfer', payment_reference: paymentReference, paid_at: payment.body.paidAt,
+        settled_amount: '7.000', auto_posted: true, posting_note: null }] : before.header);
+      const voucher = { tenant_id: tenantId, voucher_id: statementId, voucher_type: 'commission_payout',
+        voucher_number: before.header[0].payout_no, fiscal_year_id: fiscalYearId, against_voucher_id: null,
+        party_id: null, posting_date: String(payment.body.paidAt).slice(0, 10) };
+      expect(after.legs).toEqual(paid ? [
+        { ...voucher, id: payer.legs[0], account_id: costId, debit: '7.000', credit: '0.000' },
+        { ...voucher, id: payer.legs[1], account_id: bankId, debit: '0.000', credit: '7.000' },
+      ] : []);
+      expect(after.balances).toEqual(paid ? { ...zero, [costId]: '7.000', [bankId]: '-7.000' } : zero);
+      expect(after.members).toEqual(before.members);
+      expect(after.allocations).toEqual([]);
+      const expected = closed ? [`${tenantId}:fiscal-year:updated:${fiscalYearId}`] : [];
+      if (paid) expected.push(`${tenantId}:commission-payout:updated:${statementId}`, `${tenantId}:gl-entry:created:${statementId}`);
+      expect([...after.events].sort()).toEqual(expected.sort());
+      expect(after.audit.map(a => `${a.entity_type}:${a.action}:${a.entity_id}`).sort()).toEqual(expected.map(event => {
+        const [, entity, action, id] = event.split(':');
+        return `${entity.replaceAll('-', '_')}:${action.slice(0, -1)}:${id}`;
+      }).sort());
+    });
+  });
+
+  describe('two public bank payments for one approved payout', () => {
+    type Identity = { pid: number; xid: string };
+    type Writer = {
+      actor: string;
+      email: string;
+      key: string;
+      reference: string;
+      begin?: Identity;
+      end?: Identity;
+      outcome?: string;
+      lock?: Identity & { id: string; status: string; amount: string; role: string; tenant: string; sql: string };
+      mutation?: Identity & { id: string; paid_by: string; payment_reference: string; settled_amount: string };
+      legs: string[];
+    };
+    const originalRole = process.env.DATABASE_APP_ROLE;
+    const originalProcessor = globalThis.__broadcastProcessor;
+    const sent: string[] = [];
+    const sqlErrors: string[] = [];
+    const payoutLock = /from commission_payouts\s+where[\s\S]*for update\b/i;
+    const eventPhases: string[] = [];
+    let committed: Writer | undefined;
+
+    beforeAll(() => {
+      process.env.DATABASE_APP_ROLE = 'app_user';
+    });
+    beforeEach(() => {
+      sent.length = sqlErrors.length = 0;
+      eventPhases.length = 0;
+      committed = undefined;
+      globalThis.__broadcastProcessor = m => {
+        eventPhases.push(committed?.outcome ?? 'before commit');
+        sent.push(`${m.tenantId}:${m.entityType}:${m.action}:${m.id}`);
+      };
+    });
+    afterAll(() => {
+      globalThis.__broadcastProcessor = originalProcessor;
+      if (originalRole === undefined) delete process.env.DATABASE_APP_ROLE;
+      else process.env.DATABASE_APP_ROLE = originalRole;
+    });
+
+    async function approveSeven(company: SeededCompany) {
+      await postEarning(company, '70.000');
+
+      const prepared = await openTenant(company.pool, company.tenantId);
+      let statementId = '';
+      try {
+        const result = await prepareSalonStatement(prepared.db, {
+          tenantId: company.tenantId,
+          actorId: company.managerId,
+          userId: company.stylistId,
+          month: '2026-11',
+          currency: 'KWD',
+        });
+        if (result.kind !== 'statement') {
+          throw new Error('The fixture could not prepare a statement: ' + result.kind);
+        }
+        statementId = result.body.id;
+        await prepared.client.query('COMMIT');
+      } catch (error) {
+        await prepared.client.query('ROLLBACK');
+        throw error;
+      } finally {
+        prepared.client.release();
+      }
+
+      const reviewed = await openTenant(company.pool, company.tenantId);
+      try {
+        const detail = await readSalonStatement(reviewed.db, company.tenantId, statementId, {
+          page: 1,
+          pageSize: 25,
+        });
+        if (!detail) throw new Error('The prepared statement could not be read');
+        const approval = await approveSalonStatement(reviewed.db, {
+          tenantId: company.tenantId,
+          actorId: company.managerId,
+          statementId,
+          reviewDigest: detail.reviewDigest,
+        });
+        if (approval.kind !== 'approved') {
+          throw new Error('The fixture could not approve the statement: ' + approval.kind);
+        }
+        await reviewed.client.query('COMMIT');
+      } catch (error) {
+        await reviewed.client.query('ROLLBACK');
+        throw error;
+      } finally {
+        reviewed.client.release();
+      }
+
+      return statementId;
+    }
+
+    function observe(writer: Writer, hold?: () => Promise<void>) {
+      return (client: pg.PoolClient) => {
+        const query = client.query;
+        const raw = query.bind(client) as (q: string | pg.QueryConfig, values?: unknown[]) => Promise<pg.QueryResult>;
+        const identity = async (): Promise<Identity> => (await raw(
+          'SELECT pg_backend_pid() AS pid, pg_current_xact_id()::text AS xid',
+        )).rows[0];
+        client.query = (async (q: string | pg.QueryConfig, values?: unknown[]) => {
+          const text = (typeof q === 'string' ? q : q.text).trim();
+          const boundary = /^(commit|rollback)$/i.exec(text)?.[1]?.toLowerCase();
+          if (boundary === 'commit') await hold?.();
+          if (boundary && !sqlErrors.length) writer.end = await identity();
+          const result = await raw(q, values).catch(error => {
+            sqlErrors.push(error.code);
+            throw error;
+          });
+          if (/^begin\b/i.test(text)) writer.begin = await identity();
+          if (boundary) {
+            writer.outcome = boundary;
+            client.query = query;
+          }
+          const row = result.rows[0];
+          const field = (key: string) => Array.isArray(row)
+            ? row[result.fields.findIndex(col => col.name === key)] : row?.[key];
+          if (!writer.lock && payoutLock.test(text)) {
+            const ctx = (await raw("SELECT current_user AS role, current_setting('app.tenant_id') AS tenant")).rows[0];
+            writer.lock = { ...await identity(), id: field('id'), status: field('status'), amount: field('total_amount'),
+              role: ctx.role, tenant: ctx.tenant, sql: text };
+          }
+          if (/^insert into gl_entries\b/i.test(text)) writer.legs.push(field('id'));
+          if (/^update commission_payouts\b/i.test(text) && result.rowCount === 1) {
+            const staged = await raw(`SELECT id, paid_by, payment_reference, settled_amount::text
+              FROM commission_payouts WHERE id = $1 AND tenant_id = $2 AND status = 'paid'`,
+            [writer.lock?.id, writer.lock?.tenant]);
+            writer.mutation = { ...await identity(), ...staged.rows[0] };
+          }
+          return result;
+        }) as unknown as pg.PoolClient['query'];
+      };
+    }
+
+    it.each([
+      { firstPayer: 'A', waitingPayer: 'B' },
+      { firstPayer: 'B', waitingPayer: 'A' },
+    ] as const)('LIVE-DUALBANK $firstPayer rolls back, $waitingPayer alone settles 7.000 KWD and replays once', async scenario => {
+      const { NextRequest } = await import('next/server');
+      const { POST: settleStatement } = await import('@/app/api/salon-statements/[id]/pay/route');
+      const company = await seedCompany();
+      const { pool, tenantId, payerId, stylistId, branchId } = company;
+      mockPool = pool;
+      expect((await pool.query('SHOW server_version_num')).rows[0].server_version_num).toBe('180007');
+      await enablePosting(company);
+      const [mapping] = await privileged<{ year: string; cost: string; bank: string }>(pool, `
+        SELECT s.current_fiscal_year_id AS year, s.default_cogs_account_id AS cost, m.default_account_id AS bank
+          FROM accounting_settings s JOIN modes_of_payment m ON m.tenant_id = s.tenant_id
+         WHERE s.tenant_id = $1 AND m.method_key = 'bank_transfer' AND m.is_enabled AND s.auto_post_sales
+      `, [tenantId]);
+      const { year: fiscalYearId, cost: costId, bank: bankId } = mapping;
+      const fallbackBankId = randomUUID(), expenseId = randomUUID(), salaryId = randomUUID();
+      await privileged(pool, `
+        INSERT INTO chart_of_accounts
+          (id, tenant_id, name, account_number, root_type, account_type, is_group, currency, balance, is_active)
+        VALUES ($2, $1, 'Default bank', '1103', 'asset', 'bank', false, 'KWD', '0.000', true),
+               ($3, $1, 'General expense', '5102', 'expense', 'expense_account', false, 'KWD', '0.000', true),
+               ($4, $1, 'Salary expense', '5103', 'expense', 'expense_account', false, 'KWD', '0.000', true)
+      `, [tenantId, fallbackBankId, expenseId, salaryId]);
+      await privileged(pool, `
+        UPDATE accounting_settings SET default_bank_account_id = $2, default_expense_account_id = $3,
+          default_salary_expense_account_id = $4 WHERE tenant_id = $1
+      `, [tenantId, fallbackBankId, expenseId, salaryId]);
+      const statementId = await approveSeven(company);
+      const otherPayerId = randomUUID();
+      await privileged(pool, `INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+        VALUES ($1, $2, 'other-payer@interleave.test', 'x', 'Second payer', 'accounts_manager', 'company', true)`,
+      [otherPayerId, tenantId]);
+      const writers: Record<'A' | 'B', Writer> = {
+        A: { actor: payerId, email: 'payer@interleave.test', key: randomUUID(), reference: 'BANK-A-' + statementId, legs: [] },
+        B: { actor: otherPayerId, email: 'other-payer@interleave.test', key: randomUUID(), reference: 'BANK-B-' + statementId, legs: [] },
+      };
+      const leader = writers[scenario.firstPayer];
+      const follower = writers[scenario.waitingPayer];
+      committed = follower;
+      expect(leader.actor).not.toBe(follower.actor);
+      expect(leader.key).not.toBe(follower.key);
+      expect(leader.reference).not.toBe(follower.reference);
+
+      async function run(writer: Writer) {
+        const user: import('@/lib/auth').CompanySession['user'] = {
+          id: writer.actor, accountId: null, email: writer.email, name: 'Payer',
+          role: 'accounts_manager', tenantId, tenantSlug: 'salon-interleave-' + tenantId.slice(0, 8),
+          tenantName: 'Salon interleave', businessType: 'salon', aiEnabled: false,
+          isSuperAdmin: false, isOwner: false, mode: 'company',
+        };
+        authWithCompany.mockResolvedValueOnce({ user });
+        resolveUserIdRequired.mockResolvedValueOnce(writer.actor);
+        const request = new NextRequest(`http://localhost/api/salon-statements/${statementId}/pay`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': writer.key },
+          body: JSON.stringify({ paymentMethod: 'bank_transfer', paymentReference: writer.reference }),
+        });
+        const response = await settleStatement(request, { params: Promise.resolve({ id: statementId }) });
+        return { status: response.status, replay: response.headers.get('Idempotent-Replay'),
+          body: await response.json() as Record<string, unknown> };
+      }
+
+      async function snapshot() {
+        const read = (sql: string) => privileged(pool, sql, [tenantId]);
+        const year = await read(`SELECT id, tenant_id, is_closed, closed_by, start_date::text, end_date::text,
+          to_char(closed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS closed_at FROM fiscal_years WHERE tenant_id=$1`);
+        const header = await read(`SELECT id, tenant_id, payout_no, user_id, currency, status, disposition, total_amount::text,
+          paid_by, payment_method, payment_reference, settled_amount::text, auto_posted, posting_note,
+          to_char(paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at FROM commission_payouts WHERE tenant_id=$1`);
+        const members = await read(`SELECT l.tenant_id, l.payout_id, l.event_id, l.carry_from_id, l.claimed, e.branch_id,
+          e.event_sale_id, e.event_line_id, e.user_id, e.kind, e.currency, e.commission_amount::text
+          FROM salon_statement_lines l LEFT JOIN salon_commission_entries e ON e.tenant_id=l.tenant_id AND e.id=l.event_id
+          WHERE l.tenant_id=$1`);
+        const allocations = await read('SELECT * FROM salon_payroll_allocations WHERE tenant_id=$1');
+        const legs = await read(`SELECT id, tenant_id, voucher_type, voucher_id, voucher_number, fiscal_year_id, account_id,
+          posting_date::text, debit::text, credit::text, against_voucher_id, party_id FROM gl_entries
+          WHERE tenant_id=$1 ORDER BY debit DESC, id`);
+        const balances = Object.fromEntries((await read('SELECT id, balance::text FROM chart_of_accounts WHERE tenant_id=$1'))
+          .map(row => [String(row.id), row.balance]));
+        const audit = await read('SELECT id, entity_type, action, entity_id FROM activity_logs WHERE tenant_id=$1 ORDER BY id');
+        const keys = await read(`SELECT tenant_id, scope, key, user_id, route_resources, resource_id, status,
+          response_status, response_body FROM idempotency_keys WHERE tenant_id=$1 ORDER BY key`);
+        return { year, header, members, allocations, legs, balances, keys, audit, events: [...sent], phases: [...eventPhases] };
+      }
+      const zero = Object.fromEntries([costId, bankId, fallbackBankId, expenseId, salaryId].map(id => [id, '0.000']));
+      await drain();
+      const before = await snapshot();
+      expect(before).toMatchObject({
+        year: [{ id: fiscalYearId, tenant_id: tenantId, is_closed: false, closed_by: null, closed_at: null,
+          start_date: '2020-01-01', end_date: '2035-12-31' }],
+        header: [{ id: statementId, tenant_id: tenantId, payout_no: expect.any(String), user_id: stylistId,
+          currency: 'KWD', status: 'approved', disposition: 'payable', total_amount: '7.000', paid_by: null,
+          payment_method: null, payment_reference: null, settled_amount: null, paid_at: null }],
+        members: [{ tenant_id: tenantId, payout_id: statementId, event_id: expect.any(String), carry_from_id: null,
+          claimed: true, branch_id: branchId, event_sale_id: expect.any(String), event_line_id: expect.any(String),
+          user_id: stylistId, kind: 'earn', currency: 'KWD', commission_amount: '7.000' }],
+        allocations: [], legs: [], audit: [], events: [],
+        keys: [], phases: [],
+      });
+      expect(before.balances).toEqual(zero);
+
+      const abort = new Error('LIVE-DUALBANK first payment aborted at COMMIT');
+      const gate = Promise.withResolvers<void>();
+      let held = false;
+      const firstHook = observe(leader, async () => {
+        held = true;
+        await gate.promise;
+        throw abort;
+      });
+      const secondHook = observe(follower);
+      pool.once('acquire', firstHook);
+      const first = run(leader);
+      let second: ReturnType<typeof run> | undefined;
+      let blocked: Record<string, unknown>[] = [];
+      let pending: Awaited<ReturnType<typeof snapshot>> | undefined;
+      try {
+        await Promise.race([waitFor(() => held), first.then(result => {
+          throw new Error('Missing leader barrier: ' + JSON.stringify(result));
+        })]);
+        await expect(pool.query(`SELECT id FROM commission_payouts WHERE tenant_id=$1 AND id=$2
+          AND origin='salon' FOR UPDATE NOWAIT`, [tenantId, statementId])).rejects.toMatchObject({ code: '55P03' });
+        pool.once('acquire', secondHook);
+        second = run(follower);
+        await waitFor(async () => {
+          if (!follower.begin) return false;
+          blocked = await privileged(pool, `
+            SELECT h.pid AS holder, h.backend_xid::text AS holder_xid, h.state AS holder_state,
+                   w.pid AS waiter, w.backend_xid::text AS waiter_xid, w.state AS waiter_state,
+                   w.wait_event_type, w.wait_event, pg_blocking_pids(w.pid) AS blockers, w.query AS statement,
+                   l.transactionid::text AS waited_xid, l.mode AS wait_mode, g.mode AS grant_mode
+              FROM pg_stat_activity h JOIN pg_stat_activity w ON h.datname=w.datname
+              JOIN pg_locks l ON l.pid=w.pid AND l.locktype='transactionid' AND NOT l.granted
+              JOIN pg_locks g ON g.pid=h.pid AND g.locktype='transactionid' AND g.granted AND g.transactionid=l.transactionid
+             WHERE h.datname=current_database() AND h.pid=$1 AND w.pid=$2
+          `, [leader.begin?.pid, follower.begin.pid]);
+          return blocked.length > 0;
+        });
+        await drain();
+        pending = await snapshot();
+      } finally {
+        pool.removeListener('acquire', firstHook);
+        pool.removeListener('acquire', secondHook);
+        gate.resolve();
+        await Promise.allSettled([first, second]);
+        await drain();
+      }
+      if (!second) throw new Error('Missing payment waiter');
+      const failure = await first;
+      const payment = await second;
+      const after = await snapshot();
+      console.log('LIVE-DUALBANK wait', JSON.stringify({ scenario, statementId, leader, follower, blocked,
+        before, pending, failure, payment, after, sqlErrors }));
+      expect(pending).toEqual(before);
+      for (const writer of [leader, follower]) {
+        expect(writer.begin).toEqual({ pid: expect.any(Number), xid: expect.stringMatching(/^\d+$/) });
+        expect(writer.end).toEqual(writer.begin);
+        expect(writer.lock).toEqual({ ...writer.begin, id: statementId, status: 'approved', amount: '7.000',
+          role: 'app_user', tenant: tenantId, sql: expect.stringMatching(payoutLock) });
+        expect(writer.mutation).toEqual({ ...writer.begin, id: statementId, paid_by: writer.actor,
+          payment_reference: writer.reference, settled_amount: '7.000' });
+        expect(writer.legs).toEqual([expect.any(String), expect.any(String)]);
+      }
+      expect(new Set([...leader.legs, ...follower.legs]).size).toBe(4);
+      expect(leader.begin!.pid).not.toBe(follower.begin!.pid);
+      expect(leader.begin!.xid).not.toBe(follower.begin!.xid);
+      expect(leader.outcome).toBe('rollback');
+      expect(follower.outcome).toBe('commit');
+      expect(blocked).toEqual([{
+        holder: leader.begin!.pid, holder_xid: leader.begin!.xid, holder_state: 'idle in transaction',
+        waiter: follower.begin!.pid, waiter_xid: follower.begin!.xid, waiter_state: 'active',
+        wait_event_type: 'Lock', wait_event: 'transactionid', blockers: [leader.begin!.pid],
+        statement: expect.stringMatching(payoutLock), waited_xid: leader.begin!.xid,
+        wait_mode: 'ShareLock', grant_mode: 'ExclusiveLock',
+      }]);
+      expect(String(blocked[0].statement).trim()).toBe(follower.lock!.sql);
+      expect(logError.mock.calls).toEqual([['api/salon-statements/[id]/pay', expect.objectContaining({
+        message: expect.stringMatching(/^Failed query: commit\b/i), cause: abort,
+      })]]);
+      expect(logError.mock.calls[0][1].cause).toBe(abort);
+      expect(failure).toEqual({ status: 500, replay: null, body: {
+        code: 'SETTLEMENT_FAILED', error: 'The settlement could not be completed.',
+      } });
+      expect(payment).toEqual({ status: 200, replay: null, body: {
+        id: statementId, status: 'PAID', currency: 'KWD', due: '7.000', settled: '7.000', difference: '0.000',
+        paymentMethod: 'bank_transfer', paymentReference: follower.reference, paidBy: follower.actor,
+        paidAt: expect.any(String), autoPosted: true, postingNote: null, voucher: { type: 'commission_payout', id: statementId },
+      } });
+      expect(after.year).toEqual(before.year);
+      expect(after.header).toEqual([{ ...before.header[0], status: 'paid', paid_by: follower.actor,
+        payment_method: 'bank_transfer', payment_reference: follower.reference, paid_at: payment.body.paidAt,
+        settled_amount: '7.000', auto_posted: true, posting_note: null }]);
+      expect(after.keys).toEqual([{ tenant_id: tenantId, scope: 'salon-statement.pay', key: follower.key,
+        user_id: follower.actor, route_resources: { id: statementId }, resource_id: statementId,
+        status: 'done', response_status: 200, response_body: payment.body }]);
+      const voucher = { tenant_id: tenantId, voucher_id: statementId, voucher_type: 'commission_payout',
+        voucher_number: before.header[0].payout_no, fiscal_year_id: fiscalYearId, against_voucher_id: null,
+        party_id: null, posting_date: String(payment.body.paidAt).slice(0, 10) };
+      expect(after.legs).toEqual([
+        { ...voucher, id: follower.legs[0], account_id: costId, debit: '7.000', credit: '0.000' },
+        { ...voucher, id: follower.legs[1], account_id: bankId, debit: '0.000', credit: '7.000' },
+      ]);
+      expect(after.balances).toEqual({ ...zero, [costId]: '7.000', [bankId]: '-7.000' });
+      expect(after.members).toEqual(before.members);
+      expect(after.allocations).toEqual([]);
+      expect(after.phases).toEqual(['commit', 'commit']);
+      const expected = [`${tenantId}:commission-payout:updated:${statementId}`, `${tenantId}:gl-entry:created:${statementId}`];
+      expect([...after.events].sort()).toEqual(expected.sort());
+      expect(after.audit.map(a => `${a.entity_type}:${a.action}:${a.entity_id}`).sort()).toEqual(expected.map(event => {
+        const [, entity, action, id] = event.split(':');
+        return `${entity.replaceAll('-', '_')}:${action.slice(0, -1)}:${id}`;
+      }).sort());
+
+      const replay = await run(follower);
+      await drain();
+      const replayed = await snapshot();
+      const transactions = await privileged(pool, `SELECT pid FROM pg_stat_activity
+        WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL`);
+      const borrowed = pool.totalCount - pool.idleCount;
+      console.log('LIVE-DUALBANK replay', JSON.stringify({ scenario, statementId, replay, replayed,
+        transactions, borrowed, sqlErrors }));
+      expect(replay).toEqual({ ...payment, replay: 'true' });
+      expect(replayed).toEqual(after);
+      expect(logError).toHaveBeenCalledTimes(1);
+      expect(sqlErrors).not.toContain('40P01');
+      expect(sqlErrors).toEqual([]);
+      expect(transactions).toEqual([]);
+      expect(borrowed).toBe(0);
+    });
   });
 });

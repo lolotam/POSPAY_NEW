@@ -3,13 +3,14 @@ import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { sales } from '@/lib/db/schema'
+import { saleItems, items, categories, sales } from '@/lib/db/schema'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
 import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { salesPeriod } from '@/lib/reports/sales-period'
+import { costAvailabilityOf, costAvailabilityTotals, profitCostSql, profitEstimatedCostSql, profitEstimatedLineCountSql, profitQuantitySql, profitRecognizedCostSql, profitRecognizedLineCountSql, profitRevenueSql } from '@/lib/reports/persisted-cost'
 import { dateStringSchema } from '@/lib/validation/schemas/common'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { subMoney, sumMoney } from '@/lib/money'
@@ -69,48 +70,55 @@ export async function GET(request: NextRequest) {
       if (groupBy === 'category') {
         rows = await db.execute(sql`
           SELECT
-            COALESCE(c.name, 'Uncategorized') AS "name",
-            SUM(CAST(si.total AS numeric)) AS "totalRevenue",
-            SUM(CAST(si.quantity AS numeric) * CAST(COALESCE(i.cost_price, '0') AS numeric)) AS "totalCost",
-            SUM(CAST(si.quantity AS numeric)) AS "unitsSold"
-          FROM sale_items si
-          JOIN sales ON sales.id = si.sale_id AND sales.tenant_id = si.tenant_id
-          LEFT JOIN items i ON i.id = si.item_id AND i.tenant_id = si.tenant_id
-          LEFT JOIN categories c ON c.id = i.category_id AND c.tenant_id = si.tenant_id
-          WHERE si.tenant_id = ${session.user.tenantId}
-            AND (si.line_kind IS NULL OR si.line_kind <> 'service_charge')
-            AND sales.created_at >= ${start.toISOString()}::timestamp
-            AND sales.created_at < ${endExclusive.toISOString()}::timestamp
-            AND sales.status != 'void'
-            AND sales.is_return = false
+            COALESCE(${categories.name}, 'Uncategorized') AS "name",
+            ${profitRevenueSql} AS "totalRevenue",
+            ${profitCostSql} AS "totalCost",
+            ${profitRecognizedCostSql} AS "recognizedCost",
+            ${profitEstimatedCostSql} AS "estimatedCost",
+            ${profitRecognizedLineCountSql} AS "recognizedLines",
+            ${profitEstimatedLineCountSql} AS "estimatedLines",
+            ${profitQuantitySql} AS "unitsSold"
+          FROM ${saleItems}
+          JOIN ${sales} ON ${sales.id} = ${saleItems.saleId} AND ${sales.tenantId} = ${saleItems.tenantId}
+          LEFT JOIN ${items} ON ${items.id} = ${saleItems.itemId} AND ${items.tenantId} = ${saleItems.tenantId}
+          LEFT JOIN ${categories} ON ${categories.id} = ${items.categoryId} AND ${categories.tenantId} = ${saleItems.tenantId}
+          WHERE ${saleItems.tenantId} = ${session.user.tenantId}
+            AND (${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')
+            AND ${sales.createdAt} >= ${start.toISOString()}::timestamp
+            AND ${sales.createdAt} < ${endExclusive.toISOString()}::timestamp
+            AND ${sales.status} != 'void'
             AND ${salesScope}
-          GROUP BY c.name
+          GROUP BY ${categories.name}
           ORDER BY "totalRevenue" DESC
         `)
       } else {
         rows = await db.execute(sql`
           SELECT
-            COALESCE(i.name, si.item_name) AS "name",
-            i.sku,
-            SUM(CAST(si.total AS numeric)) AS "totalRevenue",
-            SUM(CAST(si.quantity AS numeric) * CAST(COALESCE(i.cost_price, '0') AS numeric)) AS "totalCost",
-            SUM(CAST(si.quantity AS numeric)) AS "unitsSold"
-          FROM sale_items si
-          JOIN sales ON sales.id = si.sale_id AND sales.tenant_id = si.tenant_id
-          LEFT JOIN items i ON i.id = si.item_id AND i.tenant_id = si.tenant_id
-          WHERE si.tenant_id = ${session.user.tenantId}
-            AND (si.line_kind IS NULL OR si.line_kind <> 'service_charge')
-            AND sales.created_at >= ${start.toISOString()}::timestamp
-            AND sales.created_at < ${endExclusive.toISOString()}::timestamp
-            AND sales.status != 'void'
-            AND sales.is_return = false
+            COALESCE(${items.name}, ${saleItems.itemName}) AS "name",
+            ${items.sku} AS "sku",
+            ${profitRevenueSql} AS "totalRevenue",
+            ${profitCostSql} AS "totalCost",
+            ${profitRecognizedCostSql} AS "recognizedCost",
+            ${profitEstimatedCostSql} AS "estimatedCost",
+            ${profitRecognizedLineCountSql} AS "recognizedLines",
+            ${profitEstimatedLineCountSql} AS "estimatedLines",
+            ${profitQuantitySql} AS "unitsSold"
+          FROM ${saleItems}
+          JOIN ${sales} ON ${sales.id} = ${saleItems.saleId} AND ${sales.tenantId} = ${saleItems.tenantId}
+          LEFT JOIN ${items} ON ${items.id} = ${saleItems.itemId} AND ${items.tenantId} = ${saleItems.tenantId}
+          WHERE ${saleItems.tenantId} = ${session.user.tenantId}
+            AND (${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')
+            AND ${sales.createdAt} >= ${start.toISOString()}::timestamp
+            AND ${sales.createdAt} < ${endExclusive.toISOString()}::timestamp
+            AND ${sales.status} != 'void'
             AND ${salesScope}
-          GROUP BY COALESCE(i.name, si.item_name), i.sku
+          GROUP BY COALESCE(${items.name}, ${saleItems.itemName}), ${items.sku}
           ORDER BY "totalRevenue" DESC
         `)
       }
 
-      const data = (rows.rows || []).map((r: Record<string, unknown>) => {
+      const rawRows = (rows.rows || []) as Record<string, unknown>[]
+      const data = rawRows.map((r) => {
         // Money: the revenue, the cost and the profit are rounded at the tenant's
         // currency decimals.
         const totalRevenue = moneyNumber(Number(r.totalRevenue) || 0, currency)
@@ -119,6 +127,7 @@ export async function GET(request: NextRequest) {
         // A percentage, not money: it keeps one decimal and is never rounded at the
         // currency's decimals.
         const marginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0
+        const availability = costAvailabilityOf(r, currency)
 
         return {
           name: r.name,
@@ -129,6 +138,9 @@ export async function GET(request: NextRequest) {
           marginPct: Math.round(marginPct * 10) / 10,
           // A quantity, not money.
           unitsSold: Number(r.unitsSold) || 0,
+          recognizedCost: availability.recognizedCost,
+          estimatedCost: availability.estimatedCost,
+          costAvailability: availability.costAvailability,
         }
       })
 
@@ -143,6 +155,9 @@ export async function GET(request: NextRequest) {
       )
       const overallProfit = moneyNumber(subMoney(overallRevenue, overallCost, currency), currency)
       const overallMargin = overallRevenue > 0 ? (overallProfit / overallRevenue) * 100 : 0
+      // The raw subtotals are summed before the one rounding at the currency's
+      // decimals; an empty summary carries no classification at all.
+      const overallAvailability = costAvailabilityTotals(rawRows, currency)
 
       return NextResponse.json({
         summary: {
@@ -151,6 +166,9 @@ export async function GET(request: NextRequest) {
           totalProfit: overallProfit,
           overallMarginPct: Math.round(overallMargin * 10) / 10,
           itemCount: data.length,
+          recognizedCost: overallAvailability.recognizedCost,
+          estimatedCost: overallAvailability.estimatedCost,
+          costAvailability: overallAvailability.costAvailability,
         },
         groupBy,
         data,

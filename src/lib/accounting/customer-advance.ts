@@ -31,6 +31,7 @@ export async function readCustomerAdvancesAccount(
   advanceAccountId: string | null
   incomeAccountId: string | null
   cashAccountId: string | null
+  currentFiscalYearId: string | null
 }> {
   const [settings] = await tx
     .select({
@@ -38,6 +39,7 @@ export async function readCustomerAdvancesAccount(
       advanceAccountId: accountingSettings.defaultAdvanceReceivedAccountId,
       incomeAccountId: accountingSettings.defaultIncomeAccountId,
       cashAccountId: accountingSettings.defaultCashAccountId,
+      currentFiscalYearId: accountingSettings.currentFiscalYearId,
     })
     .from(accountingSettings)
     .where(eq(accountingSettings.tenantId, tenantId))
@@ -49,5 +51,6 @@ export async function readCustomerAdvancesAccount(
     advanceAccountId: settings?.advanceAccountId ?? null,
     incomeAccountId: settings?.incomeAccountId ?? null,
     cashAccountId: settings?.cashAccountId ?? null,
+    currentFiscalYearId: settings?.currentFiscalYearId ?? null,
   }
 }

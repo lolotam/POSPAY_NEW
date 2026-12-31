@@ -708,6 +708,23 @@ async function activityOpsForRun(c: Company, runId: string): Promise<string[]> {
   return rows.map((row) => String(asRecord(normalizeJson(row.metadata)).operation ?? ''))
 }
 
+async function withIsolatedCloseReissueFixture(run: () => Promise<void>): Promise<void> {
+  const sharedFixture = fx
+  const sharedPool = poolState.current
+  const isolated = await attendanceFixture()
+  try {
+    await seedSupportEmployees(isolated)
+    await isolated.setTime(sharedFixture.now())
+    fx = isolated
+    poolState.current = isolated.pool
+    await run()
+  } finally {
+    fx = sharedFixture
+    poolState.current = sharedPool
+    await isolated.pg.close()
+  }
+}
+
 beforeAll(async () => {
   process.env.DATABASE_APP_ROLE = 'app_user'
   Object.assign(process.env, signingFixture())
@@ -2060,4 +2077,728 @@ describe('salon payroll process and cancel routes (032 T024 / 033 T055)', () => 
     expect(retailSub.status).toBe(200)
     expect((await readJson(retailSub)).record.status).toBe('submitted')
   })
+
+  it('IV03-BRIDGE ties one cash disbursement to reviewed payroll, recovery and cancellation', async () => {
+    const { POST: create } = jest.requireActual<typeof import('@/app/api/employee-advances/route')>(
+      '@/app/api/employee-advances/route',
+    )
+    const { POST: approve } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/approve/route')>(
+      '@/app/api/employee-advances/[id]/approve/route',
+    )
+    const { POST: disburse } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/disburse/route')>(
+      '@/app/api/employee-advances/[id]/disburse/route',
+    )
+    const c = fx.a
+    asOwner(c)
+    const period = { payrollYear: 2026, payrollMonth: 6 }
+    const emp = await seedEmployee(c, { baseSalary: '281.250' })
+    const asset = await seedAccount(c, 'Bridge advances', 'asset', 'current_asset')
+    const expense = await seedAccount(c, 'Bridge expense', 'expense', 'expense_account')
+    const payable = await seedAccount(c, 'Bridge payable', 'liability', 'current_liability')
+    const cash = randomUUID()
+    await q(c, `INSERT INTO chart_of_accounts
+      (tenant_id, id, name, account_number, root_type, account_type, currency, is_group, is_active)
+      VALUES ($1, $2, 'Bridge cash', $3, 'asset', 'cash', 'KWD', false, true)`,
+    [c.tenantId, cash, `C-${cash.slice(0, 8)}`])
+    await setAccountingSettings(c, {
+      autoPostSales: true, fiscalYearId: accountsA.fiscalYearId, employeeAdvanceId: asset,
+      salaryExpenseId: expense, salaryPayableId: payable,
+    })
+    await q(c, 'UPDATE accounting_settings SET default_cash_account_id = $2 WHERE tenant_id = $1', [c.tenantId, cash])
+    const accountIds = [asset, cash, expense, payable]
+    const balances = async () => {
+      const rows = await q<{ id: string; balance: string }>(c,
+        `SELECT id, balance::text FROM chart_of_accounts WHERE tenant_id = $1 AND id IN ($2,$3,$4,$5) AND currency = 'KWD'`,
+        [c.tenantId, ...accountIds])
+      return Object.fromEntries(rows.map(row => [row.id, row.balance]))
+    }
+    const opening = { [asset]: '0.000', [cash]: '0.000', [expense]: '0.000', [payable]: '0.000' }
+    const outstanding = { ...opening, [asset]: '5.000', [cash]: '-5.000' }
+    const settled = { ...opening, [cash]: '-5.000', [expense]: '288.250', [payable]: '-283.250' }
+    // Advance routes use JS UTC, independently of payroll's database clock.
+    async function atFixtureTime(write: () => Promise<Response>) {
+      jest.useFakeTimers({
+        now: new Date(fx.now()),
+        doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout',
+          'setInterval', 'clearInterval', 'performance', 'hrtime'],
+      })
+      try {
+        return await write()
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+    const api = 'https://example.test/api/employee-advances'
+    const created = await atFixtureTime(() => create(makeReq(api, 'POST', { body: {
+      employeeProfileId: emp.profileId, requestedAmount: '5.000', recoveryMethod: 'salary_deduction', recoveryInstallments: 1,
+    } })))
+    expect(created.status).toBe(200)
+    const advance = (await readJson(created)).record
+    expect(advance).toMatchObject({ status: 'draft', userId: emp.userId, tenantId: c.tenantId, requestedAmount: '5.000' })
+    const advanceId = String(advance.id)
+    const approved = await atFixtureTime(() => approve(makeReq(`${api}/${advanceId}/approve`, 'POST', {
+      body: { approvedAmount: '5.000' },
+    }), params(advanceId)))
+    expect(approved.status).toBe(200)
+    expect((await readJson(approved)).record).toMatchObject({
+      id: advanceId, status: 'approved', approvedBy: c.owner, approvedAmount: '5.000',
+      recoveryAmountPerInstallment: '5.000', disbursedAmount: null, balanceAmount: '0.000',
+    })
+
+    const { runId, slips } = await createRunForDept(c, period, emp.department)
+    expect(slips).toHaveLength(1)
+    const slipId = String(slips[0].id)
+    const runApi = `https://example.test/api/payroll-runs/${runId}`
+    const totals = () => q(c,
+      `SELECT s.status, s.base_salary::text, s.commission_amount::text, s.gross_pay::text, s.advance_deduction::text,
+              s.total_deductions::text, s.net_pay::text, s.evidence->'advances' AS advances,
+              r.status AS run_status, r.review_version, r.total_gross_pay::text, r.total_net_pay::text, r.branch_id
+         FROM salary_slips s JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+        WHERE s.tenant_id = $1 AND r.id = $2 AND s.id = $3 AND s.user_id = $4 AND s.employee_profile_id = $5`,
+      [c.tenantId, runId, slipId, emp.userId, emp.profileId])
+    expect(await totals()).toEqual([{
+      status: 'draft', base_salary: '281.250', commission_amount: '0.000', gross_pay: '281.250', advance_deduction: '0.000',
+      total_deductions: '0.000', net_pay: '281.250', advances: [], run_status: 'draft', review_version: 1,
+      total_gross_pay: '281.250', total_net_pay: '281.250', branch_id: null,
+    }])
+    const ledger = () => q<{ id: string; voucher_id: string; voucher_number: string; debit: string; credit: string }>(c,
+      `SELECT id, voucher_type, voucher_id, voucher_number, fiscal_year_id, posting_date::text,
+              account_id, debit::text, credit::text, party_type, party_id
+         FROM gl_entries WHERE tenant_id = $1 AND (account_id IN ($2,$3,$4,$5) OR voucher_id IN ($6,$7)) ORDER BY id`,
+      [c.tenantId, ...accountIds, advanceId, runId])
+    expect(await ledger()).toEqual([])
+    expect(await balances()).toEqual(opening)
+    const payOut = () => atFixtureTime(() => disburse(makeReq(`${api}/${advanceId}/disburse`, 'POST', {
+      body: { disbursementMethod: 'cash', disbursementReference: advance.advanceNo },
+    }), params(advanceId)))
+    const paid = await payOut()
+    expect(paid.status).toBe(200)
+    expect((await readJson(paid)).record).toMatchObject({
+      id: advanceId, status: 'disbursed', disbursedAmount: '5.000', disbursedBy: c.owner, disbursementMethod: 'cash',
+    })
+    const original = await ledger()
+    const issue = {
+      id: expect.any(String), voucher_type: 'employee_advance', voucher_id: advanceId, voucher_number: advance.advanceNo,
+      fiscal_year_id: accountsA.fiscalYearId, posting_date: '2026-12-12',
+    }
+    expect(original).toHaveLength(2)
+    expect(original).toEqual(expect.arrayContaining([
+      { ...issue, account_id: asset, debit: '5.000', credit: '0.000', party_type: 'employee', party_id: emp.userId },
+      { ...issue, account_id: cash, debit: '0.000', credit: '5.000', party_type: null, party_id: null },
+    ]))
+    const disbursed = { status: 'disbursed', recovered_amount: '0.000', balance_amount: '5.000' }
+    expect(await advanceState(c, advanceId)).toEqual(disbursed)
+    expect(await balances()).toEqual(outstanding)
+    const repeated = await payOut()
+    expect(repeated.status).toBe(400)
+    expect((await readJson(repeated)).record.error).toBe('Only approved advances can be disbursed')
+    expect(await ledger()).toEqual(original)
+
+    const payoutId = await seedSalonStatement(c, { userId: emp.userId, period, edition: 1, totalAmount: '7.000' })
+    const unpaid = async () => {
+      expect(await q(c, `SELECT id, status, paid_at, settled_amount FROM commission_payouts
+        WHERE tenant_id = $1 AND user_id = $2`, [c.tenantId, emp.userId])).toEqual([
+        { id: payoutId, status: 'approved', paid_at: null, settled_amount: null },
+      ])
+    }
+    const review = await reviewRun(makeReq(`${runApi}/review`, 'POST', {
+      key: randomUUID(), body: { reviewVersion: 1, confirmations: [] },
+    }), params(runId))
+    expect(review.status).toBe(200)
+    expect((await readJson(review)).record).toMatchObject({ id: runId, reviewVersion: 2, slipChanges: [{ slipId, changed: true }] })
+    const reviewed = {
+      status: 'draft', base_salary: '281.250', commission_amount: '7.000', gross_pay: '288.250', advance_deduction: '5.000',
+      total_deductions: '5.000', net_pay: '283.250', advances: [{ id: advanceId, amount: '5.000' }], run_status: 'draft',
+      review_version: 2, total_gross_pay: '288.250', total_net_pay: '283.250', branch_id: null,
+    }
+    expect(await totals()).toEqual([reviewed])
+    expect(await allocRowsForSlip(c, slipId)).toEqual([])
+    expect(await recoveryRowsForAdvance(c, advanceId)).toEqual([])
+    expect(await advanceState(c, advanceId)).toEqual(disbursed)
+    expect(await ledger()).toEqual(original)
+    expect(await balances()).toEqual(outstanding)
+    await unpaid()
+
+    const processKey = randomUUID()
+    const submit = () => processRun(makeReq(`${runApi}/process`, 'POST', {
+      key: processKey, body: { reviewVersion: 2 },
+    }), params(runId))
+    const processed = await submit()
+    expect(processed.status).toBe(200)
+    const posting = asRecord((await readJson(processed)).record.posting)
+    const [{ run_no: runNo }] = await q<{ run_no: string }>(c,
+      'SELECT run_no FROM payroll_runs WHERE tenant_id = $1 AND id = $2', [c.tenantId, runId])
+    const posted = await ledger()
+    const legs = posted.filter(row => row.voucher_id === runId)
+    const accrual = {
+      id: expect.any(String), voucher_type: 'payroll_run', voucher_id: runId, voucher_number: runNo,
+      fiscal_year_id: accountsA.fiscalYearId, posting_date: '2026-12-13', party_type: null, party_id: null,
+    }
+    expect(posted).toHaveLength(5)
+    expect(posted).toEqual(expect.arrayContaining([...original,
+      { ...accrual, account_id: expense, debit: '288.250', credit: '0.000' },
+      { ...accrual, account_id: asset, debit: '0.000', credit: '5.000' },
+      { ...accrual, account_id: payable, debit: '0.000', credit: '283.250' },
+    ]))
+    expect(posting).toMatchObject({
+      outcome: 'posted', currency: 'KWD', mappings: { employeeAdvanceAccountId: asset },
+      voucher: { id: runId, number: runNo, type: 'payroll_run' }, reversal: null,
+    })
+    expect([...(posting.entryIds as string[])].sort()).toEqual(legs.map(row => row.id).sort())
+    expect((await runRow(c, runId)).posting).toEqual(posting)
+    const recoveries = await recoveryRowsForAdvance(c, advanceId)
+    expect(recoveries).toHaveLength(1)
+    expect(recoveries[0]).toMatchObject({
+      salary_slip_id: slipId, amount: '5.000', balance_after: '0.000', applied_at: expect.any(String),
+      reversed_at: null, reversed_by: null,
+    })
+    const checkSubmitted = async () => {
+      expect(await totals()).toEqual([{ ...reviewed, status: 'submitted', run_status: 'completed' }])
+      expect(await advanceState(c, advanceId)).toEqual({ status: 'fully_recovered', recovered_amount: '5.000', balance_amount: '0.000' })
+      expect(await recoveryRowsForAdvance(c, advanceId)).toEqual(recoveries)
+      expect(await allocRowsForSlip(c, slipId)).toEqual([{ payout_id: payoutId, released_at: null, released_by: null }])
+      expect(await balances()).toEqual(settled)
+      expect(await ledger()).toEqual(posted)
+      await unpaid()
+    }
+    await checkSubmitted()
+    const replay = await submit()
+    expect(replay.status).toBe(200)
+    expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+    await checkSubmitted()
+
+    const cancelKey = randomUUID()
+    const cancel = () => cancelRun(makeReq(`${runApi}/cancel`, 'POST', {
+      key: cancelKey, body: { reviewVersion: 2, cancellationReason: 'Reverse payroll only' },
+    }), params(runId))
+    const cancelled = await cancel()
+    expect(cancelled.status).toBe(200)
+    const finalPosting = asRecord((await readJson(cancelled)).record.posting)
+    const reversal = asRecord(finalPosting.reversal)
+    expect(finalPosting).toEqual({ ...posting, reversal })
+    expect((await runRow(c, runId)).posting).toEqual(finalPosting)
+    const reversed = await ledger()
+    const inverse = reversed.filter(row => row.voucher_number === `REV-${runNo}`)
+    expect(reversed).toHaveLength(8)
+    expect(reversed).toEqual(expect.arrayContaining([...posted, ...legs.map(row => ({
+      ...row, id: expect.any(String), voucher_number: `REV-${runNo}`, debit: row.credit, credit: row.debit,
+    }))]))
+    expect([...(reversal.entryIds as string[])].sort()).toEqual(inverse.map(row => row.id).sort())
+    const restored = await recoveryRowsForAdvance(c, advanceId)
+    expect(restored).toEqual([{ ...recoveries[0], reversed_at: expect.any(String), reversed_by: c.owner }])
+    const released = await allocRowsForSlip(c, slipId)
+    expect(released).toEqual([{ payout_id: payoutId, released_at: expect.any(String), released_by: c.owner }])
+    const checkCancelled = async () => {
+      expect((await runRow(c, runId)).status).toBe('cancelled')
+      expect((await slipRow(c, slipId)).status).toBe('cancelled')
+      expect(await advanceState(c, advanceId)).toEqual(disbursed)
+      expect(await recoveryRowsForAdvance(c, advanceId)).toEqual(restored)
+      expect(await allocRowsForSlip(c, slipId)).toEqual(released)
+      expect(await balances()).toEqual(outstanding)
+      expect(await ledger()).toEqual(reversed)
+      await unpaid()
+    }
+    await checkCancelled()
+    const retry = await cancel()
+    expect(retry.status).toBe(200)
+    expect(retry.headers.get('Idempotent-Replay')).toBe('true')
+    await checkCancelled()
+    console.info('IV03-BRIDGE bindings', JSON.stringify({
+      tenantId: c.tenantId, branchId: reviewed.branch_id, currency: posting.currency, advanceId, slipId, runId, payoutId,
+      recoveryId: restored[0].id, accounts: { asset, cash, expense, payable }, opening, outstanding, settled,
+      afterCancellation: await balances(), entries: reversed,
+    }))
+  })
+
+  it('IV03-BOOKS reconciles the trial balance GET to cash advance, payroll and cancellation, denying branch scope', async () => {
+    const { GET: trialBalance } = jest.requireActual<typeof import('@/app/api/accounting/reports/trial-balance/route')>(
+      '@/app/api/accounting/reports/trial-balance/route',
+    )
+    const { toMinor, fromMinor } = jest.requireActual<typeof import('@/lib/money')>('@/lib/money')
+    const { POST: create } = jest.requireActual<typeof import('@/app/api/employee-advances/route')>(
+      '@/app/api/employee-advances/route',
+    )
+    const { POST: approve } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/approve/route')>(
+      '@/app/api/employee-advances/[id]/approve/route',
+    )
+    const { POST: disburse } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/disburse/route')>(
+      '@/app/api/employee-advances/[id]/disburse/route',
+    )
+    // Company B has no earlier payroll vouchers, even when the whole suite runs.
+    const c = fx.b
+    const fiscalYearId = await seedFiscalYear(c)
+    asOwner(c)
+    const period = { payrollYear: 2026, payrollMonth: 6 }
+    const emp = await seedEmployee(c, { baseSalary: '281.250' })
+    const asset = await seedAccount(c, 'Books advances', 'asset', 'current_asset')
+    const expense = await seedAccount(c, 'Books expense', 'expense', 'expense_account')
+    const payable = await seedAccount(c, 'Books payable', 'liability', 'current_liability')
+    const cash = randomUUID()
+    await q(c, `INSERT INTO chart_of_accounts
+      (tenant_id, id, name, account_number, root_type, account_type, currency, is_group, is_active)
+      VALUES ($1, $2, 'Books cash', $3, 'asset', 'cash', 'KWD', false, true)`,
+    [c.tenantId, cash, `C-${cash.slice(0, 8)}`])
+    await setAccountingSettings(c, {
+      autoPostSales: true, fiscalYearId, employeeAdvanceId: asset,
+      salaryExpenseId: expense, salaryPayableId: payable,
+    })
+    await q(c, 'UPDATE accounting_settings SET default_cash_account_id = $2 WHERE tenant_id = $1', [c.tenantId, cash])
+    const accountIds = [asset, cash, expense, payable]
+    expect(await q(c, 'SELECT id FROM gl_entries WHERE tenant_id = $1', [c.tenantId])).toEqual([])
+    // Advance routes use JS UTC, independently of payroll's database clock.
+    async function atFixtureTime(write: () => Promise<Response>) {
+      jest.useFakeTimers({
+        now: new Date(fx.now()),
+        doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout',
+          'setInterval', 'clearInterval', 'performance', 'hrtime'],
+      })
+      try {
+        return await write()
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+    const api = 'https://example.test/api/employee-advances'
+    const created = await atFixtureTime(() => create(makeReq(api, 'POST', { body: {
+      employeeProfileId: emp.profileId, requestedAmount: '5.000', recoveryMethod: 'salary_deduction', recoveryInstallments: 1,
+    } })))
+    expect(created.status).toBe(200)
+    const advance = (await readJson(created)).record
+    expect(advance).toMatchObject({ status: 'draft', userId: emp.userId, tenantId: c.tenantId, requestedAmount: '5.000' })
+    const advanceId = String(advance.id)
+    const approved = await atFixtureTime(() => approve(makeReq(`${api}/${advanceId}/approve`, 'POST', {
+      body: { approvedAmount: '5.000' },
+    }), params(advanceId)))
+    expect(approved.status).toBe(200)
+    const payOut = () => atFixtureTime(() => disburse(makeReq(`${api}/${advanceId}/disburse`, 'POST', {
+      body: { disbursementMethod: 'cash', disbursementReference: advance.advanceNo },
+    }), params(advanceId)))
+    const paid = await payOut()
+    expect(paid.status).toBe(200)
+    expect((await readJson(paid)).record).toMatchObject({
+      id: advanceId, status: 'disbursed', disbursedAmount: '5.000', disbursedBy: c.owner, disbursementMethod: 'cash',
+    })
+
+    await fx.setTime('2026-12-13T16:00:00.000Z')
+    const payoutId = await seedSalonStatement(c, { userId: emp.userId, period, edition: 1, totalAmount: '7.000' })
+    const { runId, slips } = await createRunForDept(c, period, emp.department)
+    expect(slips).toHaveLength(1)
+    const slipId = String(slips[0].id)
+    const runApi = `https://example.test/api/payroll-runs/${runId}`
+    const review = await reviewRun(makeReq(`${runApi}/review`, 'POST', {
+      key: randomUUID(), body: { reviewVersion: 1, confirmations: [] },
+    }), params(runId))
+    expect(review.status).toBe(200)
+    expect((await readJson(review)).record.reviewVersion).toBe(2)
+    const processed = await processRun(makeReq(`${runApi}/process`, 'POST', {
+      key: randomUUID(), body: { reviewVersion: 2 },
+    }), params(runId))
+    expect(processed.status).toBe(200)
+    const posting = asRecord((await readJson(processed)).record.posting)
+    expect(posting).toMatchObject({
+      outcome: 'posted', currency: 'KWD', processingDay: '2026-12-13', voucher: { id: runId, fiscalYearId },
+    })
+    expect(await q(c, `SELECT gross_pay::text, commission_amount::text, advance_deduction::text, net_pay::text
+      FROM salary_slips WHERE tenant_id = $1 AND payroll_run_id = $2 AND id = $3 AND user_id = $4`,
+    [c.tenantId, runId, slipId, emp.userId])).toEqual([{
+      gross_pay: '288.250', commission_amount: '7.000', advance_deduction: '5.000', net_pay: '283.250',
+    }])
+    expect(await allocRowsForSlip(c, slipId)).toEqual([{ payout_id: payoutId, released_at: null, released_by: null }])
+    expect(await recoveryRowsForAdvance(c, advanceId)).toMatchObject([{ salary_slip_id: slipId, amount: '5.000' }])
+
+    const filters = { fromDate: '2026-12-12', toDate: '2026-12-13' }
+    const getBooks = () => trialBalance(makeReq(
+      `https://example.test/api/accounting/reports/trial-balance?${new URLSearchParams(filters)}`, 'GET',
+    ))
+    const columns = ['openingDebit', 'openingCredit', 'periodDebit', 'periodCredit', 'closingDebit', 'closingCredit'] as const
+    function amounts(record: JsonRecord) {
+      return columns.map(column => {
+        const value = record[column]
+        expect(typeof value).toBe('number')
+        expect(String(value)).toMatch(/^\d+(?:\.\d{1,3})?$/)
+        return fromMinor(toMinor(String(value), 'KWD'), 'KWD')
+      })
+    }
+    const ledger = () => q<{
+      id: string; account_id: string; voucher_type: string; voucher_id: string; voucher_number: string
+      posting_date: string; debit: string; credit: string
+    }>(c, `SELECT id, account_id, voucher_type, voucher_id, voucher_number, posting_date::text, debit::text, credit::text
+      FROM gl_entries WHERE tenant_id = $1 ORDER BY id`, [c.tenantId])
+    const zero = '0.000'
+    const row = (dr: string, cr: string, closingDr: string, closingCr: string) => [zero, zero, dr, cr, closingDr, closingCr]
+    const checkBooks = async (entries: Awaited<ReturnType<typeof ledger>>, expected: Record<string, string[]>,
+      movement: string, closing: string) => {
+      const response = await getBooks()
+      expect(response.status).toBe(200)
+      const { record } = await readJson(response)
+      expect(record.filters).toEqual(filters)
+      const rows = record.rows as JsonRecord[]
+      const accounts = await q<{ id: string; balance: string }>(c, `SELECT id, balance::text FROM chart_of_accounts
+        WHERE tenant_id = $1 AND is_active AND NOT is_group AND currency = 'KWD' ORDER BY id`, [c.tenantId])
+      expect(rows.map(item => item.accountId).sort()).toEqual(accounts.map(item => item.id).sort())
+      expect(accounts.map(item => item.id)).toEqual(expect.arrayContaining(accountIds))
+      for (const account of accounts) {
+        const matches = rows.filter(item => item.accountId === account.id)
+        expect(matches).toHaveLength(1)
+        const actual = amounts(matches[0])
+        expect({ id: account.id, amounts: actual }).toEqual({
+          id: account.id, amounts: expected[account.id] ?? row(zero, zero, zero, zero),
+        })
+        const legs = entries.filter(entry => entry.account_id === account.id)
+        const sum = (side: 'debit' | 'credit') => legs.reduce((total, leg) => total + toMinor(leg[side], 'KWD'), BigInt(0))
+        expect(actual.slice(2, 4)).toEqual([fromMinor(sum('debit'), 'KWD'), fromMinor(sum('credit'), 'KWD')])
+        expect(fromMinor(toMinor(actual[4], 'KWD') - toMinor(actual[5], 'KWD'), 'KWD')).toBe(account.balance)
+      }
+      expect(amounts(asRecord(record.totals))).toEqual(row(movement, movement, closing, closing))
+      return { rows, totals: record.totals, accounts }
+    }
+
+    const posted = await ledger()
+    const issue = posted.filter(entry => entry.voucher_id === advanceId)
+    const accrual = posted.filter(entry => entry.voucher_id === runId)
+    const runNo = asRecord(posting.voucher).number
+    expect(posted).toHaveLength(5)
+    expect(issue).toHaveLength(2)
+    expect(issue).toMatchObject(issue.map(() => ({
+      voucher_type: 'employee_advance', voucher_number: advance.advanceNo, posting_date: filters.fromDate,
+    })))
+    expect(accrual).toHaveLength(3)
+    expect(accrual).toMatchObject(accrual.map(() => ({
+      voucher_type: 'payroll_run', voucher_number: runNo, posting_date: filters.toDate,
+    })))
+    expect(accrual.map(entry => entry.id).sort()).toEqual([...(posting.entryIds as string[])].sort())
+    const atPayroll = await checkBooks(posted, {
+      [cash]: row(zero, '5.000', zero, '5.000'),
+      [asset]: row('5.000', '5.000', zero, zero),
+      [expense]: row('288.250', zero, '288.250', zero),
+      [payable]: row(zero, '283.250', zero, '283.250'),
+    }, '293.250', '288.250')
+
+    asUser(c, c.manager, 'manager')
+    const denied = await getBooks()
+    expect(denied.status).toBe(403)
+    const refusal = (await readJson(denied)).record
+    expect(refusal).toEqual({ reason: 'COMPANY_SCOPE_REQUIRED', error: 'This screen is only available to company-wide users.' })
+    asOwner(c)
+    expect(await ledger()).toEqual(posted)
+
+    const cancelled = await cancelRun(makeReq(`${runApi}/cancel`, 'POST', {
+      key: randomUUID(), body: { reviewVersion: 2, cancellationReason: 'Payroll books reversal' },
+    }), params(runId))
+    expect(cancelled.status).toBe(200)
+    const reversedPosting = asRecord((await readJson(cancelled)).record.posting)
+    const after = await ledger()
+    expect(after).toHaveLength(8)
+    expect(after).toEqual(expect.arrayContaining([...posted, ...accrual.map(entry => ({
+      ...entry, id: expect.any(String), voucher_number: `REV-${runNo}`, debit: entry.credit, credit: entry.debit,
+    }))]))
+    const inverseIds = after.filter(entry => entry.voucher_number === `REV-${runNo}`).map(entry => entry.id)
+    expect(inverseIds.sort()).toEqual([...(asRecord(reversedPosting.reversal).entryIds as string[])].sort())
+    // Period movements are gross even for fully reversed accounts; only closing balances are net.
+    const atCancellation = await checkBooks(after, {
+      [cash]: row(zero, '5.000', zero, '5.000'),
+      [asset]: row('10.000', '5.000', '5.000', zero),
+      [expense]: row('288.250', '288.250', zero, zero),
+      [payable]: row('283.250', '283.250', zero, zero),
+    }, '581.500', '5.000')
+    console.info('IV03-BOOKS bindings', JSON.stringify({
+      tenantId: c.tenantId, deniedBranchId: c.branchId, refusal, filters, currency: posting.currency,
+      advanceId, payoutId, runId, slipId, cash, asset, expense, payable, entries: after, atPayroll, atCancellation,
+    }))
+  })
+
+  it('CLOSE-REISSUE reverses frozen accounts after drift and reclaims the same payout and disbursed advance once', () => withIsolatedCloseReissueFixture(async () => {
+    const { loadShiftDrawerEntry, computeShiftDrawerSummary } = jest.requireActual<typeof import('@/lib/pos/shift-drawer-cash')>(
+      '@/lib/pos/shift-drawer-cash',
+    )
+    const { POST: create } = jest.requireActual<typeof import('@/app/api/employee-advances/route')>(
+      '@/app/api/employee-advances/route',
+    )
+    const { POST: approve } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/approve/route')>(
+      '@/app/api/employee-advances/[id]/approve/route',
+    )
+    const { POST: disburse } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/disburse/route')>(
+      '@/app/api/employee-advances/[id]/disburse/route',
+    )
+    // This case owns its database; Company B in the shared fixture already has books.
+    const c = fx.b
+    const fiscalYearId = await seedFiscalYear(c)
+    asOwner(c)
+    const period = { payrollYear: 2026, payrollMonth: 6 }
+    const emp = await seedEmployee(c, { baseSalary: '281.250' })
+    const asset = await seedAccount(c, 'Reissue advances', 'asset', 'current_asset')
+    const expense = await seedAccount(c, 'Reissue expense', 'expense', 'expense_account')
+    const payable = await seedAccount(c, 'Reissue payable', 'liability', 'current_liability')
+    const cash = randomUUID()
+    await q(c, `INSERT INTO chart_of_accounts
+      (tenant_id, id, name, account_number, root_type, account_type, currency, is_group, is_active)
+      VALUES ($1, $2, 'Reissue cash', $3, 'asset', 'cash', 'KWD', false, true)`,
+    [c.tenantId, cash, `C-${cash.slice(0, 8)}`])
+    await setAccountingSettings(c, {
+      autoPostSales: true, fiscalYearId, employeeAdvanceId: asset,
+      salaryExpenseId: expense, salaryPayableId: payable,
+    })
+    await q(c, 'UPDATE accounting_settings SET default_cash_account_id = $2 WHERE tenant_id = $1', [c.tenantId, cash])
+    const tenantId = c.tenantId
+    const otherAsset = await seedAccount(c, 'Replacement advance', 'asset', 'current_asset')
+    const otherExpense = await seedAccount(c, 'Replacement expense', 'expense', 'expense_account')
+    const otherPayable = await seedAccount(c, 'Replacement payable', 'liability', 'current_liability')
+    const warehouse = randomUUID()
+    const register = randomUUID()
+    const shift = randomUUID()
+    await q(c, `INSERT INTO warehouses (tenant_id, id, branch_id, name, code)
+      VALUES ($1, $2, $3, 'Payroll sentinel', 'REISSUE')`, [tenantId, warehouse, c.branchId])
+    await q(c, `INSERT INTO pos_profiles (tenant_id, id, branch_id, warehouse_id, name)
+      VALUES ($1, $2, $3, $4, 'Payroll register')`, [tenantId, register, c.branchId, warehouse])
+    await q(c, `INSERT INTO pos_opening_entries
+      (tenant_id, id, branch_id, warehouse_id, pos_profile_id, user_id, entry_number, status, opening_time)
+      VALUES ($1, $2, $3, $4, $5, $6, 'PAY-REISSUE', 'open', '2026-12-12 21:00:00')`,
+    [tenantId, shift, c.branchId, warehouse, register, c.owner])
+    await q(c, `INSERT INTO pos_opening_balances (tenant_id, opening_entry_id, payment_method, opening_amount)
+      VALUES ($1, $2, 'cash', '31.125')`, [tenantId, shift])
+    const drawer = () => withTenant(c.session(c.owner), async db => {
+      const entry = await loadShiftDrawerEntry(db, tenantId, shift)
+      if (!entry) throw new Error('Expected the open payroll sentinel shift')
+      return computeShiftDrawerSummary({ db, tenantId, entry, currency: 'KWD' })
+    })
+    const openingDrawer = await drawer()
+    expect(openingDrawer).toMatchObject({
+      openingByMethod: { cash: '31.125' }, keptByMethod: { cash: '0.000' }, expectedCash: '31.125', transactionCount: 0,
+    })
+    const ledger = () => q<{
+      id: string; account_id: string; voucher_type: string; voucher_id: string; voucher_number: string
+      fiscal_year_id: string; posting_date: string; debit: string; credit: string
+    }>(c, `SELECT id, account_id, voucher_type, voucher_id, voucher_number, fiscal_year_id, posting_date::text,
+                   debit::text, credit::text FROM gl_entries WHERE tenant_id = $1 ORDER BY id`, [tenantId])
+    const balances = async () => {
+      const rows = await q<{ id: string; balance: string }>(c, `SELECT id, balance::text FROM chart_of_accounts
+        WHERE tenant_id = $1 AND currency = 'KWD' AND id IN ($2,$3,$4,$5,$6,$7,$8)`,
+      [tenantId, cash, asset, expense, payable, otherAsset, otherExpense, otherPayable])
+      return Object.fromEntries(rows.map(row => [row.id, row.balance]))
+    }
+    const zero = '0.000'
+    const empty = { [cash]: zero, [asset]: zero, [expense]: zero, [payable]: zero,
+      [otherAsset]: zero, [otherExpense]: zero, [otherPayable]: zero }
+    expect(await ledger()).toEqual([])
+    expect(await balances()).toEqual(empty)
+    // Advance routes use JS UTC, independently of payroll's database clock.
+    async function atFixtureTime(write: () => Promise<Response>) {
+      jest.useFakeTimers({
+        now: new Date(fx.now()),
+        doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout',
+          'setInterval', 'clearInterval', 'performance', 'hrtime'],
+      })
+      try {
+        return await write()
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+    const api = 'https://example.test/api/employee-advances'
+    const created = await atFixtureTime(() => create(makeReq(api, 'POST', { body: {
+      employeeProfileId: emp.profileId, requestedAmount: '5.000', recoveryMethod: 'salary_deduction', recoveryInstallments: 1,
+    } })))
+    expect(created.status).toBe(200)
+    const advance = (await readJson(created)).record
+    expect(advance).toMatchObject({ status: 'draft', userId: emp.userId, tenantId: c.tenantId, requestedAmount: '5.000' })
+    const advanceId = String(advance.id)
+    const approved = await atFixtureTime(() => approve(makeReq(`${api}/${advanceId}/approve`, 'POST', {
+      body: { approvedAmount: '5.000' },
+    }), params(advanceId)))
+    expect(approved.status).toBe(200)
+    const payOut = () => atFixtureTime(() => disburse(makeReq(`${api}/${advanceId}/disburse`, 'POST', {
+      body: { disbursementMethod: 'cash', disbursementReference: advance.advanceNo },
+    }), params(advanceId)))
+    const paid = await payOut()
+    expect(paid.status).toBe(200)
+    expect((await readJson(paid)).record).toMatchObject({
+      id: advanceId, status: 'disbursed', disbursedAmount: '5.000', disbursedBy: c.owner, disbursementMethod: 'cash',
+    })
+
+    await fx.setTime('2026-12-13T16:00:00.000Z')
+    const payoutId = await seedSalonStatement(c, { userId: emp.userId, period, edition: 1, totalAmount: '7.000' })
+    const issue = await ledger()
+    const issueLeg = { id: expect.any(String), voucher_type: 'employee_advance', voucher_id: advanceId,
+      voucher_number: advance.advanceNo, fiscal_year_id: fiscalYearId, posting_date: '2026-12-12' }
+    expect(issue).toHaveLength(2)
+    expect(issue).toEqual(expect.arrayContaining([
+      { ...issueLeg, account_id: asset, debit: '5.000', credit: zero },
+      { ...issueLeg, account_id: cash, debit: zero, credit: '5.000' },
+    ]))
+    const outstanding = { ...empty, [cash]: '-5.000', [asset]: '5.000' }
+    expect(await balances()).toEqual(outstanding)
+    expect(await drawer()).toEqual(openingDrawer)
+
+    const claims = () => q<{ slip_id: string; released_at: string | null }>(c,
+      `SELECT slip_id, payout_id, user_id, currency, approved_due::text, payable::text, difference::text,
+              created_by, created_at::text, released_at::text, released_by
+         FROM salon_payroll_allocations WHERE tenant_id = $1 ORDER BY slip_id`, [tenantId])
+    const recoveries = () => recoveryRowsForAdvance(c, advanceId)
+    const salaries = () => q(c,
+      `SELECT s.id, s.payroll_run_id, s.status, s.user_id, s.employee_profile_id, s.base_salary::text,
+              s.commission_amount::text, s.gross_pay::text, s.advance_deduction::text, s.net_pay::text,
+              s.evidence->'advances' AS advances, r.status AS run_status, r.total_net_pay::text
+         FROM salary_slips s JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+        WHERE s.tenant_id = $1 AND s.user_id = $2 ORDER BY s.id`, [tenantId, emp.userId])
+    const expectedSalary = (runId: string, slipId: string, cancelled = false) => ({
+      id: slipId, payroll_run_id: runId, status: cancelled ? 'cancelled' : 'submitted', user_id: emp.userId,
+      employee_profile_id: emp.profileId, base_salary: '281.250', commission_amount: '7.000', gross_pay: '288.250',
+      advance_deduction: '5.000', net_pay: '283.250', advances: [{ id: advanceId, amount: '5.000' }],
+      run_status: cancelled ? 'cancelled' : 'completed', total_net_pay: '283.250',
+    })
+    const expectedClaim = (slipId: string) => ({
+      slip_id: slipId, payout_id: payoutId, user_id: emp.userId, currency: 'KWD', approved_due: '7.000', payable: '7.000',
+      difference: zero, created_by: c.owner, created_at: expect.any(String), released_at: null, released_by: null,
+    })
+    const expectedRecovery = (slipId: string) => ({
+      id: expect.any(String), salary_slip_id: slipId, amount: '5.000', balance_after: zero,
+      applied_at: expect.any(String), reversed_at: null, reversed_by: null,
+    })
+    const consumed = { status: 'fully_recovered', recovered_amount: '5.000', balance_amount: zero }
+    const draft = async () => {
+      const { runId, slips } = await createRunForDept(c, period, emp.department)
+      expect(slips).toHaveLength(1)
+      const slipId = String(slips[0].id)
+      const [{ run_no: runNo }] = await q<{ run_no: string }>(c,
+        'SELECT run_no FROM payroll_runs WHERE tenant_id = $1 AND id = $2', [tenantId, runId])
+      const key = randomUUID()
+      const submit = () => processRun(makeReq(`https://example.test/api/payroll-runs/${runId}/process`, 'POST', {
+        key, body: { reviewVersion: 1 },
+      }), params(runId))
+      return { runId, slipId, runNo, submit }
+    }
+    const processDraft = async (target: Awaited<ReturnType<typeof draft>>, dr: string, cr: string) => {
+      const result = await target.submit()
+      expect(result.status).toBe(200)
+      const receipt = (await readJson(result)).record
+      expect(receipt).toMatchObject({ id: target.runId, status: 'completed', slipIds: [target.slipId] })
+      const posting = asRecord(receipt.posting)
+      expect((await runRow(c, target.runId)).posting).toEqual(posting)
+      expect(posting).toMatchObject({ outcome: 'posted', currency: 'KWD', reversal: null,
+        voucher: { id: target.runId, number: target.runNo, type: 'payroll_run', fiscalYearId },
+        mappings: { employeeAdvanceAccountId: asset, salaryExpenseAccountId: dr, salaryPayableAccountId: cr },
+      })
+      const rows = (await ledger()).filter(row => row.voucher_id === target.runId)
+      const leg = { id: expect.any(String), voucher_type: 'payroll_run', voucher_id: target.runId,
+        voucher_number: target.runNo, fiscal_year_id: fiscalYearId, posting_date: '2026-12-13' }
+      expect(rows).toHaveLength(3)
+      expect(rows).toEqual(expect.arrayContaining([
+        { ...leg, account_id: dr, debit: '288.250', credit: zero },
+        { ...leg, account_id: asset, debit: zero, credit: '5.000' },
+        { ...leg, account_id: cr, debit: zero, credit: '283.250' },
+      ]))
+      expect([...(posting.entryIds as string[])].sort()).toEqual(rows.map(row => row.id).sort())
+      expect(await advanceState(c, advanceId)).toEqual(consumed)
+      expect(await balances()).toEqual({ ...empty, [cash]: '-5.000', [dr]: '288.250', [cr]: '-283.250' })
+      expect(await drawer()).toEqual(openingDrawer)
+      return { rows, posting }
+    }
+    const first = await draft()
+    const original = await processDraft(first, expense, payable)
+    expect(await salaries()).toEqual([expectedSalary(first.runId, first.slipId)])
+    const firstClaims = await claims()
+    const firstRecoveries = await recoveries()
+    expect(firstClaims).toEqual([expectedClaim(first.slipId)])
+    expect(firstRecoveries).toEqual([expectedRecovery(first.slipId)])
+    const posted = await ledger()
+    expect(posted).toHaveLength(5)
+    expect(posted).toEqual(expect.arrayContaining([...issue, ...original.rows]))
+
+    const remap = async (receivable: string) => {
+      await setAccountingSettings(c, { autoPostSales: true, fiscalYearId, salaryExpenseId: otherExpense,
+        salaryPayableId: otherPayable, employeeAdvanceId: receivable })
+      expect(await q(c, `SELECT default_employee_advance_account_id AS asset, default_salary_expense_account_id AS expense,
+        default_salary_payable_account_id AS payable, default_cash_account_id AS cash
+        FROM accounting_settings WHERE tenant_id = $1`, [tenantId])).toEqual([
+        { asset: receivable, expense: otherExpense, payable: otherPayable, cash },
+      ])
+    }
+    await remap(otherAsset)
+    const cancelKey = randomUUID()
+    const cancel = (key: string) => cancelRun(makeReq(`https://example.test/api/payroll-runs/${first.runId}/cancel`, 'POST', {
+      key, body: { reviewVersion: 1, cancellationReason: 'Reissue after chart remap' },
+    }), params(first.runId))
+    const cancelled = await cancel(cancelKey)
+    expect(cancelled.status).toBe(200)
+    const frozen = asRecord((await readJson(cancelled)).record.posting)
+    const reversal = asRecord(frozen.reversal)
+    expect(frozen).toEqual({ ...original.posting, reversal })
+    expect((await runRow(c, first.runId)).posting).toEqual(frozen)
+    const reversed = await ledger()
+    expect(reversed).toHaveLength(8)
+    expect(reversed).toEqual(expect.arrayContaining([...posted, ...original.rows.map(row => ({
+      ...row, id: expect.any(String), voucher_number: `REV-${first.runNo}`, debit: row.credit, credit: row.debit,
+    }))]))
+    const inverse = reversed.filter(row => row.voucher_number === `REV-${first.runNo}`)
+    expect([...(reversal.entryIds as string[])].sort()).toEqual(inverse.map(row => row.id).sort())
+    const oldSlip = expectedSalary(first.runId, first.slipId, true)
+    const released = await claims()
+    const reversedRecoveries = await recoveries()
+    expect(released).toEqual([{ ...firstClaims[0], released_at: expect.any(String), released_by: c.owner }])
+    expect(reversedRecoveries).toEqual([{ ...firstRecoveries[0], reversed_at: expect.any(String), reversed_by: c.owner }])
+    expect(await salaries()).toEqual([oldSlip])
+    const checkReleased = async () => {
+      expect(await claims()).toEqual(released)
+      expect(await recoveries()).toEqual(reversedRecoveries)
+      expect(await advanceState(c, advanceId)).toEqual({ status: 'disbursed', recovered_amount: zero, balance_amount: '5.000' })
+      expect(await balances()).toEqual(outstanding)
+      expect(await ledger()).toEqual(reversed)
+      expect(await drawer()).toEqual(openingDrawer)
+    }
+    await checkReleased()
+    const refused = await cancel(randomUUID())
+    expect(refused.status).toBe(409)
+    expect((await readJson(refused)).record.code).toBe('PAYROLL_RUN_ALREADY_CANCELLED')
+    await checkReleased()
+
+    // Reissue clears the original receivable; only the salary accounts stay remapped.
+    await remap(asset)
+    const replacement = await draft()
+    expect(replacement.runId).not.toBe(first.runId)
+    expect(replacement.runNo).not.toBe(first.runNo)
+    expect(replacement.slipId).not.toBe(first.slipId)
+    await checkReleased()
+    const reissued = await processDraft(replacement, otherExpense, otherPayable)
+    const finalLedger = await ledger()
+    expect(finalLedger).toHaveLength(11)
+    expect(finalLedger).toEqual(expect.arrayContaining([...reversed, ...reissued.rows]))
+    const finalClaims = await claims()
+    const finalRecoveries = await recoveries()
+    const finalSalaries = await salaries()
+    expect(finalClaims).toHaveLength(2)
+    expect(finalClaims).toEqual(expect.arrayContaining([...released, expectedClaim(replacement.slipId)]))
+    expect(finalRecoveries).toHaveLength(2)
+    expect(finalRecoveries).toEqual(expect.arrayContaining([...reversedRecoveries, expectedRecovery(replacement.slipId)]))
+    expect(new Set(finalRecoveries.map(row => row.id)).size).toBe(2)
+    expect(finalSalaries).toHaveLength(2)
+    expect(finalSalaries).toEqual(expect.arrayContaining([oldSlip, expectedSalary(replacement.runId, replacement.slipId)]))
+    const checkReissued = async () => {
+      expect(await ledger()).toEqual(finalLedger)
+      expect(await claims()).toEqual(finalClaims)
+      expect(await recoveries()).toEqual(finalRecoveries)
+      expect(await salaries()).toEqual(finalSalaries)
+      expect((await runRow(c, first.runId)).posting).toEqual(frozen)
+      expect((await runRow(c, replacement.runId)).posting).toEqual(reissued.posting)
+      expect(await q(c, `SELECT id, disbursed_amount::text, recovered_amount::text, balance_amount::text, status
+        FROM employee_advances WHERE tenant_id = $1 AND user_id = $2`, [tenantId, emp.userId])).toEqual([{
+        id: advanceId, disbursed_amount: '5.000', ...consumed,
+      }])
+      expect(await balances()).toEqual({ ...empty, [cash]: '-5.000', [otherExpense]: '288.250', [otherPayable]: '-283.250' })
+      expect(await drawer()).toEqual(openingDrawer)
+    }
+    await checkReissued()
+    const lateCancel = await cancel(cancelKey)
+    expect(lateCancel.status).toBe(200)
+    expect(lateCancel.headers.get('Idempotent-Replay')).toBe('true')
+    await checkReissued()
+    const submitRetry = await replacement.submit()
+    expect(submitRetry.status).toBe(200)
+    expect(submitRetry.headers.get('Idempotent-Replay')).toBe('true')
+    await checkReissued()
+    console.info('CLOSE-REISSUE bindings', JSON.stringify({
+      tenantId, branchId: c.branchId, shift, openingCash: openingDrawer.expectedCash, finalCash: (await drawer()).expectedCash,
+      advanceId, payoutId, currency: 'KWD', fiscalYearId, accounts: { cash, asset, expense, payable, otherAsset, otherExpense, otherPayable },
+      salaries: finalSalaries, claims: finalClaims, recoveries: finalRecoveries, entries: finalLedger, balances: await balances(),
+    }))
+  }))
 })

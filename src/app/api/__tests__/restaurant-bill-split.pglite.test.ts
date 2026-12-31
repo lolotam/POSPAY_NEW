@@ -2,7 +2,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
-import { seedSplitFixture } from '@/lib/db/test-support/restaurant-bill-split-fixture'
+import { seedSplitFixture, storedOrderVersion } from '@/lib/db/test-support/restaurant-bill-split-fixture'
 import { authWithCompany } from '@/lib/auth'
 
 let pg: PGlite
@@ -117,8 +117,9 @@ it('rejects substituted totals, stale and future versions', async () => {
   const data = { mode: 'equal', partCount: 2 }
   expect((await preview({ ...data, total: '1.000' })).status).toBe(400)
   expect((await preview({ ...data, total: null })).status).toBe(400)
+  const currentVersion = await storedOrderVersion(pg, f.t7.order.id)
   for (const delta of [-1000, 1000]) {
-    const expectedUpdatedAt = new Date(f.t7.order.updatedAt.getTime() + delta).toISOString()
+    const expectedUpdatedAt = new Date(currentVersion.getTime() + delta).toISOString()
     expect((await preview({ ...data, expectedUpdatedAt })).status).toBe(409)
   }
 })

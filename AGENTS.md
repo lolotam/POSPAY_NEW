@@ -3,6 +3,8 @@
 Read the [binding delivery policy](docs/delivery-pipeline.md) in full before work. The [constitution](.specify/memory/constitution.md) governs engineering. G4/G8 supersede only their specified older routing, review and merge clauses. Keep [station safeguards](docs/pospay/PIPELINE.md#current-authority-g4--g8--2026-12-25). On transfer read the [handoff](docs/pospay/handoff/README.md) and assigned brief. Check applicable client, owner and nested instructions. Escalate any conflict before acting.
 
 ## Interactive work
+
+Start with the existing evidence and [incremental verification policy](docs/delivery-pipeline.md#incremental-verification-and-batched-final-gates). Include the [verification budget](agents/shared/QUALITY-GATES.md) in every assignment. Do not restart completed preparation on recovery.
 Use the [canonical T3 workflow](agents/shared/WORKFLOW.md) for each request. Follow [bilingual routing](agents/shared/REQUEST-ROUTING.md), then open the assigned portfolio and functional role. The lead can assign approved work directly. Preserve applicable [quality gates](agents/shared/QUALITY-GATES.md), review independence and G4/G8.
 
 ## لغة الرد — تعليمات المالك، 2026-12-01

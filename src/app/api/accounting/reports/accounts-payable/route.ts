@@ -2,16 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { purchases, suppliers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq, lte } from 'drizzle-orm'
+import { purchases, purchasePayments, suppliers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
+import { and, sql, ne, eq, or, lte, isNotNull, isNull } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
-import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, subMoney, sumDecimals, sumMoney } from '@/lib/money'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { startOfNextDay } from '@/lib/sales/outstanding'
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,7 +35,18 @@ export async function GET(request: NextRequest) {
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Get all unpaid/partially paid purchases
+      // The end of the reading of the report: the start of the next day,
+      // exclusive, as a wall clock, the same border the receivable report uses.
+      const asOfEnd = startOfNextDay(asOfDate)
+      const negate = (value: string) => {
+        const text = String(value).trim()
+        return text.startsWith('-') ? text.slice(1) : `-${text}`
+      }
+
+      // Every purchase invoice of the company that existed on the day of the
+      // report. The header of the invoice is not the filter: paidAmount and
+      // status carry the money of today, and a payment that arrived after the
+      // day of the report did not settle the invoice on that day.
       const unpaidPurchases = await db.select({
         purchaseId: purchases.id,
         purchaseNo: purchases.purchaseNo,
@@ -48,13 +60,96 @@ export async function GET(request: NextRequest) {
         .from(purchases)
         .where(and(
           eq(purchases.tenantId, session.user.tenantId),
-          ne(purchases.status, 'cancelled'),
-          ne(purchases.status, 'paid'),
           ne(purchases.status, 'draft'),
+          // A purchase that was cancelled after the day of the report was still
+          // an open invoice on that day.
+          or(ne(purchases.status, 'cancelled'), sql`${purchases.cancelledAt} >= ${asOfEnd}`),
           eq(purchases.isReturn, false),
-          sql`CAST(${purchases.total} AS numeric) > CAST(${purchases.paidAmount} AS numeric)`,
-          lte(purchases.createdAt, new Date(asOfDate + 'T23:59:59')),
+          sql`${purchases.createdAt} < ${asOfEnd}`,
         ))
+
+      // Direct supplier payments, summed per invoice in one tenant-scoped
+      // query: the money that reached the invoice after the day of the report
+      // (paidAt is a wall clock, and the border is the start of the next day,
+      // exclusive).
+      const directPaymentRows = await db.select({
+        purchaseId: purchasePayments.purchaseId,
+        laterTotal: sql<string>`COALESCE(SUM(CASE WHEN ${purchasePayments.paidAt} >= ${asOfEnd} THEN CAST(${purchasePayments.amount} AS numeric) ELSE 0 END), 0)`,
+      })
+        .from(purchasePayments)
+        .innerJoin(purchases, and(
+          eq(purchasePayments.purchaseId, purchases.id),
+          eq(purchases.tenantId, session.user.tenantId),
+        ))
+        .where(eq(purchasePayments.tenantId, session.user.tenantId))
+        .groupBy(purchasePayments.purchaseId)
+
+      const laterDirectByPurchase = new Map<string, string>()
+      for (const row of directPaymentRows) {
+        laterDirectByPurchase.set(row.purchaseId, String(row.laterTotal))
+      }
+
+      // Supplier payment-entry allocations to purchase invoices, summed per
+      // invoice in one tenant-scoped query: what the current header paid
+      // amount carries today, and what it carried on the day of the report.
+      const pePurchaseRefs = await db.select({
+        purchaseId: paymentEntryReferences.referenceId,
+        currentAllocated: sql<string>`COALESCE(SUM(CASE WHEN ${paymentEntries.status} = 'submitted' THEN CAST(${paymentEntryReferences.allocatedAmount} AS numeric) ELSE 0 END), 0)`,
+        asOfAllocated: sql<string>`COALESCE(SUM(CASE WHEN ${paymentEntryReferences.createdAt} < ${asOfEnd} AND ${paymentEntries.postingDate} <= ${asOfDate} AND (${paymentEntries.status} = 'submitted' OR (${paymentEntries.status} = 'cancelled' AND ${paymentEntries.cancelledAt} >= ${asOfEnd})) THEN CAST(${paymentEntryReferences.allocatedAmount} AS numeric) ELSE 0 END), 0)`,
+      })
+        .from(paymentEntryReferences)
+        .innerJoin(paymentEntries, and(
+          eq(paymentEntryReferences.paymentEntryId, paymentEntries.id),
+          eq(paymentEntries.tenantId, session.user.tenantId),
+        ))
+        .where(and(
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
+          eq(paymentEntryReferences.referenceType, 'purchase'),
+          isNotNull(paymentEntryReferences.paymentEntryId),
+          isNull(paymentEntryReferences.sourceJeItemId),
+          ne(paymentEntries.status, 'draft'),
+          eq(paymentEntries.paymentType, 'pay'),
+          eq(paymentEntries.partyType, 'supplier'),
+        ))
+        .groupBy(paymentEntryReferences.referenceId)
+
+      // Journal-entry allocations to purchase invoices, summed per invoice in
+      // one tenant-scoped query. The purchase header keeps an allocation of a
+      // journal entry after that journal is cancelled (no writer reverses it),
+      // so the current contribution is every retained reference; the day of
+      // the report counts it from the moment the reference was written, when
+      // the source journal had been posted and was not cancelled before the
+      // cutoff.
+      const jePurchaseRefs = await db.select({
+        purchaseId: paymentEntryReferences.referenceId,
+        currentAllocated: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+        asOfAllocated: sql<string>`COALESCE(SUM(CASE WHEN ${paymentEntryReferences.createdAt} < ${asOfEnd} AND ${journalEntries.postingDate} <= ${asOfDate} AND (${journalEntries.status} = 'submitted' OR (${journalEntries.status} = 'cancelled' AND ${journalEntries.cancelledAt} >= ${asOfEnd})) THEN CAST(${paymentEntryReferences.allocatedAmount} AS numeric) ELSE 0 END), 0)`,
+      })
+        .from(paymentEntryReferences)
+        .innerJoin(journalEntryItems, and(
+          eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id),
+          eq(journalEntryItems.tenantId, session.user.tenantId),
+        ))
+        .innerJoin(journalEntries, and(
+          eq(journalEntryItems.journalEntryId, journalEntries.id),
+          eq(journalEntries.tenantId, session.user.tenantId),
+        ))
+        .where(and(
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
+          eq(paymentEntryReferences.referenceType, 'purchase'),
+          isNotNull(paymentEntryReferences.sourceJeItemId),
+          isNull(paymentEntryReferences.paymentEntryId),
+        ))
+        .groupBy(paymentEntryReferences.referenceId)
+
+      const peRefsByPurchase = new Map<string, { current: string; asOf: string }>()
+      for (const row of pePurchaseRefs) {
+        peRefsByPurchase.set(row.purchaseId, { current: String(row.currentAllocated), asOf: String(row.asOfAllocated) })
+      }
+      const jeRefsByPurchase = new Map<string, { current: string; asOf: string }>()
+      for (const row of jePurchaseRefs) {
+        jeRefsByPurchase.set(row.purchaseId, { current: String(row.currentAllocated), asOf: String(row.asOfAllocated) })
+      }
 
       // Get supplier names
       const supplierIds = [...new Set(unpaidPurchases.filter(p => p.supplierId).map(p => p.supplierId!))]
@@ -63,7 +158,10 @@ export async function GET(request: NextRequest) {
       if (supplierIds.length > 0) {
         const supplierList = await db.select({ id: suppliers.id, name: suppliers.name })
           .from(suppliers)
-          .where(sql`${suppliers.id} IN (${sql.join(supplierIds.map(id => sql`${id}`), sql`,`)})`)
+          .where(and(
+            eq(suppliers.tenantId, session.user.tenantId),
+            sql`${suppliers.id} IN (${sql.join(supplierIds.map(id => sql`${id}`), sql`,`)})`,
+          ))
 
         for (const s of supplierList) {
           supplierMap[s.id] = s.name
@@ -109,11 +207,45 @@ export async function GET(request: NextRequest) {
       for (const purchase of unpaidPurchases) {
         const purchaseDate = new Date(purchase.purchaseDate)
         const daysDiff = Math.floor((today.getTime() - purchaseDate.getTime()) / (1000 * 60 * 60 * 24))
-        const purchaseTotal = moneyText(purchase.total ?? 0, currency)
-        const purchasePaid = moneyText(purchase.paidAmount ?? 0, currency)
-        const outstanding = subMoney(purchaseTotal, purchasePaid, currency)
+        const rawTotal = String(purchase.total ?? '0').trim()
+        const rawPaid = String(purchase.paidAmount ?? '0').trim()
 
+        // The current header carries what was paid after the day of the
+        // report. Reverse out the later direct payments, the purchase-entry
+        // allocations that reached the invoice after the cutoff and the
+        // journal-entry allocations that were written after it, then add the
+        // allocations the invoice carried on the day of the report. A purchase
+        // without dated evidence keeps its current balance, and the
+        // arithmetic stays exact until the money is formatted.
+        let datedPaid = rawPaid
+        const laterDirect = laterDirectByPurchase.get(purchase.purchaseId)
+        if (laterDirect !== undefined) {
+          datedPaid = sumDecimals([datedPaid, negate(laterDirect)])
+        }
+        const peRefs = peRefsByPurchase.get(purchase.purchaseId)
+        if (peRefs !== undefined) {
+          datedPaid = sumDecimals([datedPaid, negate(peRefs.current), peRefs.asOf])
+        }
+        const jeRefs = jeRefsByPurchase.get(purchase.purchaseId)
+        if (jeRefs !== undefined) {
+          datedPaid = sumDecimals([datedPaid, negate(jeRefs.current), jeRefs.asOf])
+        }
+        // A purchase the header already marked paid on the day of the report
+        // keeps today's reading: the report has never listed it.
+        if (purchase.status === 'paid' && compareMoneyExact(datedPaid, rawPaid) === 0) continue
+        if (compareMoneyExact(datedPaid, 0) < 0) datedPaid = '0'
+        const outstandingRaw = sumDecimals([rawTotal, negate(datedPaid)])
+
+        if (compareMoneyExact(outstandingRaw, 0) <= 0) continue
+
+        const purchaseTotal = moneyText(rawTotal, currency)
+        const purchasePaid = moneyText(datedPaid, currency)
+        const outstanding = subMoney(rawTotal, datedPaid, currency)
         if (compareMoney(outstanding, 0, currency) <= 0) continue
+
+        // The status the invoice had on the day of the report, derived from
+        // the dated balance.
+        const datedStatus = compareMoneyExact(datedPaid, 0) <= 0 ? 'pending' : 'partial'
 
         const key = purchase.supplierId || 'unknown'
         if (!supplierAging[key]) {
@@ -154,12 +286,96 @@ export async function GET(request: NextRequest) {
           total: purchaseTotal,
           paidAmount: purchasePaid,
           outstanding,
-          status: purchase.status,
+          status: datedStatus,
           agingBucket,
         })
       }
 
+      // Allocations to supplier journal invoices, summed per target item in
+      // grouped tenant-scoped queries. A retained reference counts only when
+      // its source is valid on the day of the report and its own link is a
+      // single source direction:
+      // - a payment entry that is a supplier pay, posted by the report day,
+      //   submitted or cancelled after the cutoff;
+      // - a journal entry item that is a supplier debit of a posted journal
+      //   with the same eligibility.
+      const jeInvoicePeAllocatedRows = await db.select({
+        targetItemId: paymentEntryReferences.referenceId,
+        total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+      })
+        .from(paymentEntryReferences)
+        .innerJoin(paymentEntries, and(
+          eq(paymentEntryReferences.paymentEntryId, paymentEntries.id),
+          eq(paymentEntries.tenantId, session.user.tenantId),
+        ))
+        .where(and(
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
+          eq(paymentEntryReferences.referenceType, 'journal_entry'),
+          isNotNull(paymentEntryReferences.paymentEntryId),
+          isNull(paymentEntryReferences.sourceJeItemId),
+          sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          eq(paymentEntries.paymentType, 'pay'),
+          eq(paymentEntries.partyType, 'supplier'),
+          lte(paymentEntries.postingDate, asOfDate),
+          or(
+            eq(paymentEntries.status, 'submitted'),
+            and(
+              eq(paymentEntries.status, 'cancelled'),
+              sql`${paymentEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
+          ),
+        ))
+        .groupBy(paymentEntryReferences.referenceId)
+
+      const jeInvoiceJeAllocatedRows = await db.select({
+        targetItemId: paymentEntryReferences.referenceId,
+        total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+      })
+        .from(paymentEntryReferences)
+        .innerJoin(journalEntryItems, and(
+          eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id),
+          eq(journalEntryItems.tenantId, session.user.tenantId),
+        ))
+        .innerJoin(journalEntries, and(
+          eq(journalEntryItems.journalEntryId, journalEntries.id),
+          eq(journalEntries.tenantId, session.user.tenantId),
+        ))
+        .where(and(
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
+          eq(paymentEntryReferences.referenceType, 'journal_entry'),
+          isNull(paymentEntryReferences.paymentEntryId),
+          isNotNull(paymentEntryReferences.sourceJeItemId),
+          sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          eq(journalEntryItems.partyType, 'supplier'),
+          sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
+          lte(journalEntries.postingDate, asOfDate),
+          or(
+            eq(journalEntries.status, 'submitted'),
+            and(
+              eq(journalEntries.status, 'cancelled'),
+              sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
+          ),
+        ))
+        .groupBy(paymentEntryReferences.referenceId)
+
+      const jeInvoiceAllocated = new Map<string, string>()
+      for (const row of jeInvoicePeAllocatedRows) {
+        jeInvoiceAllocated.set(row.targetItemId, String(row.total))
+      }
+      for (const row of jeInvoiceJeAllocatedRows) {
+        const previous = jeInvoiceAllocated.get(row.targetItemId)
+        jeInvoiceAllocated.set(
+          row.targetItemId,
+          previous === undefined ? String(row.total) : sumDecimals([previous, String(row.total)]),
+        )
+      }
+
       // Include JE-based payables (credit to AP for suppliers)
+      //
+      // A journal entry that was cancelled after the day of the report was
+      // still submitted on that day, so it is included here; its allocation
+      // is only the money that reached the entry item by the cutoff.
       const jePayables = await db.select({
         jeItemId: journalEntryItems.id,
         credit: journalEntryItems.credit,
@@ -168,11 +384,20 @@ export async function GET(request: NextRequest) {
         postingDate: journalEntries.postingDate,
       })
         .from(journalEntryItems)
-        .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+        .innerJoin(journalEntries, and(
+          eq(journalEntryItems.journalEntryId, journalEntries.id),
+          eq(journalEntries.tenantId, session.user.tenantId),
+        ))
         .where(and(
           eq(journalEntryItems.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, 'supplier'),
-          eq(journalEntries.status, 'submitted'),
+          or(
+            eq(journalEntries.status, 'submitted'),
+            and(
+              eq(journalEntries.status, 'cancelled'),
+              sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
+          ),
           sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
           lte(journalEntries.postingDate, asOfDate),
         ))
@@ -181,17 +406,9 @@ export async function GET(request: NextRequest) {
         if (!je.partyId) continue
         const creditAmount = moneyText(je.credit ?? 0, currency)
 
-        // Sum already-allocated (reconciled) amounts for this JE invoice item
-        const [allocated] = await db.select({
-          total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
-        })
-          .from(paymentEntryReferences)
-          .where(and(
-            eq(paymentEntryReferences.referenceType, 'journal_entry'),
-            eq(paymentEntryReferences.referenceId, je.jeItemId),
-          ))
-
-        const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
+        // Already-allocated (reconciled) amounts for this JE invoice item:
+        // only eligible sources on that day, read from the grouped sums.
+        const allocatedAmount = moneyText(jeInvoiceAllocated.get(je.jeItemId) ?? '0', currency)
         const outstanding = subMoney(creditAmount, allocatedAmount, currency)
         if (compareMoney(outstanding, 0, currency) <= 0) continue
 
@@ -252,7 +469,31 @@ export async function GET(request: NextRequest) {
 
       // --- Merge Unallocated Payments into supplier rows (as credits) ---
 
+      // The allocations each supplier payment entry carries on the day of the
+      // report: the references that already existed by the cutoff.
+      const peAllocatedAsOfRows = await db.select({
+        paymentEntryId: paymentEntryReferences.paymentEntryId,
+        asOfTotal: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+      })
+        .from(paymentEntryReferences)
+        .where(and(
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
+          isNotNull(paymentEntryReferences.paymentEntryId),
+          sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+        ))
+        .groupBy(paymentEntryReferences.paymentEntryId)
+
+      const peRefsAsOf = new Map<string, string>()
+      for (const row of peAllocatedAsOfRows) {
+        if (row.paymentEntryId) peRefsAsOf.set(row.paymentEntryId, String(row.asOfTotal))
+      }
+
       // 1. Payment entries with unallocated amounts for suppliers
+      //
+      // A payment entry that was cancelled after the day of the report was
+      // still submitted on that day, and its free balance is the balance of
+      // that day: the free balance it holds today plus the money it has
+      // allocated today, less the allocations that were made by the cutoff.
       const unallocatedPEs = await db.select({
         id: paymentEntries.id,
         entryNumber: paymentEntries.entryNumber,
@@ -260,6 +501,7 @@ export async function GET(request: NextRequest) {
         partyId: paymentEntries.partyId,
         partyName: paymentEntries.partyName,
         paidAmount: paymentEntries.paidAmount,
+        totalAllocatedAmount: paymentEntries.totalAllocatedAmount,
         unallocatedAmount: paymentEntries.unallocatedAmount,
       })
         .from(paymentEntries)
@@ -267,13 +509,24 @@ export async function GET(request: NextRequest) {
           eq(paymentEntries.tenantId, session.user.tenantId),
           eq(paymentEntries.partyType, 'supplier'),
           eq(paymentEntries.paymentType, 'pay'),
-          eq(paymentEntries.status, 'submitted'),
-          sql`CAST(${paymentEntries.unallocatedAmount} AS numeric) > 0`,
+          or(
+            eq(paymentEntries.status, 'submitted'),
+            and(
+              eq(paymentEntries.status, 'cancelled'),
+              sql`${paymentEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
+          ),
           sql`${paymentEntries.postingDate} <= ${asOfDate}`,
         ))
 
       for (const pe of unallocatedPEs) {
-        const unallocated = moneyText(pe.unallocatedAmount ?? 0, currency)
+        const unallocatedRaw = sumDecimals([
+          String(pe.unallocatedAmount ?? '0').trim(),
+          String(pe.totalAllocatedAmount ?? '0').trim(),
+          negate(peRefsAsOf.get(pe.id) ?? '0'),
+        ])
+        if (compareMoneyExact(unallocatedRaw, 0) <= 0) continue
+        const unallocated = moneyText(unallocatedRaw, currency)
         if (compareMoney(unallocated, 0, currency) <= 0) continue
         const peDate = new Date(pe.postingDate)
         const daysDiff = Math.floor((today.getTime() - peDate.getTime()) / (1000 * 60 * 60 * 24))
@@ -317,6 +570,48 @@ export async function GET(request: NextRequest) {
       }
 
       // 2. JE-based payments to suppliers (debit AP)
+      //
+      // The money a supplier debit already carries on the day of the report:
+      // the references whose source is this debit item, written before the
+      // cutoff and valid only while the source is an eligible supplier debit
+      // of a posted journal. A reference that also names a payment entry is
+      // no valid source link and does not count.
+      const jeSourceAllocatedRows = await db.select({
+        sourceItemId: paymentEntryReferences.sourceJeItemId,
+        total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+      })
+        .from(paymentEntryReferences)
+        .innerJoin(journalEntryItems, and(
+          eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id),
+          eq(journalEntryItems.tenantId, session.user.tenantId),
+        ))
+        .innerJoin(journalEntries, and(
+          eq(journalEntryItems.journalEntryId, journalEntries.id),
+          eq(journalEntries.tenantId, session.user.tenantId),
+        ))
+        .where(and(
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
+          isNull(paymentEntryReferences.paymentEntryId),
+          isNotNull(paymentEntryReferences.sourceJeItemId),
+          sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          eq(journalEntryItems.partyType, 'supplier'),
+          sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
+          lte(journalEntries.postingDate, asOfDate),
+          or(
+            eq(journalEntries.status, 'submitted'),
+            and(
+              eq(journalEntries.status, 'cancelled'),
+              sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
+          ),
+        ))
+        .groupBy(paymentEntryReferences.sourceJeItemId)
+
+      const jeSourceAllocated = new Map<string, string>()
+      for (const row of jeSourceAllocatedRows) {
+        if (row.sourceItemId) jeSourceAllocated.set(row.sourceItemId, String(row.total))
+      }
+
       const jePayments = await db.select({
         jeItemId: journalEntryItems.id,
         debit: journalEntryItems.debit,
@@ -325,11 +620,20 @@ export async function GET(request: NextRequest) {
         postingDate: journalEntries.postingDate,
       })
         .from(journalEntryItems)
-        .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+        .innerJoin(journalEntries, and(
+          eq(journalEntryItems.journalEntryId, journalEntries.id),
+          eq(journalEntries.tenantId, session.user.tenantId),
+        ))
         .where(and(
           eq(journalEntryItems.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, 'supplier'),
-          eq(journalEntries.status, 'submitted'),
+          or(
+            eq(journalEntries.status, 'submitted'),
+            and(
+              eq(journalEntries.status, 'cancelled'),
+              sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
+          ),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
           lte(journalEntries.postingDate, asOfDate),
         ))
@@ -338,13 +642,10 @@ export async function GET(request: NextRequest) {
         if (!je.partyId) continue
         const debitAmount = moneyText(je.debit ?? 0, currency)
 
-        const [allocated] = await db.select({
-          total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
-        })
-          .from(paymentEntryReferences)
-          .where(eq(paymentEntryReferences.sourceJeItemId, je.jeItemId))
-
-        const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
+        // The money the source debit carries that was allocated by the day of
+        // the report: eligible source references written before the cutoff,
+        // read from the grouped sums.
+        const allocatedAmount = moneyText(jeSourceAllocated.get(je.jeItemId) ?? '0', currency)
         const unallocated = subMoney(debitAmount, allocatedAmount, currency)
         if (compareMoney(unallocated, 0, currency) <= 0) continue
 

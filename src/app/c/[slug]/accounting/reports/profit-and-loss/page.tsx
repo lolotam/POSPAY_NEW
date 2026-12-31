@@ -131,7 +131,7 @@ function ProfitAndLossPageInner() {
     { key: 'type', header: t('columns.type'), width: 10 },
     { key: 'accountNumber', header: t('columns.accountNumber'), width: 15 },
     { key: 'accountName', header: t('columns.account'), width: 30 },
-    { key: 'amount', header: t('columns.amount'), format: 'currency', width: 15 },
+    { key: 'amount', header: t('columns.amount'), format: 'currency', currencyCode: currency, width: 15 },
   ]
 
   const exportData = data ? [

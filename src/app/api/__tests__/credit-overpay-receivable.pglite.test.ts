@@ -4075,5 +4075,372 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         .orderBy(schema.refunds.amount))
       expect(refunds.map((row) => row.amount)).toEqual(['0.005', '0.009', '0.015'])
     })
+
+    it('LIVE-CAPBOOK refuses uncapped bank-transfer booking credit and applies the deposit once on exact payment', async () => {
+      const company = depositFixture.company!
+      const tenantId = company.tenantId
+      const itemId = depositFixture.regularItemId!
+      const appointmentId = await reserveFixture(depositQuery as never, company, { day: '2099-05-03' })
+      const depositId = randomUUID()
+      const receiptId = randomUUID()
+      mockAuthWithCompany.mockResolvedValue(depositSession())
+      mockResolveUserIdRequired.mockResolvedValue(company.actor)
+
+      await depositQuery(`INSERT INTO service_appointment_events
+        (tenant_id,appointment_id,version,actor_id,branch_id,staff_user_id,status,starts_at,blocked_until,kind)
+        SELECT tenant_id,id,version,created_by,branch_id,staff_user_id,status,starts_at,blocked_until,'created'
+        FROM service_appointments WHERE tenant_id=$1 AND id=$2`, [tenantId, appointmentId])
+      await depositQuery("UPDATE service_appointments SET status='arrived' WHERE tenant_id=$1 AND id=$2", [tenantId, appointmentId])
+      await depositQuery(`INSERT INTO service_appointment_lines
+        (tenant_id,appointment_id,item_id,position,service_name,duration_minutes,buffer_minutes)
+        VALUES ($1,$2,$3,1,'Fixture service',30,10)`, [tenantId, appointmentId, itemId])
+      await depositQuery(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+        agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]','2.000','0.750','KWD','awaiting',$5)`,
+      [depositId, tenantId, appointmentId, company.customer, company.actor])
+      await withTenant({ user: { id: company.actor, tenantId } } as never, async tx => {
+        await appendDepositEvent(tx, {
+          id: receiptId, tenantId, depositId, sequence: 1, operationId: randomUUID(),
+          kind: 'collect', amount: '0.750', currency: 'KWD', branchId: company.east,
+          actorId: company.actor, actorKind: 'staff', method: 'bank_transfer', tenderAccountId: company.bank,
+          transferReference: 'capbook-fixture-receipt', postingState: 'posted', advanceAccountId: company.advance,
+          occurredAt: new Date(),
+        }, {
+          appointmentId, customerId: company.customer, collectingBranchId: company.east,
+          currentBookingBranchId: company.east, initiatorId: company.actor, purpose: 'collection',
+          status: 'collected', beforeLiability: '0.000', afterLiability: '0.750',
+        }, { date: '2026-12-20', tenderAccountId: company.bank, originalAdvanceAccountId: company.advance })
+        await tx.update(schema.serviceDeposits)
+          .set({ collected: '0.750', state: 'held', collectingBranchId: company.east })
+          .where(and(eq(schema.serviceDeposits.tenantId, tenantId), eq(schema.serviceDeposits.id, depositId)))
+        await tx.update(schema.customers).set({ balance: '0.250' })
+          .where(and(eq(schema.customers.tenantId, tenantId), eq(schema.customers.id, company.customer)))
+      })
+
+      const snapshot = async () => {
+        const tables = [
+          'customers', 'sales', 'sale_items', 'payments', 'refunds', 'customer_credit_transactions',
+          'loyalty_transactions', 'chart_of_accounts', 'gl_entries', 'pos_opening_entries', 'pos_opening_balances',
+          'items', 'warehouse_stock', 'stock_movements', 'service_appointments', 'service_appointment_events',
+          'service_deposits', 'service_deposit_events', 'service_deposit_refunds', 'service_deposit_refund_instructions',
+          'document_counters', 'idempotency_keys', 'activity_logs',
+        ] as const
+        return Object.fromEntries(await Promise.all(tables.map(async table => [table,
+          (await depositQuery(`SELECT * FROM ${table} AS entry WHERE tenant_id=$1 ORDER BY to_jsonb(entry)`, [tenantId])).rows,
+        ] as const)))
+      }
+      const submit = (creditAmount: string, key: string) => createSale(saleRequest({
+        appointment: { id: appointmentId, version: 1, depositVersion: 1 },
+        customerId: company.customer, warehouseId: depositFixture.warehouseId!,
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [{ itemId, name: 'Regular item', quantity: 1, unitPrice: '2.000',
+          performers: [{ userId: company.staff, shareBps: 10000 }] }],
+        subtotal: '2.000', discount: 0, tax: 0, total: '2.000',
+        paymentMethod: 'bank_transfer', amountPaid: '1.000', creditAmount, addOverpaymentToCredit: false,
+      }, key))
+
+      expect(await customerBalanceOf(company.customer)).toBe('0.250')
+      expect(await depositRowOf(depositId)).toMatchObject({ state: 'held', collected: '0.750', applied: '0.000', sale_id: null })
+      const before = await snapshot()
+      expect(before.sales).toEqual([])
+      expect(before.payments).toEqual([])
+      expect(before.customer_credit_transactions).toEqual([])
+      expect(before.service_deposit_events).toMatchObject([{
+        id: receiptId, kind: 'collect', amount: '0.750', posting_state: 'posted',
+        tender_account_id: company.bank, advance_account_id: company.advance,
+      }])
+
+      // 0.251 is below the 1.250 due after the deposit. A cash-style cap after
+      // the bank tender would reduce it to 0.250 and hide insufficient credit.
+      const rejected = await submit('0.251', randomUUID())
+      expect(rejected.status).toBe(400)
+      expect(await rejected.json()).toMatchObject({ error: 'Insufficient customer credit balance' })
+      expect(await snapshot()).toEqual(before)
+
+      const accepted = await submit('0.250', randomUUID())
+      const body = await accepted.json()
+      expect([accepted.status, body.error ?? body.code ?? '', body.appointmentAdvance]).toEqual([200, '', '0.750'])
+      const saleId = body.id as string
+      expect(saleId).toEqual(expect.any(String))
+      expect(await depositRowOf(depositId)).toMatchObject({ state: 'settled', collected: '0.750', applied: '0.750', sale_id: saleId, version: 2 })
+
+      const after = await snapshot()
+      expect(after.sales).toMatchObject([{
+        id: saleId, branch_id: company.east, customer_id: company.customer,
+        total: '2.000', paid_amount: '2.000', change_amount: '0.000', status: 'completed',
+      }])
+      expect(after.payments).toHaveLength(2)
+      expect(after.payments).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: expect.any(String), sale_id: saleId, branch_id: company.east,
+          method: 'bank_transfer', amount: '1.000', applied_amount: '1.000', pos_opening_entry_id: null }),
+        expect.objectContaining({ id: expect.any(String), sale_id: saleId, branch_id: company.east,
+          method: 'credit', amount: '0.250', applied_amount: '0.250', pos_opening_entry_id: null }),
+      ]))
+      expect(after.customer_credit_transactions).toMatchObject([{
+        id: expect.any(String), customer_id: company.customer, reference_id: saleId, type: 'use',
+        amount: '0.250', balance_after: '0.000',
+      }])
+      expect(await customerBalanceOf(company.customer)).toBe('0.000')
+      expect(after.service_deposit_events.filter(row => row.kind !== 'collect')).toMatchObject([{
+        id: expect.any(String), deposit_id: depositId, sale_id: saleId, operation_id: saleId,
+        kind: 'apply', amount: '0.750', source_event_id: receiptId,
+        branch_id: company.east, advance_account_id: company.advance,
+      }])
+      expect(after.service_deposit_events.filter(row => row.kind === 'collect')).toEqual(before.service_deposit_events)
+      expect(after.service_deposit_refunds).toEqual(before.service_deposit_refunds)
+      expect(after.pos_opening_balances).toEqual(before.pos_opening_balances)
+      expect(after.stock_movements).toEqual(before.stock_movements)
+      expect(after.warehouse_stock).toEqual(before.warehouse_stock)
+
+      const gl = after.gl_entries.filter(row => row.voucher_type === 'sale' && row.voucher_id === saleId)
+      expect(after.gl_entries.filter(row => row.voucher_id !== saleId)).toEqual(before.gl_entries)
+      expect(gl.map(row => [row.account_id, row.debit, row.credit].join(':')).sort()).toEqual([
+        `${company.bank}:1.000:0.000`,
+        `${company.advance}:0.750:0.000`, `${company.advance}:0.250:0.000`,
+        `${depositFixture.receivableAccountId}:2.000:0.000`,
+        `${depositFixture.receivableAccountId}:0.000:1.000`, `${depositFixture.receivableAccountId}:0.000:1.000`,
+        `${depositFixture.incomeAccountId}:0.000:2.000`,
+      ].sort())
+    }, 120_000)
+  })
+
+  describe('EX2: retail gift-only cash issuance quantity', () => {
+    async function issuanceSnapshot() {
+      return withoutTenant(async (tx) => ({
+        sales: await tx.select({
+          id: schema.sales.id, branchId: schema.sales.branchId, shiftId: schema.sales.posOpeningEntryId,
+          total: schema.sales.total, paid: schema.sales.paidAmount, change: schema.sales.changeAmount,
+          tax: schema.sales.taxAmount, discount: schema.sales.discountAmount,
+        }).from(schema.sales).where(eq(schema.sales.tenantId, KWD_TENANT_ID)).orderBy(schema.sales.id),
+        lines: await tx.select({
+          saleId: schema.saleItems.saleId, itemId: schema.saleItems.itemId,
+          quantity: schema.saleItems.quantity, unitPrice: schema.saleItems.unitPrice,
+          total: schema.saleItems.total, cogs: schema.saleItems.lineCogs,
+        }).from(schema.saleItems).where(eq(schema.saleItems.tenantId, KWD_TENANT_ID)).orderBy(schema.saleItems.id),
+        payments: await tx.select({
+          saleId: schema.payments.saleId, branchId: schema.payments.branchId, shiftId: schema.payments.posOpeningEntryId,
+          method: schema.payments.method, amount: schema.payments.amount, applied: schema.payments.appliedAmount,
+        }).from(schema.payments).where(eq(schema.payments.tenantId, KWD_TENANT_ID)).orderBy(schema.payments.id),
+        cards: await tx.select({
+          saleId: schema.giftCards.purchaseSaleId, status: schema.giftCards.status,
+          initial: schema.giftCards.initialBalance, current: schema.giftCards.currentBalance,
+        }).from(schema.giftCards).where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)).orderBy(schema.giftCards.id),
+        gl: await tx.select({
+          voucherId: schema.glEntries.voucherId, voucherType: schema.glEntries.voucherType,
+          fiscalYearId: schema.glEntries.fiscalYearId, accountId: schema.glEntries.accountId,
+          debit: schema.glEntries.debit, credit: schema.glEntries.credit,
+        }).from(schema.glEntries).where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)).orderBy(schema.glEntries.accountId, schema.glEntries.id),
+        accountBalances: await tx.select({
+          accountId: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance,
+        }).from(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.tenantId, KWD_TENANT_ID)).orderBy(schema.chartOfAccounts.id),
+        customer: await tx.select({ balance: schema.customers.balance }).from(schema.customers)
+          .where(and(eq(schema.customers.tenantId, KWD_TENANT_ID), eq(schema.customers.id, CUSTOMER_ID))),
+        wallet: await tx.select({ id: schema.customerCreditTransactions.id }).from(schema.customerCreditTransactions)
+          .where(eq(schema.customerCreditTransactions.tenantId, KWD_TENANT_ID)).orderBy(schema.customerCreditTransactions.id),
+        giftMovements: await tx.select({ id: schema.giftCardTransactions.id }).from(schema.giftCardTransactions)
+          .where(eq(schema.giftCardTransactions.tenantId, KWD_TENANT_ID)).orderBy(schema.giftCardTransactions.id),
+        onHand: await tx.select().from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.tenantId, KWD_TENANT_ID)).orderBy(schema.warehouseStock.id),
+        stockMovements: await tx.select({ id: schema.stockMovements.id }).from(schema.stockMovements)
+          .where(eq(schema.stockMovements.tenantId, KWD_TENANT_ID)).orderBy(schema.stockMovements.id),
+        counters: (await tx.select().from(schema.documentCounters)
+          .where(eq(schema.documentCounters.tenantId, KWD_TENANT_ID)).orderBy(schema.documentCounters.series))
+          .map(({ series, lastValue }) => ({ series, lastValue: lastValue.toString() })),
+        idempotency: await tx.select({ status: schema.idempotencyKeys.status, saleId: schema.idempotencyKeys.resourceId })
+          .from(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.tenantId, KWD_TENANT_ID))
+          .orderBy(schema.idempotencyKeys.key),
+      }))
+    }
+
+    async function checkout(quantity: 1.5 | 2, total: 15 | 20) {
+      const itemId = randomUUID()
+      const name = 'EX2 synthetic gift item'
+      await withoutTenant((tx) => tx.insert(schema.items).values({
+        id: itemId, tenantId: KWD_TENANT_ID, name, sellingPrice: '10.000', costPrice: '0.000',
+        isGiftCard: true, trackStock: false, trackSerialNumbers: false, requiresWholeQuantity: false,
+      }))
+      const before = await issuanceSnapshot()
+      expect(before).toMatchObject({
+        sales: [], lines: [], payments: [], cards: [], gl: [], wallet: [],
+        giftMovements: [], onHand: [], stockMovements: [], idempotency: [],
+        customer: [{ balance: INITIAL_CREDIT }],
+      })
+      const response = await requestCustomerSale(total, {
+        amountPaid: total, creditAmount: 0, addOverpaymentToCredit: false,
+        posOpeningEntryId: KWD_SHIFT_ID,
+        cartItems: [{ itemId, name, quantity, unitPrice: 10 }],
+      }, randomUUID())
+      const after = await issuanceSnapshot()
+      process.stdout.write(`EX2 issuance ${JSON.stringify({ quantity, status: response.status, before, after })}\n`)
+      return { itemId, response, before, after }
+    }
+
+    it('refuses 1.500 gift units without writing any sale, cards or liability', async () => {
+      const { response, before, after } = await checkout(1.5, 15)
+      expect([400, 422]).toContain(response.status)
+      const error: unknown = await response.json()
+      expect(JSON.stringify(error)).toMatch(/quantity|fraction|whole|integer/i)
+      expect(after).toEqual(before)
+    })
+
+    it('issues two 10.000 cards for 20.000 cash with exactly the matching liability and no stock', async () => {
+      const { itemId, response, before, after } = await checkout(2, 20)
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+      const drawer = { branchId: KWD_BRANCH_ID, shiftId: KWD_SHIFT_ID }
+      expect(after.sales).toEqual([{
+        ...drawer, id: saleId, total: '20.000', paid: '20.000', change: '0.000', tax: '0.000', discount: '0.000',
+      }])
+      expect(after.lines).toEqual([{
+        saleId, itemId, quantity: '2.000', unitPrice: '10.000', total: '20.000', cogs: '0.000',
+      }])
+      expect(after.payments).toEqual([{ ...drawer, saleId, method: 'cash', amount: '20.000', applied: '20.000' }])
+      expect(after.cards).toEqual(Array.from({ length: 2 }, () => ({
+        saleId, status: 'active', initial: '10.000', current: '10.000',
+      })))
+      const voucher = { voucherId: saleId, voucherType: 'gift_card_sale', fiscalYearId: KWD_LEDGER.fiscalYearId }
+      expect(after.gl).toEqual([
+        { ...voucher, accountId: KWD_LEDGER.accounts.cash, debit: '20.000', credit: '0.000' },
+        { ...voucher, accountId: KWD_LEDGER.accounts.giftCard, debit: '0.000', credit: '20.000' },
+      ])
+      expect(sumMoney(after.cards.map((card) => card.current), 'KWD')).toBe(after.gl[1]?.credit)
+      expect(after).toMatchObject({
+        customer: before.customer, wallet: [], giftMovements: [], onHand: before.onHand, stockMovements: [],
+      })
+    })
+
+    it('IV01-CARDS voids two unspent 10.000 cards funded by one exact cash receipt only once', async () => {
+      const { broadcastChange, logAndBroadcast } = await import('@/lib/websocket/broadcast')
+      const itemId = randomUUID()
+      const name = 'IV01 synthetic gift item'
+      await withoutTenant((tx) => tx.insert(schema.items).values({
+        id: itemId, tenantId: KWD_TENANT_ID, name, sellingPrice: '10.000', costPrice: '0.000',
+        isGiftCard: true, trackStock: false, trackSerialNumbers: false,
+      }))
+      const key = randomUUID()
+      const issue = () => requestCustomerSale(20, {
+        customerId: undefined, amountPaid: 20, creditAmount: 0, addOverpaymentToCredit: false,
+        posOpeningEntryId: KWD_SHIFT_ID,
+        cartItems: [{ itemId, name, quantity: 2, unitPrice: 10 }],
+      }, key)
+
+      async function snapshot() {
+        const economic = await issuanceSnapshot()
+        const audit = await withoutTenant(async (tx) => ({
+          invoices: await tx.select({
+            id: schema.sales.id, invoiceNo: schema.sales.invoiceNo, status: schema.sales.status,
+            voidedAt: schema.sales.voidedAt, voidReason: schema.sales.voidReason,
+          }).from(schema.sales).where(eq(schema.sales.tenantId, KWD_TENANT_ID)).orderBy(schema.sales.id),
+          receipts: await tx.select({
+            id: schema.payments.id, saleId: schema.payments.saleId, voidedAt: schema.payments.voidedAt,
+            voidedBy: schema.payments.voidedBy, voidReason: schema.payments.voidReason,
+          }).from(schema.payments).where(eq(schema.payments.tenantId, KWD_TENANT_ID)).orderBy(schema.payments.id),
+          cardIds: await tx.select({ id: schema.giftCards.id }).from(schema.giftCards)
+            .where(eq(schema.giftCards.tenantId, KWD_TENANT_ID)).orderBy(schema.giftCards.id),
+          entries: await tx.select().from(schema.glEntries)
+            .where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)).orderBy(schema.glEntries.id),
+          refunds: await tx.select({ id: schema.refunds.id }).from(schema.refunds)
+            .where(eq(schema.refunds.tenantId, KWD_TENANT_ID)).orderBy(schema.refunds.id),
+        }))
+        const publications = [jest.mocked(broadcastChange).mock.calls.length, jest.mocked(logAndBroadcast).mock.calls.length]
+        return { ...economic, ...audit, publications }
+      }
+
+      const opening = await snapshot()
+      expect(opening).toMatchObject({
+        sales: [], lines: [], payments: [], cards: [], entries: [], wallet: [], giftMovements: [],
+        refunds: [], idempotency: [], publications: [0, 0],
+      })
+      const sourceAccountIds = Object.values(KWD_LEDGER.accounts).sort()
+      const sourceAccountIdSet = new Set(sourceAccountIds)
+      const openingSourceAccounts = opening.accountBalances.filter(({ accountId }) => sourceAccountIdSet.has(accountId))
+      expect(openingSourceAccounts).toHaveLength(sourceAccountIds.length)
+      expect(openingSourceAccounts).toEqual(sourceAccountIds.map(accountId => ({ accountId, balance: '0.000' })))
+      expect(opening.accountBalances.every(({ balance }) => balance === '0.000')).toBe(true)
+
+      const response = await issue()
+      expect(response.status).toBe(200)
+      const { id: saleId, invoiceNo } = (await response.json()) as { id: string; invoiceNo: string }
+      const issued = await snapshot()
+      const drawer = { branchId: KWD_BRANCH_ID, shiftId: KWD_SHIFT_ID }
+      const { cash, giftCard } = KWD_LEDGER.accounts
+      const voucher = {
+        tenantId: KWD_TENANT_ID, voucherId: saleId, voucherType: 'gift_card_sale',
+        voucherNumber: invoiceNo, fiscalYearId: KWD_LEDGER.fiscalYearId,
+      }
+      expect(issued).toMatchObject({
+        invoices: [{ id: saleId, invoiceNo, status: 'completed', voidedAt: null, voidReason: null }],
+        sales: [{ ...drawer, id: saleId, total: '20.000', paid: '20.000', change: '0.000', tax: '0.000', discount: '0.000' }],
+        payments: [{ ...drawer, saleId, method: 'cash', amount: '20.000', applied: '20.000' }],
+        receipts: [{ id: expect.any(String), saleId, voidedAt: null, voidedBy: null, voidReason: null }],
+        idempotency: [{ status: 'done', saleId }],
+        customer: opening.customer, wallet: [], giftMovements: [], refunds: [],
+        onHand: opening.onHand, stockMovements: opening.stockMovements,
+      })
+      expect(issued.cards).toEqual(Array.from({ length: 2 }, () => ({
+        saleId, status: 'active', initial: '10.000', current: '10.000',
+      })))
+      expect(new Set(issued.cardIds.map(({ id }) => id)).size).toBe(2)
+      expect(issued.entries).toHaveLength(2)
+      expect(issued.entries).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ...voucher, accountId: cash, debit: '20.000', credit: '0.000' }),
+        expect.objectContaining({ ...voucher, accountId: giftCard, debit: '0.000', credit: '20.000' }),
+      ]))
+      expect(issued.accountBalances).toEqual(opening.accountBalances.map(({ accountId, balance }) => ({
+        accountId, balance: accountId === cash ? '20.000' : accountId === giftCard ? '-20.000' : balance,
+      })))
+
+      const voidReason = 'IV01 unspent issuance'
+      const voidRequest = () => voidSale(new NextRequest(`http://localhost/api/sales/${saleId}`, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ voidReason }),
+      }), { params: Promise.resolve({ id: saleId }) })
+      const cancelled = await voidRequest()
+      expect(cancelled.status).toBe(200)
+      expect(await cancelled.json()).toMatchObject({ id: saleId, status: 'void' })
+      const voided = await snapshot()
+      const originalIds = new Set(issued.entries.map(({ id }) => id))
+      const reversals = voided.entries.filter(({ id }) => !originalIds.has(id))
+      expect(voided.entries.filter(({ id }) => originalIds.has(id))).toEqual(issued.entries)
+      expect(reversals).toHaveLength(2)
+      expect(reversals).toEqual(expect.arrayContaining(issued.entries.map((entry) => expect.objectContaining({
+        ...voucher, voucherNumber: `REV-${invoiceNo}`, accountId: entry.accountId,
+        costCenterId: entry.costCenterId, debit: entry.credit, credit: entry.debit,
+        remarks: `Reversal: ${entry.remarks}`,
+      }))))
+      expect(voided.accountBalances).toEqual(opening.accountBalances)
+      const voidedAt = voided.invoices[0]?.voidedAt
+      expect(voidedAt).toEqual(expect.any(Date))
+      expect(voided.invoices).toEqual(issued.invoices.map((row) => ({ ...row, status: 'void', voidedAt, voidReason })))
+      expect(voided.receipts).toEqual(issued.receipts.map((row) => ({ ...row, voidedAt, voidedBy: USER_ID, voidReason })))
+      expect(voided.cards).toEqual(issued.cards.map((row) => ({ ...row, status: 'inactive' })))
+      expect(voided).toMatchObject({
+        cardIds: issued.cardIds, sales: issued.sales, lines: issued.lines, payments: issued.payments,
+        counters: issued.counters, idempotency: issued.idempotency, customer: opening.customer,
+        wallet: [], giftMovements: [], refunds: [], onHand: opening.onHand, stockMovements: opening.stockMovements,
+      })
+      expect(logAndBroadcast).toHaveBeenCalledWith(KWD_TENANT_ID, 'sale', 'updated', saleId, expect.objectContaining({
+        userId: USER_ID, branchIds: [KWD_BRANCH_ID], activityAction: 'cancel',
+      }))
+
+      const replay = await issue()
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toMatchObject({ id: saleId, invoiceNo })
+      expect(await snapshot()).toEqual(voided)
+
+      const duplicate = await voidRequest()
+      expect(duplicate.status).toBe(400)
+      expect(await duplicate.json()).toEqual({ error: 'This sale has already been voided' })
+      expect(await snapshot()).toEqual(voided)
+
+      const ledger = (rows: typeof issued.entries) => rows.map(({
+        id, tenantId, accountId, voucherId, voucherType, voucherNumber, fiscalYearId, debit, credit,
+      }) => ({ id, tenantId, accountId, voucherId, voucherType, voucherNumber, fiscalYearId, debit, credit }))
+      process.stdout.write(`IV01-CARDS ${JSON.stringify({
+        issue: response.status, void: cancelled.status, replay: replay.status, secondVoid: duplicate.status,
+        openingBalances: opening.accountBalances, issuedBalances: issued.accountBalances, closingBalances: voided.accountBalances,
+        invoice: voided.sales, receipt: voided.payments, receiptId: voided.receipts[0]?.id,
+        cards: voided.cards.map((row, i) => ({ ...row, id: voided.cardIds[i]?.id })),
+        originals: ledger(issued.entries), reversals: ledger(reversals),
+      })}\n`)
+    })
   })
 })

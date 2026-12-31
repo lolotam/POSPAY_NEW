@@ -1234,4 +1234,142 @@ describe('station 4.6 US3: the settlement queue and the payment contract (PGlite
     )
     expect(stored.paid_at.startsWith('2026-12-01 00:30:00')).toBe(true)
   })
+
+  it('LIVE-SETTLE reconciles one approved 7.000 KWD bank payout in trial balance and preserves it on exact replay', async () => {
+    const tenantId = ids.tenantA
+    const amount = '7.000'
+    const zero = '0.000'
+    const postingDay = '2026-12-01'
+    const paidAt = postingDay + 'T08:00:00.000Z'
+    const filters = { fromDate: postingDay, toDate: postingDay }
+    await actAs(ids.dualA, tenantId)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '70.000')
+    fixture.setOperationInstant(postingDay + 'T07:00:00.000Z')
+    const { id, reviewDigest } = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const approval = await approve(id, { reviewDigest })
+    expect(approval.status).toBe(200)
+    const approved = await headerOf(id)
+    expect(approved).toMatchObject({ status: 'approved', disposition: 'payable', total_amount: amount, paid_at: null })
+
+    await seedAccounting({ autoPost: true })
+    const generalExpense = randomUUID()
+    const fallbackBank = randomUUID()
+    await fixture.query(
+      'INSERT INTO public.chart_of_accounts (id, tenant_id, name, account_number, root_type, account_type,' +
+        " is_group, currency, balance, is_active) VALUES ($1, $3, 'General expense', '5102', 'expense'," +
+        " 'expense_account', false, 'KWD', '0.000', true)," +
+        " ($2, $3, 'Fallback bank', '1103', 'asset', 'bank', false, 'KWD', '0.000', true)",
+      [generalExpense, fallbackBank, tenantId],
+    )
+    await fixture.query(
+      'UPDATE public.accounting_settings SET default_expense_account_id = $1,' +
+        ' default_salary_expense_account_id = $1, default_bank_account_id = $2 WHERE tenant_id = $3',
+      [generalExpense, fallbackBank, tenantId],
+    )
+    await fixture.query('UPDATE public.bank_accounts SET account_id = $1 WHERE tenant_id = $2', [fallbackBank, tenantId])
+    const accountIds = [ACCOUNTING.expense, ACCOUNTING.bank, ACCOUNTING.cash, generalExpense, fallbackBank].sort()
+    const ledger = () => fixture.query<{
+      id: string; account_id: string; debit: string; credit: string; voucher_type: string
+      voucher_id: string; voucher_number: string; fiscal_year_id: string; posting_date: string
+    }>(
+      'SELECT id, account_id, debit::text, credit::text, voucher_type, voucher_id, voucher_number,' +
+        ' fiscal_year_id, posting_date::text FROM public.gl_entries WHERE tenant_id = $1 ORDER BY account_id, id',
+      [tenantId],
+    )
+    const balances = () => fixture.query<{ id: string; balance: string }>(
+      'SELECT id, balance::text FROM public.chart_of_accounts WHERE tenant_id = $1 ORDER BY id', [tenantId],
+    )
+    const paymentRows = () => fixture.query<{ payments: number; payment_entries: number }>(
+      'SELECT (SELECT count(*)::int FROM public.payments WHERE tenant_id = $1) AS payments,' +
+        ' (SELECT count(*)::int FROM public.payment_entries WHERE tenant_id = $1) AS payment_entries',
+      [tenantId],
+    )
+    const claimedLines = () => fixture.query<{ event_id: string; claimed: boolean }>(
+      'SELECT event_id, claimed FROM public.salon_statement_lines WHERE tenant_id = $1 AND payout_id = $2 ORDER BY event_id',
+      [tenantId, id],
+    )
+    const columns = (debit: number, credit: number) => ({
+      openingDebit: 0, openingCredit: 0, periodDebit: debit, periodCredit: credit,
+      closingDebit: debit, closingCredit: credit,
+    })
+    const getBooks = async () => {
+      const response = await callRoute('@/app/api/accounting/reports/trial-balance/route', 'GET', getRequest(
+        '/api/accounting/reports/trial-balance?' + new URLSearchParams(filters).toString(),
+      ))
+      expect(response.status).toBe(200)
+      return jsonOf<{ rows: Array<{ accountId: string } & ReturnType<typeof columns>>;
+        totals: ReturnType<typeof columns>; filters: typeof filters }>(response)
+    }
+
+    await actAs(ids.payerA, tenantId)
+    fixture.setOperationInstant(paidAt)
+    const opening = await getBooks()
+    expect(opening.filters).toEqual(filters)
+    expect(opening.rows.map(row => row.accountId).sort()).toEqual(accountIds)
+    for (const row of opening.rows) expect(row).toMatchObject(columns(0, 0))
+    expect(opening.totals).toEqual(columns(0, 0))
+    const openingBalances = await balances()
+    expect(openingBalances).toEqual(accountIds.map(accountId => ({ id: accountId, balance: zero })))
+    const linesBefore = await claimedLines()
+    expect(linesBefore).toEqual([{ event_id: expect.any(String), claimed: true }])
+    expect(await ledger()).toEqual([])
+    const noPayments = [{ payments: 0, payment_entries: 0 }]
+    expect(await paymentRows()).toEqual(noPayments)
+
+    const transfer = { paymentMethod: 'bank_transfer', paymentReference: 'LIVE-SETTLE-SYNTHETIC' }
+    const key = { 'Idempotency-Key': randomUUID() }
+    const first = await pay(id, transfer, key)
+    expect(first.status).toBe(200)
+    const voucher = { type: 'commission_payout', id }
+    const paid = await jsonOf(first)
+    expect(paid).toMatchObject({
+      id, status: 'PAID', currency: 'KWD', due: amount, settled: amount, difference: zero,
+      ...transfer, paidBy: ids.payerA, paidAt, autoPosted: true, postingNote: null, voucher,
+    })
+    const recorded = await headerOf(id)
+    expect(recorded).toEqual({
+      ...approved, status: 'paid', paid_by: ids.payerA, paid_at: paidAt, settled_amount: amount,
+      payment_method: transfer.paymentMethod, payment_reference: transfer.paymentReference,
+      auto_posted: true, posting_note: null,
+    })
+    const voucherFields = {
+      voucher_type: voucher.type, voucher_id: voucher.id, voucher_number: approved.payout_no,
+      fiscal_year_id: ACCOUNTING.fiscalYear, posting_date: postingDay,
+    }
+    const posted = await ledger()
+    expect(posted).toEqual([
+      { ...voucherFields, id: expect.any(String), account_id: ACCOUNTING.expense, debit: amount, credit: zero },
+      { ...voucherFields, id: expect.any(String), account_id: ACCOUNTING.bank, debit: zero, credit: amount },
+    ])
+    const closingBalances = await balances()
+    expect(closingBalances).toEqual(accountIds.map(accountId => ({
+      id: accountId, balance: accountId === ACCOUNTING.expense ? amount : accountId === ACCOUNTING.bank ? '-' + amount : zero,
+    })))
+    const closing = await getBooks()
+    expect(closing.filters).toEqual(filters)
+    expect(closing.rows.map(row => row.accountId).sort()).toEqual(accountIds)
+    for (const row of closing.rows) {
+      expect(row).toMatchObject(columns(row.accountId === ACCOUNTING.expense ? 7 : 0, row.accountId === ACCOUNTING.bank ? 7 : 0))
+    }
+    expect(closing.totals).toEqual(columns(7, 7))
+    expect(await claimedLines()).toEqual(linesBefore)
+    expect(await paymentRows()).toEqual(noPayments)
+
+    fixture.setOperationInstant(postingDay + 'T09:00:00.000Z')
+    const replay = await pay(id, transfer, key)
+    expect(replay.status).toBe(200)
+    expect(await jsonOf(replay)).toEqual(paid)
+    expect(await headerOf(id)).toEqual(recorded)
+    expect(await ledger()).toEqual(posted)
+    expect(await balances()).toEqual(closingBalances)
+    expect(await getBooks()).toEqual(closing)
+    expect(await claimedLines()).toEqual(linesBefore)
+    const paymentsAfterReplay = await paymentRows()
+    expect(paymentsAfterReplay).toEqual(noPayments)
+    console.info('LIVE-SETTLE bindings', JSON.stringify({
+      tenantId, voucher, payoutNo: recorded.payout_no, currency: paid.currency, paidAt,
+      lines: linesBefore, opening, openingBalances, posted, closing, closingBalances, paymentsAfterReplay,
+    }))
+  })
 })
