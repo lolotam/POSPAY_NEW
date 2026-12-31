@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import en from '../../../../../../../messages/en/settings.json'
 import ar from '../../../../../../../messages/ar/settings.json'
+import enLayout from '../../../../../../../messages/en/layout.json'
+import arLayout from '../../../../../../../messages/ar/layout.json'
 import StaffPage from '../page'
 
 const mockSession = jest.fn()
@@ -220,4 +222,110 @@ describe.each(['en', 'ar'] as const)('DEF-ACCESS-004 staff read ordering (%s)', 
       expect({ duringReload, settled: records() }).toEqual({ duringReload: [], settled: fresh })
     },
   )
+
+  const paths = ['/api/users', '/api/users/invites']
+  const refreshLabel = { en: enLayout, ar: arLayout }[locale].listPage.refresh
+  const refresh = () => fireEvent.click(screen.getByRole('button', { name: refreshLabel }))
+
+  function setActor(id: string) {
+    const user = { role: 'manager', id, tenantId: 'tenant-1', tenantSlug: 'salon-test' }
+    mockSession.mockReturnValue({ status: 'authenticated', data: { user } })
+  }
+
+  async function renderGrantedStaff() {
+    setActor('actor')
+    setPermissions(true)
+    const finish = deferStaffReads(staffMember, invite)
+    const view = renderWithIntl(<StaffPage />, { locale })
+    expect(staffRequests().sort()).toEqual(paths)
+    await finish()
+    expect(records()).toEqual(old)
+    fetchMock.mockClear()
+    return view
+  }
+
+  it('DA004-IDENTITY replaces staff and invites when the actor changes without losing manageUsers', async () => {
+    const view = await renderGrantedStaff()
+    const finishOld = deferStaffReads(staffMember, invite)
+    refresh()
+    expect(staffRequests().sort()).toEqual(paths)
+    fetchMock.mockClear()
+
+    const finishFresh = deferStaffReads(freshMember, freshInvite)
+    setActor('replacement-actor')
+    view.rerender(<StaffPage />)
+    const duringReload = records()
+    await finishFresh()
+    const afterReload = records()
+    await finishOld()
+    expect({ requests: staffRequests().sort(), duringReload, afterReload, settled: records() })
+      .toEqual({ requests: paths, duringReload: [], afterReload: fresh, settled: fresh })
+  })
+
+  it.each([{ status: 403 }, { status: 503 }])(
+    'DA004-REFRESH-$status hides previously loaded staff and invites when refresh is refused',
+    async ({ status }) => {
+      await renderGrantedStaff()
+      fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({}) } as Response)
+      await act(async () => { refresh() })
+      expect(staffRequests().sort()).toEqual(paths)
+      expect(records()).toEqual([])
+    },
+  )
+
+  it.each([{ stage: 'transport' }, { stage: 'json' }])(
+    'DA004-LATE-$stage ignores a staff read error from a retired grant',
+    async ({ stage }) => {
+      const view = await renderGrantedStaff()
+      const { promise, resolve } = Promise.withResolvers<void>()
+      const failAfterRetirement = jest.fn(async () => {
+        await promise
+        throw new Error('Retired staff read failed')
+      })
+      fetchMock.mockImplementation(async input => {
+        if (requestPath(input) === '/api/users/invites') {
+          return { ok: true, status: 200, json: async () => [invite] } as Response
+        }
+        if (stage === 'transport') return failAfterRetirement()
+        return { ok: true, status: 200, json: failAfterRetirement } as Response
+      })
+      await act(async () => { refresh() })
+      expect(failAfterRetirement).toHaveBeenCalledTimes(1)
+
+      setPermissions(false)
+      view.rerender(<StaffPage />)
+      expect(screen.getByText({ en, ar }[locale].staff.accessDenied)).toBeInTheDocument()
+      expect(records()).toEqual([])
+      const finishFresh = deferStaffReads(freshMember, freshInvite)
+      setPermissions(true)
+      view.rerender(<StaffPage />)
+      await finishFresh()
+      expect(records()).toEqual(fresh)
+
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        await act(async () => { resolve() })
+        expect({ errors: mockToastError.mock.calls.length, settled: records() })
+          .toEqual({ errors: 0, settled: fresh })
+      } finally {
+        consoleError.mockRestore()
+      }
+    },
+  )
+
+  it('DA004-SUPERSESSION keeps the latest staff and invite refresh within the same grant', async () => {
+    await renderGrantedStaff()
+    const finishOld = deferStaffReads(staffMember, invite)
+    refresh()
+    expect(staffRequests().sort()).toEqual(paths)
+    fetchMock.mockClear()
+
+    const finishFresh = deferStaffReads(freshMember, freshInvite)
+    refresh()
+    expect(staffRequests().sort()).toEqual(paths)
+    await finishFresh()
+    expect(records()).toEqual(fresh)
+    await finishOld()
+    expect(records()).toEqual(fresh)
+  })
 })

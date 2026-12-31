@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -124,19 +124,93 @@ const ROLE_LABEL_KEYS = {
   dealer_sales: 'staff.roles.dealer_sales',
 } as const
 
+/**
+ * The identity that owns the staff reads on the screen.
+ *
+ * The person, the tenant and the membership (role, custom role, account and
+ * session version) own the grants: a read started for one identity may never
+ * publish into the screen of another one. No credential is ever part of the key.
+ */
+function staffIdentity(user: unknown): { id: string; tenantId: string } | null {
+  if (!user || typeof user !== 'object') return null
+  const record = user as Record<string, unknown>
+  const id = typeof record.id === 'string' ? record.id : ''
+  const tenantId = typeof record.tenantId === 'string' ? record.tenantId : ''
+  return id && tenantId ? { id, tenantId } : null
+}
+
+function staffReaderKey(user: unknown): string {
+  if (!user || typeof user !== 'object') return 'anonymous'
+  const record = user as Record<string, unknown>
+  return JSON.stringify([
+    typeof record.id === 'string' ? record.id : null,
+    typeof record.tenantId === 'string' ? record.tenantId : null,
+    typeof record.role === 'string' ? record.role : '',
+    typeof record.customRoleId === 'string' ? record.customRoleId : '',
+    typeof record.accountId === 'string' ? record.accountId : '',
+    typeof record.sessionVersion === 'number' ? record.sessionVersion : null,
+  ])
+}
+
 export default function StaffPage() {
   const { data: session, status: sessionStatus } = useSession()
   const t = useTranslations('settings')
-  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const {
     permissions,
     loading: permissionsLoading,
     hasPermission: hasEffectivePermission,
     stale: permissionsStale,
-  } = useEffectivePermissions()
+  } = useEffectivePermissions(true)
   const permissionsPending =
     sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
   const canManageUsers = !permissionsPending && hasEffectivePermission('manageUsers')
+  // Reads mount only for an authenticated identity with a non-empty user id
+  // and tenant id; anything else stays blank, never denied content.
+  const identity = sessionStatus === 'authenticated' ? staffIdentity(session?.user) : null
+
+  if (permissionsPending || !identity) {
+    return null
+  }
+
+  if (!canManageUsers) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+        <ShieldX size={48} className="text-pp-fg-muted" aria-hidden="true" />
+        <h2 className="text-xl font-semibold text-pp-fg-soft">{t('common.accessDeniedTitle')}</h2>
+        <p className="text-pp-fg-muted text-center max-w-md">{t('staff.accessDenied')}</p>
+      </div>
+    )
+  }
+
+  // The granted view holds the protected data and the drafts. It unmounts the
+  // moment the grant is gone or the identity changes, so no retired read can
+  // publish into the next grant and no draft survives the revocation.
+  return <StaffContent key={staffReaderKey(session?.user)} />
+}
+
+function StaffContent() {
+  const { data: session } = useSession()
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
+  // Per-endpoint generations: a new request retires the previous one of the
+  // same endpoint, so a late answer never replaces the newest one.
+  const usersGenerationRef = useRef(0)
+  const invitesGenerationRef = useRef(0)
+  // View ownership. Set on layout mount so a retained callback that fires
+  // after unmount finds it retired before it can start a read; retired
+  // synchronously in the same commit's cleanup so a read resolving in the
+  // commit/passive-effect gap still finds a retired generation. Ordering only.
+  const activeRef = useRef(false)
+
+  useLayoutEffect(() => {
+    activeRef.current = true
+    return () => {
+      activeRef.current = false
+      usersGenerationRef.current += 1
+      invitesGenerationRef.current += 1
+    }
+  }, [])
 
   const [users, setUsers] = useState<User[]>([])
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([])
@@ -179,50 +253,63 @@ export default function StaffPage() {
   )
 
   const fetchUsers = useCallback(async () => {
-    if (permissionsPending || !canManageUsers) return
+    // A retained callback may invoke this after unmount: refuse to start so
+    // its generation never becomes current.
+    if (!activeRef.current) return
+    const generation = usersGenerationRef.current + 1
+    usersGenerationRef.current = generation
+    const current = () => activeRef.current && generation === usersGenerationRef.current
     try {
       const res = await fetch('/api/users', { headers: errorContractHeaders() })
+      if (!current()) return
       if (res.ok) {
         const data = await res.json()
+        if (!current()) return
         setUsers(data)
       } else {
-        toast.error(await describeFailure(res))
+        const message = await describeFailure(res)
+        if (!current()) return
+        setUsers([])
+        toast.error(message)
       }
     } catch (err) {
+      if (!current()) return
       console.error('Error fetching users:', err)
+      setUsers([])
       toast.error(describeNetwork())
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
-  }, [permissionsPending, canManageUsers, describeFailure, describeNetwork])
+  }, [describeFailure, describeNetwork])
 
   const fetchInvites = useCallback(async () => {
-    if (permissionsPending || !canManageUsers) return
+    if (!activeRef.current) return
+    const generation = invitesGenerationRef.current + 1
+    invitesGenerationRef.current = generation
+    const current = () => activeRef.current && generation === invitesGenerationRef.current
     try {
       const res = await fetch('/api/users/invites', { headers: errorContractHeaders() })
+      if (!current()) return
       if (res.ok) {
         const data = await res.json()
+        if (!current()) return
         setPendingInvites(data.filter((i: PendingInvite) => i.status === 'pending'))
+      } else {
+        setPendingInvites([])
       }
     } catch (err) {
+      if (!current()) return
       console.error('Error fetching invites:', err)
+      setPendingInvites([])
     }
-  }, [permissionsPending, canManageUsers])
+  }, [])
 
-  // Real-time updates via WebSocket
-  useRealtimeData(fetchUsers, { entityType: 'user', enabled: canManageUsers, refreshOnMount: false })
+  useRealtimeData(fetchUsers, { entityType: 'user', enabled: true, refreshOnMount: false })
 
   useEffect(() => {
-    if (!permissionsPending && !canManageUsers) {
-      setUsers([])
-      setPendingInvites([])
-      setLoading(false)
-      return
-    }
-    if (permissionsPending || !canManageUsers) return
     fetchUsers()
     fetchInvites()
-  }, [permissionsPending, canManageUsers, fetchUsers, fetchInvites])
+  }, [fetchUsers, fetchInvites])
 
   /** The translated label of a role id, or null when the role is unknown. */
   const roleLabel = (role: string): string | null => {
@@ -289,21 +376,6 @@ export default function StaffPage() {
       current.map((u) => (u.id === savedUserId ? { ...u, updatedAt } : u))
     )
   }, [])
-
-  // Check effective permissions (fail-closed while pending/stale/missing)
-  if (permissionsPending) {
-    return null
-  }
-
-  if (!canManageUsers) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
-        <ShieldX size={48} className="text-pp-fg-muted" aria-hidden="true" />
-        <h2 className="text-xl font-semibold text-pp-fg-soft">{t('common.accessDeniedTitle')}</h2>
-        <p className="text-pp-fg-muted text-center max-w-md">{t('staff.accessDenied')}</p>
-      </div>
-    )
-  }
 
   const filteredUsers = showInactive ? users : users.filter(u => u.isActive)
 
