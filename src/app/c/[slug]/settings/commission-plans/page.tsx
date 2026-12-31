@@ -21,7 +21,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
-import { hasPermission } from '@/lib/auth/roles'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { cn } from '@/lib/utils'
 
 interface PlanRow {
@@ -73,12 +73,19 @@ function RuleSummary({ body }: { body: unknown }) {
  * of the rules, so an edit never reaches a staff member on its own.
  */
 function CommissionPlansPageInner() {
-  const { data: session, status: sessionStatus } = useSession()
-  const { tenantSlug, role: companyRole } = useCompany()
+  const { status: sessionStatus } = useSession()
+  const { tenantSlug } = useCompany()
   const t = useTranslations('commissions')
+  const {
+    permissions,
+    loading: permissionsLoading,
+    hasPermission,
+    stale: permissionsStale,
+  } = useEffectivePermissions()
 
-  const role = companyRole || session?.user?.role || ''
-  const canManage = sessionStatus !== 'loading' && hasPermission(role, 'manageCommissions')
+  const permissionsPending =
+    sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
+  const canManage = !permissionsPending && hasPermission('manageCommissions')
 
   const [plans, setPlans] = useState<PlanRow[]>([])
   const [pagination, setPagination] = useState<PlansPagination>({
@@ -158,13 +165,13 @@ function CommissionPlansPageInner() {
   }, [searchInput])
 
   useEffect(() => {
-    if (sessionStatus === 'loading') return
+    if (permissionsPending) return
     if (!canManage) {
       setLoading(false)
       return
     }
     void loadPlans()
-  }, [sessionStatus, canManage, loadPlans])
+  }, [permissionsPending, canManage, loadPlans])
 
   async function handleSubmit(values: PlanFormValues) {
     setSubmitting(true)
@@ -200,7 +207,8 @@ function CommissionPlansPageInner() {
     }
   }
 
-  if (sessionStatus !== 'loading' && !canManage) {
+  if (permissionsPending) return null
+  if (!canManage) {
     return <CommissionAccessDenied tenantSlug={tenantSlug} />
   }
 
