@@ -249,10 +249,15 @@ describe('StatementSettlement feedback and formatting (station 4.6, T083)', () =
     },
   )
 
-  async function submitRejectedPayment(locale: Locale, status: number, code: string, error: string) {
-    const seenKeys: string[] = []
-    global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      seenKeys.push(headersOf(init)['idempotency-key'] ?? '')
+  async function submitAndRetryRejectedPayment(locale: Locale, status: number, code: string, error: string) {
+    const requests: { url: string; method?: string; key: string; body?: BodyInit | null }[] = []
+    global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(url),
+        method: init?.method,
+        key: headersOf(init)['idempotency-key'] ?? '',
+        body: init?.body,
+      })
       return jsonResponse({ code, error }, status)
     }) as unknown as typeof fetch
 
@@ -268,54 +273,63 @@ describe('StatementSettlement feedback and formatting (station 4.6, T083)', () =
     fireEvent.click(confirm)
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
-    expect(global.fetch).toHaveBeenCalledWith(
-      `/api/salon-statements/${STATEMENT_ID}/pay`,
-      expect.objectContaining({ method: 'POST' }),
-    )
+    const message = jest.mocked(toast.error).mock.calls[0][0]
     expect(document.body.textContent).not.toContain(error)
-    expect(jest.mocked(toast.error).mock.calls[0][0]).not.toContain(error)
-    return { input, confirm, seenKeys }
+    expect(message).not.toContain(error)
+    expect(screen.getByText(message)).toBeVisible()
+    expect(input).toBeVisible()
+    expect(input).toHaveValue('BANK-REF-2026')
+    expect(confirm).toBeVisible()
+    expect(confirm).toBeEnabled()
+    expect(requests).toHaveLength(1)
+    const first = requests[0]
+    expect(first.url).toBe(`/api/salon-statements/${STATEMENT_ID}/pay`)
+    expect(first.method).toBe('POST')
+    expect(first.key).toMatch(/\S/)
+    expect(JSON.parse(String(first.body))).toEqual({
+      paymentMethod: 'bank_transfer',
+      paymentReference: 'BANK-REF-2026',
+    })
+
+    fireEvent.click(confirm)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+    expect(requests).toEqual([first, first])
+    return message
   }
 
   it.each([
-    ['ACCOUNTING_PERIOD_CLOSED', 'en', 'Accounting period is closed', /\b(closed|period)\b/i],
-    ['ACCOUNTING_PERIOD_CLOSED', 'ar', 'Accounting period is closed', /الفترة|مغلقة|مقفلة/u],
-    ['CURRENCY_MISMATCH', 'en', 'Currency mismatch raw text', /\bcurrency\b/i],
-    ['CURRENCY_MISMATCH', 'ar', 'Currency mismatch raw text', /عملة|العملة/u],
+    ['en', 'No open fiscal period covers the payment date. Ask an administrator to verify that the configured fiscal year covers this date and is open.'],
+    ['ar', 'لا توجد فترة مالية مفتوحة تشمل تاريخ الدفع. اطلب من المسؤول التحقق من أن السنة المالية المحددة تشمل هذا التاريخ وأنها مفتوحة.'],
   ] as const)(
-    'shows localized guidance for 409 %s and preserves the reference and Idempotency-Key on retry (%s)',
-    async (code, locale, error, guidance) => {
-      const { input, confirm, seenKeys } = await submitRejectedPayment(locale, 409, code, error)
-      const genericTitle = catalogMessage(locale, 'salonStatements.settlement.error.title')
-      const inline = screen.queryByText(guidance) ?? screen.queryByText(genericTitle)
-      const feedback = { inline: inline?.textContent, toast: jest.mocked(toast.error).mock.calls[0][0] }
-
-      expect(input).toBeInTheDocument()
-      expect(input).toHaveValue('BANK-REF-2026')
-      expect(confirm).toBeEnabled()
-      expect(seenKeys).toHaveLength(1)
-      const firstKey = seenKeys[0]
-      expect(firstKey).not.toBe('')
-      fireEvent.click(confirm)
-      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
-      expect(seenKeys).toEqual([firstKey, firstKey])
-
-      expect(feedback).toEqual({
-        inline: expect.stringMatching(guidance),
-        toast: expect.stringMatching(guidance),
-      })
-      expect(feedback.inline).not.toBe(genericTitle)
-      expect(feedback.toast).not.toBe(genericTitle)
+    'explains missing open fiscal period coverage for 409 ACCOUNTING_PERIOD_CLOSED and preserves the retry (%s)',
+    async (locale, guidance) => {
+      const message = await submitAndRetryRejectedPayment(locale, 409, 'ACCOUNTING_PERIOD_CLOSED', 'Accounting period is closed')
+      expect(message).toBe(guidance)
     },
   )
 
-  it.each(['en', 'ar'] as const)(
-    'falls back to the localized settlement error for an unknown 500 code (%s)',
-    async (locale) => {
-      await submitRejectedPayment(locale, 500, 'UNKNOWN_SETTLEMENT_ERROR', 'Unexpected server failure')
-      const genericTitle = catalogMessage(locale, 'salonStatements.settlement.error.title')
-      expect(screen.getByText(genericTitle)).toBeInTheDocument()
-      expect(toast.error).toHaveBeenCalledWith(genericTitle)
+  it.each([
+    ['en', /\bcurrency\b/i],
+    ['ar', /عملة|العملة/u],
+  ] as const)(
+    'shows localized guidance for 409 CURRENCY_MISMATCH and preserves the reference and Idempotency-Key on retry (%s)',
+    async (locale, guidance) => {
+      const message = await submitAndRetryRejectedPayment(locale, 409, 'CURRENCY_MISMATCH', 'Currency mismatch raw text')
+      expect(message).toMatch(guidance)
+      expect(message).not.toBe(catalogMessage(locale, 'salonStatements.settlement.error.title'))
+    },
+  )
+
+  it.each([
+    ['POSTING_FAILED', 'en'],
+    ['POSTING_FAILED', 'ar'],
+    ['UNKNOWN_SETTLEMENT_ERROR', 'en'],
+    ['UNKNOWN_SETTLEMENT_ERROR', 'ar'],
+  ] as const)(
+    'shows the localized fallback for 500 %s and preserves the reference, Idempotency-Key and POST body on retry (%s)',
+    async (code, locale) => {
+      const message = await submitAndRetryRejectedPayment(locale, 500, code, 'Unexpected server failure')
+      expect(message).toBe(catalogMessage(locale, 'salonStatements.settlement.error.title'))
     },
   )
 
