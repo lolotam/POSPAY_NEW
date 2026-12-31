@@ -17,7 +17,7 @@ type Detail = {
   currency: string
   quotedTotal: string | null
   canAgree: boolean
-  deposit: { version: number; state: string; agreedAmount: string; remaining: string } | null
+  deposit: { version: number; state: string; agreedAmount: string; remaining: string; pendingLinkExpiresAt?: string | null } | null
   salonMobile: string | null
   methods: Method[]
   openings: { id: string; profileId: string; name: string }[]
@@ -47,6 +47,12 @@ function settle(current: Choices, detail: Detail): Choices {
 const EMPTY: Choices = { method: '', openingId: '', reference: '', confirmed: false }
 
 export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
+  // Bind card local state and descendant lifetimes (e.g. DepositLink) to
+  // appointmentId when a mounted host switches appointments.
+  return <DepositCollectionCard key={appointmentId} appointmentId={appointmentId} refresh={refresh} />
+}
+
+function DepositCollectionCard({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit`
@@ -126,9 +132,10 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
       <p>{t('deposit.remaining', { amount: deposit.remaining, currency: detail.currency })}</p>}
     {deposit?.state === 'held' && <p role="status">{t('deposit.collected')}</p>}
     {deposit?.state === 'zero' && <p>{t('deposit.zero')}</p>}
-    {deposit?.state === 'link_pending' && <p role="status">{t('deposit.pending')}</p>}
     {deposit && <DepositLink appointmentId={appointmentId} branchId={detail.branchId}
       appointmentVersion={detail.appointmentVersion} depositVersion={deposit.version}
+      pendingText={deposit.state === 'link_pending' ? t('deposit.pending') : undefined}
+      pendingDeadline={deposit.pendingLinkExpiresAt}
       onChange={() => reload(value => value + 1)} />}
     {detail.canAgree && <div className="grid gap-2">
       <Input className={control} aria-label={t('deposit.amount')} inputMode="decimal"
