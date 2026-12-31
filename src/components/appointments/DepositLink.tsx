@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { button } from '@/components/attendance/presentation'
@@ -15,10 +15,22 @@ type LinkView = {
   creationUnknown?: boolean
   attempt: { id: string; url: string | null; phone: string | null; expiresAt: string } | null
 }
-type Loaded = { key: string; view?: LinkView }
-type Guard = { key: string; deadline: number; closed: boolean }
+type Loaded = { path: string; version: number; view?: LinkView }
+type Guard = { path: string; version: number; deadline: number; closed: boolean }
+type Missing = { path: string; version: number }
 type Notice = { key: string; error?: string; queued?: boolean }
 const providerLabels = { tap: 'Tap', myfatoorah: 'MyFatoorah', upayments: 'UPayments' }
+
+/** Tightens the expiry guard for a single (path, version) without letting older versions overwrite newer ones. */
+function tightenGuard(previous: Guard | undefined, path: string, version: number, candidate: number, closed = false): Guard {
+  const samePath = previous?.path === path ? previous : undefined
+  if (samePath && samePath.version > version) return samePath
+  const prior = samePath?.version === version ? samePath : undefined
+  const deadline = Math.min(prior?.deadline ?? Infinity, candidate)
+  const nextClosed = closed || (prior?.closed ?? false) || deadline <= Date.now()
+  if (prior && prior.deadline === deadline && prior.closed === nextClosed) return prior
+  return { path, version, deadline, closed: nextClosed }
+}
 
 export function DepositLink({ appointmentId, branchId, appointmentVersion, depositVersion, onChange, pendingText, pendingDeadline }: {
   appointmentId: string; branchId: string; appointmentVersion: number; depositVersion: number; onChange?: () => void
@@ -28,42 +40,56 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
   const locale = useLocale() === 'ar' ? 'ar' : 'en'
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit/payment-link`
-  const identity = `${path}#${depositVersion}`
   const [loaded, setLoaded] = useState<Loaded>()
-  // One boundary per identity: the earliest known deadline (Infinity while
-  // unknown, -Infinity once retired or without an attempt) observed from the
-  // parent and the child alike. `closed` records that the boundary elapsed, so
-  // the viewer fallback, the active attempt, sharing and the click guards all
-  // stop at that same moment. An omitted field never widens or revives it.
+  // One boundary per (appointment, deposit version): the earliest known deadline
+  // (Infinity while unknown, -Infinity once retired or without an attempt)
+  // observed from same-version parent and child responses alike. `closed`
+  // records that the boundary elapsed, so the viewer fallback, the active
+  // attempt, sharing and the click guards all stop at that same moment. Older
+  // versions never constrain a newer version, and an omitted field never widens
+  // or revives the same version's boundary.
   const [guard, setGuard] = useState<Guard>()
-  const g = guard?.key === identity ? guard : undefined
+  const known = loaded?.path === path ? loaded : undefined
+  const activeVersion = Math.max(depositVersion, known?.version ?? 0)
+  const identity = `${path}#${activeVersion}`
+  const g = guard?.path === path && guard.version === activeVersion ? guard : undefined
   const parsedDeadline = pendingDeadline === null ? -Infinity
     : pendingDeadline === undefined ? NaN : Date.parse(pendingDeadline)
   const parentDeadline = Number.isNaN(parsedDeadline) ? undefined : parsedDeadline
-  const limit = Math.min(g?.deadline ?? Infinity, parentDeadline ?? Infinity)
+  const ownParentDeadline = depositVersion >= activeVersion ? parentDeadline : undefined
+  const limit = Math.min(g?.deadline ?? Infinity, ownParentDeadline ?? Infinity)
   useEffect(() => {
-    if (parentDeadline === undefined) return
-    setGuard(previous => {
-      const prior = previous?.key === identity ? previous : undefined
-      const deadline = Math.min(prior?.deadline ?? Infinity, parentDeadline)
-      if (prior && prior.deadline === deadline) return previous
-      return { key: identity, deadline, closed: (prior?.closed ?? false) || deadline <= Date.now() }
-    })
-  }, [identity, parentDeadline])
-  const [missing, setMissing] = useState<{ token: string }>()
+    if (ownParentDeadline === undefined) return
+    setGuard(previous => tightenGuard(previous, path, depositVersion, ownParentDeadline))
+  }, [path, depositVersion, ownParentDeadline])
+  const [missing, setMissing] = useState<Missing>()
   const [revision, refresh] = useState(0)
   const [provider, setProvider] = useState('')
   const [busy, setBusy] = useState(false)
   const [noticeState, setNotice] = useState<Notice>()
+  const versionRef = useRef({ path, version: depositVersion })
+  const parentRef = useRef({ path, version: depositVersion, deadline: pendingDeadline })
   const { pending, remember, clear } = usePendingBookingWrite<object, string>('deposit-link', appointmentId)
-  const view = loaded?.key === identity ? loaded.view : undefined
+  const view = known?.version === activeVersion ? known.view : undefined
   const offered = view?.attempt
   const attempt = offered && !g?.closed ? offered : null
   const preparing = attempt?.url === null && !view?.creationUnknown
   useEffect(() => {
+    const prev = parentRef.current
+    const knownVersion = versionRef.current.path === path ? versionRef.current.version : 0
+    parentRef.current = { path, version: depositVersion, deadline: pendingDeadline }
+    if (prev.path === path && prev.version === depositVersion && prev.deadline !== pendingDeadline
+      && depositVersion >= knownVersion) {
+      refresh(value => value + 1)
+    }
+  }, [path, depositVersion, pendingDeadline])
+  useEffect(() => {
     let active = true
     let latest = 0
     let timer: ReturnType<typeof setTimeout> | undefined
+    if (versionRef.current.path !== path || versionRef.current.version < depositVersion) {
+      versionRef.current = { path, version: depositVersion }
+    }
     function finish(ticket: number) {
       if (!active || ticket !== latest || !preparing) return
       timer = setTimeout(load, 2500)
@@ -72,39 +98,48 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
       const ticket = ++latest
       bookingRequest<LinkView>(path).then(value => {
         if (!active || ticket !== latest) return
+        const childVersion = typeof value.version === 'number' ? value.version : depositVersion
+        const currentVersion = versionRef.current.path === path ? versionRef.current.version : 0
+        if (childVersion < Math.max(depositVersion, currentVersion)) return
+        versionRef.current = { path, version: childVersion }
         const deadline = value.attempt ? Date.parse(value.attempt.expiresAt) : NaN
         const candidate = Number.isFinite(deadline) ? deadline : -Infinity
-        setGuard(previous => {
-          const prior = previous?.key === identity ? previous : undefined
-          const next = Math.min(prior?.deadline ?? Infinity, candidate)
-          if (prior && prior.deadline === next) return previous
-          return { key: identity, deadline: next, closed: (prior?.closed ?? false) || next <= Date.now() }
-        })
+        setGuard(previous => tightenGuard(previous, path, childVersion, candidate))
         const live = value.attempt && deadline > Date.now() ? value.attempt : null
         setMissing(undefined)
-        setLoaded({ key: identity, view: { ...value, attempt: live } })
+        setLoaded(previous => {
+          if (previous?.path === path && previous.version > childVersion) return previous
+          return { path, version: childVersion, view: { ...value, attempt: live } }
+        })
       }, cause => {
         if (!active || ticket !== latest) return
-        setLoaded({ key: identity })
+        const currentVersion = versionRef.current.path === path ? versionRef.current.version : 0
+        const targetVersion = Math.max(depositVersion, currentVersion)
+        setLoaded(previous => {
+          if (previous?.path === path && previous.version > targetVersion) return previous
+          return { path, version: targetVersion }
+        })
         if (cause instanceof BookingRequestError && cause.status === 404) {
-          setMissing(previous => previous?.token === identity ? previous : { token: identity })
+          setMissing(previous => previous?.path === path && previous.version === targetVersion
+            ? previous : { path, version: targetVersion })
         } else setMissing(undefined)
       }).then(() => finish(ticket))
     }
     load()
     return () => { active = false; clearTimeout(timer) }
-  }, [path, identity, preparing, revision, pendingDeadline])
+  }, [path, depositVersion, preparing, revision])
   const attemptDeadline = offered ? Date.parse(offered.expiresAt) : NaN
   useEffect(() => {
     if (!g || g.closed || g.deadline === Infinity) return
     const delay = g.deadline - Date.now()
     if (delay > 2_147_483_647) return
     const timer = setTimeout(() => {
-      setGuard(previous => previous?.key === identity ? { ...previous, closed: true } : previous)
+      setGuard(previous => previous?.path === path && previous.version === activeVersion
+        ? { ...previous, closed: true } : previous)
       if (attemptDeadline === g.deadline) refresh(value => value + 1)
     }, Math.max(delay, 0))
     return () => clearTimeout(timer)
-  }, [identity, g, attemptDeadline])
+  }, [path, activeVersion, g, attemptDeadline])
 
   // A click can land after the deadline but before the timer fires, so the
   // handler rechecks the same boundary the timer uses and closes it once.
@@ -112,12 +147,8 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     if (!attempt) return false
     const deadline = Date.parse(attempt.expiresAt)
     if (limit > Date.now() && deadline > Date.now()) return true
-    setGuard(previous => ({
-      key: identity,
-      deadline: Math.min(previous?.key === identity ? previous.deadline : Infinity, limit,
-        Number.isFinite(deadline) ? deadline : Infinity),
-      closed: true,
-    }))
+    setGuard(previous => tightenGuard(previous, path, activeVersion,
+      Math.min(limit, Number.isFinite(deadline) ? deadline : Infinity), true))
     refresh(value => value + 1)
     return false
   }
@@ -145,7 +176,7 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
   }
 
   if (!view) {
-    if (!pendingText || missing?.token !== identity || g?.closed) return null
+    if (!pendingText || missing?.path !== path || missing.version !== activeVersion || g?.closed) return null
     return <section className="grid gap-2" aria-label={t('title')}>
       <p role="status">{pendingText}</p>
     </section>
@@ -183,7 +214,7 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
         <BookingSelect label={t('provider')} value={selected} setValue={setProvider}
           rows={view.providers.map(id => ({ id, label: providerLabels[id] }))} />
         <Button className={button} disabled={busy} onClick={() => act('', { branchId, provider: selected,
-          expectedDepositVersion: view.version ?? depositVersion, expectedAppointmentVersion: appointmentVersion })}>
+          expectedDepositVersion: view.version ?? activeVersion, expectedAppointmentVersion: appointmentVersion })}>
           {t('create')}
         </Button>
       </div>}

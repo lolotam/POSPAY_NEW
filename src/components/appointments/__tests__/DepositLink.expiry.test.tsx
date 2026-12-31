@@ -208,6 +208,152 @@ describe.each(['en', 'ar'] as const)('deposit link deadline (%s)', locale => {
     expectReplaceable()
   })
 
+  describe('same appointment version skew', () => {
+    const first = attempt('first')
+    const replacement = attempt('replacement', deadline + 86_400_000)
+    const next = { ...active, version: 3, attempt: replacement }
+    let waitForParent: Promise<void> | undefined
+    let parentBound: string | undefined
+    let requested: string[]
+    let delivered: string[]
+
+    beforeEach(() => {
+      waitForParent = undefined
+      parentBound = undefined
+      requested = []
+      delivered = []
+      global.fetch = async (input, init) => {
+        const path = '/api/service-appointments/one/deposit'
+        const isLink = input === `${path}/payment-link`
+        const read = `${init?.method ?? 'GET'} ${input}`
+        reads.push(read)
+        if ((!isLink && input !== path) || init?.body != null || !allowedRead.test(read) || reads.length > readLimit) {
+          reads.push('Unexpected request')
+          throw new Error('Expected only inert deposit GETs for appointment one')
+        }
+        const { state, version, attempt } = current
+        const live = attempt && Date.parse(attempt.expiresAt) > Date.now() ? attempt : null
+        const body = isLink ? { state, version, attempt: live, providers: ['tap'], reviewRequired: false, creationUnknown: false } : {
+          appointmentVersion: 1, branchId: 'east', currency: 'KWD', quotedTotal: null,
+          canAgree: false, methods: [], openings: [], salonMobile: null,
+          deposit: { state, version, agreedAmount: '2.000', remaining: state === 'held' ? '2.000' : '0.000',
+            ...(state === 'link_pending' && { pendingLinkExpiresAt: parentBound ?? live?.expiresAt ?? null }) },
+        }
+        const label = `${isLink ? 'child' : 'parent'} v${version}`
+        requested.push(label)
+        await (isLink ? waitForLink : waitForParent)
+        return { ok: true, status: 200, json: async () => {
+          delivered.push(label)
+          return body
+        } } as Response
+      }
+    })
+
+    function visibleLink() {
+      const pending = screen.queryByText(deposit.pending)
+      if (pending) expect(pending).toBeVisible()
+      const buttons = [link.sms, link.email, link.cancel, link.create].filter(name => {
+        const control = screen.queryByRole('button', { name })
+        if (control) expect(control).toBeEnabled()
+        return !!control
+      })
+      return { pending: !!pending, buttons,
+        href: screen.queryByRole('link', { name: link.whatsapp })?.getAttribute('href') ?? null }
+    }
+
+    it.each([1, 2])('keeps the expiry replacement while the v%i parent stalls and after it arrives late', async version => {
+      current = { ...active, version }
+      const refresh = await mount()
+      await advance(deadline - 1)
+      expectActive()
+      const stale = delay()
+      waitForParent = stale.promise
+      requested = []
+      delivered = []
+      await refresh(2)
+      expect(requested).toContain(`parent v${version}`)
+      current = { ...next, version: version + 2 }
+      await advance(1)
+      expect(delivered).toContain(`child v${version + 2}`)
+      expect(delivered).not.toContain(`parent v${version}`)
+      const stalled = visibleLink()
+      await stale.release()
+      expect(delivered).toContain(`parent v${version}`)
+      const late = visibleLink()
+      await refresh(3)
+      expect(delivered).toContain(`parent v${version + 2}`)
+      expectActive(replacement.id)
+      const live = { pending: true, buttons: [link.sms, link.email, link.cancel],
+        href: `https://wa.me/96512345678?text=${encodeURIComponent(replacement.url)}` }
+      expect({ stalled, late }).toEqual({ stalled: live, late: live })
+    })
+
+    it('shows v3 at expiry without a parent refresh and retires it at its own deadline', async () => {
+      await mount()
+      expectActive()
+      current = next
+      await advance(deadline)
+      expect(delivered).toContain('child v3')
+      expectActive(replacement.id)
+      await advance(86_400_000 - 1)
+      expectActive(replacement.id)
+      await advance(1)
+      expectReplaceable()
+    })
+
+    it('keeps the ready v3 link when a still-live v1 child arrives after the parent caught up', async () => {
+      const stale = delay()
+      waitForLink = stale.promise
+      const refresh = await mount()
+      expect(requested).toContain('child v1')
+      expect(delivered).not.toContain('child v1')
+      // Cancellation and reissue can finish while the original GET is still in flight.
+      current = { ...next, attempt: attempt(replacement.id, 86_400_000) }
+      waitForLink = undefined
+      await refresh(2)
+      expect(delivered).toContain('parent v3')
+      expectActive(replacement.id)
+      await stale.release()
+      expect(delivered).toContain('child v1')
+      expectActive(replacement.id)
+      await advance(deadline)
+      expectActive(replacement.id)
+    })
+
+    it('respects the earlier parent bound even when the child returns a longer deadline for the same v3', async () => {
+      current = next
+      parentBound = first.expiresAt
+      await mount()
+      await advance(deadline - 1)
+      expectActive(replacement.id)
+      await advance(1)
+      expectNoSharing()
+    })
+
+    it.each(['held', 'awaiting'] as const)('does not revive a delayed v3 replacement after v4 becomes %s', async state => {
+      const refresh = await mount()
+      expectActive()
+      const stale = delay()
+      waitForLink = stale.promise
+      current = next
+      await advance(deadline)
+      expect(requested).toContain('child v3')
+      expect(delivered).not.toContain('child v3')
+      current = { ...awaiting, version: 4, state }
+      waitForLink = undefined
+      await refresh(2)
+      expect(delivered).toContain('parent v4')
+      expectNoSharing()
+      await stale.release()
+      expect(delivered).toContain('child v3')
+      expectNoSharing()
+      if (state === 'held') {
+        expect(screen.getByText(deposit.collected)).toBeVisible()
+        expect(screen.queryByRole('button', { name: link.create })).toBeNull()
+      } else expectReplaceable()
+    })
+  })
+
   describe.each(['viewer', 'collector'] as const)('mounted appointment switch (%s)', role => {
     const first = attempt('first')
     const second = attempt('second', 3000)
