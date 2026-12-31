@@ -382,6 +382,42 @@ async function enablePosting(company: SeededCompany): Promise<void> {
 }
 
 suite('station 4.6 review P2-6: the real interleaving of the settlement (PostgreSQL)', () => {
+  // Both route scopes use the same cached route imports and their mock exports.
+  const authWithCompany = jest.fn();
+  const resolveUserIdRequired = jest.fn();
+  const logError = jest.fn();
+  const audits: Promise<void>[] = [];
+
+  beforeAll(() => {
+    jest.doMock('@/lib/auth', () => ({ auth: jest.fn(), resolveUserId: jest.fn(), authWithCompany, resolveUserIdRequired }));
+    jest.doMock('@/lib/ai/error-logger', () => ({ logError }));
+    jest.doMock('@/lib/utils/activity-log', () => {
+      const actual = jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log');
+      return { ...actual, logActivity: (args: Parameters<typeof actual.logActivity>[0]) => {
+        const task = actual.logActivity(args);
+        audits.push(task);
+        return task;
+      } };
+    });
+  });
+
+  beforeEach(() => {
+    authWithCompany.mockReset();
+    resolveUserIdRequired.mockReset();
+    logError.mockClear();
+  });
+
+  afterAll(() => {
+    jest.dontMock('@/lib/auth');
+    jest.dontMock('@/lib/ai/error-logger');
+    jest.dontMock('@/lib/utils/activity-log');
+  });
+
+  async function drain() {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await Promise.all(audits.splice(0));
+  }
+
   afterEach(async () => {
     // The pool of a test never outlives it, whatever the test left open.
     if (mockPool) {
@@ -672,10 +708,6 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
     };
     const originalRole = process.env.DATABASE_APP_ROLE;
     const originalProcessor = globalThis.__broadcastProcessor;
-    const authWithCompany = jest.fn();
-    const resolveUserIdRequired = jest.fn();
-    const logError = jest.fn();
-    const audits: Promise<void>[] = [];
     const sent: string[] = [];
     const sqlErrors: string[] = [];
     const locks = {
@@ -685,19 +717,8 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
 
     beforeAll(() => {
       process.env.DATABASE_APP_ROLE = 'app_user';
-      jest.doMock('@/lib/auth', () => ({ auth: jest.fn(), resolveUserId: jest.fn(), authWithCompany, resolveUserIdRequired }));
-      jest.doMock('@/lib/ai/error-logger', () => ({ logError }));
-      jest.doMock('@/lib/utils/activity-log', () => {
-        const actual = jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log');
-        return { ...actual, logActivity: (args: Parameters<typeof actual.logActivity>[0]) => {
-          const task = actual.logActivity(args);
-          audits.push(task);
-          return task;
-        } };
-      });
     });
     beforeEach(() => {
-      logError.mockClear();
       sent.length = sqlErrors.length = 0;
       globalThis.__broadcastProcessor = m => { sent.push(`${m.tenantId}:${m.entityType}:${m.action}:${m.id}`); };
     });
@@ -705,15 +726,7 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
       globalThis.__broadcastProcessor = originalProcessor;
       if (originalRole === undefined) delete process.env.DATABASE_APP_ROLE;
       else process.env.DATABASE_APP_ROLE = originalRole;
-      jest.dontMock('@/lib/auth');
-      jest.dontMock('@/lib/ai/error-logger');
-      jest.dontMock('@/lib/utils/activity-log');
     });
-
-    async function drain() {
-      await new Promise<void>(resolve => setImmediate(resolve));
-      await Promise.all(audits.splice(0));
-    }
 
     async function approveSeven(company: SeededCompany) {
       await postEarning(company, '70.000');
@@ -1046,10 +1059,6 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
     };
     const originalRole = process.env.DATABASE_APP_ROLE;
     const originalProcessor = globalThis.__broadcastProcessor;
-    const authWithCompany = jest.fn();
-    const resolveUserIdRequired = jest.fn();
-    const logError = jest.fn();
-    const audits: Promise<void>[] = [];
     const sent: string[] = [];
     const sqlErrors: string[] = [];
     const payoutLock = /from commission_payouts\s+where[\s\S]*for update\b/i;
@@ -1058,19 +1067,8 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
 
     beforeAll(() => {
       process.env.DATABASE_APP_ROLE = 'app_user';
-      jest.doMock('@/lib/auth', () => ({ auth: jest.fn(), resolveUserId: jest.fn(), authWithCompany, resolveUserIdRequired }));
-      jest.doMock('@/lib/ai/error-logger', () => ({ logError }));
-      jest.doMock('@/lib/utils/activity-log', () => {
-        const actual = jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log');
-        return { ...actual, logActivity: (args: Parameters<typeof actual.logActivity>[0]) => {
-          const task = actual.logActivity(args);
-          audits.push(task);
-          return task;
-        } };
-      });
     });
     beforeEach(() => {
-      logError.mockClear();
       sent.length = sqlErrors.length = 0;
       eventPhases.length = 0;
       committed = undefined;
@@ -1083,15 +1081,7 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
       globalThis.__broadcastProcessor = originalProcessor;
       if (originalRole === undefined) delete process.env.DATABASE_APP_ROLE;
       else process.env.DATABASE_APP_ROLE = originalRole;
-      jest.dontMock('@/lib/auth');
-      jest.dontMock('@/lib/ai/error-logger');
-      jest.dontMock('@/lib/utils/activity-log');
     });
-
-    async function drain() {
-      await new Promise<void>(resolve => setImmediate(resolve));
-      await Promise.all(audits.splice(0));
-    }
 
     async function approveSeven(company: SeededCompany) {
       await postEarning(company, '70.000');
