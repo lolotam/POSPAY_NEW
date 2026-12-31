@@ -708,6 +708,23 @@ async function activityOpsForRun(c: Company, runId: string): Promise<string[]> {
   return rows.map((row) => String(asRecord(normalizeJson(row.metadata)).operation ?? ''))
 }
 
+async function withIsolatedCloseReissueFixture(run: () => Promise<void>): Promise<void> {
+  const sharedFixture = fx
+  const sharedPool = poolState.current
+  const isolated = await attendanceFixture()
+  try {
+    await seedSupportEmployees(isolated)
+    await isolated.setTime(sharedFixture.now())
+    fx = isolated
+    poolState.current = isolated.pool
+    await run()
+  } finally {
+    fx = sharedFixture
+    poolState.current = sharedPool
+    await isolated.pg.close()
+  }
+}
+
 beforeAll(async () => {
   process.env.DATABASE_APP_ROLE = 'app_user'
   Object.assign(process.env, signingFixture())
@@ -2490,7 +2507,7 @@ describe('salon payroll process and cancel routes (032 T024 / 033 T055)', () => 
     }))
   })
 
-  it('CLOSE-REISSUE reverses frozen accounts after drift and reclaims the same payout and disbursed advance once', async () => {
+  it('CLOSE-REISSUE reverses frozen accounts after drift and reclaims the same payout and disbursed advance once', () => withIsolatedCloseReissueFixture(async () => {
     const { loadShiftDrawerEntry, computeShiftDrawerSummary } = jest.requireActual<typeof import('@/lib/pos/shift-drawer-cash')>(
       '@/lib/pos/shift-drawer-cash',
     )
@@ -2503,7 +2520,7 @@ describe('salon payroll process and cancel routes (032 T024 / 033 T055)', () => 
     const { POST: disburse } = jest.requireActual<typeof import('@/app/api/employee-advances/[id]/disburse/route')>(
       '@/app/api/employee-advances/[id]/disburse/route',
     )
-    // Company B has no earlier payroll vouchers, even when the whole suite runs.
+    // This case owns its database; Company B in the shared fixture already has books.
     const c = fx.b
     const fiscalYearId = await seedFiscalYear(c)
     asOwner(c)
@@ -2783,5 +2800,5 @@ describe('salon payroll process and cancel routes (032 T024 / 033 T055)', () => 
       advanceId, payoutId, currency: 'KWD', fiscalYearId, accounts: { cash, asset, expense, payable, otherAsset, otherExpense, otherPayable },
       salaries: finalSalaries, claims: finalClaims, recoveries: finalRecoveries, entries: finalLedger, balances: await balances(),
     }))
-  })
+  }))
 })
