@@ -251,3 +251,124 @@ it('notifies the mounted parent once when the SMS is accepted', async () => {
   expect(onChange).toHaveBeenCalledTimes(1)
   expect(card().getByText(labels.queued)).toHaveAttribute('role', 'status')
 })
+
+import ar from '../../../../messages/ar/serviceAppointments.json'
+
+describe.each(['en', 'ar'] as const)('post-R7 feedback (%s)', locale => {
+  const serviceAppointments = locale === 'ar' ? ar : messages
+  const { depositLink: link, errors } = serviceAppointments
+  const control = (name: string) => screen.getByRole('button', { name })
+
+  function ready(id: string, version: number) {
+    return { state: 'link_pending', version, providers: ['tap'],
+      attempt: { id, url: url(id), phone: '+96512345678', expiresAt: new Date(now + 60_000).toISOString() } }
+  }
+
+  async function openLink(id: string, initial: { version: number }, refreshed: { version: number }, failure: Response) {
+    const appointmentId = 'r7-' + id + '-' + locale
+    const path = '/api/service-appointments/' + appointmentId + '/deposit/payment-link'
+    const writes: { path: string; init: RequestInit }[] = []
+    const reads: number[] = []
+    global.fetch = async (input, init) => {
+      if (init?.method === 'POST') {
+        writes.push({ path: String(input), init })
+        return writes.length === 1 ? failure : response(202, {})
+      }
+      if (String(input) !== path) throw new Error('Unexpected link read')
+      const view = writes.length === 0 ? initial : writes.length === 1 ? refreshed : ready('created', 4)
+      return { ok: true, status: 200, json: async () => {
+        reads.push(view.version)
+        return view
+      } } as Response
+    }
+    async function open(version: number) {
+      const ui = render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={{ serviceAppointments }}>
+        <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+          <DepositLink appointmentId={appointmentId} branchId="east" appointmentVersion={1} depositVersion={version} />
+        </div>
+      </NextIntlClientProvider>)
+      await act(async () => {})
+      return ui
+    }
+    const ui = await open(initial.version)
+    expect(reads).toEqual([initial.version])
+    return { path, writes, reads, open, ui }
+  }
+
+  async function press(name: string) {
+    const action = control(name)
+    expect(action).toBeVisible()
+    expect(action).toBeEnabled()
+    await act(async () => { fireEvent.click(action) })
+  }
+
+  it.each(['in place', 'after remount'])('WP01-R7-GPT-02 replays the saved SMS %s after an empty v2 GET', async mode => {
+    const empty = { state: 'awaiting', version: 2, providers: [], attempt: null, reviewRequired: false }
+    const { path, writes, reads, open, ui } = await openLink(mode === 'in place' ? 'send' : 'reopen',
+      ready('original', 1), empty, response(503, {}))
+    await press(link.sms)
+    expect(reads).toEqual([1, 2])
+    expect(writes).toHaveLength(1)
+    const [original] = writes
+    expect(original).toMatchObject({
+      path: path + '/original/send',
+      init: {
+        headers: { 'Idempotency-Key': expect.stringMatching(/\S/) },
+        body: JSON.stringify({ branchId: 'east', channel: 'sms', locale }),
+      },
+    })
+
+    if (mode === 'after remount') {
+      ui.unmount()
+      await open(2)
+      expect(reads).toEqual([1, 2, 2])
+    } else {
+      const alert = screen.queryByRole('alert')
+      expect({ alert: alert?.textContent, retry: !!screen.queryByRole('button', { name: link.retry }) })
+        .toEqual({ alert: errors.uncertain, retry: true })
+      expect(alert).toBeVisible()
+      expect(alert?.tagName).toBe('P')
+    }
+    expect(writes).toHaveLength(1)
+    await press(link.retry)
+    expect(writes).toEqual([original, original])
+    expect(screen.queryByRole('button', { name: link.retry })).toBeNull()
+  })
+
+  async function createAtExpiry(live: boolean) {
+    const unswept = { state: 'link_pending', version: 2, providers: ['tap'], attempt: null }
+    const refreshed = live ? ready('replacement', 3) : { ...unswept, state: 'awaiting', version: 3 }
+    const { path, writes, reads } = await openLink(live ? 'replacement' : 'create', unswept, refreshed,
+      response(409, { code: 'DEPOSIT_CHANGED' }))
+    await press(link.create)
+    expect(reads).toEqual([2, 3])
+    expect(writes).toHaveLength(1)
+    expect(writes[0].path).toBe(path)
+    expect(JSON.parse(String(writes[0].init.body))).toMatchObject({ expectedDepositVersion: 2 })
+    return { path, writes, reads }
+  }
+
+  it('WP01-R7-GPT-03 keeps the Create conflict until explicit creation against v3', async () => {
+    const { path, writes, reads } = await createAtExpiry(false)
+    expect(control(link.create)).toBeEnabled()
+    const alert = screen.getByRole('alert')
+    expect(alert).toBeVisible()
+    expect(alert.tagName).toBe('P')
+    expect(alert).toHaveTextContent(errors.DEPOSIT_CHANGED)
+    await press(link.create)
+    expect(writes).toHaveLength(2)
+    expect(writes[1].path).toBe(path)
+    expect(JSON.parse(String(writes[1].init.body))).toMatchObject({ expectedDepositVersion: 3 })
+    expect(reads).toEqual([2, 3, 4])
+    expect(screen.getByRole('link', { name: link.whatsapp })).toHaveAttribute('href', whatsapp('created'))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('WP01-R7-GPT-03 does not attach the Create conflict to a live v3 attempt', async () => {
+    await createAtExpiry(true)
+    expect(screen.getByRole('link', { name: link.whatsapp })).toHaveAttribute('href', whatsapp('replacement'))
+    expect(control(link.sms)).toBeEnabled()
+    expect(screen.queryByRole('button', { name: link.create })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

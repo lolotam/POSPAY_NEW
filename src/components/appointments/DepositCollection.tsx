@@ -62,6 +62,7 @@ function DepositCollectionCard({ appointmentId, refresh }: { appointmentId: stri
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [revision, reload] = useState(0)
+  const [parentReads, setParentReads] = useState(0)
   const { pending, remember, clear } = usePendingBookingWrite<object, boolean>('deposit', appointmentId)
   const uncertain = !!pending
   // Station 4.11 (Carbon round 4, finding 9): the card reads the deposit again
@@ -73,6 +74,7 @@ function DepositCollectionCard({ appointmentId, refresh }: { appointmentId: stri
     bookingRequest<Detail>(path).then(value => {
       if (!active) return
       setState(current => settle(current, value))
+      setParentReads(count => count + 1)
     }, () => {
       if (active) setError(t('deposit.loadFailed'))
     })
@@ -134,6 +136,7 @@ function DepositCollectionCard({ appointmentId, refresh }: { appointmentId: stri
     {deposit?.state === 'zero' && <p>{t('deposit.zero')}</p>}
     {deposit && <DepositLink appointmentId={appointmentId} branchId={detail.branchId}
       appointmentVersion={detail.appointmentVersion} depositVersion={deposit.version}
+      parentRefresh={parentReads}
       pendingText={deposit.state === 'link_pending' ? t('deposit.pending') : undefined}
       pendingDeadline={deposit.pendingLinkExpiresAt}
       onChange={() => reload(value => value + 1)} />}

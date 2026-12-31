@@ -1066,3 +1066,101 @@ describe.each(['en', 'ar'] as const)('deposit link read continuity (%s)', locale
     })
   })
 })
+
+describe.each(['en', 'ar'] as const)('WP01-R7-GPT-01 viewer (%s)', locale => {
+  const serviceAppointments = locale === 'ar' ? ar : en
+  const { deposit, depositLink: link } = serviceAppointments
+  const path = '/api/service-appointments/one/deposit'
+  const child = path + '/payment-link'
+
+  function card(refresh = 1) {
+    return <NextIntlClientProvider locale={locale} messages={{ serviceAppointments }} timeZone="UTC">
+      <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+        <DepositCollection appointmentId="one" refresh={refresh} />
+      </div>
+    </NextIntlClientProvider>
+  }
+
+  beforeEach(() => jest.useFakeTimers({ now: start, doNotFake: ['performance'] }))
+  afterEach(() => {
+    cleanup()
+    global.fetch = originalFetch
+    jest.useRealTimers()
+  })
+
+  async function openViewer() {
+    const first = delay()
+    const reads: string[] = []
+    const settled: number[] = []
+    global.fetch = async (input, init) => {
+      reads.push((init?.method ?? 'GET') + ' ' + input)
+      if (String(input) === path) return { ok: true, status: 200, json: async () => ({
+        appointmentVersion: 1, branchId: 'east', currency: 'KWD', quotedTotal: null,
+        canAgree: false, methods: [], openings: [], salonMobile: null,
+        deposit: { state: 'link_pending', version: 1, agreedAmount: '2.000', remaining: '0.000',
+          pendingLinkExpiresAt: new Date(start + deadline).toISOString() },
+      }) } as Response
+      if (String(input) !== child) throw new Error('Unexpected viewer request')
+      const status = settled.length ? 404 : 503
+      if (status === 503) await first.promise
+      return { ok: false, status, json: async () => {
+        settled.push(status)
+        return status === 404 ? { code: 'NOT_FOUND' } : {}
+      } } as Response
+    }
+    const ui = render(card())
+    await advance(0)
+    expect(reads).toEqual(['GET ' + path, 'GET ' + child])
+    return { ui, first, reads, settled }
+  }
+
+  function viewerPending() {
+    expect(screen.getByRole('region', { name: deposit.title })).toBeVisible()
+    for (const name of [link.sms, link.email, link.cancel, link.create]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.queryByRole('link', { name: link.whatsapp })).toBeNull()
+    const status = screen.queryByText(deposit.pending)
+    if (status) {
+      expect(status).toHaveAttribute('role', 'status')
+      expect(status).toBeVisible()
+    }
+    return status !== null
+  }
+
+  it('hides pending during the first child GET', async () => {
+    const { first, settled } = await openViewer()
+    expect(settled).toEqual([])
+    expect(viewerPending()).toBe(false)
+    await first.release()
+    expect(settled).toEqual([503])
+  })
+
+  it('shows read-only pending after 503 until the exact deadline', async () => {
+    const { first, settled } = await openViewer()
+    await first.release()
+    expect(settled).toEqual([503])
+    const after503 = viewerPending()
+    await advance(deadline - 1)
+    const before = viewerPending()
+    await advance(1)
+    expect({ after503, before, atDeadline: viewerPending() }).toEqual({ after503: true, before: true, atDeadline: false })
+  })
+
+  it('retries the child on unchanged v1 refresh and keeps pending through 404 until expiry', async () => {
+    const { ui, first, reads, settled } = await openViewer()
+    await first.release()
+    expect(settled).toEqual([503])
+    const after503 = viewerPending()
+    await act(async () => { ui.rerender(card(2)) })
+    expect({ reads, settled }).toEqual({
+      reads: ['GET ' + path, 'GET ' + child, 'GET ' + path, 'GET ' + child], settled: [503, 404],
+    })
+    const after404 = viewerPending()
+    await advance(deadline - 1)
+    const before = viewerPending()
+    await advance(1)
+    expect({ after503, after404, before, atDeadline: viewerPending() })
+      .toEqual({ after503: true, after404: true, before: true, atDeadline: false })
+  })
+})

@@ -17,9 +17,40 @@ type LinkView = {
 }
 type Loaded = { path: string; version: number; view?: LinkView }
 type Guard = { path: string; version: number; deadline: number; closed: boolean }
-type Missing = { path: string; version: number }
-type Notice = { key: string; error?: string; queued?: boolean }
+type ScopedVersion = { path: string; version: number }
+type Notice = {
+  path: string
+  kind: 'create' | 'attempt'
+  target: string
+  version: number
+  pendingKey?: string
+  error?: string
+  queued?: boolean
+}
 const providerLabels = { tap: 'Tap', myfatoorah: 'MyFatoorah', upayments: 'UPayments' }
+
+function resolveNotice(
+  noticeState: Notice | undefined,
+  path: string,
+  pending: { key: string } | undefined,
+  view: LinkView | undefined,
+  attempt: LinkView['attempt'],
+  activeVersion: number,
+  providers: LinkView['providers'],
+): Notice | undefined {
+  if (!noticeState || noticeState.path !== path) return undefined
+  if (pending) {
+    return noticeState.pendingKey === pending.key && (!attempt || attempt.id === noticeState.target)
+      ? noticeState : undefined
+  }
+  if (!view) return undefined
+  if (noticeState.kind === 'attempt') {
+    return attempt?.id === noticeState.target && activeVersion === noticeState.version
+      ? noticeState : undefined
+  }
+  return !attempt && !view.reviewRequired && ['awaiting', 'link_pending'].includes(view.state) && providers.length > 0
+    ? noticeState : undefined
+}
 
 /** Tightens the expiry guard for a single (path, version) without letting older versions overwrite newer ones. */
 function tightenGuard(previous: Guard | undefined, path: string, version: number, candidate: number, closed = false): Guard {
@@ -32,9 +63,9 @@ function tightenGuard(previous: Guard | undefined, path: string, version: number
   return { path, version, deadline, closed: nextClosed }
 }
 
-export function DepositLink({ appointmentId, branchId, appointmentVersion, depositVersion, onChange, pendingText, pendingDeadline }: {
+export function DepositLink({ appointmentId, branchId, appointmentVersion, depositVersion, onChange, pendingText, pendingDeadline, parentRefresh }: {
   appointmentId: string; branchId: string; appointmentVersion: number; depositVersion: number; onChange?: () => void
-  pendingText?: string; pendingDeadline?: string | null
+  pendingText?: string; pendingDeadline?: string | null; parentRefresh?: number
 }) {
   const t = useTranslations('serviceAppointments.depositLink')
   const locale = useLocale() === 'ar' ? 'ar' : 'en'
@@ -51,7 +82,6 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
   const [guard, setGuard] = useState<Guard>()
   const known = loaded?.path === path ? loaded : undefined
   const activeVersion = Math.max(depositVersion, known?.version ?? 0)
-  const identity = `${path}#${activeVersion}`
   const g = guard?.path === path && guard.version === activeVersion ? guard : undefined
   const parsedDeadline = pendingDeadline === null ? -Infinity
     : pendingDeadline === undefined ? NaN : Date.parse(pendingDeadline)
@@ -63,7 +93,9 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     if (ownParentDeadline === undefined) return
     setGuard(previous => tightenGuard(previous, path, depositVersion, ownParentDeadline))
   }, [path, depositVersion, ownParentDeadline])
-  const [missing, setMissing] = useState<Missing>()
+  const [missing, setMissing] = useState<ScopedVersion>()
+  const [failed, setFailed] = useState<ScopedVersion>()
+  const [invalidated, setInvalidated] = useState<ScopedVersion>()
   const [revision, refresh] = useState(0)
   const [provider, setProvider] = useState('')
   const [busyPath, setBusyPath] = useState<string | null>(null)
@@ -78,11 +110,17 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
   }, [])
   const versionRef = useRef({ path, version: depositVersion })
   const parentRef = useRef({ path, version: depositVersion, deadline: pendingDeadline })
+  const lastParentRefreshRef = useRef({ path, count: parentRefresh ?? 0 })
   const { pending, remember, clear } = usePendingBookingWrite<object, string>('deposit-link', appointmentId)
   const view = known?.version === activeVersion ? known.view : undefined
   const offered = view?.attempt
   const attempt = offered && !closed ? offered : null
   const preparing = attempt?.url === null && !view?.creationUnknown
+  useEffect(() => {
+    if (invalidated && (invalidated.path !== path || activeVersion > invalidated.version)) {
+      setInvalidated(undefined)
+    }
+  }, [invalidated, path, activeVersion])
   useEffect(() => {
     const prev = parentRef.current
     const knownVersion = versionRef.current.path === path ? versionRef.current.version : 0
@@ -92,6 +130,14 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
       refresh(value => value + 1)
     }
   }, [path, depositVersion, pendingDeadline])
+  useEffect(() => {
+    const nextCount = parentRefresh ?? 0
+    const prev = lastParentRefreshRef.current
+    lastParentRefreshRef.current = { path, count: nextCount }
+    if (prev.path === path && nextCount > prev.count && failed?.path === path) {
+      refresh(value => value + 1)
+    }
+  }, [path, parentRefresh, failed?.path])
   useEffect(() => {
     let active = true
     let latest = 0
@@ -116,6 +162,8 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
         setGuard(previous => tightenGuard(previous, path, childVersion, candidate))
         const live = value.attempt && deadline > Date.now() ? value.attempt : null
         setMissing(undefined)
+        setFailed(undefined)
+        setInvalidated(undefined)
         setLoaded(previous => {
           if (previous?.path === path && previous.version > childVersion) return previous
           return { path, version: childVersion, view: { ...value, attempt: live } }
@@ -131,7 +179,12 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
         if (cause instanceof BookingRequestError && cause.status === 404) {
           setMissing(previous => previous?.path === path && previous.version === targetVersion
             ? previous : { path, version: targetVersion })
-        } else setMissing(undefined)
+          setFailed(undefined)
+        } else {
+          setMissing(undefined)
+          setFailed(previous => previous?.path === path && previous.version === targetVersion
+            ? previous : { path, version: targetVersion })
+        }
       }).then(() => finish(ticket))
     }
     load()
@@ -167,20 +220,34 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     // Feedback belongs to the attempt the request targets (from the saved
     // suffix), not to whichever attempt happens to be shown when it settles.
     const target = (intent.display ?? '').split('/')[1] ?? ''
-    const origin = `${identity}|${target}`
+    const kind = target ? 'attempt' : 'create'
     const originPath = path
+    const originVersion = activeVersion
     setBusyPath(originPath)
-    setNotice({ key: origin })
+    setNotice({ path: originPath, kind, target, version: originVersion, pendingKey: intent.key })
     try {
       await bookingRequest(path + (intent.display ?? ''), bookingWrite('POST', intent.body, intent.key))
       clear(intent)
       if (!mountedRef.current || pathRef.current !== originPath) return
-      if (intent.display?.endsWith('/send')) setNotice({ key: origin, queued: true })
+      if (intent.display?.endsWith('/send')) {
+        setNotice({ path: originPath, kind, target, version: originVersion, queued: true })
+      }
       onChange?.()
     } catch (cause) {
-      if (isDecisiveBookingError(cause) && cause.status < 500) clear(intent)
+      const decisive = isDecisiveBookingError(cause) && cause.status < 500
+      if (decisive) clear(intent)
       if (!mountedRef.current || pathRef.current !== originPath) return
-      setNotice({ key: origin, error: describe(cause) })
+      if (decisive && (kind === 'attempt' || cause.status === 409)) {
+        setInvalidated({ path: originPath, version: originVersion })
+      }
+      setNotice({
+        path: originPath,
+        kind,
+        target,
+        version: originVersion,
+        ...(decisive ? {} : { pendingKey: intent.key }),
+        error: describe(cause),
+      })
     } finally {
       if (mountedRef.current && pathRef.current === originPath) {
         setBusyPath(null)
@@ -189,30 +256,36 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
     }
   }
 
+  const providers = Array.isArray(view?.providers) ? view.providers : []
+  const notice = resolveNotice(noticeState, path, pending, view, attempt, activeVersion, providers)
+
   if (!view) {
     const showMissingPending = Boolean(pendingText) && missing?.path === path && missing.version === activeVersion && !closed
+    const showTransientViewerPending = Boolean(pendingText) && failed?.path === path && failed.version === activeVersion
+      && ownParentDeadline !== undefined && Number.isFinite(ownParentDeadline) && !closed
+      && !(invalidated?.path === path && invalidated.version === activeVersion)
     if (pending) {
-      const pendingTarget = (pending.display ?? '').split('/')[1] ?? ''
-      const pendingNotice = noticeState?.key === `${identity}|${pendingTarget}` ? noticeState : undefined
       return <section className="grid gap-2" aria-label={t('title')}>
-        {showMissingPending && <p role="status">{pendingText}</p>}
-        {pendingNotice?.error && <p role="alert">{pendingNotice.error}</p>}
+        {(showMissingPending || showTransientViewerPending) && <p role="status">{pendingText}</p>}
+        {notice?.error && <p role="alert">{notice.error}</p>}
         <Button className={button} disabled={busy} onClick={() => act(pending.display ?? '', pending.body)}>
           {t('retry')}
         </Button>
       </section>
     }
-    if (!showMissingPending) return null
-    return <section className="grid gap-2" aria-label={t('title')}>
-      <p role="status">{pendingText}</p>
-    </section>
+    if (showMissingPending) {
+      return <section className="grid gap-2" aria-label={t('title')}>
+        <p role="status">{pendingText}</p>
+      </section>
+    }
+    if (showTransientViewerPending) return <p role="status">{pendingText}</p>
+    return null
   }
-  if (!Array.isArray(view.providers) || (!view.providers.length && !attempt && !view.reviewRequired)) return null
+  if (!pending && !providers.length && !attempt && !view.reviewRequired) return null
   const phone = attempt?.phone?.replace(/[\s()-]/g, '')
   const whatsapp = attempt?.url && phone && /^\+[1-9]\d{7,14}$/.test(phone)
     ? `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(attempt.url)}` : null
-  const selected = view.providers.includes(provider as keyof typeof providerLabels) ? provider : view.providers[0]
-  const notice = noticeState?.key === `${identity}|${attempt?.id ?? ''}` ? noticeState : undefined
+  const selected = providers.includes(provider as keyof typeof providerLabels) ? provider : providers[0]
   return <section className="grid gap-2" aria-label={t('title')}>
     {pendingText && attempt && <p role="status">{pendingText}</p>}
     {(view.reviewRequired || view.creationUnknown) && <p role="status">{t('review')}</p>}
@@ -236,9 +309,9 @@ export function DepositLink({ appointmentId, branchId, appointmentVersion, depos
       </Button>
     </div>}
     {!pending && !view.reviewRequired && !attempt && ['awaiting', 'link_pending'].includes(view.state) &&
-      view.providers.length > 0 && <div className="flex flex-wrap items-end gap-2">
+      providers.length > 0 && <div className="flex flex-wrap items-end gap-2">
         <BookingSelect label={t('provider')} value={selected} setValue={setProvider}
-          rows={view.providers.map(id => ({ id, label: providerLabels[id] }))} />
+          rows={providers.map(id => ({ id, label: providerLabels[id] }))} />
         <Button className={button} disabled={busy} onClick={() => act('', { branchId, provider: selected,
           expectedDepositVersion: view.version ?? activeVersion, expectedAppointmentVersion: appointmentVersion })}>
           {t('create')}
