@@ -3,6 +3,10 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import { POST as executeImport } from '@/app/api/import/execute/route'
+import { POST as parseHeaders } from '@/app/api/import/parse-headers/route'
+import { POST as previewImport } from '@/app/api/import/preview/route'
+import { ENTITY_CONFIGS } from '@/lib/import-export/entity-config'
+import { generateCsv, generateTemplate } from '@/lib/import-export/export-utils'
 import { GET as getImportJob } from '@/app/api/import/jobs/[jobId]/route'
 import { authWithCompany } from '@/lib/auth'
 import { invalidateAllStorageCache } from '@/lib/db/storage-quota'
@@ -38,14 +42,17 @@ function asOwner(company: typeof A) {
     id: company.user, tenantId: company.id, tenantSlug: company.slug, businessType: 'salon', role: 'owner', isOwner: true,
   } })
 }
-function importCsv(csv: string, mode: 'insert' | 'update') {
+function csvRequest(route: string, csv: string, mode: 'insert' | 'update', mapping?: Record<string, string>) {
   const body = new FormData()
   body.set('file', new File([csv], 'clients-03-04.csv', { type: 'text/csv' }))
   body.set('entity', 'customers')
   body.set('mode', mode)
   body.set('skipErrors', 'false')
-  body.set('columnMapping', JSON.stringify({ Name: 'name', Phone: 'phone' }))
-  return executeImport(new NextRequest('http://localhost/api/import/execute', { method: 'POST', body }))
+  if (mapping) body.set('columnMapping', JSON.stringify(mapping))
+  return new NextRequest(`http://localhost/api/import/${route}`, { method: 'POST', body })
+}
+function importCsv(csv: string, mode: 'insert' | 'update') {
+  return executeImport(csvRequest('execute', csv, mode, { Name: 'name', Phone: 'phone' }))
 }
 async function finish(response: Response) {
   expect(response.status).toBe(200)
@@ -106,5 +113,41 @@ it('imports two customer rows and explicitly updates the same tenant IDs by zero
   await expect(invalid.json()).resolves.toMatchObject({ errors: [expect.objectContaining({ column: 'Name' })] })
   expect(runImportJob).toHaveBeenCalledTimes(jobCount)
   expect(await rows(A.id)).toEqual(updated)
+  expect(await rows(B.id)).toEqual(control)
+})
+
+it('keeps customer data identical between headers, preview and execution for CSV exports and templates', async () => {
+  asOwner(A)
+  const control = await rows(B.id)
+  const fields = ENTITY_CONFIGS.customers.fields.filter(({ key }) => ['name', 'phone', 'notes'].includes(key))
+  const imported = [
+    { name: 'عميلة "Privacy", Building Number 5', phone: '00003201', notes: 'North\nFloor "3"' },
+    { name: 'عينة ثانية', phone: '00003202', notes: 'Current customer' },
+  ]
+  const csv = generateCsv(imported, fields)
+  const checkPreview = async (input: string, expected: typeof imported, mode: 'insert' | 'update') => {
+    const headers = await parseHeaders(csvRequest('parse-headers', input, mode))
+    expect(headers.status).toBe(200)
+    await expect(headers.json()).resolves.toMatchObject({ rowCount: 2,
+      sampleData: { Phone: expected.map(row => row.phone), Notes: expected.map(row => row.notes) } })
+    const preview = await previewImport(csvRequest('preview', input, mode))
+    expect(preview.status).toBe(200)
+    await expect(preview.json()).resolves.toMatchObject({ totalRows: 2, validRows: 2, errorRows: 0,
+      preview: expected.map(data => ({ status: 'valid', data })) })
+  }
+  await checkPreview(csv, imported, 'insert')
+  await finish(await executeImport(csvRequest('execute', csv, 'insert')))
+  const saved = () => pg.query<{ id: string; name: string; phone: string; notes: string }>(
+    'SELECT id, name, phone, notes FROM customers WHERE tenant_id=$1 AND phone IN ($2,$3) ORDER BY phone',
+    [A.id, imported[0].phone, imported[1].phone]).then(result => result.rows)
+  const initial = await saved()
+  expect(initial.map(({ name, phone, notes }) => ({ name, phone, notes }))).toEqual(imported)
+
+  const revised = imported.map(row => ({ ...row, name: `${row.name} required` }))
+  const template = await generateTemplate(fields, 'csv', 'Customers', false)
+  const templateCsv = `${template}\n${generateCsv(revised, fields).split('\n').slice(1).join('\n')}`
+  await checkPreview(templateCsv, revised, 'update')
+  await finish(await executeImport(csvRequest('execute', templateCsv, 'update')))
+  expect(await saved()).toEqual(revised.map((row, i) => ({ ...row, id: initial[i].id })))
   expect(await rows(B.id)).toEqual(control)
 })

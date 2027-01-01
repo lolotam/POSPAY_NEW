@@ -1,5 +1,6 @@
 import type { EntityConfig } from './entity-config'
-import { getImportFields } from './entity-config'
+import { ENTITY_CONFIGS, getImportFields } from './entity-config'
+import { generateTemplate } from './export-utils'
 import Papa from 'papaparse'
 import type { CellValue, Worksheet } from 'exceljs'
 import { checkDetectedFileType, detectFileType } from '@/lib/uploads/file-signature'
@@ -61,6 +62,33 @@ export function parseCsv(csvString: string): Record<string, string>[] {
   }
 
   return result.data as Record<string, string>[]
+}
+
+export async function parseCustomerCsv(csvString: string, businessType?: string): Promise<Record<string, string>[]> {
+  const options = {
+    header: true,
+    skipEmptyLines: true,
+    transformHeader: (header: string) => header.trim(),
+    transform: (value: string) => value.trim(),
+  }
+  const parsed = Papa.parse<Record<string, string>>(csvString, options)
+  if (parsed.errors.length) console.warn('CSV parsing warnings:', parsed.errors)
+
+  const headers = parsed.meta.fields ?? []
+  const first = parsed.data[0]
+  if (!first || headers.length < 2 || Object.keys(first).length !== headers.length) return parsed.data
+
+  const templateFields = new Map(getImportFields(ENTITY_CONFIGS.customers, businessType)
+    .map(field => [field.label + (field.required ? ' *' : ''), field]))
+  const fields = headers.map(header => templateFields.get(header))
+  if (!fields.every(field => field !== undefined) || !fields.some(field => field.required)) return parsed.data
+
+  const template = await generateTemplate(fields, 'csv', ENTITY_CONFIGS.customers.label, false)
+  if (typeof template !== 'string') return parsed.data
+  const instruction = Papa.parse<Record<string, string>>(template, options).data[0]
+  return instruction && headers.every(header => first[header] === instruction[header])
+    ? parsed.data.slice(1)
+    : parsed.data
 }
 
 // Upload limits for spreadsheet/CSV imports

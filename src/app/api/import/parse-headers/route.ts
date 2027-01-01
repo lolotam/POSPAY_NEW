@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { getEntityConfig, getImportFields } from '@/lib/import-export/entity-config'
-import { parseCsv, parseXlsx, mapColumns, checkImportUpload, checkImportFileType, ImportFileError } from '@/lib/import-export/import-utils'
+import { parseCsv, parseCustomerCsv, parseXlsx, mapColumns, checkImportUpload, checkImportFileType, ImportFileError } from '@/lib/import-export/import-utils'
 import { logError } from '@/lib/ai/error-logger'
 import { requirePermission, type Permission } from '@/lib/auth/roles'
 import { errorResponse } from '@/lib/errors/response'
@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
       } else if (fileName.endsWith('.csv')) {
         // The CSV is decoded from the bytes that were already read and checked.
         const text = new TextDecoder().decode(fileBytes)
-        rawRows = parseCsv(text)
+        rawRows = entityConfig.name === 'customers' ? await parseCustomerCsv(text, businessType) : parseCsv(text)
       } else {
         return errorResponse(
           request,
