@@ -1,0 +1,28 @@
+{
+  "source": "salon-deposit-till.pglite.test.ts:452-517 cash-return only. UI response projections, not persisted rows. Anonymous labels, local filter date and time are test inputs, not recorded identities or timestamps.",
+  "date": "2026-12-31",
+  "zone": "UTC",
+  "currency": "KWD",
+  "branch": "east",
+  "reports": {
+    "sales-summary": {
+      "groupLabel": "Date",
+      "summary": { "totalSales": 10, "totalReturns": 2, "netSales": 8, "orderCount": 1, "returnCount": 1, "avgOrderValue": 8, "serviceGross": 0, "serviceReversed": 0, "serviceNet": 0 },
+      "data": [{ "group": "2026-12-31", "totalSales": 10, "totalReturns": 2, "netSales": 8, "orderCount": 1, "serviceGross": 0, "serviceReversed": 0, "serviceNet": 0 }]
+    },
+    "sales-by-item": [
+      { "itemId": "service", "itemName": "Service", "sku": "-", "qtySold": 1, "qtySoldExact": "1/1", "qtyReturned": 0, "qtyReturnedExact": "0/1", "revenue": 8, "avgPrice": 8 },
+      { "itemId": "product", "itemName": "Shampoo", "sku": "-", "qtySold": 1, "qtySoldExact": "1/1", "qtyReturned": -1, "qtyReturnedExact": "-1/1", "revenue": 2, "avgPrice": 2 }
+    ],
+    "sales-by-customer": [{ "customerId": "customer", "customerName": "Customer", "orderCount": 1, "totalSpent": 10, "avgOrderValue": 10, "lastOrderDate": "2026-12-31T12:00:00.000Z" }],
+    "sales-by-staff": {
+      "data": [
+        { "userId": "performer", "staffName": "Performer", "lines": 1, "quantity": 1, "soldLines": 1, "returnedLines": 0, "soldQuantity": 1, "returnedQuantity": 0, "netSales": "8.000", "returns": "0.000", "netAfterReturns": "8.000" },
+        { "userId": null, "staffName": null, "lines": 2, "quantity": 0, "soldLines": 1, "returnedLines": 1, "soldQuantity": 1, "returnedQuantity": -1, "netSales": "2.000", "returns": "-2.000", "netAfterReturns": "0.000" }
+      ],
+      "totals": { "lines": 3, "quantity": 1, "soldLines": 2, "returnedLines": 1, "soldQuantity": 2, "returnedQuantity": -1, "netSales": "10.000", "returns": "-2.000", "netAfterReturns": "8.000" }
+    },
+    "daily-sales": [{ "date": "2026-12-31", "totalSales": 10, "orderCount": 1, "avgOrder": 10, "deliveryFees": "0.000", "serviceGross": 0, "serviceReversed": 0, "serviceNet": 0, "payments": { "cash": 10 } }],
+    "payment-collection": { "data": [{ "method": "cash", "totalAmount": 10, "transactionCount": 1, "percentage": 100 }], "grandTotal": 10 }
+  }
+}
