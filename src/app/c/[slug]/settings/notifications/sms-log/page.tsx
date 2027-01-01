@@ -2,7 +2,7 @@
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useFormatting } from '@/hooks/useFormatting'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
@@ -36,57 +36,56 @@ interface PaginationInfo {
   totalPages: number
 }
 
+interface LogQuery {
+  page: number
+  pageSize: number
+  search: string
+  statusFilter: string
+}
+
+type LogReply = { data: SmsLog[]; pagination: PaginationInfo }
+type LogResult = { query: LogQuery; basePath: string; reply: LogReply | null }
+
 function SmsLogPageInner() {
   const formatting = useFormatting()
   const t = useTranslations('notificationSettings')
   const tNav = useTranslations('nav')
+  const tErrors = useTranslations('errors')
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
-  const [logs, setLogs] = useState<SmsLog[]>([])
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [pagination, setPagination] = useState<PaginationInfo>({
-    page: 1,
-    pageSize: 20,
-    total: 0,
-    totalPages: 0,
-  })
-  const [selectedLog, setSelectedLog] = useState<SmsLog | null>(null)
-  // The sentence of a stored failure: the record keeps what it kept, and
-  // the dialog shows the sentence of the public outcome.
+  const [query, setQuery] = useState<LogQuery>({ page: 1, pageSize: 20, search: '', statusFilter: '' })
+  const [result, setResult] = useState<LogResult | null>(null)
+  const [selectedLogId, setSelectedLogId] = useState<string | null>(null)
   const failureText = useFailureText()
-
-  const fetchLogs = useCallback(async () => {
-    setLoading(true)
-    try {
-      const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        pageSize: pagination.pageSize.toString(),
-      })
-      if (search) params.set('search', search)
-      if (statusFilter) params.set('status', statusFilter)
-
-      const res = await fetch(`/api/sms-log?${params}`)
-      if (res.ok) {
-        const data = await res.json()
-        setLogs(data.data || [])
-        setPagination(data.pagination)
-      }
-    } catch (error) {
-      console.error('Failed to fetch SMS logs:', error)
-    } finally {
-      setLoading(false)
-    }
-  }, [pagination.page, pagination.pageSize, search, statusFilter])
+  const { search, statusFilter } = query
+  const current = result?.query === query && result.basePath === basePath ? result : null
+  const logs = current?.reply?.data ?? []
+  const pagination = current?.reply?.pagination
+  const selectedLog = logs.find(log => log.id === selectedLogId)
 
   useEffect(() => {
-    fetchLogs()
-  }, [fetchLogs])
+    const controller = new AbortController()
+    async function fetchLogs() {
+      const params = new URLSearchParams({ page: String(query.page), pageSize: String(query.pageSize) })
+      if (query.search) params.set('search', query.search)
+      if (query.statusFilter) params.set('status', query.statusFilter)
+      try {
+        const res = await fetch(`/api/sms-log?${params}`, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        if (!res.ok) throw new Error('Failed to fetch SMS logs')
+        const reply: LogReply = await res.json()
+        if (!controller.signal.aborted) setResult({ query, basePath, reply })
+      } catch {
+        if (!controller.signal.aborted) setResult({ query, basePath, reply: null })
+      }
+    }
+    void fetchLogs()
+    return () => controller.abort()
+  }, [query, basePath])
 
-  const handleSearch = (value: string) => {
-    setSearch(value)
-    setPagination(prev => ({ ...prev, page: 1 }))
+  function updateQuery(changes: Partial<LogQuery>) {
+    setSelectedLogId(null)
+    setQuery(prev => ({ ...prev, ...changes }))
   }
 
   const formatDate = formatting.formatInstant
@@ -128,15 +127,15 @@ function SmsLogPageInner() {
         </div>
       }
       search={search}
-      setSearch={handleSearch}
-      onRefresh={fetchLogs}
+      setSearch={(search) => updateQuery({ search, page: 1 })}
+      onRefresh={() => updateQuery({})}
       searchPlaceholder={t('smsLog.searchPlaceholder')}
       filterContent={
         <>
           <select
             aria-label={t('smsLog.status')}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => updateQuery({ statusFilter: e.target.value, page: 1 })}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">{t('smsLog.allStatuses')}</option>
@@ -148,7 +147,7 @@ function SmsLogPageInner() {
           {statusFilter && (
             <button
               type="button"
-              onClick={() => setStatusFilter('')}
+              onClick={() => updateQuery({ statusFilter: '', page: 1 })}
               aria-label={t('smsLog.clearStatus')}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-sm text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
@@ -173,10 +172,16 @@ function SmsLogPageInner() {
             </tr>
           </thead>
           <tbody className="divide-y divide-pp-border">
-            {loading ? (
+            {!current ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                   {t('smsLog.loading')}
+                </td>
+              </tr>
+            ) : !current.reply ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-pp-danger">
+                  <span role="alert">{tErrors('fallback.unexpected')}</span>
                 </td>
               </tr>
             ) : logs.length === 0 ? (
@@ -190,7 +195,7 @@ function SmsLogPageInner() {
                 <tr
                   key={log.id}
                   className="hover:bg-pp-surface-2 cursor-pointer"
-                  onClick={() => setSelectedLog(log)}
+                  onClick={() => setSelectedLogId(log.id)}
                 >
                   <td className="px-4 py-3">{getStatusBadge(log.status)}</td>
                   <td className="px-4 py-3 whitespace-nowrap text-pp-fg-soft">{formatDate(log.sentAt || log.createdAt)}</td>
@@ -216,21 +221,20 @@ function SmsLogPageInner() {
           </tbody>
         </table>
 
-        <Pagination
-          page={pagination.page}
-          pageSize={pagination.pageSize}
-          total={pagination.total}
-          totalPages={pagination.totalPages}
-          onPageChange={(page) => setPagination(prev => ({ ...prev, page }))}
-          onPageSizeChange={(pageSize) => setPagination(prev => ({ ...prev, pageSize, page: 1 }))}
-          className="border-t border-pp-border px-4"
-        />
+        {pagination && (
+          <Pagination
+            {...pagination}
+            onPageChange={(page) => updateQuery({ page })}
+            onPageSizeChange={(pageSize) => updateQuery({ pageSize, page: 1 })}
+            className="border-t border-pp-border px-4"
+          />
+        )}
       </div>
 
       {/* Detail Modal */}
       <Modal
         isOpen={!!selectedLog}
-        onClose={() => setSelectedLog(null)}
+        onClose={() => setSelectedLogId(null)}
         title={t('smsLog.detailsTitle')}
         size="md"
         closeOnBackdrop
@@ -239,7 +243,7 @@ function SmsLogPageInner() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setSelectedLog(null)}
+              onClick={() => setSelectedLogId(null)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
             >
               {t('common.close')}
