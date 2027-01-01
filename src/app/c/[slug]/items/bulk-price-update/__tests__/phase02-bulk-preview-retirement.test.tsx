@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -53,4 +53,76 @@ it('does not restore a delayed two-item price preview after clearing the queue',
   expect(preview).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('Abandoned preview service-a')).not.toBeInTheDocument()
   expect(screen.queryByText('Abandoned preview product-b')).not.toBeInTheDocument()
+})
+
+it('keeps the replacement preview pending when the retired response body rejects', async () => {
+  const retiredBody = Promise.withResolvers<never>()
+  const currentResponse = Promise.withResolvers<Response>()
+  const readRetiredBody = jest.fn(() => retiredBody.promise)
+  const fetchPreview = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+    .mockResolvedValueOnce({ ok: true, json: readRetiredBody } as unknown as Response)
+    .mockReturnValueOnce(currentResponse.promise)
+  globalThis.fetch = fetchPreview
+  renderWithIntl(<CompanyContextProvider value={company}><Page /></CompanyContextProvider>)
+
+  const user = userEvent.setup()
+  const item = screen.getByLabelText('Item ID')
+  const [, price] = screen.getAllByRole('spinbutton')
+  async function add(id: string) {
+    await user.type(item, id)
+    await user.type(price, '2.250')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+  }
+  await add('service-a')
+  const button = screen.getByRole('button', { name: 'Preview Changes' })
+  await user.click(button)
+  expect(readRetiredBody).toHaveBeenCalledTimes(1)
+
+  await add('product-b')
+  expect(fetchPreview.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  expect(button).toBeEnabled()
+  await user.click(button)
+  expect(button).toBeDisabled()
+  await act(async () => { retiredBody.reject(new Error('Retired response body')) })
+  expect(button).toBeDisabled()
+  expect(screen.queryByText('Failed to generate preview')).not.toBeInTheDocument()
+
+  await act(async () => {
+    currentResponse.resolve({ ok: true, json: async () => [{ itemId: 'product-b', name: 'Current product' }] } as Response)
+  })
+  expect(screen.getByText('Current product')).toBeVisible()
+  expect(button).toBeEnabled()
+  expect(fetchPreview.mock.calls.map(([url]) => url)).toEqual([
+    '/api/items/bulk-price-update/preview', '/api/items/bulk-price-update/preview',
+  ])
+})
+
+it('previews the replacement CSV only after its file reader finishes', async () => {
+  const fetchPreview = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+    .mockResolvedValue({ ok: true, json: async () => [] } as unknown as Response)
+  globalThis.fetch = fetchPreview
+  const readFile = jest.spyOn(FileReader.prototype, 'readAsText').mockImplementation(() => {})
+  try {
+    const { container } = renderWithIntl(<CompanyContextProvider value={company}><Page /></CompanyContextProvider>)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Item ID'), 'service-a')
+    await user.type(screen.getByLabelText('Selling Price'), '8.500')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    const input = container.querySelector<HTMLInputElement>('input[type=file]')!
+    const button = screen.getByRole('button', { name: 'Preview Changes' })
+    fireEvent.change(input, { target: { files: [new File([''], 'prices.csv', { type: 'text/csv' })] } })
+    expect(button).toBeDisabled()
+    await user.click(button)
+    expect(fetchPreview).not.toHaveBeenCalled()
+
+    const reader = readFile.mock.instances[0] as unknown as FileReader
+    Object.defineProperty(reader, 'result', { value: 'item_id,cost_price,selling_price\nproduct-b,,2.250' })
+    act(() => { reader.dispatchEvent(new Event('load')) })
+    expect(button).toBeEnabled()
+    await user.click(button)
+    expect(fetchPreview).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchPreview.mock.calls[0][1]?.body))).toEqual({ updates: [{ itemId: 'product-b', sellingPrice: 2.25 }] })
+  } finally {
+    readFile.mockRestore()
+  }
 })

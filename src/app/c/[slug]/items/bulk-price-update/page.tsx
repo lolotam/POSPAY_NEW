@@ -46,6 +46,7 @@ function BulkPriceUpdatePageInner() {
   const [updates, setUpdates] = useState<PriceUpdate[]>([])
   const [preview, setPreview] = useState<PreviewRow[]>([])
   const [loading, setLoading] = useState(false)
+  const [readingCsv, setReadingCsv] = useState(false)
   const [applying, setApplying] = useState(false)
   const [result, setResult] = useState<{ updated: number; total: number; errors: string[] } | null>(null)
 
@@ -68,9 +69,15 @@ function BulkPriceUpdatePageInner() {
     setLoading(false)
   }
 
-  function clearUpdates() {
-    csvReader.current?.abort()
+  function retireCsv() {
+    const reader = csvReader.current
     csvReader.current = null
+    reader?.abort()
+    setReadingCsv(false)
+  }
+
+  function clearUpdates() {
+    retireCsv()
     retirePreview()
     setUpdates([])
     setResult(null)
@@ -84,9 +91,14 @@ function BulkPriceUpdatePageInner() {
     retirePreview()
     const reader = new FileReader()
     csvReader.current = reader
+    setReadingCsv(true)
+    reader.onerror = () => {
+      if (csvReader.current === reader) retireCsv()
+    }
     reader.onload = (event) => {
       if (csvReader.current !== reader) return
       csvReader.current = null
+      setReadingCsv(false)
       const text = event.target?.result as string
       const lines = text.trim().split('\n')
       const parsed: PriceUpdate[] = []
@@ -122,8 +134,7 @@ function BulkPriceUpdatePageInner() {
     if (manualCost) update.costPrice = parseFloat(manualCost)
     if (manualSelling) update.sellingPrice = parseFloat(manualSelling)
 
-    csvReader.current?.abort()
-    csvReader.current = null
+    retireCsv()
     retirePreview()
     setUpdates(prev => [...prev, update])
     setManualItemId('')
@@ -133,7 +144,7 @@ function BulkPriceUpdatePageInner() {
   }
 
   async function handlePreview() {
-    if (updates.length === 0) return
+    if (updates.length === 0 || csvReader.current) return
     previewRequest.current?.abort()
     const request = new AbortController()
     previewRequest.current = request
@@ -240,7 +251,7 @@ function BulkPriceUpdatePageInner() {
       {/* Actions */}
       {updates.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
+          <Button type="button" variant="outline" onClick={handlePreview} disabled={loading || readingCsv} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />} {t('bulkPrice.previewChanges')}
           </Button>
           <Button type="button" variant="success" onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">
