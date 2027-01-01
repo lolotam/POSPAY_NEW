@@ -3,7 +3,7 @@ import { useFormatting } from '@/hooks/useFormatting'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -40,6 +40,8 @@ function BulkPriceUpdatePageInner() {
   const tNav = useTranslations('nav')
   const { tenantSlug, currency } = useCompany()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const previewRequest = useRef<AbortController | null>(null)
+  const csvReader = useRef<FileReader | null>(null)
 
   const [updates, setUpdates] = useState<PriceUpdate[]>([])
   const [preview, setPreview] = useState<PreviewRow[]>([])
@@ -52,12 +54,39 @@ function BulkPriceUpdatePageInner() {
   const [manualCost, setManualCost] = useState('')
   const [manualSelling, setManualSelling] = useState('')
 
+  useEffect(() => () => {
+    previewRequest.current?.abort()
+    previewRequest.current = null
+    csvReader.current?.abort()
+    csvReader.current = null
+  }, [])
+
+  function retirePreview() {
+    previewRequest.current?.abort()
+    previewRequest.current = null
+    setPreview([])
+    setLoading(false)
+  }
+
+  function clearUpdates() {
+    csvReader.current?.abort()
+    csvReader.current = null
+    retirePreview()
+    setUpdates([])
+    setResult(null)
+  }
+
   function handleCSVUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
 
+    csvReader.current?.abort()
+    retirePreview()
     const reader = new FileReader()
+    csvReader.current = reader
     reader.onload = (event) => {
+      if (csvReader.current !== reader) return
+      csvReader.current = null
       const text = event.target?.result as string
       const lines = text.trim().split('\n')
       const parsed: PriceUpdate[] = []
@@ -78,8 +107,8 @@ function BulkPriceUpdatePageInner() {
         }
       }
 
+      retirePreview()
       setUpdates(parsed)
-      setPreview([])
       setResult(null)
       toast.success(t('bulkPrice.parsedToast', { countText: formatting.formatCount(parsed.length) }))
     }
@@ -93,30 +122,40 @@ function BulkPriceUpdatePageInner() {
     if (manualCost) update.costPrice = parseFloat(manualCost)
     if (manualSelling) update.sellingPrice = parseFloat(manualSelling)
 
+    csvReader.current?.abort()
+    csvReader.current = null
+    retirePreview()
     setUpdates(prev => [...prev, update])
     setManualItemId('')
     setManualCost('')
     setManualSelling('')
-    setPreview([])
     setResult(null)
   }
 
   async function handlePreview() {
     if (updates.length === 0) return
+    previewRequest.current?.abort()
+    const request = new AbortController()
+    previewRequest.current = request
     setLoading(true)
     try {
       const res = await fetch('/api/items/bulk-price-update/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ updates }),
+        signal: request.signal,
       })
+      if (previewRequest.current !== request) return
       if (!res.ok) throw new Error('Preview failed')
       const data = await res.json()
-      setPreview(data)
+      if (previewRequest.current === request) setPreview(data)
     } catch {
-      toast.error(t('bulkPrice.previewFailed'))
+      if (previewRequest.current === request) toast.error(t('bulkPrice.previewFailed'))
     } finally {
-      setLoading(false)
+      if (previewRequest.current === request) {
+        previewRequest.current = null
+        setLoading(false)
+      }
     }
   }
 
@@ -207,7 +246,7 @@ function BulkPriceUpdatePageInner() {
           <Button type="button" variant="success" onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">
             {applying && <Loader2 className="h-4 w-4 animate-spin" />} {t('bulkPrice.applyUpdates')}
           </Button>
-          <Button type="button" variant="ghost" onClick={() => { setUpdates([]); setPreview([]); setResult(null) }} className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg">
+          <Button type="button" variant="ghost" onClick={clearUpdates} className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg">
             {t('bulkPrice.clearAll')}
           </Button>
         </div>
