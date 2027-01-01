@@ -2,6 +2,7 @@
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useLocale, useTranslations } from 'next-intl'
 import {
@@ -60,8 +61,9 @@ interface ActivityRow {
 }
 
 function ActivitiesSettingsPageInner() {
+  const router = useRouter()
   const { data: session, status: sessionStatus } = useSession()
-  const { tenantSlug, role: companyRole } = useCompany()
+  const { tenantId, tenantSlug, role: companyRole } = useCompany()
   const locale = useLocale()
   const t = useTranslations('settings')
 
@@ -253,6 +255,15 @@ function ActivitiesSettingsPageInner() {
         body: JSON.stringify({ makeDefault: true }),
       })
       if (res.ok) {
+        const saved: Partial<ActivityRow> | null = await res.json().catch(() => null)
+        if (saved?.id !== activity.id || saved.tenantId !== tenantId ||
+            saved.businessType !== activity.businessType || saved.isDefault !== true) {
+          const message = t('activities.toasts.actionError')
+          setPageError(message)
+          toast.error(message)
+          return
+        }
+        router.refresh()
         toast.success(t('activities.toasts.madeDefault'))
         await fetchActivities()
       } else {
