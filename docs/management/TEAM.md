@@ -13,7 +13,7 @@ One entry point for the seven delivery roles. It indexes the shared rules, and e
 Read in this order; the higher source wins on conflict:
 
 1. [AGENTS.md](../../AGENTS.md) and applicable client/directory instructions (owner language, allowed operations, ui-sdk and responsive rules).
-2. [Constitution v1.1.1](../../.specify/memory/constitution.md) — tenant isolation, exact money, migration history, Arabic-first responsive UI, spec-driven workflow, review separation, governance.
+2. [Constitution v2.0.0](../../.specify/memory/constitution.md) — tenant isolation, exact money, migration history, Arabic-first responsive UI, spec-driven workflow, review separation, governance.
 3. [Delivery policy](../delivery-pipeline.md) — owner-ratified 2026-12-25 `G4`/`G8` decision: tiers, review rounds, routine merge authority (`G4`), the hard production/irreversible gate (`G8`), model-family independence.
 4. [Station safeguards](../pospay/PIPELINE.md) and original station contracts under `specs/` — full clause text and stage gates.
 5. The [registry](PROJECT-STATUS.json) owns local units and evidence. Role queues are derived from execution.units.
@@ -41,6 +41,8 @@ Queues, unit keys and package context are indexed in [PROJECT-STATUS.json](PROJE
 The lead integrates scoped changes and commits. PM merges only under [delivery authority](DELIVERY.md) and allocates migration numbers.
 
 ## Shared protocol (all roles)
+
+[Constitution VII](../../.specify/memory/constitution.md#vii-spec-driven-delivery) and [SAM-20270101](../delivery-pipeline.md#sam-20270101) govern the only temporary exception to family separation in steps 3–4. Independent participants, separate roles and review counts never change.
 
 1. Follow the [workflow](../../agents/shared/WORKFLOW.md) with one [task brief](DELIVERY.md#reusable-task-brief) and a named writer for each affected scope.
 2. **Work inside scope.** Only allowed paths, only the granted action. Preserve implemented clauses, guards (`G3`, `GUARD_034`), lock order, tenant filtering and exact money invariants. Never implement tester-only rows as a developer; never patch production as a tester.

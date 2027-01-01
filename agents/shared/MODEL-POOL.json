@@ -2,6 +2,22 @@
   "version": 1,
   "observed": "2026-12-27",
   "source": "T3 orchestrator_capabilities; inventory only, check current access, authorization and cost separately",
+  "conditionalRouting": {
+    "SAM-20270101": {
+      "policy": "../../docs/delivery-pipeline.md#sam-20270101",
+      "mode": "manual-pm-admission-only",
+      "scope": "Salon ordinary Medium corrections only",
+      "requiresVerifiedLocalSync": true,
+      "expiresExclusive": "2027-01-02T00:00:00+03:00",
+      "stopEarlierOn": ["withdrawal", "closeout-complete"],
+      "additionalImplementationCandidates": ["gpt-6.3-astra", "gpt-6.2-sol"],
+      "family": "GPT",
+      "maxEffort": "high",
+      "providerAllowlist": ["CO", "ZX", "OC", "AP", "AU"],
+      "sameFamily": "only for documented unavailable distinct-family seats; four separate sessions",
+      "grantsAccess": false
+    }
+  },
   "models": [
     {
       "providerInstanceId": "codex",

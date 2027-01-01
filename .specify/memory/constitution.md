@@ -1,5 +1,11 @@
 <!--
 Sync Impact Report
+- 1.1.1 → 2.0.0 (2027-01-01): MAJOR. VII. Spec-Driven Delivery (title unchanged) redefines
+  absolute family separation for SAM-20270101 only. Development Workflow records precedence.
+  Added: temporary SAM-20270101 rule within VII. Removed: no principles or sections. I–VI
+  unchanged. Owner orders 3520 and 4697, recorded by the authorized PM via /speckit-constitution.
+  No deferred placeholders or template edits. Synchronize routing and gate references separately;
+  the governance PR and PM-AI-001 disposition remain separate from local applicability.
 - 1.1.1 (2026-12-12): PATCH. Principle II clarified: a cash movement is posted at most once in the
   ledger, and exactly once when auto-posting is on. No change in meaning. Provenance: owner (card),
   2026-12-12, relayed by PM.
@@ -102,18 +108,51 @@ owner's Dokploy server.
 - Work moves in stations of the roadmap, one station (or one clearly scoped part of it) per PR.
 - New stations follow Spec Kit: `/speckit-specify` → `/speckit-clarify` (or `grill-me` for a hard design
   question) → `/speckit-plan` → `/speckit-tasks` → `/speckit-analyze` → `/speckit-implement`. The lead
-  session runs the commands; the drafting inside specify and plan is delegated to the spec author named in
-  `docs/pospay/PIPELINE.md`, today astra 6.3 at high effort. Specs live in `specs/NNN-<station>/`.
+  session runs the commands; drafting follows the current specification and plan routing in
+  `docs/delivery-pipeline.md`. Specs live in `specs/NNN-<station>/`.
 - Every open question is settled before the plan. Product, money and behaviour questions go to the owner
   as decision cards in Arabic, with the recommended option first. Technical questions are settled by the
   PM. Answers are written into the spec with their date and "owner (card)" or "PM".
 - Implementers never commit. The lead commits, the PM numbers migrations and merges.
-- The reviewer is never from the implementer's model family, at every tier.
-- Review depth follows the tier: docs none; light one review; medium two; heavy (money, security,
-  tenancy) a first review then a debate, at most 3 local rounds (more need the owner's yes), then the GitHub Codex bot. When MiniMax implements, the reviews
-  are Codex sol and the heavy debate is a model outside MiniMax (for example carbon). When Codex
-  implements, M4 reviews.
+- Reviewers must be outside the implementer's family and distinct from each other. Medium and
+  Heavy require a separate test author outside the implementer's family. The sole temporary
+  exception is SAM-20270101 below. Never approve one's own work.
+- Review depth under G4/G8: docs none; other Light one; Medium and Heavy two independent
+  read-only reviews of the same candidate. Heavy also requires cross-family preimplementation
+  plan debate. At most three shared rounds, including prior rounds across transfers and rebases;
+  each extra round requires explicit owner approval. The optional GitHub bot is not a substitute.
 - Keep it simple: no option, flag, abstraction or table without a present-day caller.
+
+**SAM-20270101 — temporary Salon routing amendment.** The owner authorized this exception to
+resolve lack of compatible teams, not to lower verification standards. Owner orders in T3 thread
+`1970b923-eda6-4ff3-a7bc-51bfcfdaf209`: 3520 (`f111e985-a1ff-40c5-a570-d3660fd0c2f8`)
+and 4697 (`f9304a26-640b-4c6f-b2f8-72cee9b56f92`), 2027-01-01. PM session
+`a8f1324d-fbba-4ac3-aca7-aabf43261d5a` hereby records and ratifies this decision. Its freeze
+is lifted only for this registration, policy synchronization, coordination with Chat 1 and
+admission of eligible repairs. Other assignments remain frozen for this PM.
+
+- Only confirmed ordinary Medium Salon corrections individually admitted by PM on the shared
+  `E:/PosPay-Salon-Master` master candidate qualify. Local effect requires this record and verified
+  synchronization of the six policies named in owner order 3520 §02. Recheck at every assignment
+  and disposition. Stop at withdrawal, completion of this closeout or `2027-01-02T00:00:00+03:00`
+  (Kuwait, exclusive), whichever comes first. Checkpoint unfinished work and restore normal routing
+  automatically; no grandfathering, retroactive credit or automatic acceptance.
+- GPT-6.3 Astra and GPT-6.2 Sol may also implement, at most High. Use only qualified, authorized
+  CO/ZX/OC/AP/AU subscriptions. Verify provider, actual executedModel, family, effort, supported
+  invocation, access and quota; no additional spend, account rotation or policy bypass.
+- Use four independent sessions: one production writer, one independent test author/retester
+  owning the real failing baseline and RED/GREEN evidence, and two independent read-only reviewers.
+  Use different families where available. Only for seats with documented genuine unavailability
+  of a compatible distinct family may separate same-family sessions substitute. Record identities,
+  unavailability evidence and the actual mechanism. Astra and Sol are both GPT. No shared verdicts,
+  dual roles or self-review. Human equivalents require separately explicit approval, qualification,
+  independent attestations and unchanged review count.
+- Exclude all Heavy or sensitive effects, including money, accounting, payments, stock accounting,
+  payroll, security, authentication, authorization, tenant isolation, schema, migrations, destructive
+  actions and production infrastructure. Stop on uncertainty or drift. Preserve domain ownership,
+  holds (including F5, A05F, Incident 371, H1–H6, OQ-12 and R1-P2), independent checks, all gates,
+  human/device acceptance and G4/G8. Chat 1 alone handles Git and the official checklist. This
+  exception grants no publication, merge, production or release authority.
 
 ## Product Scope Constraints
 
@@ -125,11 +164,11 @@ owner's Dokploy server.
 
 ## Development Workflow
 
-- The PM session (🧭 مدير المشروع) coordinates the standing leads, writes briefs, asks the owner for
-  decisions, numbers migrations, posts "@codex review" on heavy PRs, and merges when the pipeline and CI
-  are green.
-- Model routing per stage, fallbacks and verified model ids live in `docs/pospay/PIPELINE.md`. That file
-  is the runtime guidance; this constitution holds the rules it must respect.
+- The PM coordinates standing leads, briefs, owner decisions and migration numbering. Merges require
+  separate authority under G4/G8; this role description cannot lift a freeze or transfer ownership.
+- Apply `docs/delivery-pipeline.md` and `agents/shared/MODEL-ROUTING.md` under VII, preserving
+  `docs/pospay/PIPELINE.md` station safeguards. The 2026-12-25 G4/G8 decision supersedes historical
+  examples. SAM-20270101 overrides only conflicting role and family rules within its exact window.
 - Talk to the owner in Arabic. Code, comments, commits, specs and docs are in English.
 
 ## Governance
@@ -142,4 +181,4 @@ owner's Dokploy server.
 - Every spec's "Constitution Check" and every review checks compliance. A deviation is written in the
   plan's Complexity Tracking with its reason, or it is not allowed.
 
-**Version**: 1.1.1 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 2.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2027-01-01
