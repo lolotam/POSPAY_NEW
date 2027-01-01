@@ -82,3 +82,31 @@ describe.each([{ locale: 'ar', labels: ar }, { locale: 'en', labels: en }] as co
     })
   },
 )
+
+it('hides old SMS rows and totals on failure and retries the same filter', async () => {
+  const failed = deferredReply()
+  const fetchLogs = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+    .mockResolvedValueOnce(rowResponse(old, 'sent', 20))
+    .mockReturnValueOnce(failed.response)
+    .mockResolvedValueOnce(rowResponse(current, 'failed', 20))
+  global.fetch = fetchLogs
+  renderWithIntl(<CompanyContextProvider value={company}><SmsLogPage /></CompanyContextProvider>)
+
+  expect(await screen.findByText(old)).toBeVisible()
+  expect(screen.getByText('1-1 / 1')).toBeVisible()
+  fireEvent.change(screen.getByRole('combobox', { name: en.smsLog.status }), { target: { value: 'failed' } })
+  expect(screen.queryByText(old)).not.toBeInTheDocument()
+  expect(screen.queryByText('1-1 / 1')).not.toBeInTheDocument()
+  await act(async () => { failed.release({ ok: false, status: 503 } as Response) })
+  expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong')
+  expect(screen.queryByText(old)).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText(current)).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(fetchLogs.mock.calls.map(([url]) => url)).toEqual([
+    '/api/sms-log?page=1&pageSize=20',
+    '/api/sms-log?page=1&pageSize=20&status=failed',
+    '/api/sms-log?page=1&pageSize=20&status=failed',
+  ])
+})
