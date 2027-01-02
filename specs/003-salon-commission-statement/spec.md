@@ -289,7 +289,7 @@ As a company owner, I want commission information restricted to authorized users
 | Existing GL validation and persistence | `src/lib/accounting/gl.ts:84-201` |
 | Shared conditional posting contract | `docs/pospay/specs/station-layaway-cash.md:122-129`, R05, local `lay-cash` worktree draft dated 2026-12-12 |
 | Shared posting helper implementation location | `src/lib/accounting/post-if-enabled.ts`, absent from the inspected salon checkout, supplied once by the first landing station |
-| Future drawer approval and pay-out path | `specs/001-drawer-cash-movements/spec.md`, Q1 and Q5, `drawer-cash-3-5` worktree |
+| Future drawer approval and pay-out path | [Station 3.5 design](../001-drawer-cash-movements/spec.md), Q1 and Q5 |
 | Retry ownership and replay checks | `src/lib/idempotency/server.ts:138-158,203-226,417-447` |
 | Exact commission money helpers | `src/lib/commissions/engine/domain.ts:12-73`, `src/lib/commissions/rules.ts:175` |
 | Currency precision | `src/lib/money/currencies.ts:37-48` |
