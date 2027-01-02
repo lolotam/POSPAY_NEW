@@ -1,5 +1,7 @@
 # Decision register
 
+The [Core Functional Completion Only plan](../../../../SALON-OPEN-MASTER.md#salon-core-functional-completion) defines the current functional milestone. Record that result separately from the phase and release acceptance below, which retain their applicable gates.
+
 ## 2026-12-29 - Main 6b789bd3
 
 The one-time production decision was consumed for cbb2e87d only. No other production authority, Phase A staging, device, operator, integrated-day or package acceptance follows. Acceptance remains 0/17 phases and 0/9 packages.

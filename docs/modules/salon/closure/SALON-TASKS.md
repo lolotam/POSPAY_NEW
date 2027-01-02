@@ -1,5 +1,7 @@
 # Execution queue
 
+The active owner priority for every Salon phase is [Core Functional Completion Only](../../../../SALON-OPEN-MASTER.md#salon-core-functional-completion). Use its functional work queue and reconcile each ID against the latest checkpoint, its contract and existing evidence before assigning work.
+
 ## 2026-12-29 - Main 3d4c1239
 
 010:T077 is integrated. Keep the sales list display fix separate from payment refresh. Preserve the ordered accounting chain and Phase A staging hold. See the [current queue](SALON-STATUS.md).

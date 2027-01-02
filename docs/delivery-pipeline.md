@@ -14,6 +14,8 @@ Binding delivery policy for POSPAY_NEW, owner-ratified on 2026-12-25. `G4` sets 
 
 ## Scope
 
+**Salon owner priority.** The [Core Functional Completion Only work plan](../SALON-OPEN-MASTER.md#salon-core-functional-completion) prioritizes correct saved operations, money, inventory, payroll and applicable access behavior across all Salon phases. Schedule device acceptance, nonessential visual and UX work, performance improvements and additional security hardening later. The work plan records a separate functional milestone and retains all applicable engineering, review, CI, G4, G8 and production acceptance gates at their prescribed boundaries. Owner-directed checkpoints use master; main integration and production remain governed by this policy.
+
 **Integration target (owner decision, 2026-12-27).** Use topic branches and PRs to `pospay/main` by default. Earlier `master` delivery directions are historical. Dokploy auto-deploys main pushes. The branch preference gives no standing G8 approval. Verify the exact diff, release holds and scoped production authorization before merging. Do not change deployment settings.
 
 - The manager classifies and starts each task as `Light`, `Medium` or `Heavy` automatically. Record the tier, reason, scope, acceptance checks and exceptions in the brief and the PR. Reclassify when risk changes. Ask the owner in Arabic about unresolved business choices, exceptions or reserved actions. Carry the review count forward on handoff or rebase.

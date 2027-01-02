@@ -4,6 +4,8 @@ Read the [binding delivery policy](docs/delivery-pipeline.md) in full before wor
 
 ## Interactive work
 
+**Salon work priority.** Apply [Core Functional Completion Only](SALON-OPEN-MASTER.md#salon-core-functional-completion) to every Salon phase, task, plan, test, acceptance and handoff document. Preserve functional correctness, applicable engineering gates and separate release acceptance.
+
 Start with the existing evidence and [incremental verification policy](docs/delivery-pipeline.md#incremental-verification-and-batched-final-gates). Include the [verification budget](agents/shared/QUALITY-GATES.md) in every assignment. Do not restart completed preparation on recovery.
 Use the [canonical T3 workflow](agents/shared/WORKFLOW.md) for each request. Follow [bilingual routing](agents/shared/REQUEST-ROUTING.md), then open the assigned portfolio and functional role. The lead can assign approved work directly. Preserve applicable [quality gates](agents/shared/QUALITY-GATES.md), review independence and G4/G8.
 

@@ -1,5 +1,9 @@
 # Salon execution and acceptance plan
 
+## Owner work priority
+
+Use the [Core Functional Completion Only plan](../../../../SALON-OPEN-MASTER.md#salon-core-functional-completion) across all Salon phases. Its four connected journeys cover missing functional evidence. Keep functional completion distinct from the original phase, integration and production acceptance recorded in this plan.
+
 ## 2026-12-29 - Main 6b789bd3
 
 Fixture delivery [PR #552 (SAL-P04-CLEAN / SAL-P10-RACE)](https://github.com/lolotam/POSPAY_NEW/pull/552) reached main. Continue [the delivery queue](SALON-STATUS.md) before the integrated day. The latest financial projection predates new fixes.

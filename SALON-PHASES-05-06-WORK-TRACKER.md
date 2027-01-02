@@ -1,5 +1,7 @@
 # Salon phases 05–06 work tracker
 
+**Owner priority:** Use [Core Functional Completion Only](SALON-OPEN-MASTER.md#salon-core-functional-completion) for the current work. Reconcile this historical queue against the current source, checkpoints and evidence before assigning or repeating a scenario. The master checklist records the four connected functional journeys and distinct release gates.
+
 Last updated: 2027-01-02. This is a working tracker, not a release approval or a replacement for `SALON-OPEN-MASTER.md`, which remains the source for issue scope and acceptance. Do not edit `SALON-05-06-LOCAL-TODO.md` as part of this tracker.
 
 ## Operating rules
