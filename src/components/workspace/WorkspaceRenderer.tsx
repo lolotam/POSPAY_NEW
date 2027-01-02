@@ -24,15 +24,17 @@ import { WorkspaceCustomizer } from './WorkspaceCustomizer'
 import { ShortcutPickerModal } from './ShortcutPickerModal'
 import { workspaceDefaultDisplay } from './default-display'
 import { usePageReadLifecycle } from './usePageReadLifecycle'
+import { filterSupplierBlocks } from './supplier-visibility'
 
 
 interface WorkspaceRendererProps {
   workspaceKey: string
+  canViewSuppliers?: boolean
   /** For settings page: renders custom content for settings_content blocks */
   renderSettingsContent?: (section: string) => React.ReactNode
 }
 
-export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: WorkspaceRendererProps) {
+export function WorkspaceRenderer({ workspaceKey, renderSettingsContent, canViewSuppliers = true }: WorkspaceRendererProps) {
   const t = useTranslations('workspace')
   const formatting = useFormatting()
   const params = useParams()
@@ -116,11 +118,16 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
     }
   }, [workspaceKey])
 
-  // Collect all metric keys from blocks
+  const visibleBlocks = useMemo(
+    () => filterSupplierBlocks(config?.blocks ?? [], canViewSuppliers),
+    [config, canViewSuppliers],
+  )
+
+  // Collect all metric keys from visible blocks
   const metricKeys = useMemo(() => {
     if (!config) return []
     const keys = new Set<string>()
-    for (const block of config.blocks) {
+    for (const block of visibleBlocks) {
       if (block.type === 'number_card') {
         keys.add(block.data.metricKey)
       }
@@ -131,7 +138,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
       }
     }
     return Array.from(keys)
-  }, [config])
+  }, [config, visibleBlocks])
 
   metricKeysRef.current = metricKeys
   workspaceKeyRef.current = workspaceKey
@@ -374,7 +381,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
     )
   }
 
-  if (editMode) {
+  if (editMode && canViewSuppliers) {
     return (
       <WorkspaceCustomizer
         config={{ ...config, title }}
@@ -410,19 +417,19 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             {t('renderer.refresh')}
           </Button>
-          <button
+          {canViewSuppliers && <button
             onClick={() => setEditMode(true)}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Settings2 className="w-3.5 h-3.5" />
             {t('renderer.customize')}
-          </button>
+          </button>}
         </div>
       </div>
 
       {/* Blocks Grid */}
       <div className="grid grid-cols-12 gap-3">
-        {config.blocks.map((storedBlock) => {
+        {visibleBlocks.map((storedBlock) => {
           const block = localizeBlock(storedBlock, true)
           // For settings_content blocks, pre-check if the section renders content
           if (block.type === 'settings_content') {

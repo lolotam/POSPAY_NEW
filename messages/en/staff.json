@@ -566,6 +566,7 @@
       "updated": "Employee updated successfully",
       "createFailed": "Failed to create employee",
       "updateFailed": "Failed to update employee",
+      "loadFailed": "Could not load employee details. Please try again.",
       "saveFailed": "Error saving employee"
     }
   },
@@ -707,6 +708,7 @@
     "viewSlip": "View salary slip"
   },
   "salarySlipDetail": {
+    "accessDenied": "You do not have permission to view payroll data.",
     "notFound": "Salary slip not found",
     "cancelled": "Cancelled:",
     "summary": {

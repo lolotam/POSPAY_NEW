@@ -708,6 +708,7 @@
   },
   "stock": {
     "bulkAdjustment": {
+      "applyUnconfirmed": "The adjustment result is unconfirmed and stock may have changed. Check this warehouse and its movement history before reloading or applying another adjustment.",
       "title": "Bulk Stock Adjustment",
       "subtitle": "Adjust stock quantities for multiple items at once",
       "warehouseLabel": "Warehouse *",
@@ -756,6 +757,7 @@
       "estCost": "Est. Cost",
       "noSupplierError": "Cannot create PO for items without a supplier",
       "noWarehouse": "No warehouse found",
+      "ambiguousWarehouse": "Cannot create this order: its recommendations have missing or different warehouses. Create separate orders by warehouse.",
       "poCreated": "Purchase Order {orderNo} created",
       "loadFailed": "Failed to load reorder data",
       "loadError": "Error loading reorder data",

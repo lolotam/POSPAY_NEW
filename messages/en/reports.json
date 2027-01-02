@@ -485,7 +485,8 @@
     },
     "messages": {
       "loading": "Loading...",
-      "empty": "No supplier activity found"
+      "empty": "No supplier activity found",
+      "loadFailed": "Could not load supplier performance. Change the date range to retry."
     }
   },
   "itemProfitability": {

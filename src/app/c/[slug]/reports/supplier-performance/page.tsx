@@ -28,32 +28,35 @@ export default function SupplierPerformancePage() {
   const ts = useTranslations('reports.shell')
   const { tenantSlug, currency } = useCompany()
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [data, setData] = useState<SupplierPerformance[]>([])
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
 
   useEffect(() => {
-    fetchData()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromDate, toDate])
-
-  async function fetchData() {
-    setLoading(true)
-    try {
-      const params = new URLSearchParams()
-      if (fromDate) params.set('from', fromDate)
-      if (toDate) params.set('to', toDate)
-      const res = await fetch(`/api/reports/supplier-performance?${params}`)
-      if (res.ok) {
+    let current = true
+    const controller = new AbortController()
+    async function fetchData() {
+      setLoading(true)
+      setLoadFailed(false)
+      setData([])
+      try {
+        const params = new URLSearchParams()
+        if (fromDate) params.set('from', fromDate)
+        if (toDate) params.set('to', toDate)
+        const res = await fetch(`/api/reports/supplier-performance?${params}`, { signal: controller.signal })
+        if (!res.ok) throw new Error('Supplier report request failed')
         const result = await res.json()
-        setData(result)
+        if (current) setData(result)
+      } catch {
+        if (current) setLoadFailed(true)
+      } finally {
+        if (current) setLoading(false)
       }
-    } catch {
-      // Failed to load
-    } finally {
-      setLoading(false)
     }
-  }
+    void fetchData()
+    return () => { current = false; controller.abort() }
+  }, [fromDate, toDate, tenantSlug])
 
   const totalOrderValue = sumAmounts(data.map((supplier) => supplier.totalOrderValue), currency)
   const totalPurchased = sumAmounts(data.map((supplier) => supplier.totalPurchased), currency)
@@ -116,7 +119,7 @@ export default function SupplierPerformancePage() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      {!loading && !loadFailed && <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="bg-pp-surface rounded border border-pp-border p-4">
           <p className="text-xs text-pp-fg-muted">{t('summary.activeSuppliers')}</p>
           <p className="text-2xl font-bold text-pp-fg mt-1">{data.length}</p>
@@ -133,7 +136,7 @@ export default function SupplierPerformancePage() {
           <p className="text-xs text-pp-fg-muted">{t('summary.outstandingBalance')}</p>
           <p className="text-2xl font-bold text-pp-danger mt-1">{formatting.formatMoney(totalOutstanding, { symbol: true })}</p>
         </div>
-      </div>
+      </div>}
 
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border">
@@ -157,6 +160,8 @@ export default function SupplierPerformancePage() {
                     {t('messages.loading')}
                   </td>
                 </tr>
+              ) : loadFailed ? (
+                <tr><td colSpan={6} className="px-4 py-12 text-center text-pp-danger" role="alert">{t('messages.loadFailed')}</td></tr>
               ) : data.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">

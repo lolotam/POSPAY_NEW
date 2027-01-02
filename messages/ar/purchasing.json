@@ -102,6 +102,8 @@
     }
   },
   "suppliers": {
+    "historyLoadFailed": "تعذّر تحميل سجل رصيد المورد.",
+    "itemCostsLoadFailed": "تعذّر تحميل أسعار أصناف المورد.",
     "loading": "جارٍ تحميل الموردين...",
     "moduleName": "المشتريات",
     "title": "المورد",

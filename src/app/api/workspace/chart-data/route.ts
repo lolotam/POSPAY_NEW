@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { getChartKeys, fetchChartData } from '@/lib/workspace/metrics'
 import { logError } from '@/lib/ai/error-logger'
@@ -64,6 +65,11 @@ export async function GET(request: NextRequest) {
       const key = request.nextUrl.searchParams.get('key')
       if (!key) {
         return NextResponse.json({ error: 'key parameter is required' }, { status: 400 })
+      }
+
+      if (key === 'purchase_orders_by_status') {
+        const permissionError = requirePermission(session, 'managePurchases')
+        if (permissionError) return permissionError
       }
 
       const allowedKeys = getChartKeys()

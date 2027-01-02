@@ -29,6 +29,7 @@ jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn() } }))
 jest.mock('@/components/modals', () => ({ CancellationReasonModal: () => null }))
 jest.mock('@/components/ui/document-comments', () => ({ DocumentCommentsAndActivity: () => null }))
 jest.mock('@/hooks/useCurrency', () => ({ useCurrency: () => ({ currency: 'KWD' }) }))
+jest.mock('@/hooks/usePermission', () => ({ ...jest.requireActual('@/hooks/usePermission'), useResolvedPermission: () => true }))
 jest.mock('@/lib/errors/adapter', () => ({ useErrorDisplay: () => ({}) }))
 const mount = (children: React.ReactNode, locale: 'ar' | 'en' = 'en') => render(<NextIntlClientProvider timeZone="UTC" locale={locale}
   messages={locale === 'en' ? { account, common, settings, staff, ui } :

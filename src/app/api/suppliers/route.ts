@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
 
       // Check for duplicate supplier name within tenant (RLS scopes the query)
       const existingSupplier = await db.query.suppliers.findFirst({
-        where: ilike(suppliers.name, name),
+        where: ilike(suppliers.name, escapeLikePattern(name)),
       })
       if (existingSupplier) {
         return NextResponse.json({ error: 'A supplier with this name already exists' }, { status: 400 })

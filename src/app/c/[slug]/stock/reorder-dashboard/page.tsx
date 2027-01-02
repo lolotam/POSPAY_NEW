@@ -19,6 +19,7 @@ interface ReorderItem {
   categoryName: string
   supplierId: string | null
   supplierName: string
+  warehouseId: string | null
   currentStock: number
   minStock: number
   suggestedQty: number
@@ -91,25 +92,20 @@ export default function ReorderDashboardPage() {
       return
     }
 
+    const warehouseId = group.items[0]?.warehouseId
+    if (!warehouseId || group.items.some(item => item.warehouseId !== warehouseId)) {
+      toast.error(t('stock.reorderDashboard.ambiguousWarehouse'))
+      return
+    }
+
     setCreatingPO(group.supplierId)
     try {
-      // Get first warehouse from the items (they all should be from the same or we pick the first)
-      const warehouseRes = await fetch('/api/warehouses?all=true')
-      const warehouses = await warehouseRes.json()
-      const firstWarehouse = (Array.isArray(warehouses) ? warehouses : warehouses.data)?.[0]
-
-      if (!firstWarehouse) {
-        toast.error(t('stock.reorderDashboard.noWarehouse'))
-        return
-      }
-
-      // Create PO
       const poRes = await fetch('/api/purchase-orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           supplierId: group.supplierId,
-          warehouseId: firstWarehouse.id,
+          warehouseId,
           notes: t('stock.reorderDashboard.autoNotes'),
           items: group.items.map(item => ({
             itemId: item.itemId,

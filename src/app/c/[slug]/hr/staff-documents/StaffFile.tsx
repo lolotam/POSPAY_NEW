@@ -100,6 +100,7 @@ export default function StaffFile() {
     generation: 0,
   })
   const detailRequestRef = useRef(0)
+  const downloadRequestRef = useRef(0)
   // The list read that owns the loading, rows and notice: an older answer
   // that settles after a newer read was issued changes nothing.
   const listRequestRef = useRef(0)
@@ -132,6 +133,8 @@ export default function StaffFile() {
     setSelectionError(null)
     setPending(null)
     setExpiresOn({})
+    downloadRequestRef.current += 1
+    setDownloading(null)
     return selectionRef.current.generation
   }, [])
 
@@ -445,6 +448,7 @@ export default function StaffFile() {
 
       const userId = file.staff.userId
       const generation = selectionRef.current.generation
+      const request = ++downloadRequestRef.current
       setDownloading(slot.documentType)
       setSelectionError(null)
       try {
@@ -477,7 +481,7 @@ export default function StaffFile() {
       } catch {
         if (isCurrentSelection(userId, generation)) setSelectionError('INTERNAL_ERROR')
       } finally {
-        if (mountedRef.current) setDownloading(null)
+        if (mountedRef.current && downloadRequestRef.current === request) setDownloading(null)
       }
     },
     [file, isCurrentSelection],
@@ -612,6 +616,8 @@ export default function StaffFile() {
                   // Earlier reads belong to the former selection from now on,
                   // and the detail of the former member leaves the screen.
                   detailRequestRef.current += 1
+                  downloadRequestRef.current += 1
+                  setDownloading(null)
                   setSelectedId(row.userId)
                   setFile(null)
                   setSelectionError(null)

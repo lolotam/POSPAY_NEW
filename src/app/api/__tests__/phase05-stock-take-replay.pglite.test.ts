@@ -114,10 +114,14 @@ describe('S005 salon stock count completion and retry (PGlite)', () => {
     expect(draft.status).toBe(200)
     const original = await draft.json()
     expect(original).toMatchObject({ status: 'draft', items: [{ itemId, expectedQuantity: '10.000' }] })
-    expect((await updateCount(request(`/${id}`, 'PUT', { status: 'in_progress' }), context(id)))?.status).toBe(200)
-    expect((await countItems(request(`/${id}/items`, 'PUT', {
+    const updated = await updateCount(request(`/${id}`, 'PUT', { status: 'in_progress' }), context(id))
+    assert.ok(updated, 'Expected the stock take update route to return a response')
+    expect(updated.status).toBe(200)
+    const counted = await countItems(request(`/${id}/items`, 'PUT', {
       items: [{ itemId: original.items[0].id, countedQuantity: 8 }],
-    }), context(id)))?.status).toBe(200)
+    }), context(id))
+    assert.ok(counted, 'Expected the stock take item update route to return a response')
+    expect(counted.status).toBe(200)
     expect(await snapshot()).toEqual({ stock: [{ quantity: '10.000' }], movements: [] })
 
     actor = foreignOwner
