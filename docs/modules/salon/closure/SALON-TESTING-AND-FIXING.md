@@ -1,5 +1,7 @@
 # Salon • testing and repair field guide | دليل اختبار الصالون وإصلاح الأعطال
 
+Follow the owner [core status and four journeys](../../../../SALON-CORE-STATUS.md) with the browser and tools available in Codex, Claude Code or T3. Reuse applicable evidence, test missing behavior and keep device, appearance and nonessential performance acceptance for its later stage.
+
 [Start](#start) · [17 phases](#phases) · [Login](#login) · [Tools and models](#tools) · [Evidence and fixes](#fixes) · [Delivery](#delivery) · [All source tasks](#tasks) · [Execution queue](#units) · [Requirements](#rules) · [Scenarios](#scenarios) · [Tests](#tests) · [API](#api) · [Runs](#runs)
 
 <a id="start"></a>

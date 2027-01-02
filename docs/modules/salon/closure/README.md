@@ -1,5 +1,7 @@
 # Salon closure
 
+Use the [current execution-numbered core status](../../../../SALON-CORE-STATUS.md). It maps phases 01–16 and distinguishes this execution numbering from the 00–16 closure packages below.
+
 The owner directs all Salon phases and all documents in this module to use the [Core Functional Completion Only plan](../../../../SALON-OPEN-MASTER.md#salon-core-functional-completion) for current work and evidence scheduling. Original task IDs, contracts, decisions and acceptance records remain in force.
 
 [Open work and local testing checklist (Arabic)](../../../../SALON-OPEN-MASTER.md)

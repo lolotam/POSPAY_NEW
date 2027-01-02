@@ -1,5 +1,7 @@
 # Status at evidence capture
 
+For current core prioritization and per-criterion states use [Salon core status](../../../../SALON-CORE-STATUS.md). The following dated entries remain historical evidence.
+
 ## 2026-12-29 - Main 3d4c1239
 
 The [connected checks](WORK-LOG.md#connected-qa-on-disposable-fixtures) supersede the earlier candidate statuses below. No phase or package acceptance changed.

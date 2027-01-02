@@ -1,5 +1,7 @@
 # Salon phases 05–06 work tracker
 
+**Current functional status:** [Salon core queue](SALON-CORE-STATUS.md#05--التوريد-والمخزون) uses the owner states and is the current triage view. The older `PENDING/BLOCKED` table below is the dated historical checkpoint; confirm ownership and actual dependencies before treating any entry as a live hold.
+
 **Owner priority:** Use [Core Functional Completion Only](SALON-OPEN-MASTER.md#salon-core-functional-completion) for the current work. Reconcile this historical queue against the current source, checkpoints and evidence before assigning or repeating a scenario. The master checklist records the four connected functional journeys and distinct release gates.
 
 Last updated: 2027-01-02. This is a working tracker, not a release approval or a replacement for `SALON-OPEN-MASTER.md`, which remains the source for issue scope and acceptance. Do not edit `SALON-05-06-LOCAL-TODO.md` as part of this tracker.

@@ -1,5 +1,7 @@
 # Execution queue
 
+The [current execution-numbered core queue](../../../../SALON-CORE-STATUS.md) reconciles phases 01–16, current code and recorded evidence. Continue independent criteria while reviews or business decisions are pending.
+
 The active owner priority for every Salon phase is [Core Functional Completion Only](../../../../SALON-OPEN-MASTER.md#salon-core-functional-completion). Use its functional work queue and reconcile each ID against the latest checkpoint, its contract and existing evidence before assigning work.
 
 ## 2026-12-29 - Main 3d4c1239

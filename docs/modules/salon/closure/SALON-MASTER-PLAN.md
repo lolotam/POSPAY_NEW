@@ -1,5 +1,7 @@
 # Salon execution and acceptance plan
 
+The [current 01–16 functional matrix](../../../../SALON-CORE-STATUS.md) uses the owner's six named criterion states. The 00–16 packages in this plan retain their own numbering.
+
 ## Owner work priority
 
 Use the [Core Functional Completion Only plan](../../../../SALON-OPEN-MASTER.md#salon-core-functional-completion) across all Salon phases. Its four connected journeys cover missing functional evidence. Keep functional completion distinct from the original phase, integration and production acceptance recorded in this plan.

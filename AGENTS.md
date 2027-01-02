@@ -4,10 +4,14 @@ Read the [binding delivery policy](docs/delivery-pipeline.md) in full before wor
 
 ## Interactive work
 
+**Owner checkpoint policy.** For ordinary `master` checkpoint commits, include `[skip ci]` and record focused verification. Preserve PR-to-`main` checks, applicable independent reviews and G4/G8. A PR head must omit skip instructions so required checks run. See [delivery policy](docs/delivery-pipeline.md#ci-scope-owner-decision-2026-12-27).
+
 **Salon work priority.** Apply [Core Functional Completion Only](SALON-OPEN-MASTER.md#salon-core-functional-completion) to every Salon phase, task, plan, test, acceptance and handoff document. Preserve functional correctness, applicable engineering gates and separate release acceptance.
 
+Use the [functional status and queue](SALON-CORE-STATUS.md) with `CORE_COMPLETE`, `FIX_REQUIRED`, `TEST_REQUIRED`, `DEFERRED`, `REVIEW_PENDING` and `ACCEPTED` on named criteria.
+
 Start with the existing evidence and [incremental verification policy](docs/delivery-pipeline.md#incremental-verification-and-batched-final-gates). Include the [verification budget](agents/shared/QUALITY-GATES.md) in every assignment. Do not restart completed preparation on recovery.
-Use the [canonical T3 workflow](agents/shared/WORKFLOW.md) for each request. Follow [bilingual routing](agents/shared/REQUEST-ROUTING.md), then open the assigned portfolio and functional role. The lead can assign approved work directly. Preserve applicable [quality gates](agents/shared/QUALITY-GATES.md), review independence and G4/G8.
+Use the [interactive workflow](agents/shared/WORKFLOW.md) with Codex, Claude Code or T3 and the available tools. Follow [bilingual routing](agents/shared/REQUEST-ROUTING.md), then open the assigned portfolio and functional role. Record independent ownership and continue eligible work while review or unrelated decisions are pending. Preserve applicable [quality gates](agents/shared/QUALITY-GATES.md), review independence and G4/G8.
 
 ## لغة الرد — تعليمات المالك، 2026-12-01
 
