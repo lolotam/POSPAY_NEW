@@ -142,6 +142,17 @@ describe.each([
     expect(options?.method ?? 'GET').toBe('GET')
   })
 
+  test.each([{}, { branchId: 'other', version: 2 }, { branchId: branch.id, version: '2' }, { branchId: branch.id, version: 1 }])(
+    'PUT with invalid acknowledgement %j keeps the change unconfirmed', async acknowledgement => {
+      await openArea(reply(acknowledgement))
+      saveRadius()
+      expect(await screen.findByText(labels.policyUnconfirmed)).toBeVisible()
+      expect(screen.queryByText(labels.policySaved)).toBeNull()
+      expect(screen.getByLabelText(labels.radiusM)).toHaveValue('125')
+      expect(screen.getByRole('button', { name: labels.retrySame })).toBeEnabled()
+    },
+  )
+
   test.each([401, 403, 404])('PUT retry %i clears the pending change and branch without a reload', async status => {
     await openArea(reply({}, 500))
     jest.mocked(fetch).mockResolvedValueOnce(reply({}, status))

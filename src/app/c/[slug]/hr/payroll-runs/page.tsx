@@ -12,6 +12,7 @@ import { Pagination } from '@/components/ui/pagination'
 import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormField, FormInput, FormLabel, FormSelect } from '@/components/ui/form-elements'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
+import { PayrollViewGate } from '@/components/payroll/PayrollViewGate'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { Button } from '@/components/ui/button'
@@ -310,7 +311,7 @@ function PayrollRunsPageInner() {
 export default function PayrollRunsPage() {
   return (
     <CompanyScopeGuard>
-      <PayrollRunsPageInner />
+      <PayrollViewGate><PayrollRunsPageInner /></PayrollViewGate>
     </CompanyScopeGuard>
   )
 }

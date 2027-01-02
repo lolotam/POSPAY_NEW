@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
@@ -16,6 +16,7 @@ type Locale = 'en' | 'ar'
 type SessionRole = 'owner' | 'manager' | 'cashier' | 'hr_manager'
 
 let mockRole: SessionRole = 'cashier'
+let mockViewPayroll: boolean | null = null
 
 jest.mock('next/server', () => ({ NextResponse: { json: jest.fn() } }))
 
@@ -73,6 +74,7 @@ jest.mock('@/hooks/useCurrency', () => ({
 
 jest.mock('@/hooks/usePermission', () => ({
   useResolvedPermission: (permission: string) => {
+    if (permission === 'viewPayroll' && mockViewPayroll !== null) return mockViewPayroll
     if (mockRole === 'owner') return true
     if (permission === 'processPayroll') return mockRole === 'hr_manager'
     if (permission === 'viewPayroll') return mockRole === 'manager' || mockRole === 'hr_manager'
@@ -474,6 +476,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  mockViewPayroll = null
   originalFetch = global.fetch
   originalCreateObjectURL = URL.createObjectURL
   originalRevokeObjectURL = URL.revokeObjectURL
@@ -1154,4 +1157,60 @@ describe.each(['en', 'ar'] as const)('HR salary slip corrections (%s)', (locale)
     expectFieldValue(myCopy.overtimePay, '1.250')
     expectBdiLtrIn(document.body, '306.250')
   })
+})
+
+
+test('a late salary slip response stays hidden after the payroll grant is revoked', async () => {
+  let resolveResponse!: (response: Response) => void
+  mockViewPayroll = true
+  fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveResponse = resolve }))
+  const params = Promise.resolve({ slug: 'salon-a', id: SLIP_ID })
+  function Screen() {
+    const [, update] = useState(0)
+    return <>
+      <button onClick={() => { mockViewPayroll = false; update(n => n + 1) }}>Revoke</button>
+      <SalarySlipDetailPage params={params} />
+    </>
+  }
+  await renderWithIntl(<Screen />, 'en', 'manager')
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+  await act(async () => resolveResponse(jsonResponse(makeHrSubmittedSalonSlip('en'))))
+  expect(screen.queryAllByText('SAL-2026-11-001')).toHaveLength(0)
+  expect(screen.queryByText(LONG_EN_NAME)).not.toBeInTheDocument()
+})
+
+test('a viewer without the resolved payroll grant cannot start a slip read', async () => {
+  mockViewPayroll = false
+  await renderWithIntl(
+    <SalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
+    'en',
+    'manager',
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent(enStaff.salarySlipDetail.accessDenied)
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+test('restoring the payroll grant starts a fresh read instead of showing the old slip', async () => {
+  mockViewPayroll = true
+  fetchMock.mockResolvedValueOnce(jsonResponse(makeHrSubmittedSalonSlip('en')))
+  let resolveFresh!: (response: Response) => void
+  fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveFresh = resolve }))
+  const params = Promise.resolve({ slug: 'salon-a', id: SLIP_ID })
+  function Screen() {
+    const [, update] = useState(0)
+    return <>
+      <button onClick={() => { mockViewPayroll = !mockViewPayroll; update(n => n + 1) }}>Toggle grant</button>
+      <SalarySlipDetailPage params={params} />
+    </>
+  }
+  await renderWithIntl(<Screen />, 'en', 'manager')
+  await screen.findByRole('heading', { name: 'SAL-2026-11-001' })
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle grant' }))
+  expect(screen.queryAllByText('SAL-2026-11-001')).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle grant' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  expect(screen.queryAllByText('SAL-2026-11-001')).toHaveLength(0)
+  await act(async () => resolveFresh(jsonResponse(makeHrSubmittedSalonSlip('en'))))
+  expect(await screen.findByRole('heading', { name: 'SAL-2026-11-001' })).toBeVisible()
 })

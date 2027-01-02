@@ -43,9 +43,13 @@ export async function GET(request: NextRequest) {
       const mayReadAppointments =
         isServiceCapableBusinessType(session.user.businessType) &&
         hasPermission(session.user.role, 'manageAppointments', session.user.tenantId, customRoleId)
-      const validKeys = mayReadAppointments
-        ? knownKeys
-        : knownKeys.filter((k) => k !== 'today_appointments')
+      const mayReadSuppliers = hasPermission(
+        session.user.role, 'managePurchases', session.user.tenantId, customRoleId,
+      )
+      const validKeys = knownKeys.filter((key) =>
+        (key !== 'today_appointments' || mayReadAppointments) &&
+        (!['total_suppliers', 'pending_purchase_orders'].includes(key) || mayReadSuppliers),
+      )
 
       const results = await fetchMetrics(scopeOf(session), db, validKeys, session.user.tenantId)
       return NextResponse.json(results)

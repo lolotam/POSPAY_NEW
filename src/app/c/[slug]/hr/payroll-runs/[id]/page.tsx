@@ -11,6 +11,7 @@ import { useResolvedPermission } from '@/hooks/usePermission'
 import { hasPermission, type UserRole } from '@/lib/auth/roles'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
+import { PayrollViewGate } from '@/components/payroll/PayrollViewGate'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { CancellationReasonModal } from '@/components/modals'
 import { Loader2, ArrowLeft, Play, XCircle, Eye } from 'lucide-react'
@@ -626,7 +627,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
 export default function PayrollRunDetailPage(props: Parameters<typeof PayrollRunDetailPageInner>[0]) {
   return (
     <CompanyScopeGuard>
-      <PayrollRunDetailPageInner {...props} />
+      <PayrollViewGate><PayrollRunDetailPageInner {...props} /></PayrollViewGate>
     </CompanyScopeGuard>
   )
 }

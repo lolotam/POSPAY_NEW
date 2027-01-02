@@ -11,6 +11,7 @@ import { useResolvedPermission } from '@/hooks/usePermission'
 import { hasPermission, type UserRole } from '@/lib/auth/roles'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
+import { PayrollViewGate } from '@/components/payroll/PayrollViewGate'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { CancellationReasonModal } from '@/components/modals'
 import { Loader2, ArrowLeft, CheckCircle, XCircle, Download } from 'lucide-react'
@@ -902,7 +903,7 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
 export default function SalarySlipDetailPage(props: Parameters<typeof SalarySlipDetailPageInner>[0]) {
   return (
     <CompanyScopeGuard>
-      <SalarySlipDetailPageInner {...props} />
+      <PayrollViewGate><SalarySlipDetailPageInner {...props} /></PayrollViewGate>
     </CompanyScopeGuard>
   )
 }

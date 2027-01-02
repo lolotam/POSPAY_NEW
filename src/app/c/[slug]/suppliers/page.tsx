@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { compareMoney } from '@/lib/money'
 import { Plus, Pencil, Trash2, Phone, Mail, Building2, X, History, ArrowRight, ExternalLink, Download, Upload, Package } from 'lucide-react'
@@ -97,18 +97,22 @@ export default function SuppliersPage() {
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null; name: string }>({ open: false, id: null, name: '' })
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null)
+  const historyRequest = useRef(0)
+  const itemCostsRequest = useRef(0)
 
   // Balance history state
   const [balanceHistory, setBalanceHistory] = useState<BalanceHistoryResponse | null>(null)
   const [historyPage, setHistoryPage] = useState(1)
   const [historyPageSize] = useState(10)
   const [loadingHistory, setLoadingHistory] = useState(false)
+  const [historyFailed, setHistoryFailed] = useState(false)
 
   // Item pricing state
   interface ItemCostRow { id: string; itemId: string; itemName: string; itemSku: string | null; lastCostPrice: string; totalPurchasedQty: string; lastPurchaseDate: string | null; lastPurchaseNo: string | null }
   const [itemCosts, setItemCosts] = useState<{ data: ItemCostRow[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } } | null>(null)
   const [itemCostPage, setItemCostPage] = useState(1)
   const [loadingItemCosts, setLoadingItemCosts] = useState(false)
+  const [itemCostsFailed, setItemCostsFailed] = useState(false)
 
   const {
     data: suppliers,
@@ -156,33 +160,47 @@ export default function SuppliersPage() {
   const fetchBalanceHistory = useCallback(async () => {
     if (!selectedSupplier) return
 
+    const request = ++historyRequest.current
     setLoadingHistory(true)
+    setHistoryFailed(false)
+    setBalanceHistory(null)
     try {
       const res = await fetch(
         `/api/suppliers/${selectedSupplier.id}/balance-history?page=${historyPage}&pageSize=${historyPageSize}`
       )
       if (res.ok) {
         const data = await res.json()
-        setBalanceHistory(data)
-      } else {
-        console.error('Failed to fetch balance history')
+        if (request === historyRequest.current) setBalanceHistory(data)
+      } else if (request === historyRequest.current) {
+        setHistoryFailed(true)
       }
     } catch (error) {
-      console.error('Error fetching balance history:', error)
+      if (request === historyRequest.current) {
+        setHistoryFailed(true)
+        console.error('Error fetching balance history:', error)
+      }
     } finally {
-      setLoadingHistory(false)
+      if (request === historyRequest.current) setLoadingHistory(false)
     }
   }, [selectedSupplier, historyPage, historyPageSize])
 
   // Fetch item costs for selected supplier
   const fetchItemCosts = useCallback(async () => {
     if (!selectedSupplier) return
+    const request = ++itemCostsRequest.current
     setLoadingItemCosts(true)
+    setItemCostsFailed(false)
+    setItemCosts(null)
     try {
       const res = await fetch(`/api/suppliers/${selectedSupplier.id}/item-costs?page=${itemCostPage}&pageSize=10`)
-      if (res.ok) setItemCosts(await res.json())
-    } catch { /* ignore */ }
-    setLoadingItemCosts(false)
+      if (res.ok) {
+        const data = await res.json()
+        if (request === itemCostsRequest.current) setItemCosts(data)
+      } else if (request === itemCostsRequest.current) setItemCostsFailed(true)
+    } catch {
+      if (request === itemCostsRequest.current) setItemCostsFailed(true)
+    }
+    if (request === itemCostsRequest.current) setLoadingItemCosts(false)
   }, [selectedSupplier, itemCostPage])
 
   // Subscribe to realtime updates for supplier and purchase changes
@@ -220,8 +238,7 @@ export default function SuppliersPage() {
       if (res.ok) {
         fetchSuppliers()
         if (selectedSupplier?.id === deleteConfirm.id) {
-          setSelectedSupplier(null)
-          setBalanceHistory(null)
+          handleSelectSupplier(null)
         }
         toast.success(t('suppliers.deletedSuccess'))
       } else {
@@ -236,7 +253,13 @@ export default function SuppliersPage() {
     }
   }
 
-  function handleSelectSupplier(supplier: Supplier) {
+  function handleSelectSupplier(supplier: Supplier | null) {
+    historyRequest.current += 1
+    itemCostsRequest.current += 1
+    setBalanceHistory(null)
+    setItemCosts(null)
+    setHistoryFailed(false)
+    setItemCostsFailed(false)
     setSelectedSupplier(supplier)
   }
 
@@ -442,7 +465,7 @@ export default function SuppliersPage() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => setSelectedSupplier(null)}
+                onClick={() => handleSelectSupplier(null)}
                 aria-label={t('suppliers.closeDetails')}
                 className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-3 hover:text-pp-fg dark:hover:bg-pp-surface-3 dark:hover:text-pp-fg"
               >
@@ -494,6 +517,8 @@ export default function SuppliersPage() {
                   <div className="flex items-center justify-center py-8">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
                   </div>
+                ) : historyFailed ? (
+                  <p role="alert" className="text-sm text-pp-danger py-4 text-center">{t('suppliers.historyLoadFailed')}</p>
                 ) : !balanceHistory || balanceHistory.records.length === 0 ? (
                   <p className="text-sm text-pp-fg-muted py-4 text-center">
                     {t('suppliers.noBalanceHistory')}
@@ -611,6 +636,8 @@ export default function SuppliersPage() {
                   <div className="flex items-center justify-center py-8">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary"></div>
                   </div>
+                ) : itemCostsFailed ? (
+                  <p role="alert" className="text-sm text-pp-danger py-4 text-center">{t('suppliers.itemCostsLoadFailed')}</p>
                 ) : !itemCosts || itemCosts.data.length === 0 ? (
                   <p className="text-sm text-pp-fg-muted py-4 text-center">
                     {t('suppliers.noItemsPurchased')}

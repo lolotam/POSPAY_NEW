@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -134,6 +134,7 @@ function EmployeesPageInner() {
   const [submitting, setSubmitting] = useState(false)
   const [userOptions, setUserOptions] = useState<UserOption[]>([])
   const [loadingUsers, setLoadingUsers] = useState(false)
+  const editRequest = useRef(0)
 
   // The stored status codes stay the payload; only the caption is translated.
   const statusLabels: Record<string, string> = {
@@ -212,6 +213,7 @@ function EmployeesPageInner() {
   // ============================================
 
   function openCreateModal() {
+    editRequest.current += 1
     setEditingEmployee(null)
     setFormData(emptyFormData)
     setShowModal(true)
@@ -219,11 +221,19 @@ function EmployeesPageInner() {
   }
 
   async function openEditModal(employee: EmployeeProfile) {
+    const request = ++editRequest.current
+    setShowModal(false)
     setEditingEmployee(employee)
     fetchUsers()
 
     // Fetch full detail (includes bank/statutory fields)
     const detail = await fetchEmployeeDetail(employee.id)
+    if (request !== editRequest.current) return
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) {
+      setEditingEmployee(null)
+      toast.error(t('employees.messages.loadFailed'))
+      return
+    }
 
     setFormData({
       userId: employee.userId,
@@ -257,6 +267,7 @@ function EmployeesPageInner() {
   }
 
   function closeModal() {
+    editRequest.current += 1
     setShowModal(false)
     setEditingEmployee(null)
     setFormData(emptyFormData)

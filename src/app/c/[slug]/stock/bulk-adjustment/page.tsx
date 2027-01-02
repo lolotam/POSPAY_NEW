@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { Home, ChevronRight, Loader2, CheckCircle, AlertCircle, Plus, Trash2 } from 'lucide-react'
@@ -43,7 +43,19 @@ export default function BulkStockAdjustmentPage() {
   const [rows, setRows] = useState<AdjustmentRow[]>([])
   const [preview, setPreview] = useState<PreviewRow[]>([])
   const [loading, setLoading] = useState(false)
+  const previewRequest = useRef(0)
+  const applyInFlight = useRef(false)
+
+  useEffect(() => () => { previewRequest.current += 1 }, [])
+
+  function invalidatePreview() {
+    previewRequest.current += 1
+    setPreview([])
+    setLoading(false)
+  }
   const [applying, setApplying] = useState(false)
+  const [applyUnconfirmed, setApplyUnconfirmed] = useState(false)
+  const editLocked = applying || applyUnconfirmed
   const [result, setResult] = useState<{ adjusted: number; total: number; errors: string[] } | null>(null)
 
   // New row state
@@ -84,17 +96,20 @@ export default function BulkStockAdjustmentPage() {
     setAddItemName('')
     setAddQty('')
     setAddReason('')
-    setPreview([])
+    invalidatePreview()
     setResult(null)
   }
 
   function removeRow(index: number) {
     setRows(prev => prev.filter((_, i) => i !== index))
-    setPreview([])
+    invalidatePreview()
+    setResult(null)
   }
 
   async function handlePreview() {
     if (!warehouseId || rows.length === 0) return
+    const request = ++previewRequest.current
+    setPreview([])
     setLoading(true)
     try {
       const res = await fetch('/api/stock-adjustments/bulk/preview', {
@@ -107,17 +122,20 @@ export default function BulkStockAdjustmentPage() {
       })
       if (!res.ok) throw new Error('Preview failed')
       const data = await res.json()
-      setPreview(data)
+      if (request === previewRequest.current) setPreview(data)
     } catch {
-      toast.error(t('bulkPrice.previewFailed'))
+      if (request === previewRequest.current) toast.error(t('bulkPrice.previewFailed'))
     } finally {
-      setLoading(false)
+      if (request === previewRequest.current) setLoading(false)
     }
   }
 
   async function handleApply() {
-    if (!warehouseId || rows.length === 0) return
+    if (!warehouseId || rows.length === 0 || applyInFlight.current || applyUnconfirmed) return
     if (!confirm(t('stock.bulkAdjustment.applyConfirm', { countText: String(rows.length) }))) return
+    applyInFlight.current = true
+    invalidatePreview()
+    setResult(null)
     setApplying(true)
     try {
       const res = await fetch('/api/stock-adjustments/bulk', {
@@ -128,13 +146,25 @@ export default function BulkStockAdjustmentPage() {
           adjustments: rows.map(r => ({ itemId: r.itemId, newQuantity: r.newQuantity, reason: r.reason })),
         }),
       })
-      if (!res.ok) throw new Error('Failed')
+      if (!res.ok) {
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+          toast.error(t('stock.bulkAdjustment.applyFailed'))
+          return
+        }
+        throw new Error('Unconfirmed adjustment')
+      }
       const data = await res.json()
+      if (!data || !Number.isInteger(data.adjusted) || data.adjusted < 0 ||
+        data.total !== rows.length || data.adjusted > data.total || !Array.isArray(data.errors) ||
+        !data.errors.every((error: unknown) => typeof error === 'string')) {
+        throw new Error('Unconfirmed adjustment')
+      }
       setResult(data)
       toast.success(t('stock.bulkAdjustment.adjustedOfTotal', { adjusted: data.adjusted, total: data.total }))
     } catch {
-      toast.error(t('stock.bulkAdjustment.applyFailed'))
+      setApplyUnconfirmed(true)
     } finally {
+      applyInFlight.current = false
       setApplying(false)
     }
   }
@@ -153,12 +183,19 @@ export default function BulkStockAdjustmentPage() {
         <p className="text-sm text-muted-foreground mt-1">{t('stock.bulkAdjustment.subtitle')}</p>
       </div>
 
+      {applyUnconfirmed && (
+        <p role="alert" className="rounded border border-pp-warning bg-pp-warning-soft p-4 text-sm text-pp-fg">
+          {t('stock.bulkAdjustment.applyUnconfirmed')}
+        </p>
+      )}
+
       {/* Warehouse selection */}
       <div className="bg-card rounded border p-4">
         <label className="text-xs text-muted-foreground">{t('stock.bulkAdjustment.warehouseLabel')}</label>
         <select
           value={warehouseId}
-          onChange={e => { setWarehouseId(e.target.value); setPreview([]); setResult(null) }}
+          disabled={editLocked}
+          onChange={e => { setWarehouseId(e.target.value); invalidatePreview(); setResult(null) }}
           className="block mt-1 min-h-[44px] xl:min-h-0 px-3 py-2 border rounded text-sm bg-background text-foreground w-full max-w-md"
         >
           <option value="">{t('stock.bulkAdjustment.selectWarehouse')}</option>
@@ -174,6 +211,7 @@ export default function BulkStockAdjustmentPage() {
             <div>
               <label className="text-xs text-muted-foreground">{t('common.item')}</label>
               <AsyncCreatableSelect
+                disabled={editLocked}
                 fetchOptions={searchItems}
                 cacheKey="bulk-adjustment-items"
                 value={addItemId}
@@ -188,13 +226,13 @@ export default function BulkStockAdjustmentPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">{t('stock.bulkAdjustment.newQuantity')}</label>
-              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
+              <Input disabled={editLocked} type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">{t('stock.bulkAdjustment.reason')}</label>
-              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder={t('stock.bulkAdjustment.reasonPlaceholder')} className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
+              <Input disabled={editLocked} value={addReason} onChange={e => setAddReason(e.target.value)} placeholder={t('stock.bulkAdjustment.reasonPlaceholder')} className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
             </div>
-            <Button onClick={handleAddRow} disabled={!addItemId || !addQty} className="h-auto min-h-[44px] xl:min-h-0 xl:h-10 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded text-sm disabled:opacity-50">
+            <Button onClick={handleAddRow} disabled={editLocked || !addItemId || !addQty} className="h-auto min-h-[44px] xl:min-h-0 xl:h-10 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded text-sm disabled:opacity-50">
               <Plus className="h-4 w-4" /> {t('common.add')}
             </Button>
           </div>
@@ -207,10 +245,10 @@ export default function BulkStockAdjustmentPage() {
           <div className="p-4 border-b flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-foreground">{t('stock.bulkAdjustment.itemsCount', { count: rows.length, countText: String(rows.length) })}</h3>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
+              <Button variant="outline" onClick={handlePreview} disabled={loading || editLocked} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {t('stock.bulkAdjustment.preview')}
               </Button>
-              <Button onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50">
+              <Button onClick={handleApply} disabled={editLocked} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50">
                 {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {t('stock.bulkAdjustment.apply')}
               </Button>
             </div>
@@ -232,7 +270,7 @@ export default function BulkStockAdjustmentPage() {
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-end">{row.newQuantity}</td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-muted-foreground">{row.reason || '-'}</td>
                     <td className="px-2 py-3">
-                      <Button variant="ghost" onClick={() => removeRow(i)} aria-label={t('stock.bulkAdjustment.removeItem', { name: row.itemName })} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded hover:text-pp-danger dark:hover:text-pp-danger">
+                      <Button variant="ghost" disabled={editLocked} onClick={() => removeRow(i)} aria-label={t('stock.bulkAdjustment.removeItem', { name: row.itemName })} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded hover:text-pp-danger dark:hover:text-pp-danger">
                         <Trash2 className="h-3.5 w-3.5 text-pp-danger" />
                       </Button>
                     </td>

@@ -14,6 +14,8 @@ jest.mock('next-auth/react', () => ({
   }),
 }))
 
+jest.mock('@/hooks/usePermission', () => ({ useResolvedPermission: () => true }))
+
 jest.mock('@/hooks/useMyScope', () => ({
   useMyScope: () => ({ scope: { mode: 'company' }, loading: false, error: null }),
 }))

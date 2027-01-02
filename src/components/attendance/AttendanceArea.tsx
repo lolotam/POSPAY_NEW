@@ -37,6 +37,7 @@ export function AttendanceArea() {
   const [revision, refresh] = useState(0)
   const mountedRef = useRef(true)
   const savedValues = useRef<Fields | undefined>(undefined)
+  const loadedAreaRef = useRef<{ branchId: string; version: number; latitude: number; longitude: number; radiusM: number } | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -67,6 +68,12 @@ export function AttendanceArea() {
       else if (data.branchId === branchId) {
         const loadedValues = { latitude: String(data.latitude ?? ''), longitude: String(data.longitude ?? ''), radiusM: String(data.radiusM) }
         savedValues.current = loadedValues
+        loadedAreaRef.current = {
+          branchId, version: data.version,
+          latitude: data.latitude == null ? NaN : Number(data.latitude),
+          longitude: data.longitude == null ? NaN : Number(data.longitude),
+          radiusM: Number(data.radiusM),
+        }
         setVersion(data.version)
         setValues(loadedValues)
       }
@@ -94,8 +101,18 @@ export function AttendanceArea() {
       }
       const data = await response.json().catch(() => null)
       if (!mountedRef.current) return
-      if (response.ok && (data?.branchId !== intent.branchId || data.version !== intent.acknowledgedVersion)) {
-        throw new Error('Unconfirmed')
+      if (response.ok) {
+        const submitted = JSON.parse(intent.body) as { branchId: string; expectedVersion: number; latitude: number; longitude: number; radiusM: number }
+        const loaded = loadedAreaRef.current
+        const unchanged = loaded?.branchId === submitted.branchId && loaded.version === submitted.expectedVersion &&
+          loaded.latitude === submitted.latitude && loaded.longitude === submitted.longitude && loaded.radiusM === submitted.radiusM
+        const validVersion = data?.version === submitted.expectedVersion + 1 ||
+          (data?.version === submitted.expectedVersion && unchanged)
+        if (!data || data.branchId !== intent.branchId || data.branchId !== submitted.branchId ||
+          !Number.isInteger(data.version) || data.version < 1 ||
+          data.version !== intent.acknowledgedVersion || !validVersion) {
+          throw new Error('Unconfirmed')
+        }
       }
       setPending(undefined)
       setValues(undefined)
@@ -125,6 +142,7 @@ export function AttendanceArea() {
       {branches?.map(branch => <Button key={branch.id} disabled={disabled}
         className={button + ' break-all aria-pressed:bg-teal-800 aria-pressed:text-white'}
         aria-pressed={branch.id === branchId} onClick={() => {
+          loadedAreaRef.current = null
           setValues(undefined)
           setMessage('')
           setBranchId(branch.id)

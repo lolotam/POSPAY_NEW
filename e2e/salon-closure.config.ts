@@ -2338,6 +2338,7 @@ export default defineConfig({
       testDir: './tests/salon',
       testMatch: [
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase4-closure\.spec\.ts$/,
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase05-supplier-access\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]deposits\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]stations-48-410-t089\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]staff-file-t096\.spec\.ts$/,

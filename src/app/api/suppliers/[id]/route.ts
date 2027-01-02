@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { escapeLikePattern } from '@/lib/utils/sql'
 import { withTenant } from '@/lib/db'
 import { suppliers, items, purchaseOrders, purchases } from '@/lib/db/schema'
-import { eq, and, ne, notInArray } from 'drizzle-orm'
+import { eq, and, ne, notInArray, ilike } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -79,7 +80,7 @@ export async function PUT(
       // Check for duplicate supplier name (excluding current supplier) - RLS scopes
       const existingSupplier = await db.query.suppliers.findFirst({
         where: and(
-          eq(suppliers.name, name.trim()),
+          ilike(suppliers.name, escapeLikePattern(name)),
           ne(suppliers.id, id)
         ),
       })

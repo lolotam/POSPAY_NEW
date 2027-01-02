@@ -102,6 +102,8 @@
     }
   },
   "suppliers": {
+    "historyLoadFailed": "Could not load supplier balance history.",
+    "itemCostsLoadFailed": "Could not load supplier item costs.",
     "loading": "Loading suppliers...",
     "moduleName": "Buying",
     "title": "Supplier",

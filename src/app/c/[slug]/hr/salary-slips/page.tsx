@@ -8,6 +8,7 @@ import { usePaginatedData } from '@/hooks'
 import { useResolvedPermission } from '@/hooks/usePermission'
 import { Pagination } from '@/components/ui/pagination'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
+import { PayrollViewGate } from '@/components/payroll/PayrollViewGate'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -267,7 +268,7 @@ function SalarySlipsPageInner() {
 export default function SalarySlipsPage() {
   return (
     <CompanyScopeGuard>
-      <SalarySlipsPageInner />
+      <PayrollViewGate><SalarySlipsPageInner /></PayrollViewGate>
     </CompanyScopeGuard>
   )
 }
