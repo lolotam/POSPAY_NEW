@@ -15,7 +15,7 @@ import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
@@ -110,14 +110,20 @@ describe('the trace of the staff file (station 4.13)', () => {
   }
 
   it('writes the company, the person, the operation and the revision of the trace', async () => {
-    await inTenantTransaction(pglite, ids.tenantA, (tx) =>
-      writeStaffDocumentAudit(tx, {
+    const usesTransactionTime = await inTenantTransaction(pglite, ids.tenantA, async (tx) => {
+      await writeStaffDocumentAudit(tx, {
         tenantId: ids.tenantA,
         userId: ids.ownerA,
         action: 'staff_document_uploaded',
         documentId: '66666666-6666-4666-8666-666666666630',
-      }),
-    )
+      })
+
+      const [trace] = await tx
+        .select({ usesTransactionTime: sql<boolean>`${schema.fileAuditLogs.createdAt} = transaction_timestamp()::timestamp` })
+        .from(schema.fileAuditLogs)
+        .where(eq(schema.fileAuditLogs.tenantId, ids.tenantA))
+      return trace?.usesTransactionTime
+    })
 
     const traces = await tracesOf(ids.tenantA)
     expect(traces).toHaveLength(1)
@@ -125,9 +131,7 @@ describe('the trace of the staff file (station 4.13)', () => {
     expect(traces[0].userId).toBe(ids.ownerA)
     expect(traces[0].details).toEqual({ documentId: '66666666-6666-4666-8666-666666666630' })
     expect(traces[0].createdAt).toBeTruthy()
-    expect(
-      new Date(traces[0].createdAt as unknown as string).getUTCFullYear(),
-    ).toBe(2026)
+    expect(usesTransactionTime).toBe(true)
   })
 
   it('leaves the generic fields of a file empty', async () => {

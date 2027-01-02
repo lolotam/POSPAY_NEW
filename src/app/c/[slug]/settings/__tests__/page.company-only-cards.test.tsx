@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
@@ -6,6 +6,7 @@ import {
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
 import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 
 const mockUseSession = jest.fn()
@@ -80,12 +81,13 @@ describe('SettingsPage cards with branch scope', () => {
   const originalFetch = global.fetch
   let urls: string[] = []
 
-  function mockFetch(scope: unknown): void {
+  function mockFetch(scope: unknown, permissions?: Record<string, boolean>): void {
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
       if (url.startsWith('/api/my/scope')) return ok(scope)
       if (url.startsWith('/api/print-settings')) return ok(DEFAULT_PRINT_SETTINGS)
+      if (url === '/api/role-permissions/effective' && permissions) return ok({ permissions })
       return ok({})
     }) as unknown as typeof fetch
   }
@@ -93,11 +95,13 @@ describe('SettingsPage cards with branch scope', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     urls = []
+    __resetSharedReadsForTests()
     __resetMyScopeCacheForTests()
     mockUseSession.mockReturnValue(session())
   })
 
   afterEach(() => {
+    cleanup()
     global.fetch = originalFetch
   })
 
@@ -152,6 +156,44 @@ describe('SettingsPage cards with branch scope', () => {
 
     resolveScope({ mode: 'company' })
     expect(await screen.findByText('Loyalty Program')).toBeInTheDocument()
+  })
+
+  it.each([false, true])('uses the manager’s effective Staff grant (manageUsers=%s)', async (manageUsers) => {
+    const owner = session()
+    mockUseSession.mockReturnValue({
+      ...owner,
+      data: { user: { ...owner.data.user, role: 'manager', businessType: 'salon' } },
+    })
+    mockFetch({ mode: 'company' }, { manageSettings: false, manageCommissions: true, manageUsers })
+    await act(async () => {
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, role: 'manager', isOwner: false, businessType: 'salon' }}>
+          <SettingsPage />
+        </CompanyContextProvider>,
+      )
+    })
+
+    expect(await screen.findByText('Warehouses')).toBeInTheDocument()
+    expect(urls).toContain('/api/role-permissions/effective')
+    if (manageUsers) {
+      expect(await screen.findByRole('link', { name: /staff/i })).toHaveAttribute('href', '/c/test-shop/settings/staff')
+    } else {
+      expect(screen.queryByRole('link', { name: /staff/i })).not.toBeInTheDocument()
+    }
+  })
+
+  it('does not show the Staff grant for a different company', async () => {
+    mockFetch({ mode: 'company' }, { manageUsers: true })
+    await act(async () => {
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, tenantId: 'tenant-2', tenantSlug: 'other-shop' }}>
+          <SettingsPage />
+        </CompanyContextProvider>,
+      )
+    })
+    expect(urls).toContain('/api/role-permissions/effective')
+    expect(screen.getByText('Warehouses')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /staff/i })).not.toBeInTheDocument()
   })
 
   it('offers every card to a company person', async () => {

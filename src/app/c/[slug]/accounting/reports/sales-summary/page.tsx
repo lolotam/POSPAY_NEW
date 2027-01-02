@@ -37,6 +37,17 @@ interface SalesSummaryData {
   data: { group: string; totalSales: number; totalReturns: number; netSales: number; serviceGross: number; serviceReversed: number; serviceNet: number; orderCount: number }[]
 }
 
+// A request of the report, with the tenant and the branch it was made for (T11).
+interface ReportRequest {
+  scope: string
+}
+
+// The report on the screen, with the tenant and the branch it was read for (T11).
+interface ScopedReport {
+  scope: string
+  data: SalesSummaryData
+}
+
 export default function SalesSummaryPage() {
   const formatting = useFormatting()
   const formatMoney = (amount: number) => formatting.formatMoney(amount, { symbol: true })
@@ -53,7 +64,11 @@ export default function SalesSummaryPage() {
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
-  const { branchId } = useSelectedBranch(company?.tenantId)
+  const tenantId = company?.tenantId ?? null
+  const { branchId } = useSelectedBranch(tenantId)
+  // T11: the identity of a report and of the request that reads it: the
+  // tenant and the branch of the header.
+  const scope = JSON.stringify([tenantId, branchId])
   const [fromDate, setFromDate] = useState<string | null>(today ?? null)
   const [toDate, setToDate] = useState<string | null>(today ?? null)
   // A field that holds a text which is not a day of the tenant stops the
@@ -62,36 +77,78 @@ export default function SalesSummaryPage() {
   const [fromInvalid, setFromInvalid] = useState(false)
   const [toInvalid, setToInvalid] = useState(false)
   const [groupBy, setGroupBy] = useState<string>('day')
-  const [data, setData] = useState<SalesSummaryData | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [scopedReport, setScopedReport] = useState<ScopedReport | null>(null)
+  const [pendingRequest, setPendingRequest] = useState<ReportRequest | null>(null)
+  // The request the screen waits for. A request that is not this one any
+  // more (the request of a retired tenant or branch, the first A of A → B → A
+  // too) changes nothing when it settles.
+  const activeRequestRef = useRef<ReportRequest | null>(null)
+  // T11: the tenant in which the user has generated the report. That intent
+  // lasts while the tenant is the same, whatever became of the report and of
+  // its request, so a change of branch makes the report again after a failed
+  // one too.
+  const generatedTenantRef = useRef<string | null>(null)
+  // T11 (station 1.8, K1): only the tenant and the branch of the header have
+  // a report and a request on the screen. A change of either takes them off
+  // on that very render: the numbers, the chart, the table and the exports of
+  // the old one are never shown under the new one.
+  const data = scopedReport?.scope === scope ? scopedReport.data : null
+  const loading = pendingRequest?.scope === scope
 
-  // Station 1.8 (K1): the report on the screen belongs to the branch of the
-  // header. When the branch changes, the report is generated again, so the
-  // numbers never belong to another branch than the one in the header.
-  const branchIdRef = useRef(branchId)
+  // T11: a change of the tenant or the branch retires the report and the
+  // request of the old one. The report is made again for the branch of the
+  // header as long as the user has generated one in this tenant, even while
+  // that one is still being read or after it failed. A change of tenant ends
+  // that intent: nothing is asked for under a tenant whose membership of the
+  // user is not known on this page.
+  const previousScopeRef = useRef({ scope, tenantId })
   useEffect(() => {
-    if (branchIdRef.current === branchId) return
-    branchIdRef.current = branchId
-    if (data === null) return
+    const previous = previousScopeRef.current
+    if (previous.scope === scope) return
+    previousScopeRef.current = { scope, tenantId }
+    const sameTenant = previous.tenantId === tenantId
+    if (!sameTenant) generatedTenantRef.current = null
+    const wasGenerated = sameTenant && generatedTenantRef.current !== null
+    activeRequestRef.current = null
+    setScopedReport(null)
+    setPendingRequest(null)
     // A day that cannot be read stops the report: the numbers of the other
     // branch are taken off the screen instead of staying under this one.
-    if (fromInvalid || toInvalid) setData(null)
-    else void handleGenerate()
+    if (!wasGenerated || fromInvalid || toInvalid) return
+    void handleGenerate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId])
+  }, [scope])
+
+  // T11: a request still being read when the page closes is retired with it,
+  // and the intent to generate ends with the page, so neither one changes the
+  // screen nor speaks after the page is gone.
+  useEffect(() => () => {
+    activeRequestRef.current = null
+    generatedTenantRef.current = null
+  }, [])
 
   async function handleGenerate() {
     if (fromInvalid || toInvalid) return
     if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
-    setLoading(true)
+    // T11: this request takes the place of the one before it. The identity is
+    // read again after every wait, so only the request the screen waits for
+    // now may change the screen or speak.
+    const request = { scope }
+    activeRequestRef.current = request
+    setPendingRequest(request)
+    generatedTenantRef.current = tenantId
+    const isCurrent = () => activeRequestRef.current === request
     try {
       const params = new URLSearchParams({ fromDate, toDate, groupBy })
       if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/sales-summary?${params}`)
-      if (res.ok) setData(await res.json())
-      else toast.error(tc('messages.failedToGenerate'))
-    } catch { toast.error(tc('messages.errorGenerating')) }
-    finally { setLoading(false) }
+      if (!isCurrent()) return
+      if (!res.ok) { toast.error(tc('messages.failedToGenerate')); return }
+      const report: SalesSummaryData = await res.json()
+      if (!isCurrent()) return
+      setScopedReport({ scope, data: report })
+    } catch { if (isCurrent()) toast.error(tc('messages.errorGenerating')) }
+    finally { if (isCurrent()) setPendingRequest(null) }
   }
 
   const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'

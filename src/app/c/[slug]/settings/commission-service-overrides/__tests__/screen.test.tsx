@@ -21,6 +21,18 @@ jest.mock('next-auth/react', () => ({
   useSession: () => mockUseSession(),
 }))
 
+jest.mock('@/hooks/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => {
+    const allowed = mockUseSession().data.user.role === 'owner'
+    return {
+      permissions: { manageCommissions: allowed },
+      loading: false,
+      stale: false,
+      hasPermission: (permission: string) => permission === 'manageCommissions' && allowed,
+    }
+  },
+}))
+
 jest.mock('@/hooks/useMyScope', () => ({
   useMyScope: () => ({ scope: { mode: 'company' }, loading: false, error: null }),
 }))

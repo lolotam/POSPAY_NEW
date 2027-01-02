@@ -132,6 +132,7 @@ import {
   clearIntent,
   classifyResponse,
   getPendingAttempt,restaurantPayment,
+  isDefinitivePriceRefusal,
   markAttemptUnknown,
   recordOutcome,
   restaurantCommandSucceeded,
@@ -1572,7 +1573,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         attempt: protectedSale ? { ...stored, body: { ...(stored.body as object), attemptKey: stored.key } } : stored,
       })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
-      const outcome = result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      // T12: the certain refusal of a stale price settles the attempt on the answer to its own key.
+      const stalePriceRefused = isDefinitivePriceRefusal(stored, result)
+      const outcome = stalePriceRefused ? 'rejected'
+        : result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       const keepPending = outcome === 'rejected' && keepCardStockRefusal(stored, result.json)
       if (protectedSale && outcome !== 'done') {
         recordOutcome(scope, 'retry-same')
@@ -1632,14 +1636,17 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         // The ledger refused a KNET payment because the KNET mode of payment
         // carries no bank account: the cashier fixes it in the settings.
         const knetBankAccount = isKnetBankAccountRefusal(result.json)
-        const depositAnswer = saleRefusalAnswer(result.status, result.json)
-        const depositRefusal = depositAnswer.kind === 'key' && hasSaleRefusalMessage(depositAnswer.key)
-          ? t(depositAnswer.key) : null
+        const refusalAnswer = saleRefusalAnswer(result.status, result.json)
+        const refusalSentence = refusalAnswer.kind === 'key' && hasSaleRefusalMessage(refusalAnswer.key)
+          ? t(refusalAnswer.key) : null
         toast.error(knetBankAccount ? t('errors.knetBankAccountMissing') :
-          depositRefusal ||
+          refusalSentence ||
           (error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
           mapped || checkoutError || t('posPage.earlierAttemptRejected'))
         if (reloadsBookingDepositDraft(error?.code)) await reloadBookingDepositDraft()
+        // T12: the sentence asks the cashier to add the line again, so the grid is read again
+        // to offer the item at its current price. The cart is left as it is.
+        if (stalePriceRefused) void fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
       }
     } finally {
       setProcessing(false)
@@ -4811,7 +4818,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
 
       const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
-      const outcome = result.networkError || (restaurantPayment(resolved.attempt) && result.status>=200 && result.status<300 && checkoutRecovery(resolved.attempt,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      // T12: the certain refusal of a stale price settles the attempt on the answer to its own key.
+      const stalePriceRefused = isDefinitivePriceRefusal(resolved.attempt, result)
+      const outcome = stalePriceRefused ? 'rejected'
+        : result.networkError || (restaurantPayment(resolved.attempt) && result.status>=200 && result.status<300 && checkoutRecovery(resolved.attempt,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       const keepPending = outcome === 'rejected' && keepCardStockRefusal(resolved.attempt, result.json)
       recordOutcome({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }, keepPending ? 'retry-same' : outcome)
       if (outcome === 'done') {
@@ -4873,6 +4883,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           })
           toast.error(answer.kind === 'key' ? t(answer.key) : answer.text)
           if (reloadsBookingDepositDraft(refusalCode)) await reloadBookingDepositDraft()
+          // T12: the sentence asks the cashier to add the line again, so the grid is read again
+          // to offer the item at its current price. The cart is left as it is.
+          if (stalePriceRefused) void fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
         }
       }
     } catch (error) {

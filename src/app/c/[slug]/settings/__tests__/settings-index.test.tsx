@@ -18,8 +18,11 @@ jest.mock('next/server', () => ({
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
+    status: 'authenticated',
     data: {
       user: {
+        id: 'owner-1',
+        tenantId: 'acme-tenant',
         tenantName: 'Acme Auto',
         tenantSlug: 'acme',
         name: 'Waleed',
@@ -35,7 +38,7 @@ jest.mock('next-auth/react', () => ({
 }))
 
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
-  useCompany: () => ({ tenantSlug: 'acme', role: 'owner' }),
+  useCompany: () => ({ tenantId: 'acme-tenant', tenantSlug: 'acme', role: 'owner' }),
   useCompanyOptional: () => null,
 }))
 
@@ -134,6 +137,13 @@ describe('the index of the company settings', () => {
     jest.clearAllMocks()
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
+      if (url === '/api/role-permissions/effective') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ permissions: { manageUsers: true } }),
+        } as Response
+      }
       if (url === '/api/tenant') {
         return {
           ok: true,
@@ -169,7 +179,7 @@ describe('the index of the company settings', () => {
     expect(screen.getByPlaceholderText('Search settings...')).toBeInTheDocument()
 
     // The cards of the sections keep their English names.
-    expect(screen.getByRole('link', { name: /Staff/ })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: /Staff/ })).toHaveAttribute(
       'href',
       '/c/acme/settings/staff',
     )
@@ -207,6 +217,7 @@ describe('the index of the company settings', () => {
     renderWithIntl(<SettingsPage />, { locale: 'en' })
 
     const search = await screen.findByPlaceholderText('Search settings...')
+    await screen.findByRole('link', { name: /Staff/ })
     await user.type(search, 'warehous')
 
     await waitFor(() => {

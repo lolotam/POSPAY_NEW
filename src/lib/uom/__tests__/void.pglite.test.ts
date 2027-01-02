@@ -118,6 +118,11 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastAccountChange: jest.fn(),
   notifyUserScopeChanged: jest.fn(),
 }))
+// Only the deferred logger would open a second transaction on the PGlite client.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
 
 import { POST as createSaleRoute } from '@/app/api/sales/route'
 import { GET as readSaleRoute, PUT as voidSaleRoute } from '@/app/api/sales/[id]/route'

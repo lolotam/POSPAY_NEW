@@ -12,7 +12,7 @@ import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { hashRequest } from '@/lib/idempotency'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
-import { logAndBroadcast, type BroadcastMessage } from '@/lib/websocket/broadcast'
+import { broadcastChange, logAndBroadcast, type BroadcastMessage } from '@/lib/websocket/broadcast'
 import type { LogActivityParams } from '@/lib/utils/activity-log'
 import { logActivity } from '@/lib/utils/activity-log'
 import { POST as cancelPaymentEntry } from '../accounting/payment-entries/[id]/cancel/route'
@@ -42,7 +42,11 @@ jest.mock('@/lib/db/pool', () => ({
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
 jest.mock('@/lib/websocket/broadcast', () => {
   const actual = jest.requireActual<typeof import('@/lib/websocket/broadcast')>('@/lib/websocket/broadcast')
-  return { ...actual, logAndBroadcast: jest.fn(actual.logAndBroadcast) }
+  return {
+    ...actual,
+    broadcastChange: jest.fn(actual.broadcastChange),
+    logAndBroadcast: jest.fn(actual.logAndBroadcast),
+  }
 })
 jest.mock('@/lib/utils/activity-log', () => ({
   ...jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log'),
@@ -227,6 +231,7 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
 
   async function fixture() {
     published.length = 0
+    jest.mocked(broadcastChange).mockClear()
     jest.mocked(logAndBroadcast).mockClear()
     jest.mocked(logError).mockClear()
     const tenant = await seedTenant()
@@ -688,7 +693,10 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
       async function put(rollback: boolean) {
         const route = connection(writer, { sale: f.sale, rollback })
         const eventStart = published.length
-        const attemptStart = jest.mocked(logAndBroadcast).mock.calls.length
+        const combined = jest.mocked(logAndBroadcast).mock
+        const direct = jest.mocked(broadcastChange).mock
+        const combinedStart = combined.calls.length
+        const directStart = direct.calls.length
         const activityStart = jest.mocked(logActivity).mock.calls.length
         const req = request('sales/' + f.sale, 'PUT', { voidReason })
         req.headers.set('Idempotency-Key', key)
@@ -701,8 +709,18 @@ run('A-P04.2 sale allocation and void on PostgreSQL', () => {
         expect(route.after()).toEqual({ pid, xid: expect.stringMatching(/^\d+$/) })
         const events = published.slice(eventStart).map(({ tenantId: tenant, entityType: type, action, id, branchIds: branches }) =>
           ({ tenant, type, action, id, branches }))
-        const attempts = jest.mocked(logAndBroadcast).mock.calls.slice(attemptStart).map(([tenant, type, action, id, options]) =>
-          ({ tenant, type, action, id, branches: options?.branchIds }))
+        // Log-and-broadcast calls use the internal publisher, so their effects do not
+        // also appear in the exported direct publisher's invocation history.
+        const attempts = [
+          ...combined.calls.slice(combinedStart).map(([tenant, type, action, id, options], index) => ({
+            order: combined.invocationCallOrder[combinedStart + index],
+            attempt: { tenant, type, action, id, branches: options?.branchIds },
+          })),
+          ...direct.calls.slice(directStart).map(([tenant, type, action, id, , options], index) => ({
+            order: direct.invocationCallOrder[directStart + index],
+            attempt: { tenant, type, action, id, branches: options?.branchIds },
+          })),
+        ].sort((left, right) => left.order - right.order).map(({ attempt }) => attempt)
         const activities = jest.mocked(logActivity).mock.calls.slice(activityStart).map(([{ tenantId, entityType, entityId, action }]) =>
           ({ tenantId, entityType, entityId, action }))
         const dispatches = route.trace.filter(entry => entry.step === 'processor' || entry.step === 'activity')

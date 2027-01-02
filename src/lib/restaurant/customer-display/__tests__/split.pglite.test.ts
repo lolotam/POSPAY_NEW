@@ -56,6 +56,11 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
   broadcastChange: jest.fn(),
 }))
+// The deferred sale activity write would reuse the board's only PGlite client.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
   logWarning: jest.fn(),

@@ -144,6 +144,11 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
+
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant, withTenant, type TenantDb } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
@@ -4310,6 +4315,7 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
 
     it('IV01-CARDS voids two unspent 10.000 cards funded by one exact cash receipt only once', async () => {
       const { broadcastChange, logAndBroadcast } = await import('@/lib/websocket/broadcast')
+      const { logActivity } = await import('@/lib/utils/activity-log')
       const itemId = randomUUID()
       const name = 'IV01 synthetic gift item'
       await withoutTenant((tx) => tx.insert(schema.items).values({
@@ -4342,7 +4348,8 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
             .where(eq(schema.refunds.tenantId, KWD_TENANT_ID)).orderBy(schema.refunds.id),
         }))
         const publications = [jest.mocked(broadcastChange).mock.calls.length, jest.mocked(logAndBroadcast).mock.calls.length]
-        return { ...economic, ...audit, publications }
+        const activities = jest.mocked(logActivity).mock.calls.filter(([params]) => params.action === 'cancel').length
+        return { ...economic, ...audit, publications, activities }
       }
 
       const opening = await snapshot()
@@ -4417,9 +4424,13 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         counters: issued.counters, idempotency: issued.idempotency, customer: opening.customer,
         wallet: [], giftMovements: [], refunds: [], onHand: opening.onHand, stockMovements: opening.stockMovements,
       })
-      expect(logAndBroadcast).toHaveBeenCalledWith(KWD_TENANT_ID, 'sale', 'updated', saleId, expect.objectContaining({
-        userId: USER_ID, branchIds: [KWD_BRANCH_ID], activityAction: 'cancel',
+      expect(jest.mocked(broadcastChange).mock.calls.slice(issued.publications[0]).filter(([, type]) => type === 'sale')).toEqual([
+        [KWD_TENANT_ID, 'sale', 'updated', saleId, undefined, { branchIds: [KWD_BRANCH_ID] }],
+      ])
+      expect(logActivity).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: KWD_TENANT_ID, userId: USER_ID, action: 'cancel', entityType: 'sale', entityId: saleId, entityName: invoiceNo,
       }))
+      expect(voided.activities).toBe(issued.activities + 1)
 
       const replay = await issue()
       expect(replay.status).toBe(200)

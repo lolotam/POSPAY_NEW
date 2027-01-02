@@ -61,6 +61,8 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/ai/insights/route.ts',
   'src/app/api/ai/rewrite-bug-report/route.ts',
   'src/app/api/ai/validate-action/route.ts',
+  // Audit progress polling is auxiliary to the guarded system audit screen's primary data.
+  'src/app/api/audit/progress/route.ts',
   // R-C7: branch managers edit their areas on the same screen. Policy and grants stay company-only.
   'src/app/api/attendance/past-grants/route.ts',
   'src/app/api/branches/[id]/assignments/route.ts',

@@ -42,7 +42,6 @@
     "src/app/api/ai/generate-letterhead/route.ts": "tenant-session-no-db",
     "src/app/api/ai/generate-print-template/route.ts": "tenant-session-no-db",
     "src/app/api/ai/status/route.ts": "tenant-session-no-db",
-    "src/app/api/audit/progress/route.ts": "tenant-session-no-db",
     "src/app/api/auth/[...nextauth]/route.ts": "auth-flow",
     "src/app/api/auth/forgot-password/route.ts": "auth-or-internal",
     "src/app/api/auth/reset-password/route.ts": "auth-or-internal",

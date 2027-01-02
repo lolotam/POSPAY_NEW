@@ -51,6 +51,12 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   notifyUserScopeChanged: jest.fn(),
 }))
 
+// Keep the deferred activity transaction off the fixture's single client.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
+
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
   logWarning: jest.fn(),

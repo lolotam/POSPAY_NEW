@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import * as accountNavigation from '@/lib/navigation/account-company-href'
 import { renderWithIntl } from '@/test-utils/intl'
 import NewCompanyPage from '../page'
 
@@ -68,7 +69,7 @@ const PLAN = {
   fileStorageCapBytes: 5 * 1024 * 1024 * 1024,
 }
 
-function mockApi(companies: unknown[], prefs: Prefs, plan: unknown = PLAN) {
+function mockApi(companies: unknown[], prefs: Prefs, plan: unknown = PLAN, createdCompany?: { id: string; slug: string }) {
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const json = (body: unknown) => ({ ok: true, json: async () => body }) as Response
@@ -76,6 +77,9 @@ function mockApi(companies: unknown[], prefs: Prefs, plan: unknown = PLAN) {
     if (url.startsWith('/api/account/companies') && init?.method !== 'POST') return json(companies)
     if (url.startsWith('/api/account/preferences')) return json({ currency: 'KWD', ...prefs })
     if (url.startsWith('/api/plan')) return json(plan)
+    if (createdCompany && url === '/api/account/companies' && init?.method === 'POST') {
+      return { ok: true, status: 201, json: async () => createdCompany } as Response
+    }
     return json({ id: 'c1' })
   }) as jest.Mock
 }
@@ -148,6 +152,43 @@ describe('new company page', () => {
       businessType: 'retail',
       aiEnabled: false,
     })
+  })
+
+  it('opens the saved company login when creation returns its slug', async () => {
+    const savedSlug = 'saved-corner-shop'
+    mockApi([], { trialUsed: false, hasUsableCredit: false }, PLAN, { id: 'c1', slug: savedSlug })
+    const user = setupUser()
+    const originalDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN
+    const { href: originalHref } = window.location
+    const originalHistoryState = window.history.state
+    const accountCompanyHref = accountNavigation.accountCompanyHref
+    // jsdom supports hash navigation. Keep the real helper's destination observable in the hash.
+    const destination = jest.spyOn(accountNavigation, 'accountCompanyHref')
+      .mockImplementation((...args) => '#' + encodeURIComponent(accountCompanyHref(...args)))
+    process.env.NEXT_PUBLIC_BASE_DOMAIN = 'localhost'
+
+    try {
+      renderWithIntl(<NewCompanyPage />)
+
+      await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+      await typeName(user, 'Corner Shop')
+      await user.click(screen.getByRole('combobox', { name: /Country/ }))
+      await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
+
+      const create = screen.getByRole('button', { name: 'Create Business' })
+      await waitFor(() => expect(create).toBeEnabled())
+      await user.click(create)
+
+      await waitFor(() => expect(window.location.hash).toBe('#' + encodeURIComponent('/c/saved-corner-shop/login')))
+      expect(destination).toHaveBeenCalledTimes(1)
+      expect(destination).toHaveBeenCalledWith(savedSlug, '/login', window.location)
+    } finally {
+      destination.mockRestore()
+      if (originalDomain === undefined) delete process.env.NEXT_PUBLIC_BASE_DOMAIN
+      else process.env.NEXT_PUBLIC_BASE_DOMAIN = originalDomain
+      window.history.replaceState(originalHistoryState, '', originalHref)
+    }
   })
 
   it('sends no tier or billing cycle for an additional business', async () => {

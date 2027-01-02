@@ -1,6 +1,7 @@
 'use client'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { accountCompanyHref } from '@/lib/navigation/account-company-href'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks'
@@ -203,14 +204,9 @@ function CompanyRow({
     if (opening) return
     setOpening(true)
 
-    const baseDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN
-    const isDev = baseDomain === 'localhost'
-    const protocol = isDev ? 'http' : 'https'
-    const port = isDev ? ':3000' : ''
     const path = company.setupCompletedAt ? '/dashboard' : '/setup'
-    const fallbackUrl = baseDomain
-      ? `${protocol}://${company.slug}.${baseDomain}${port}${path}`
-      : `/c/${company.slug}${path}`
+    const fallbackUrl = accountCompanyHref(company.slug, path, window.location)
+    const loginUrl = accountCompanyHref(company.slug, '/login', window.location)
     const newTab = window.open('about:blank', '_blank')
 
     try {
@@ -222,9 +218,7 @@ function CompanyRow({
 
       if (res.ok) {
         const { transferToken } = await res.json()
-        const transferUrl = baseDomain
-          ? `${protocol}://${company.slug}.${baseDomain}${port}/login#transfer=${encodeURIComponent(transferToken)}`
-          : `/c/${company.slug}/login#transfer=${encodeURIComponent(transferToken)}`
+        const transferUrl = `${loginUrl}#transfer=${encodeURIComponent(transferToken)}`
 
         if (newTab) {
           newTab.location.href = transferUrl

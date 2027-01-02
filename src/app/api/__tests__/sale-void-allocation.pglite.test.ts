@@ -49,6 +49,8 @@ import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { ERROR_MESSAGE_KEYS } from '@/lib/errors/message-keys'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { logActivity } from '@/lib/utils/activity-log'
+import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import ar from '../../../../messages/ar/errors.json'
 import en from '../../../../messages/en/errors.json'
 import { PUT as voidSale } from '../sales/[id]/route'
@@ -57,6 +59,11 @@ import { POST as unreconcilePayments } from '../accounting/payment-reconciliatio
 
 type Rows = (sql: string, args?: unknown[]) => Promise<Record<string, unknown>[]>
 type SplitDb = Awaited<ReturnType<typeof freshSplitScenario>>['db']
+
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
 
 function request(path: string, method = 'GET', data?: object) {
   return new NextRequest('http://localhost/api/' + path, {
@@ -73,8 +80,7 @@ async function readJson(response: Response) {
 
 /** The broadcast count is compared as a delta, so earlier setup calls never interfere. */
 function broadcastCount(): number {
-  const broadcast = jest.requireMock('@/lib/websocket/broadcast') as { logAndBroadcast: jest.Mock }
-  return broadcast.logAndBroadcast.mock.calls.length
+  return jest.mocked(logAndBroadcast).mock.calls.length + jest.mocked(broadcastChange).mock.calls.length
 }
 
 /**
@@ -367,6 +373,58 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
       .toEqual([{ amount: '0.500', method: 'cash' }])
     expect(await rows('select count(*)::int as refs from payment_entry_references where reference_id=$1',
       [saleId])).toEqual([{ refs: 0 }])
+  }, 120000)
+
+  it('records the cancellation and publishes inventory after a synchronous sale publisher failure', async () => {
+    const scenario = await deliveryBill()
+    const { f, rows } = scenario
+    const { saleId, invoiceNo } = await partInvoiceOnCredit(scenario)
+    const [sale] = await rows('select branch_id, warehouse_id from sales where id=$1', [saleId])
+    const itemRows = await rows('select distinct item_id from sale_items where sale_id=$1 and item_id is not null', [saleId])
+    expect(itemRows.length).toBeGreaterThan(0)
+    expect(sale.warehouse_id).toEqual(expect.any(String))
+    const tenantId = f.a.tenantId
+    const branchIds = [sale.branch_id]
+    const failSalePublication = (_tenantId: string, entityType: string) => {
+      if (entityType === 'sale') throw new Error('Test publisher failure')
+    }
+    jest.mocked(broadcastChange).mockClear().mockImplementation(failSalePublication)
+    jest.mocked(logAndBroadcast).mockClear().mockImplementation(failSalePublication)
+    jest.mocked(logActivity).mockClear()
+
+    try {
+      const response = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'Test cancellation' }), {
+        params: Promise.resolve({ id: saleId }),
+      })
+      expect(response.status).toBe(200)
+      expect(await saleOf(rows, saleId)).toEqual([expect.objectContaining({ status: 'void' })])
+      await new Promise<void>(resolve => setImmediate(resolve))
+
+      expect(jest.mocked(logActivity).mock.calls).toEqual([[expect.objectContaining({
+        tenantId, userId: f.cashier, entityType: 'sale', entityId: saleId, entityName: invoiceNo, action: 'cancel',
+      })]])
+      expect(jest.mocked(broadcastChange).mock.calls.filter(([, type]) => type === 'sale')).toEqual([
+        [tenantId, 'sale', 'updated', saleId, undefined, { branchIds }],
+      ])
+      const inventory = jest.mocked(logAndBroadcast).mock.calls.filter(([, type]) => type === 'item' || type === 'warehouse-stock')
+      expect(inventory).toHaveLength(itemRows.length + 1)
+      expect(inventory).toEqual(expect.arrayContaining([
+        ...itemRows.map(({ item_id }) => [tenantId, 'item', 'updated', item_id, { branchIds }]),
+        [tenantId, 'warehouse-stock', 'updated', sale.warehouse_id, { branchIds }],
+      ]))
+
+      const beforeRetry = broadcastCount()
+      const retry = await voidSale(request('sales/' + saleId, 'PUT', { voidReason: 'Test cancellation' }), {
+        params: Promise.resolve({ id: saleId }),
+      })
+      expect(retry.status).toBe(400)
+      await expect(retry.json()).resolves.toMatchObject({ issue: { code: 'SALE_ALREADY_VOIDED' } })
+      expect(broadcastCount()).toBe(beforeRetry)
+      expect(logActivity).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.mocked(logAndBroadcast).mockReset()
+      jest.mocked(broadcastChange).mockReset()
+    }
   }, 120000)
 
   it('does not count a stale reference of a cancelled payment entry as an active allocation', async () => {
@@ -1016,6 +1074,7 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
         gl: await rows('select row_to_json(g)::text as row from gl_entries g where tenant_id=$1 order by id', [tenantId]),
         accounts: await rows('select id, currency, balance::text as balance from chart_of_accounts where tenant_id=$1 order by id', [tenantId]),
         events: broadcastCount(),
+        activities: jest.mocked(logActivity).mock.calls.length,
       })
       const originalGL = await gl()
       expect(originalGL).toEqual(expect.arrayContaining([
@@ -1091,8 +1150,8 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
       expect(await snapshot()).toMatchObject(noPosting)
 
       asActor(false)
-      const broadcast = jest.requireMock('@/lib/websocket/broadcast') as { logAndBroadcast: jest.Mock }
-      const quiet = broadcastCount()
+      const salesBefore = jest.mocked(broadcastChange).mock.calls.length
+      const activityBefore = jest.mocked(logActivity).mock.calls.length
       const key = crypto.randomUUID()
       await expect(readJson(await s.cancel('en', key))).resolves.toMatchObject({ id: saleId, status: 'void' })
       expect(await saleOf(rows, saleId)).toEqual([{ total: '2.500', paid: '0.000', status: 'void' }])
@@ -1108,9 +1167,12 @@ describe('PUT /api/sales/[id] refuses the void while active accounting allocatio
       expect(afterGL).toEqual(expect.arrayContaining([...originalGL, ...originalGL.map(entry => ({
         ...entry, voucher_number: 'REV-' + invoiceNo, debit: entry.credit, credit: entry.debit,
       }))]))
-      expect(broadcast.logAndBroadcast.mock.calls.slice(quiet).filter(call => call[1] === 'sale')).toEqual([
-        [tenantId, 'sale', 'updated', saleId, expect.objectContaining({ activityAction: 'cancel', branchIds: [branchId] })],
+      expect(jest.mocked(broadcastChange).mock.calls.slice(salesBefore).filter(([, type]) => type === 'sale')).toEqual([
+        [tenantId, 'sale', 'updated', saleId, undefined, { branchIds: [branchId] }],
       ])
+      expect(jest.mocked(logActivity).mock.calls.slice(activityBefore)).toEqual([[expect.objectContaining({
+        tenantId, action: 'cancel', entityType: 'sale', entityId: saleId, entityName: invoiceNo,
+      })]])
       const after = await snapshot()
       for (const retryKey of [key, crypto.randomUUID()]) {
         const retry = await s.cancel('en', retryKey)

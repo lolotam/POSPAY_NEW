@@ -652,7 +652,12 @@ describe('Account overview dashboard', () => {
       return { location: { href: '' } }
     }
 
-    it('requests a transfer token for the site slug and follows the safe local link', async () => {
+    it.each([
+      [undefined, '/c/alpha-market/login'],
+      ['localhost', '/c/alpha-market/login'],
+      ['pospay.systems', 'https://alpha-market.pospay.systems/login'],
+    ])('requests a transfer token and follows the company login for %s', async (domain, loginHref) => {
+      if (domain) process.env.NEXT_PUBLIC_BASE_DOMAIN = domain
       const user = userEvent.setup()
       const fetchMock = installFetch({ companies: [ALPHA], transferToken: TRANSFER_TOKEN })
       const tab = fakeTab()
@@ -666,10 +671,15 @@ describe('Account overview dashboard', () => {
       )
       const [, request] = fetchMock.mock.calls.find(([url]) => String(url) === '/api/account-auth/transfer') ?? []
       expect(JSON.parse(String(request?.body))).toEqual({ tenantSlug: 'alpha-market' })
-      await waitFor(() => expect(tab.location.href).toBe(`/c/alpha-market/login#transfer=${TRANSFER_TOKEN}`))
+      await waitFor(() => expect(tab.location.href).toBe(`${loginHref}#transfer=${TRANSFER_TOKEN}`))
     })
 
-    it('falls back to the direct site link without a token when the transfer fails', async () => {
+    it.each([
+      [undefined, '/c/alpha-market/dashboard'],
+      ['localhost', '/c/alpha-market/dashboard'],
+      ['pospay.systems', 'https://alpha-market.pospay.systems/dashboard'],
+    ])('falls back to the company dashboard without a token for %s', async (domain, dashboardHref) => {
+      if (domain) process.env.NEXT_PUBLIC_BASE_DOMAIN = domain
       const user = userEvent.setup()
       installFetch({ companies: [ALPHA], transferToken: null })
       const tab = fakeTab()
@@ -678,7 +688,7 @@ describe('Account overview dashboard', () => {
 
       await user.click(await screen.findByRole('button', { name: nameRe(OPEN_DASHBOARD) }))
 
-      await waitFor(() => expect(tab.location.href).toBe('/c/alpha-market/dashboard'))
+      await waitFor(() => expect(tab.location.href).toBe(dashboardHref))
       expect(mockToastSuccess).not.toHaveBeenCalled()
     })
   })

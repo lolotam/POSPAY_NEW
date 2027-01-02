@@ -107,13 +107,15 @@ export type SaleRefusalKey =
   | 'errors.creditApprovalChanged'
   | 'errors.serialCountMismatch'
   | 'errors.commissionNoPlan'
+  | 'errors.itemPriceChanged'
   | `errors.deposit.${DepositErrorCode}`
 
 /**
  * The refusal keys, other than the deposit keys, that the resend path of the
  * register shows in the words of the screen instead of a catalogued or stock
  * sentence: the split total, the cart total, the tax of the cart, the credit
- * approval or the serial count changed.
+ * approval or the serial count changed, no commission plan is assigned, or
+ * the price of a line is not the one of the catalogue (T12).
  */
 const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<SaleRefusalKey>([
   'errors.splitTotalChanged',
@@ -122,6 +124,7 @@ const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<SaleRefus
   'errors.creditApprovalChanged',
   'errors.serialCountMismatch',
   'errors.commissionNoPlan',
+  'errors.itemPriceChanged',
 ])
 
 /**
@@ -197,6 +200,11 @@ export function saleRefusalAnswer(
   // failure.
   const depositCode = readDepositErrorCode(body)
   if (depositCode) return { kind: 'key', key: depositRefusalMessageKey(depositCode) }
+
+  // T12: the register refused the price of a line because it is not the price
+  // of the catalogue. Nothing was written; the cashier adds the line again to
+  // sell it at its current price.
+  if (refusalCode === 'RATE_CHANGE_NOT_ALLOWED') return { kind: 'key', key: 'errors.itemPriceChanged' }
 
   // The total of a split bill changed under the cashier: the cashier reviews
   // the cart and tries again with the new total.

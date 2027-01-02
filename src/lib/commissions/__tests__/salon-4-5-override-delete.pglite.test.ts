@@ -48,9 +48,12 @@ const STAFF = 'cccc2222-2222-4222-8222-111111114802'
 const SERVICE = 'dddd1111-1111-4111-8111-111111114801'
 const OVERRIDE = 'ffff3333-3333-4333-8333-111111114803'
 
-/** 19:59:59.9Z reads Dec 31 in Kuwait and in Dubai; 20:00:00.1Z reads Jan 1 in Dubai. */
-const BEFORE_MIDNIGHT = '2026-12-31T19:59:59.900Z'
-const AFTER_MIDNIGHT = '2026-12-31T20:00:00.100Z'
+// The delete trigger also uses the live database clock. Keep the boundary in
+// the future across an actual New Year while testing midnight in Dubai.
+const boundaryYear = new Date().getUTCFullYear() + 1
+const EFFECTIVE_FROM = `${boundaryYear + 1}-01-01`
+const BEFORE_MIDNIGHT = `${boundaryYear}-12-31T19:59:59.900Z`
+const AFTER_MIDNIGHT = `${boundaryYear}-12-31T20:00:00.100Z`
 
 async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   const res = await pglite.query<T>(text, params)
@@ -120,21 +123,21 @@ describe('station 4.5 step 4: the delete of an override (PGlite)', () => {
         " ($1, $2, 'Cut', '10.000', '0', 'service', 45, false, false, false) ON CONFLICT (id) DO NOTHING",
       [SERVICE, TENANT],
     )
-  })
+  }, 240_000)
 
   afterAll(async () => {
     __setOperationClockSourceForTests(null)
     process.env.DATABASE_APP_ROLE = originalAppRole
-    await pglite.close()
+    await pglite?.close()
   })
 
   beforeEach(async () => {
     await pglite.exec('DELETE FROM public.commission_service_overrides;')
     await query(
       'INSERT INTO public.commission_service_overrides' +
-        ' (id, tenant_id, user_id, service_id, rule_kind, rule_pct_bps, effective_from, created_at)' +
-        " VALUES ($1, $2, $3, $4, 'PCT', 2000, '2027-01-01'::date, '2026-12-01T00:00:00Z')",
-      [OVERRIDE, TENANT, STAFF, SERVICE],
+        ' (id, tenant_id, user_id, service_id, rule_kind, rule_pct_bps, effective_from)' +
+        " VALUES ($1, $2, $3, $4, 'PCT', 2000, $5::date)",
+      [OVERRIDE, TENANT, STAFF, SERVICE, EFFECTIVE_FROM],
     )
     actAsOwner()
   })
@@ -195,7 +198,7 @@ describe('station 4.5 step 4: the delete of an override (PGlite)', () => {
       const db = drizzle(client as never, { schema })
       return isSalonRuleInEffectAt(db as never, {
         tenantId: TENANT,
-        effectiveFrom: '2027-01-01',
+        effectiveFrom: EFFECTIVE_FROM,
         guardInstant: AFTER_MIDNIGHT,
       })
     })
