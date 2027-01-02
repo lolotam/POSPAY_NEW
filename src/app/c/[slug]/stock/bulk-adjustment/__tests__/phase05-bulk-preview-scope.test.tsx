@@ -33,7 +33,7 @@ async function enterRows(ids: string[]) {
   for (const id of ids) {
     fireEvent.click(screen.getByRole('button', { name: `Pick ${id} fixture item` }))
     fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '8' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: /^Add$/ }))
   }
   return warehouse
 }

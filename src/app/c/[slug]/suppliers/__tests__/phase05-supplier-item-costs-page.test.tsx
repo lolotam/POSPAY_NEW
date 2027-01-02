@@ -52,7 +52,7 @@ it('S024 keeps the selected supplier’s first price page when an older supplier
   fireEvent.click(screen.getByText('Synthetic price supplier A'))
   fireEvent.click(await screen.findByRole('button', { name: 'Item Pricing' }))
   expect(await screen.findByText('Supplier A first price fixture')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Next', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: /^Next$/ }))
   await waitFor(() => expect(fetchFixture).toHaveBeenCalledWith('/api/suppliers/a/item-costs?page=2&pageSize=10'))
 
   fireEvent.click(screen.getByText('Synthetic price supplier B'))

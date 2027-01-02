@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import assert from 'node:assert/strict'
 import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { POST as createRequisition } from '@/app/api/purchase-requisitions/route'
@@ -61,16 +62,19 @@ async function openRequisition() {
   const created = await createRequisition(request('', 'POST', {
     items: [{ itemId, warehouseId, itemName: 'Synthetic consumable', quantity: 5, estimatedUnitPrice: 1.25 }],
   }))
+  assert.ok(created, 'Create requisition must return a response')
   expect(created.status).toBe(201)
   const body: { id: string; status: string } = await created.json()
   expect(body.status).toBe('draft')
   const submitted = await submitRequisition(request(`/${body.id}/submit`, 'POST'), context(body.id))
+  assert.ok(submitted, 'Submit requisition must return a response')
   expect(submitted.status).toBe(200)
   return body.id
 }
 
 async function readRequisition(id: string) {
   const response = await getRequisition(request(`/${id}`, 'GET'), context(id))
+  assert.ok(response, 'Read requisition must return a response')
   expect(response.status).toBe(200)
   return response.json()
 }
@@ -129,6 +133,7 @@ describe('S025 salon purchase requisition workflow (PGlite)', () => {
     const id = await openRequisition()
     actor = cashier
     const approval = await approveRequisition(request(`/${id}/approve`, 'POST', {}), context(id))
+    assert.ok(approval, 'Approve requisition must return a response')
     expect(approval.status).toBe(403)
     actor = owner
     expect(await readRequisition(id)).toMatchObject({
@@ -137,7 +142,9 @@ describe('S025 salon purchase requisition workflow (PGlite)', () => {
     })
     expect(await inventoryState()).toEqual(initialInventory)
     actor = otherOwner
-    expect((await getRequisition(request(`/${id}`, 'GET'), context(id))).status).toBe(404)
+    const foreign = await getRequisition(request(`/${id}`, 'GET'), context(id))
+    assert.ok(foreign, 'Read requisition from another company must return a response')
+    expect(foreign.status).toBe(404)
   })
 
   it('cancels a request awaiting approval and refuses repeated PO conversion without side effects', async () => {
@@ -146,12 +153,14 @@ describe('S025 salon purchase requisition workflow (PGlite)', () => {
     const cancellation = await updateRequisition(request(`/${id}`, 'PUT', {
       status: 'cancelled', cancellationReason,
     }), context(id))
+    assert.ok(cancellation, 'Cancel requisition must return a response')
     const persisted = await readRequisition(id)
     const attempts: number[] = []
     for (let count = 0; count < 2; count++) {
       const response = await convertRequisition(request(`/${id}/convert-to-po`, 'POST', {
         supplierId, warehouseId,
       }), context(id))
+      assert.ok(response, 'Convert requisition must return a response')
       attempts.push(response.status)
     }
     expect(attempts).toEqual([400, 400])
