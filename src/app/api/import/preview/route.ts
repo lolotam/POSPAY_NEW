@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
 
     try {
       if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
-        rawRows = await parseXlsx(fileBytes)
+        rawRows = await parseXlsx(fileBytes, entityConfig.name === 'customers' ? { businessType } : undefined)
       } else if (fileName.endsWith('.csv')) {
         // The CSV is decoded from the bytes that were already read and checked.
         const text = new TextDecoder().decode(fileBytes)

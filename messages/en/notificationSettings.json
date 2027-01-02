@@ -144,6 +144,7 @@
     "noMatch": "No SMS logs match your filters",
     "empty": "No SMS logs found",
     "detailsTitle": "SMS Details",
+    "openDetailsFor": "Open SMS details for {recipient}",
     "segments": "SMS Segments",
     "error": "Error",
     "caption": "List of SMS logs",

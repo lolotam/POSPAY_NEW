@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import ExcelJS from 'exceljs'
 import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import { POST as executeImport } from '@/app/api/import/execute/route'
@@ -149,5 +150,53 @@ it('keeps customer data identical between headers, preview and execution for CSV
   await checkPreview(templateCsv, revised, 'update')
   await finish(await executeImport(csvRequest('execute', templateCsv, 'update')))
   expect(await saved()).toEqual(revised.map((row, i) => ({ ...row, id: initial[i].id })))
+  expect(await rows(B.id)).toEqual(control)
+})
+
+it('keeps the first XLSX customer in headers, preview and execution', async () => {
+  asOwner(A)
+  const control = await rows(B.id)
+  const before = await rows(A.id)
+  const incoming = [
+    { name: 'Number One Studio', phone: '00003301' },
+    { name: 'Second Studio', phone: '00003302' },
+  ]
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('Customers')
+  sheet.addRow(['Name', 'Phone'])
+  sheet.addRows(incoming.map(({ name, phone }) => [name, phone]))
+  const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+  const request = (route: string) => {
+    const body = new FormData()
+    body.set('file', new File([bytes], 'customers.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }))
+    body.set('entity', 'customers')
+    body.set('mode', 'insert')
+    body.set('skipErrors', 'false')
+    return new NextRequest(`http://localhost/api/import/${route}`, { method: 'POST', body })
+  }
+
+  const headers = await parseHeaders(request('parse-headers'))
+  expect(headers.status).toBe(200)
+  await expect(headers.json()).resolves.toMatchObject({
+    rowCount: 2,
+    sampleData: { Name: incoming.map(row => row.name), Phone: incoming.map(row => row.phone) },
+  })
+  const preview = await previewImport(request('preview'))
+  expect(preview.status).toBe(200)
+  await expect(preview.json()).resolves.toMatchObject({
+    totalRows: 2,
+    validRows: 2,
+    errorRows: 0,
+    preview: incoming.map(data => ({ status: 'valid', data })),
+  })
+  expect(await rows(A.id)).toEqual(before)
+
+  await finish(await executeImport(request('execute')))
+  const after = await rows(A.id)
+  expect(after).toHaveLength(before.length + 2)
+  expect(after.filter(row => incoming.some(input => input.phone === row.phone))
+    .map(({ name, phone }) => ({ name, phone }))).toEqual(incoming)
   expect(await rows(B.id)).toEqual(control)
 })

@@ -207,9 +207,20 @@ function SmsLogPageInner() {
                     )}
                   </td>
                   <td className="px-4 py-3 max-w-[300px] text-pp-fg">
-                    <div className="truncate" title={log.content}>
-                      {log.content}
-                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-haspopup="dialog"
+                      aria-label={t('smsLog.openDetailsFor', { recipient: log.recipientName || log.recipientContact })}
+                      title={log.content}
+                      className="h-auto min-h-[44px] w-full min-w-0 justify-start px-0 py-0 text-start font-normal hover:underline xl:min-h-0"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setSelectedLogId(log.id)
+                      }}
+                    >
+                      <span className="min-w-0 truncate">{log.content}</span>
+                    </Button>
                   </td>
                   <td className="px-4 py-3 text-center text-pp-fg-soft">{log.segments || 1}</td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">

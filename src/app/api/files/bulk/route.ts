@@ -35,7 +35,9 @@ export async function POST(request: NextRequest) {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      const parsed = await validateBody(request, bulkFileOperationSchema)
+      const parsed = await validateBody(request, bulkFileOperationSchema, {
+        preserveNullFields: ['targetFolderId'],
+      })
       if (!parsed.success) return parsed.response
       const { action, fileIds, targetFolderId, tags } = parsed.data
 
@@ -56,6 +58,7 @@ export async function POST(request: NextRequest) {
       const { ip, userAgent } = getRequestMeta(request)
 
       let affected = 0
+      let affectedFileIds = fileIds
 
       switch (action) {
         case 'delete': {
@@ -122,7 +125,7 @@ export async function POST(request: NextRequest) {
           // Validate target folder exists (or null for root)
           if (targetFolderId) {
             const folder = await db.query.files.findFirst({
-              where: eq(files.id, targetFolderId),
+              where: and(eq(files.tenantId, session.user.tenantId), eq(files.id, targetFolderId)),
               columns: { id: true, isFolder: true },
             })
             if (!folder || !folder.isFolder) {
@@ -132,13 +135,14 @@ export async function POST(request: NextRequest) {
 
           const result = await db.update(files)
             .set({
-              folderId: targetFolderId || null,
+              folderId: targetFolderId,
               updatedAt: new Date(),
             })
-            .where(inArray(files.id, fileIds))
+            .where(and(eq(files.tenantId, session.user.tenantId), inArray(files.id, fileIds)))
             .returning({ id: files.id })
 
           affected = result.length
+          affectedFileIds = result.map(({ id }) => id)
           break
         }
 
@@ -213,7 +217,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Broadcast changes for each affected file
-      for (const fileId of fileIds) {
+      for (const fileId of affectedFileIds) {
         logAndBroadcast(session.user.tenantId, 'file', action === 'delete' ? 'deleted' : 'updated', fileId)
       }
 

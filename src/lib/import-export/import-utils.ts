@@ -1,6 +1,6 @@
 import type { EntityConfig } from './entity-config'
 import { ENTITY_CONFIGS, getImportFields } from './entity-config'
-import { generateTemplate } from './export-utils'
+import { generateTemplate, getXlsxTemplateInstruction, XLSX_TEMPLATE_INSTRUCTION_COLOR } from './export-utils'
 import Papa from 'papaparse'
 import type { CellValue, Worksheet } from 'exceljs'
 import { checkDetectedFileType, detectFileType } from '@/lib/uploads/file-signature'
@@ -64,6 +64,17 @@ export function parseCsv(csvString: string): Record<string, string>[] {
   return result.data as Record<string, string>[]
 }
 
+function getCustomerTemplateFields(headers: string[], businessType?: string) {
+  if (headers.length < 2) return null
+
+  const templateFields = new Map(getImportFields(ENTITY_CONFIGS.customers, businessType)
+    .map(field => [field.label + (field.required ? ' *' : ''), field]))
+  const fields = headers.map(header => templateFields.get(header))
+  return fields.every(field => field !== undefined) && fields.some(field => field.required)
+    ? fields
+    : null
+}
+
 export async function parseCustomerCsv(csvString: string, businessType?: string): Promise<Record<string, string>[]> {
   const options = {
     header: true,
@@ -76,12 +87,10 @@ export async function parseCustomerCsv(csvString: string, businessType?: string)
 
   const headers = parsed.meta.fields ?? []
   const first = parsed.data[0]
-  if (!first || headers.length < 2 || Object.keys(first).length !== headers.length) return parsed.data
+  if (!first || Object.keys(first).length !== headers.length) return parsed.data
 
-  const templateFields = new Map(getImportFields(ENTITY_CONFIGS.customers, businessType)
-    .map(field => [field.label + (field.required ? ' *' : ''), field]))
-  const fields = headers.map(header => templateFields.get(header))
-  if (!fields.every(field => field !== undefined) || !fields.some(field => field.required)) return parsed.data
+  const fields = getCustomerTemplateFields(headers, businessType)
+  if (!fields) return parsed.data
 
   const template = await generateTemplate(fields, 'csv', ENTITY_CONFIGS.customers.label, false)
   if (typeof template !== 'string') return parsed.data
@@ -184,8 +193,9 @@ function cellToString(value: CellValue | undefined): string {
 
 // Read the first worksheet into trimmed string rows, skipping blank rows and dropping
 // leading empty columns (so rows start at the first used column, like a sheet's used range)
-function readFirstSheetRows(worksheet: Worksheet): string[][] {
+function readFirstSheetRows(worksheet: Worksheet) {
   const rows: string[][] = []
+  let secondRowHasInstructionStyle = false
 
   worksheet.eachRow({ includeEmpty: false }, row => {
     const values = Array.isArray(row.values) ? row.values : []
@@ -196,6 +206,10 @@ function readFirstSheetRows(worksheet: Worksheet): string[][] {
     if (!cells.some(cell => cell !== '')) return
 
     rows.push(cells)
+    if (rows.length === 2) {
+      secondRowHasInstructionStyle =
+        row.font?.italic === true && row.font.color?.argb === XLSX_TEMPLATE_INSTRUCTION_COLOR
+    }
     // header row + optional instruction row + data rows
     if (rows.length > MAX_IMPORT_ROWS + 2) {
       throw new ImportFileError(`File contains more than ${MAX_IMPORT_ROWS.toLocaleString('en-US')} rows. Split it into smaller files and try again.`)
@@ -207,11 +221,36 @@ function readFirstSheetRows(worksheet: Worksheet): string[][] {
     return idx === -1 ? min : Math.min(min, idx)
   }, Number.POSITIVE_INFINITY)
 
-  return firstUsedCol > 0 && Number.isFinite(firstUsedCol) ? rows.map(cells => cells.slice(firstUsedCol)) : rows
+  return {
+    rows: firstUsedCol > 0 && Number.isFinite(firstUsedCol) ? rows.map(cells => cells.slice(firstUsedCol)) : rows,
+    secondRowHasInstructionStyle,
+  }
+}
+
+function isCustomerXlsxInstructionRow(
+  headers: string[],
+  row: string[],
+  hasInstructionStyle: boolean,
+  businessType?: string
+): boolean {
+  if (headers.length !== row.length) return false
+
+  const mapping = mapColumns(headers, ENTITY_CONFIGS.customers, businessType)
+  const fieldsByKey = new Map(getImportFields(ENTITY_CONFIGS.customers, businessType).map(field => [field.key, field]))
+  const fields = headers.map(header => fieldsByKey.get(mapping[header]))
+  if (!fields.every(field => field !== undefined) || new Set(fields).size !== fields.length) return false
+
+  const hasTemplateHeader = fields.length > 1 && fields.some((field, index) => field.required && headers[index].endsWith('*'))
+  if (!(hasInstructionStyle || hasTemplateHeader) || !fields.some(field => field.required)) return false
+
+  return fields.every((field, index) => getXlsxTemplateInstruction(field) === row[index])
 }
 
 // Parse XLSX buffer into raw rows using ExcelJS (.xlsx only; legacy .xls is not supported)
-export async function parseXlsx(buffer: ArrayBuffer): Promise<Record<string, string>[]> {
+export async function parseXlsx(
+  buffer: ArrayBuffer,
+  customerTemplate?: { businessType?: string }
+): Promise<Record<string, string>[]> {
   // OLE2 container signature: legacy .xls (BIFF) or an encrypted/password-protected .xlsx
   const signature = new Uint8Array(buffer.slice(0, 4))
   if (signature[0] === 0xd0 && signature[1] === 0xcf && signature[2] === 0x11 && signature[3] === 0xe0) {
@@ -229,7 +268,7 @@ export async function parseXlsx(buffer: ArrayBuffer): Promise<Record<string, str
   const worksheet = workbook.worksheets[0]
   if (!worksheet) return []
 
-  const sheetRows = readFirstSheetRows(worksheet)
+  const { rows: sheetRows, secondRowHasInstructionStyle } = readFirstSheetRows(worksheet)
   if (sheetRows.length === 0) return []
 
   const rows: Record<string, string>[] = []
@@ -249,10 +288,16 @@ export async function parseXlsx(buffer: ArrayBuffer): Promise<Record<string, str
 
     // Skip instruction rows (row 2 in templates)
     if (rowIndex === 2) {
-      const firstCell = (row[0] || '').toLowerCase()
-      if (firstCell.includes('required') || firstCell.includes('string') ||
-        firstCell.includes('number') || firstCell.includes(',')) {
-        continue
+      if (customerTemplate) {
+        if (isCustomerXlsxInstructionRow(sheetRows[0], row, secondRowHasInstructionStyle, customerTemplate.businessType)) {
+          continue
+        }
+      } else {
+        const firstCell = (row[0] || '').toLowerCase()
+        if (firstCell.includes('required') || firstCell.includes('string') ||
+          firstCell.includes('number') || firstCell.includes(',')) {
+          continue
+        }
       }
     }
 

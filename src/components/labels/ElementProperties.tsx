@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl'
 import { Trash2, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Field, FieldControl, FieldLabel } from '@ui-sdk/react/field'
 import type { LabelElement, BarcodeFormat } from '@/lib/labels/types'
 import { BARCODE_FORMATS, DYNAMIC_FIELDS } from '@/lib/labels/types'
 
@@ -238,9 +239,10 @@ function SelectField({ label, value, options, onChange }: {
   label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void
 }) {
   return (
-    <div>
-      <label className="text-[10px] text-pp-fg-muted">{label}</label>
-      <select
+    <Field>
+      <FieldLabel className="text-[10px] text-pp-fg-muted">{label}</FieldLabel>
+      <FieldControl
+        render={<select />}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
@@ -248,8 +250,8 @@ function SelectField({ label, value, options, onChange }: {
         {options.map(o => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
-      </select>
-    </div>
+      </FieldControl>
+    </Field>
   )
 }
 

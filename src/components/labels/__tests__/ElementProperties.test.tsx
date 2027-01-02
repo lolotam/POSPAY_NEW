@@ -125,7 +125,9 @@ describe('ElementProperties', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Format as currency' }))
     expect(onChange).toHaveBeenLastCalledWith({ ...TEXT_ELEMENT, isCurrency: true })
 
-    const [dataFieldSelect, weightSelect, alignSelect] = screen.getAllByRole('combobox')
+    const dataFieldSelect = screen.getByRole('combobox', { name: 'Data Field' })
+    const weightSelect = screen.getByRole('combobox', { name: 'Weight' })
+    const alignSelect = screen.getByRole('combobox', { name: 'Align' })
     await user.selectOptions(weightSelect, 'normal')
     expect(onChange).toHaveBeenLastCalledWith({ ...TEXT_ELEMENT, fontWeight: 'normal' })
 
@@ -173,7 +175,7 @@ describe('ElementProperties', () => {
 
     expect(screen.getByRole('heading', { name: 'Barcode', level: 3 })).toBeInTheDocument()
 
-    const [formatSelect] = screen.getAllByRole('combobox')
+    const formatSelect = screen.getByRole('combobox', { name: 'Format' })
     await user.selectOptions(formatSelect, 'ean13')
     expect(onChange).toHaveBeenLastCalledWith({ ...BARCODE_ELEMENT, format: 'ean13' })
 
@@ -189,6 +191,7 @@ describe('ElementProperties', () => {
       />,
     )
 
+    expect(screen.getByRole('combobox', { name: 'Data Field' })).toHaveValue('custom')
     const customInput = screen.getByDisplayValue('ABC')
     fireEvent.change(customInput, { target: { value: 'XYZ-99' } })
     expect(onChange).toHaveBeenLastCalledWith({
@@ -196,6 +199,21 @@ describe('ElementProperties', () => {
       dataField: 'custom',
       customValue: 'XYZ-99',
     })
+  })
+
+  it('names the barcode property selectors in Arabic', () => {
+    render(
+      <ElementProperties
+        element={BARCODE_ELEMENT}
+        onChange={jest.fn()}
+        onDelete={jest.fn()}
+        onDuplicate={jest.fn()}
+      />,
+      { locale: 'ar' },
+    )
+
+    expect(screen.getByRole('combobox', { name: 'التنسيق' })).toHaveValue('code128')
+    expect(screen.getByRole('combobox', { name: 'حقل البيانات' })).toHaveValue('item.barcode')
   })
 
   it('updates shape and image properties conditionally', async () => {
@@ -212,7 +230,8 @@ describe('ElementProperties', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'Shape', level: 3 })).toBeInTheDocument()
-    const [shapeSelect, borderStyleSelect] = screen.getAllByRole('combobox')
+    const shapeSelect = screen.getByRole('combobox', { name: 'Shape' })
+    const borderStyleSelect = screen.getByRole('combobox', { name: 'Border Style' })
 
     await user.selectOptions(borderStyleSelect, 'dashed')
     expect(onChange).toHaveBeenLastCalledWith({ ...SHAPE_ELEMENT, borderStyle: 'dashed' })
@@ -241,6 +260,7 @@ describe('ElementProperties', () => {
         onDuplicate={jest.fn()}
       />,
     )
+    expect(screen.getByRole('combobox', { name: 'Source' })).toHaveValue('custom')
     const urlInput = screen.getByPlaceholderText('https://...')
     fireEvent.change(urlInput, { target: { value: 'https://example.com/logo.png' } })
     expect(onChange).toHaveBeenLastCalledWith({

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -33,11 +33,13 @@ function SmsCenterPageInner() {
   const [message, setMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
+  const receiverRequest = useRef<AbortController | null>(null)
   const [result, setResult] = useState<{ success: boolean; message: string } | null>(null)
   const [smsEnabled, setSmsEnabled] = useState(false)
 
   useEffect(() => {
     checkSmsEnabled()
+    return () => receiverRequest.current?.abort()
   }, [])
 
   const checkSmsEnabled = async () => {
@@ -55,6 +57,9 @@ function SmsCenterPageInner() {
   const getReceiverList = async () => {
     if (!sendTo || sendTo === 'manual') return
 
+    receiverRequest.current?.abort()
+    const request = new AbortController()
+    receiverRequest.current = request
     setLoading(true)
     setReceivers([])
 
@@ -68,9 +73,10 @@ function SmsCenterPageInner() {
         endpoint = '/api/customers?all=true' // Contacts from customers
       }
 
-      const res = await fetch(endpoint)
+      const res = await fetch(endpoint, { signal: request.signal })
       if (res.ok) {
         const data = await res.json()
+        if (request.signal.aborted) return
         const items = Array.isArray(data) ? data : data.data || []
         const receiverList: Receiver[] = items
           .filter((item: { phone?: string | null }) => item.phone)
@@ -81,9 +87,12 @@ function SmsCenterPageInner() {
         setReceivers(receiverList)
       }
     } catch (error) {
-      console.error('Failed to fetch receivers:', error)
+      if (!request.signal.aborted) console.error('Failed to fetch receivers:', error)
     } finally {
-      setLoading(false)
+      if (!request.signal.aborted) {
+        receiverRequest.current = null
+        setLoading(false)
+      }
     }
   }
 
@@ -218,6 +227,9 @@ function SmsCenterPageInner() {
               className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm focus:outline-none focus:border-pp-accent focus:ring-1 focus:ring-pp-ring text-sm px-3 py-2"
               value={sendTo}
               onChange={(e) => {
+                receiverRequest.current?.abort()
+                receiverRequest.current = null
+                setLoading(false)
                 setSendTo(e.target.value as SendToType)
                 setReceivers([])
               }}

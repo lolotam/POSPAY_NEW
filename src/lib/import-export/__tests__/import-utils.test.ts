@@ -11,7 +11,8 @@ import {
   parseXlsx,
   validateRows,
 } from '../import-utils'
-import { getEntityConfig } from '../entity-config'
+import { ENTITY_CONFIGS, getEntityConfig, getImportFields } from '../entity-config'
+import { generateTemplate, XLSX_TEMPLATE_INSTRUCTION_COLOR } from '../export-utils'
 import { oleWithStreams } from '@/test-utils/file-fixtures'
 
 async function workbookToArrayBuffer(workbook: ExcelJS.Workbook): Promise<ArrayBuffer> {
@@ -155,6 +156,64 @@ describe('import-utils', () => {
           Notes: 'First Second',
         },
       ])
+    })
+
+    test('preserves the first XLSX customer when the name contains Number', async () => {
+      const workbook = new ExcelJS.Workbook()
+      const sheet = workbook.addWorksheet('Customers')
+      sheet.addRow(['Name', 'Phone'])
+      sheet.addRow(['Number One Studio', '00124001'])
+      sheet.addRow(['Second Customer', '00124002'])
+
+      const rows = await parseXlsx(await workbookToArrayBuffer(workbook), {})
+
+      expect(rows).toEqual([
+        { Name: 'Number One Studio', Phone: '00124001' },
+        { Name: 'Second Customer', Phone: '00124002' },
+      ])
+    })
+
+    test('skips the instruction row in a generated customer XLSX template', async () => {
+      const fields = getImportFields(ENTITY_CONFIGS.customers)
+        .filter(field => field.key === 'name' || field.key === 'phone')
+      const template = await generateTemplate(fields, 'xlsx', 'Customers')
+      if (typeof template === 'string') throw new Error('Expected an XLSX template')
+
+      const rows = await parseXlsx(Uint8Array.from(template).buffer, {})
+
+      expect(rows).toHaveLength(1)
+      expect(rows[0].Name).not.toBe('Required')
+    })
+
+    test.each([
+      ['name *', false],
+      ['name', true],
+    ] as const)('skips instructions after editing the XLSX header to %s', async (nameHeader, styled) => {
+      const workbook = new ExcelJS.Workbook()
+      const sheet = workbook.addWorksheet('Customers')
+      sheet.addRow([nameHeader, 'phone'])
+      const instructions = sheet.addRow(['Required', 'Unique'])
+      if (styled) instructions.font = { italic: true, color: { argb: XLSX_TEMPLATE_INSTRUCTION_COLOR } }
+      sheet.addRow(['Number One Studio', '00124001'])
+
+      const rows = await parseXlsx(await workbookToArrayBuffer(workbook), {})
+
+      expect(rows).toEqual([{ name: 'Number One Studio', phone: '00124001' }])
+    })
+
+    test.each([true, false])('uses XLSX template styling for a one-column instruction row (styled: %s)', async styled => {
+      const workbook = new ExcelJS.Workbook()
+      const sheet = workbook.addWorksheet('Customers')
+      sheet.addRow(['Name *'])
+      const firstRow = sheet.addRow(['Required'])
+      if (styled) firstRow.font = { italic: true, color: { argb: XLSX_TEMPLATE_INSTRUCTION_COLOR } }
+      sheet.addRow(['Number One Studio'])
+
+      const rows = await parseXlsx(await workbookToArrayBuffer(workbook), {})
+
+      expect(rows).toEqual(styled
+        ? [{ Name: 'Number One Studio' }]
+        : [{ Name: 'Required' }, { Name: 'Number One Studio' }])
     })
 
     test(

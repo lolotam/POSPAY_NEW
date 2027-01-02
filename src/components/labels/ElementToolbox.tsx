@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl'
 import { Barcode, QrCode, Type, Image, Minus, Square, RectangleHorizontal, Circle } from 'lucide-react'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { LabelElement, BarcodeFormat, PresetLabelSize, LabelShape } from '@/lib/labels/types'
@@ -209,8 +210,8 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
           <option value="custom">{t('labels.toolbox.custom')}</option>
         </select>
         <div className="flex gap-2 mt-2">
-          <div className="flex-1 min-w-0">
-            <label className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.widthMm')}</label>
+          <Field className="flex-1 min-w-0">
+            <FieldLabel className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.widthMm')}</FieldLabel>
             <Input
               type="number"
               value={widthMm}
@@ -219,9 +220,9 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               min={10}
               max={300}
             />
-          </div>
-          <div className="flex-1 min-w-0">
-            <label className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.heightMm')}</label>
+          </Field>
+          <Field className="flex-1 min-w-0">
+            <FieldLabel className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.heightMm')}</FieldLabel>
             <Input
               type="number"
               value={heightMm}
@@ -230,7 +231,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               min={10}
               max={300}
             />
-          </div>
+          </Field>
         </div>
       </div>
 

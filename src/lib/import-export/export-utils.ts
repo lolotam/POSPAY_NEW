@@ -109,6 +109,19 @@ export async function generateXlsx(
   return Buffer.from(buffer)
 }
 
+export const XLSX_TEMPLATE_INSTRUCTION_COLOR = 'FF808080'
+
+export function getXlsxTemplateInstruction(field: EntityFieldConfig): string {
+  const parts: string[] = []
+  if (field.type === 'boolean') parts.push('Yes/No')
+  if (field.type === 'date') parts.push('YYYY-MM-DD')
+  if (field.type === 'enum' && field.enumValues) parts.push(field.enumValues.join(' | '))
+  if (field.type === 'lookup' && field.lookup) parts.push(`Enter ${field.lookup.matchField}`)
+  if (field.required) parts.push('Required')
+  if (field.unique) parts.push('Unique')
+  return parts.join(', ') || field.type
+}
+
 // Generate blank template (headers only, with optional sample row)
 export async function generateTemplate(
   fields: EntityFieldConfig[],
@@ -177,17 +190,10 @@ export async function generateTemplate(
   // Instructions row
   const instructionValues: Record<string, string> = {}
   for (const f of importFields) {
-    const parts: string[] = []
-    if (f.type === 'boolean') parts.push('Yes/No')
-    if (f.type === 'date') parts.push('YYYY-MM-DD')
-    if (f.type === 'enum' && f.enumValues) parts.push(f.enumValues.join(' | '))
-    if (f.type === 'lookup' && f.lookup) parts.push(`Enter ${f.lookup.matchField}`)
-    if (f.required) parts.push('Required')
-    if (f.unique) parts.push('Unique')
-    instructionValues[f.key] = parts.join(', ') || f.type
+    instructionValues[f.key] = getXlsxTemplateInstruction(f)
   }
   const instrRow = sheet.addRow(instructionValues)
-  instrRow.font = { italic: true, color: { argb: 'FF808080' } }
+  instrRow.font = { italic: true, color: { argb: XLSX_TEMPLATE_INSTRUCTION_COLOR } }
 
   if (includeSampleRow) {
     const sampleValues: Record<string, string> = {}

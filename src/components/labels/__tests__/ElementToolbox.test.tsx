@@ -2,6 +2,7 @@ import { fireEvent, screen } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { ElementToolbox } from '@/components/labels/ElementToolbox'
+import type { AppLocale } from '@/i18n/config'
 import type { LabelShape } from '@/lib/labels/types'
 
 function renderToolbox(overrides?: Partial<{
@@ -9,7 +10,7 @@ function renderToolbox(overrides?: Partial<{
   heightMm: number
   labelShape: LabelShape
   cornerRadius: number | null
-}>) {
+}>, locale: AppLocale = 'en') {
   const onWidthChange = jest.fn()
   const onHeightChange = jest.fn()
   const onShapeChange = jest.fn()
@@ -28,6 +29,7 @@ function renderToolbox(overrides?: Partial<{
       onCornerRadiusChange={onCornerRadiusChange}
       onAddElement={onAddElement}
     />,
+    { locale },
   )
 
   return {
@@ -127,6 +129,29 @@ describe('ElementToolbox', () => {
         shape: 'ellipse',
       }),
     )
+  })
+
+  it.each([
+    { locale: 'en', widthName: 'W (mm)', heightName: 'H (mm)' },
+    { locale: 'ar', widthName: 'العرض (مم)', heightName: 'الارتفاع (مم)' },
+  ] as const)('names the dimension inputs and keeps their limits in $locale', async ({ locale, widthName, heightName }) => {
+    const user = userEvent.setup({ delay: null })
+    const { onWidthChange, onHeightChange } = renderToolbox(undefined, locale)
+
+    const width = screen.getByRole('spinbutton', { name: widthName })
+    const height = screen.getByRole('spinbutton', { name: heightName })
+    expect(width).toHaveValue(50)
+    expect(height).toHaveValue(30)
+
+    await user.click(screen.getByText(widthName, { exact: true }))
+    expect(width).toHaveFocus()
+    fireEvent.change(width, { target: { value: '9' } })
+    expect(onWidthChange).toHaveBeenLastCalledWith(10)
+
+    await user.click(screen.getByText(heightName, { exact: true }))
+    expect(height).toHaveFocus()
+    fireEvent.change(height, { target: { value: '301' } })
+    expect(onHeightChange).toHaveBeenLastCalledWith(300)
   })
 
   it('updates dimensions and shape when choosing a preset label size', async () => {

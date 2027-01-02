@@ -2,6 +2,8 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
+const mockUseSession = jest.fn()
+
 jest.mock('next/server', () => ({
   NextResponse: {
     json: jest.fn(),
@@ -9,7 +11,7 @@ jest.mock('next/server', () => ({
 }))
 
 jest.mock('next-auth/react', () => ({
-  useSession: jest.fn(() => ({ data: null, status: 'unauthenticated' })),
+  useSession: () => mockUseSession(),
 }))
 
 jest.mock('next/navigation', () => ({
@@ -29,6 +31,8 @@ jest.mock('@/components/ui/toast', () => ({
 
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 import BarcodeLabelSettingsPage from '@/app/c/[slug]/barcode/settings/page'
 
 beforeAll(() => {
@@ -71,9 +75,42 @@ const COMPANY: CompanyContext = {
   timeFormat: '12h',
 }
 
-function renderPage() {
+function renderPage(company: CompanyContext = COMPANY) {
+  mockUseSession.mockReturnValue({
+    data: {
+      user: {
+        id: company.isOwner ? 'test-label-owner' : 'test-label-manager',
+        tenantId: company.tenantId,
+        tenantSlug: company.tenantSlug,
+        role: company.role,
+        isOwner: company.isOwner,
+      },
+    },
+    status: 'authenticated',
+  })
+
+  const fetchSettings = global.fetch
+  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString()
+    if (url === '/api/role-permissions/effective') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ permissions: { manageSettings: company.isOwner } }),
+      } as Response
+    }
+    if (url === '/api/my/scope') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => company.isOwner ? { mode: 'company' } : { mode: 'scoped', branchIds: ['branch-1'] },
+      } as Response
+    }
+    return fetchSettings(input, init)
+  })
+
   return render(
-    <CompanyContextProvider value={COMPANY}>
+    <CompanyContextProvider value={company}>
       <BarcodeLabelSettingsPage />
     </CompanyContextProvider>,
   )
@@ -84,6 +121,8 @@ describe('BarcodeLabelSettingsPage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    __resetMyScopeCacheForTests()
+    __resetSharedReadsForTests()
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
@@ -208,6 +247,34 @@ describe('BarcodeLabelSettingsPage', () => {
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith('Label settings saved')
     })
+  })
+
+  it('keeps label settings non-editable without manageSettings and schedules no save', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url === '/api/label-settings' && (!init?.method || init.method === 'GET')) {
+        return { ok: true, status: 200, json: async () => ({ codeWord: '' }) } as Response
+      }
+      return { ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) } as Response
+    })
+
+    await act(async () => {
+      renderPage({ ...COMPANY, role: 'manager', isOwner: false })
+    })
+
+    const input = screen.queryByRole<HTMLInputElement>('textbox', { name: 'Code Word (10 unique letters)' })
+    const editable = input !== null && !input.matches(':disabled') && !input.readOnly
+    if (editable) await user.type(input, 'abcdefghij')
+
+    await act(async () => {
+      jest.advanceTimersByTime(800)
+    })
+
+    const saveRequests = jest.mocked(global.fetch).mock.calls.filter(
+      ([url, init]) => url === '/api/label-settings' && init?.method === 'PUT',
+    )
+    expect({ editable, saveRequests: saveRequests.length }).toEqual({ editable: false, saveRequests: 0 })
   })
 
   it('shows server error toast when PUT /api/label-settings fails', async () => {
