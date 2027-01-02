@@ -18,12 +18,12 @@ import {SplitError} from '@/lib/pos/restaurant-bill-split'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
+import { flushEffects, withDeferredEffects, type DeferredEffect } from '@/lib/effects/scope'
 import { restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, items, itemSerialNumbers, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { compareMoney, DEFAULT_CURRENCY_CODE, fromMinor, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
@@ -1839,37 +1839,48 @@ export async function PUT(
       })
     }))
 
+    const { voidedSale, reclaimedTableId, updatedOrder, affectedItemIds, warehouseId, restoredSalesOrderId } = result
+    const tenantId = session.user.tenantId
+    const branchIds = [voidedSale.branchId]
+    const postVoidEffects: DeferredEffect[] = [
+      () => broadcastChange(tenantId, 'sale', 'updated', id, undefined, { branchIds }),
+      // Record the cancellation even if the sale publisher fails synchronously.
+      () => {
+        void import('@/lib/utils/activity-log').then(({ logActivity }) => logActivity({
+          tenantId,
+          userId,
+          action: 'cancel',
+          entityType: 'sale',
+          entityId: id,
+          entityName: voidedSale.invoiceNo,
+          description: `Voided sale ${voidedSale.invoiceNo}${voidReason ? `: ${voidReason}` : ''}`,
+        })).catch(error => logError('api/sales/[id]/void-activity', error))
+      },
+    ]
+    // Fix round 3 (MEDIUM): the order of a voided invoice was reopened, so
+    // the Orders screen sees the table that can be invoiced again.
+    if (reclaimedTableId) {
+      postVoidEffects.push(() => logAndBroadcast(tenantId, 'table', 'updated', reclaimedTableId))
+    }
+    if (updatedOrder) {
+      postVoidEffects.push(() => logAndBroadcast(tenantId, 'restaurant-order', 'updated', updatedOrder.id, {
+        branchIds: [updatedOrder.branchId],
+      }))
+    }
+    // WS-3: Broadcast specific item stock updates (not 'all')
+    for (const itemId of affectedItemIds) {
+      postVoidEffects.push(() => logAndBroadcast(tenantId, 'item', 'updated', itemId, { branchIds }))
+    }
+    // WS-2: Broadcast warehouse-stock updates
+    if (warehouseId) {
+      postVoidEffects.push(() => logAndBroadcast(tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds }))
+    }
+    // Broadcast SO update if we restored its state
+    if (restoredSalesOrderId) {
+      postVoidEffects.push(() => logAndBroadcast(tenantId, 'sales-order', 'updated', restoredSalesOrderId))
+    }
     flushEffects(effects)
-    flushEffects([() => {
-      // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'sale', 'updated', id, {
-        userId,
-        branchIds: [result.voidedSale.branchId],
-        activityAction: 'cancel',
-        entityName: result.voidedSale.invoiceNo,
-        description: `Voided sale ${result.voidedSale.invoiceNo}${voidReason ? `: ${voidReason}` : ''}`,
-      })
-      // Fix round 3 (MEDIUM): the order of a voided invoice was reopened, so
-      // the Orders screen sees the table that can be invoiced again.
-      if (result.reclaimedTableId) logAndBroadcast(session.user.tenantId,'table','updated',result.reclaimedTableId)
-      if (result.updatedOrder) {
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', result.updatedOrder.id, {
-          branchIds: [result.updatedOrder.branchId],
-        })
-      }
-      // WS-3: Broadcast specific item stock updates (not 'all')
-      for (const itemId of result.affectedItemIds) {
-        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [result.voidedSale.branchId] })
-      }
-      // WS-2: Broadcast warehouse-stock updates
-      if (result.warehouseId) {
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', result.warehouseId, { branchIds: [result.voidedSale.branchId] })
-      }
-      // Broadcast SO update if we restored its state
-      if (result.restoredSalesOrderId) {
-        logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', result.restoredSalesOrderId)
-      }
-    }])
+    flushEffects(postVoidEffects)
 
     return NextResponse.json(result.needsTable ? {...result.voidedSale,warningCode:'TABLE_REASSIGN_REQUIRED'} : result.voidedSale)
   } catch (error) {

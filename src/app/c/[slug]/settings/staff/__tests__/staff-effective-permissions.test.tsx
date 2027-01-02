@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 
+import '@/test-utils/fetch-globals'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import en from '../../../../../../../messages/en/settings.json'
@@ -287,7 +288,9 @@ describe.each(['en', 'ar'] as const)('DEF-ACCESS-004 staff read ordering (%s)', 
           return { ok: true, status: 200, json: async () => [invite] } as Response
         }
         if (stage === 'transport') return failAfterRetirement()
-        return { ok: true, status: 200, json: failAfterRetirement } as Response
+        const response = new Response('[]')
+        jest.spyOn(response, 'json').mockImplementation(failAfterRetirement)
+        return response
       })
       await act(async () => { refresh() })
       expect(failAfterRetirement).toHaveBeenCalledTimes(1)

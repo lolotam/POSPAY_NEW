@@ -2,7 +2,6 @@
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import {
   AlertDialog,
@@ -44,7 +43,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { CommissionAccessDenied } from '@/components/commissions/access-denied'
+import { CommissionManageAccess, useCommissionViewActive } from '@/components/commissions/manage-access'
 import { commissionErrorKey } from '@/components/commissions/errors'
 import { loadStaff, type StaffOption } from '@/components/commissions/lookups'
 import {
@@ -56,7 +55,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
-import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { cn } from '@/lib/utils'
 
 interface PlanDetail {
@@ -109,25 +107,10 @@ function todayIso(): string {
  * bulk action that applies the head of the plan to every staff member of the
  * plan is always explicit.
  */
-function CommissionPlanDetailPageInner({
-  params,
-}: {
-  params: Promise<{ slug: string; id: string }>
-}) {
-  const { id } = use(params)
-  const { status: sessionStatus } = useSession()
+function CommissionPlanDetailPageInner({ id }: { id: string }) {
   const { tenantSlug } = useCompany()
   const t = useTranslations('commissions')
-  const {
-    permissions,
-    loading: permissionsLoading,
-    hasPermission,
-    stale: permissionsStale,
-  } = useEffectivePermissions()
-
-  const permissionsPending =
-    sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
-  const canManage = !permissionsPending && hasPermission('manageCommissions')
+  const active = useCommissionViewActive()
 
   const [plan, setPlan] = useState<PlanDetail | null>(null)
   const [versions, setVersions] = useState<VersionRow[]>([])
@@ -173,6 +156,7 @@ function CommissionPlanDetailPageInner({
   // plan and the versions never cancel each other.
   const planRequestSeq = useRef(0)
   const versionsRequestSeq = useRef(0)
+  const staffRequestSeq = useRef(0)
 
   const staffName = useCallback(
     (userId: string) => {
@@ -194,92 +178,90 @@ function CommissionPlanDetailPageInner({
   )
 
   const loadPlan = useCallback(async () => {
-    if (!canManage) return
+    if (!active.current) return
     const requestId = ++planRequestSeq.current
+    const isCurrent = () => active.current && requestId === planRequestSeq.current
     setRefreshing(true)
     try {
       const res = await fetch(`/api/commission-plans/${id}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
-        if (requestId !== planRequestSeq.current) return
+        if (!isCurrent()) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
-      if (requestId !== planRequestSeq.current) return
+      if (!isCurrent()) return
       setPlan(body as PlanDetail)
       setPageError(null)
     } catch {
-      if (requestId !== planRequestSeq.current) return
+      if (!isCurrent()) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     } finally {
-      if (requestId === planRequestSeq.current) {
+      if (isCurrent()) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [canManage, id, messageOf])
+  }, [active, id, messageOf])
 
   const loadVersions = useCallback(async () => {
-    if (!canManage) return
+    if (!active.current) return
     const requestId = ++versionsRequestSeq.current
+    const isCurrent = () => active.current && requestId === versionsRequestSeq.current
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
       const res = await fetch(`/api/commission-plans/${id}/versions?${params.toString()}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
-        if (requestId !== versionsRequestSeq.current) return
+        if (!isCurrent()) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
-      if (requestId !== versionsRequestSeq.current) return
+      if (!isCurrent()) return
       setVersions(body?.data ?? [])
       setPagination(body?.pagination ?? { page, pageSize: 25, total: 0, totalPages: 0 })
     } catch {
-      if (requestId !== versionsRequestSeq.current) return
+      if (!isCurrent()) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     }
-  }, [canManage, id, messageOf, page])
+  }, [active, id, messageOf, page])
 
   const loadStaffList = useCallback(async () => {
-    if (!canManage) return
+    if (!active.current) return
+    const requestId = ++staffRequestSeq.current
     const result = await loadStaff()
+    if (!active.current || requestId !== staffRequestSeq.current) return
     if (result.ok) {
       setStaff(result.rows)
       return
     }
     setPageError(messageOf(commissionErrorKey(result.status, null)))
-  }, [canManage, messageOf])
+  }, [active, messageOf])
 
   const refreshAll = useCallback(async () => {
-    if (!canManage) return
     await Promise.all([loadPlan(), loadVersions(), loadStaffList()])
-  }, [canManage, loadPlan, loadStaffList, loadVersions])
+  }, [loadPlan, loadStaffList, loadVersions])
 
   useEffect(() => {
-    if (permissionsPending) return
-    if (!canManage) {
-      setLoading(false)
-      return
-    }
     void Promise.all([loadPlan(), loadStaffList()])
-  }, [permissionsPending, canManage, loadPlan, loadStaffList])
+  }, [loadPlan, loadStaffList])
 
   useEffect(() => {
-    if (permissionsPending || !canManage) return
     void loadVersions()
-  }, [permissionsPending, canManage, loadVersions])
+  }, [loadVersions])
 
   async function handleEditSubmit(values: PlanFormValues) {
+    if (!active.current) return
     setEditSubmitting(true)
     setEditError(null)
     try {
@@ -288,26 +270,30 @@ function CommissionPlanDetailPageInner({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
       })
+      if (!active.current) return
       if (res.ok) {
         toast.success(t('plans.toasts.updated'))
         setEditOpen(false)
         await loadPlan()
       } else {
         const payload = await res.json().catch(() => null)
+        if (!active.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setEditError(message)
         toast.error(message)
       }
     } catch {
+      if (!active.current) return
       const message = messageOf('errors.networkError')
       setEditError(message)
       toast.error(message)
     } finally {
-      setEditSubmitting(false)
+      if (active.current) setEditSubmitting(false)
     }
   }
 
   async function handleCreateVersion() {
+    if (!active.current) return
     if (!staffIdInput) {
       setVersionError(t('detail.validation.staffRequired'))
       return
@@ -329,6 +315,7 @@ function CommissionPlanDetailPageInner({
           wholePeriod: wholePeriodInput,
         }),
       })
+      if (!active.current) return
       if (res.ok) {
         toast.success(t('detail.toasts.versionCreated'))
         setVersionOpen(false)
@@ -338,20 +325,23 @@ function CommissionPlanDetailPageInner({
         await Promise.all([loadVersions(), loadPlan()])
       } else {
         const payload = await res.json().catch(() => null)
+        if (!active.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setVersionError(message)
         toast.error(message)
       }
     } catch {
+      if (!active.current) return
       const message = messageOf('errors.networkError')
       setVersionError(message)
       toast.error(message)
     } finally {
-      setVersionSubmitting(false)
+      if (active.current) setVersionSubmitting(false)
     }
   }
 
   async function handleApplyAll() {
+    if (!active.current) return
     if (!applyEffectiveFrom) {
       setApplyError(t('detail.validation.dateRequired'))
       return
@@ -368,8 +358,10 @@ function CommissionPlanDetailPageInner({
           wholePeriod: applyWholePeriod,
         }),
       })
+      if (!active.current) return
       if (res.ok) {
         const body = await res.json()
+        if (!active.current) return
         setApplyResult({
           created: body?.created ?? [],
           skipped: body?.skipped ?? [],
@@ -379,22 +371,19 @@ function CommissionPlanDetailPageInner({
         await Promise.all([loadVersions(), loadPlan()])
       } else {
         const payload = await res.json().catch(() => null)
+        if (!active.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setApplyError(message)
         toast.error(message)
       }
     } catch {
+      if (!active.current) return
       const message = messageOf('errors.networkError')
       setApplyError(message)
       toast.error(message)
     } finally {
-      setApplySubmitting(false)
+      if (active.current) setApplySubmitting(false)
     }
-  }
-
-  if (permissionsPending) return null
-  if (!canManage) {
-    return <CommissionAccessDenied tenantSlug={tenantSlug} />
   }
 
   return (
@@ -929,6 +918,15 @@ function CommissionPlanDetailPageInner({
  * <CompanyScopeGuard>: a branch-limited person gets <CompanyOnlyScreen /> and
  * the page is never mounted, so no refused request is made.
  */
+function CommissionPlanDetailAccess({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const { id } = use(params)
+  return (
+    <CommissionManageAccess>
+      <CommissionPlanDetailPageInner key={id} id={id} />
+    </CommissionManageAccess>
+  )
+}
+
 export default function CommissionPlanDetailPage({
   params,
 }: {
@@ -936,7 +934,7 @@ export default function CommissionPlanDetailPage({
 }) {
   return (
     <CompanyScopeGuard>
-      <CommissionPlanDetailPageInner params={params} />
+      <CommissionPlanDetailAccess params={params} />
     </CompanyScopeGuard>
   )
 }

@@ -6,7 +6,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from 
 import { Input } from '@ui-sdk/react/input'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useInsertionEffect, useMemo, useRef, useState } from 'react'
 import { addMoney, compareMoney, fromMinor, moneyInputStep, normalizeMoneyDigits, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -425,6 +425,49 @@ export function POSPaymentModal({
     return t('payment.loyaltyError')
   }
 
+  // T14: the balance of the customer as the screen holds it now.
+  const loyaltyBalance = selectedCustomer?.loyaltyPoints || 0
+  // T14: points count in a sale of a customer of the program, and only there.
+  // A NEW redemption is started only while the balance of that customer
+  // reaches the minimum of the program.
+  const loyaltyInSale = !isReturnMode && selectedCustomer != null && loyaltyProgram != null
+  const loyaltyStartEligible = loyaltyInSale && loyaltyBalance >= loyaltyProgram.minRedemptionPoints
+  // The panel stays on the screen while the parent holds points, even when a
+  // new redemption can no longer be started: it shows the balance the customer
+  // has NOW, and the points that went invalid are cleared from it.
+  const loyaltyPanelShown = loyaltyInSale && (loyaltyStartEligible || loyaltyRedeemPoints > 0)
+  // The form that types a number of points is never shown while a new
+  // redemption cannot be started: nothing could be applied from it.
+  const loyaltyEntryOpen = showLoyaltyRedeem && loyaltyStartEligible
+
+  // T14: the points the cashier typed ABOVE the balance of the customer.
+  // They are no redemption: the parent is told that nothing is redeemed, so
+  // that number never reaches the applied points, the payable or a terminal.
+  // The field keeps them as they were typed, under the sentence that refuses
+  // them, where it used to turn them into the balance in silence.
+  const [overBalanceDraft, setOverBalanceDraft] = useState<string | null>(null)
+  // The draft belongs to one customer with one balance, one program and one
+  // opening of the form, in the sale it was typed in. A change of any of them
+  // drops it during that very render, so an old draft is committed nowhere:
+  // it never shows again when the dialog closes and reopens, when the sale
+  // comes back from a return, or under another customer.
+  const loyaltyDraftScope = [
+    selectedCustomer?.id, loyaltyBalance, loyaltyProgram?.id, isOpen, loyaltyEntryOpen,
+  ].join(':')
+  const [keptDraftScope, setKeptDraftScope] = useState(loyaltyDraftScope)
+  if (keptDraftScope !== loyaltyDraftScope) {
+    setKeptDraftScope(loyaltyDraftScope)
+    setOverBalanceDraft(null)
+  }
+  const loyaltyBalanceErrorId = useId()
+  // The refusal is read at every render against the balance the customer has
+  // NOW, from the draft or else from the points the parent holds. It does not
+  // depend on whether a new redemption could be started: points that were
+  // applied and went over the balance are refused until they are cleared or
+  // corrected, whatever the balance is now.
+  const loyaltyEntryText = overBalanceDraft ?? loyaltyPointsToRedeem
+  const loyaltyEntryOverBalance = loyaltyInSale && (parseInt(loyaltyEntryText) || 0) > loyaltyBalance
+
   // Station 3.4, fix round 7 (Codex P2 #2): the gift card pre-fills the
   // amount of its tender with the balance of the card, or with what is
   // still due for that tender. The other tenders of the sale are already
@@ -699,6 +742,8 @@ export function POSPaymentModal({
           deliveryNotConfirmed ||
           // A redemption the server would refuse never leaves the screen.
           (!isReturnMode && !!redemptionIssue) ||
+          // T14: points above the balance of the customer never leave it either.
+          (!isReturnMode && loyaltyEntryOverBalance) ||
           // The excess of a deposit that covers the whole bill is chosen
           // before the sale is confirmed.
           needsExcessChoice ||
@@ -950,7 +995,7 @@ export function POSPaymentModal({
           </div>
         )}
         {/* Loyalty Points Redemption */}
-        {!isReturnMode && selectedCustomer && loyaltyProgram && (selectedCustomer.loyaltyPoints || 0) >= loyaltyProgram.minRedemptionPoints && (
+        {loyaltyPanelShown && (
           <div className="bg-pp-accent-soft border-2 border-pp-accent rounded-2xl p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
@@ -961,23 +1006,38 @@ export function POSPaymentModal({
                 {t('payment.pointsSuffix', { countText: String(selectedCustomer.loyaltyPoints) })}
               </span>
             </div>
-            {showLoyaltyRedeem ? (
+            {loyaltyEntryOpen ? (
               <div className="space-y-2">
                 <div className="flex gap-2">
                   <Input
                     type="number"
                     min={0}
                     max={selectedCustomer.loyaltyPoints}
-                    value={loyaltyPointsToRedeem}
+                    value={loyaltyEntryText}
                     onChange={(e) => {
-                      const val = Math.min(parseInt(e.target.value) || 0, selectedCustomer.loyaltyPoints || 0)
-                      setLoyaltyPointsToRedeem(val > 0 ? String(val) : '')
+                      // T14: points above the balance stay in the draft of this
+                      // field. The parent is told that nothing is redeemed, and
+                      // only when it held something: on the POS page every call
+                      // also drops the choice the cashier made for the excess of
+                      // a deposit.
+                      const typed = e.target.value
+                      const points = parseInt(typed) || 0
+                      if (points > loyaltyBalance) {
+                        setOverBalanceDraft(typed)
+                        if (loyaltyPointsToRedeem !== '') setLoyaltyPointsToRedeem('')
+                        return
+                      }
+                      setOverBalanceDraft(null)
+                      setLoyaltyPointsToRedeem(points > 0 ? String(points) : '')
                     }}
+                    aria-invalid={loyaltyEntryOverBalance || undefined}
+                    aria-describedby={loyaltyEntryOverBalance ? loyaltyBalanceErrorId : undefined}
                     placeholder={t('payment.pointsToRedeem')}
                     className={cn(INPUT_BASE, 'h-8 flex-1 px-2.5 py-1 min-h-[44px] min-w-[44px] xl:min-h-0')}
                   />
                   <Button
                     type="button"
+                    disabled={loyaltyEntryOverBalance}
                     onClick={() => {
                       // The redemption is refused with a sentence of its own: the
                       // points are never applied and the tip is never reduced to
@@ -999,7 +1059,7 @@ export function POSPaymentModal({
                       const remainingRaw = subMoney(subMoney(newTotalText, appliedDeposit, currencyCode), creditUsedText, currencyCode)
                       setAmountPaid(compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw)
                     }}
-                    className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
+                    className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm disabled:opacity-50"
                   >
                     {t('payment.apply')}
                   </Button>
@@ -1022,13 +1082,18 @@ export function POSPaymentModal({
               </div>
             ) : (
               <div className="flex gap-2">
-                <Button
-                  type="button"
-                  onClick={() => setShowLoyaltyRedeem(true)}
-                  className="min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
-                >
-                  {t('payment.redeemPoints')}
-                </Button>
+                {/* T14: no new redemption is started while the balance of the
+                    customer is under the minimum of the program. The points
+                    that are held are still cleared here. */}
+                {loyaltyStartEligible && (
+                  <Button
+                    type="button"
+                    onClick={() => setShowLoyaltyRedeem(true)}
+                    className="min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
+                  >
+                    {t('payment.redeemPoints')}
+                  </Button>
+                )}
                 {loyaltyRedeemPoints > 0 && (
                   <Button
                     type="button"
@@ -1060,6 +1125,12 @@ export function POSPaymentModal({
         {/* The refusal of a redemption: the points are not applied and the sale is not sent. */}
         {!isReturnMode && redemptionIssue && (
           <p role="alert" className="text-sm text-pp-danger">{loyaltyRefusalMessage(redemptionIssue)}</p>
+        )}
+        {/* T14: the refusal of points above the balance of the customer, typed or
+            applied. Nothing more is applied, and the sale is not sent while the
+            parent still holds them. */}
+        {loyaltyEntryOverBalance && (
+          <p id={loyaltyBalanceErrorId} role="alert" className="text-sm text-pp-danger">{t('payment.loyaltyError')}</p>
         )}
 
         {/* Customer Credit */}

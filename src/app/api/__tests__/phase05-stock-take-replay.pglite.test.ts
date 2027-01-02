@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import assert from 'node:assert/strict'
 import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { POST as createCount } from '@/app/api/stock-takes/route'
@@ -104,6 +105,7 @@ describe('S005 salon stock count completion and retry (PGlite)', () => {
 
   it('posts the shortage exactly once and leaves the completed count intact on repeat', async () => {
     const created = await createCount(request('', 'POST', { warehouseId }))
+    assert.ok(created, 'Expected the stock take create route to return a response')
     expect(created.status).toBe(201)
     const { id, countNo }: { id: string; countNo: string } = await created.json()
     const readCount = () => getCount(request(`/${id}`, 'GET'), context(id))
@@ -112,10 +114,10 @@ describe('S005 salon stock count completion and retry (PGlite)', () => {
     expect(draft.status).toBe(200)
     const original = await draft.json()
     expect(original).toMatchObject({ status: 'draft', items: [{ itemId, expectedQuantity: '10.000' }] })
-    expect((await updateCount(request(`/${id}`, 'PUT', { status: 'in_progress' }), context(id))).status).toBe(200)
+    expect((await updateCount(request(`/${id}`, 'PUT', { status: 'in_progress' }), context(id)))?.status).toBe(200)
     expect((await countItems(request(`/${id}/items`, 'PUT', {
       items: [{ itemId: original.items[0].id, countedQuantity: 8 }],
-    }), context(id))).status).toBe(200)
+    }), context(id)))?.status).toBe(200)
     expect(await snapshot()).toEqual({ stock: [{ quantity: '10.000' }], movements: [] })
 
     actor = foreignOwner

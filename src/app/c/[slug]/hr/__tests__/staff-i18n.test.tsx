@@ -8,7 +8,10 @@ jest.mock('next/server', () => ({
 }))
 
 jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { role: 'owner' } }, status: 'authenticated' }),
+  useSession: () => ({
+    data: { user: { id: 'owner-1', tenantId: 'tenant-1', role: 'owner' } },
+    status: 'authenticated',
+  }),
 }))
 
 jest.mock('@/hooks/useMyScope', () => ({
@@ -112,6 +115,13 @@ const SALARY_SLIPS = [
 function createFetchMock() {
   return jest.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString()
+    if (url === '/api/role-permissions/effective') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ permissions: { manageEmployees: true } }),
+      } as Response
+    }
     if (url.startsWith('/api/employee-profiles')) {
       return {
         ok: true,

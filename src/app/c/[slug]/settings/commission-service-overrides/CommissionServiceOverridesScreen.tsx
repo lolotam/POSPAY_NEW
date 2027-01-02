@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import {
@@ -33,15 +32,13 @@ import {
   X,
 } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
-import { CommissionAccessDenied } from '@/components/commissions/access-denied'
+import { CommissionManageAccess, useCommissionViewActive } from '@/components/commissions/manage-access'
 import { commissionErrorKey } from '@/components/commissions/errors'
 import { loadServices, loadStaff, type ServiceOption, type StaffOption } from '@/components/commissions/lookups'
 import { bpsToPercent } from '@/components/commissions/plan-body'
-import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
-import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { cn } from '@/lib/utils'
 
 interface OverrideRow {
@@ -85,19 +82,16 @@ function isInEffect(effectiveFrom: string, today: string): boolean {
  * an override that has reached its date is never edited and never deleted.
  */
 export function CommissionServiceOverridesScreen() {
-  const { status: sessionStatus } = useSession()
-  const { tenantSlug } = useCompany()
-  const t = useTranslations('commissions')
-  const {
-    permissions,
-    loading: permissionsLoading,
-    hasPermission,
-    stale: permissionsStale,
-  } = useEffectivePermissions()
+  return (
+    <CommissionManageAccess>
+      <CommissionServiceOverridesContent />
+    </CommissionManageAccess>
+  )
+}
 
-  const permissionsPending =
-    sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
-  const canManage = !permissionsPending && hasPermission('manageCommissions')
+function CommissionServiceOverridesContent() {
+  const t = useTranslations('commissions')
+  const active = useCommissionViewActive()
 
   const [overrides, setOverrides] = useState<OverrideRow[]>([])
   const [pagination, setPagination] = useState<OverridesPagination>({
@@ -135,6 +129,7 @@ export function CommissionServiceOverridesScreen() {
   // replaces the rows of a newer one, so the reader always sees the filter
   // he chose.
   const requestSeq = useRef(0)
+  const lookupsRequestSeq = useRef(0)
 
   const activeStaff = useMemo(() => staff.filter((row) => row.isActive), [staff])
 
@@ -148,8 +143,9 @@ export function CommissionServiceOverridesScreen() {
   )
 
   const loadOverrides = useCallback(async () => {
-    if (!canManage) return
+    if (!active.current) return
     const requestId = ++requestSeq.current
+    const isCurrent = () => active.current && requestId === requestSeq.current
     setRefreshing(true)
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
@@ -158,77 +154,78 @@ export function CommissionServiceOverridesScreen() {
       const res = await fetch(`/api/commission-service-overrides?${params.toString()}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
-        if (requestId !== requestSeq.current) return
+        if (!isCurrent()) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
-      if (requestId !== requestSeq.current) return
+      if (!isCurrent()) return
       setOverrides(body?.data ?? [])
       setPagination(body?.pagination ?? { page, pageSize: 25, total: 0, totalPages: 0 })
       setPageError(null)
     } catch {
-      if (requestId !== requestSeq.current) return
+      if (!isCurrent()) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     } finally {
-      if (requestId === requestSeq.current) {
+      if (isCurrent()) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [canManage, messageOf, page, serviceFilter, staffFilter])
+  }, [active, messageOf, page, serviceFilter, staffFilter])
 
   const loadLookups = useCallback(async () => {
-    if (!canManage) return
+    if (!active.current) return
+    const requestId = ++lookupsRequestSeq.current
     const [staffResult, serviceResult] = await Promise.all([loadStaff(), loadServices()])
+    if (!active.current || requestId !== lookupsRequestSeq.current) return
     if (staffResult.ok) setStaff(staffResult.rows)
     if (serviceResult.ok) setServices(serviceResult.rows)
     if (!staffResult.ok) {
       setPageError(messageOf(commissionErrorKey(staffResult.status, null)))
     }
-  }, [canManage, messageOf])
+  }, [active, messageOf])
 
   useEffect(() => {
-    if (permissionsPending) return
-    if (!canManage) {
-      setLoading(false)
-      return
-    }
     void loadLookups()
-  }, [permissionsPending, canManage, loadLookups])
+  }, [loadLookups])
 
   useEffect(() => {
-    if (permissionsPending || !canManage) return
     void loadOverrides()
-  }, [permissionsPending, canManage, loadOverrides])
+  }, [loadOverrides])
 
   async function handleDelete(row: OverrideRow) {
+    if (!active.current) return
     setPendingDeleteId(row.id)
     try {
       const res = await fetch(`/api/commission-service-overrides/${row.id}`, {
         method: 'DELETE',
       })
+      if (!active.current) return
       if (res.ok) {
         toast.success(t('overrides.toasts.deleted'))
         await loadOverrides()
       } else {
         const payload = await res.json().catch(() => null)
+        if (!active.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         toast.error(message)
         await loadOverrides()
       }
     } catch {
+      if (!active.current) return
       toast.error(messageOf('errors.networkError'))
     } finally {
-      setPendingDeleteId(null)
+      if (active.current) setPendingDeleteId(null)
     }
   }
 
   async function handleSubmit() {
+    if (!active.current) return
     if (!staffIdInput) {
       setFormError(t('overrides.validation.staffRequired'))
       return
@@ -300,6 +297,7 @@ export function CommissionServiceOverridesScreen() {
           effectiveFrom: effectiveFromInput,
         }),
       })
+      if (!active.current) return
       if (res.ok) {
         toast.success(t('overrides.toasts.created'))
         setFormOpen(false)
@@ -311,22 +309,19 @@ export function CommissionServiceOverridesScreen() {
         await loadOverrides()
       } else {
         const payload = await res.json().catch(() => null)
+        if (!active.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setFormError(message)
         toast.error(message)
       }
     } catch {
+      if (!active.current) return
       const message = messageOf('errors.networkError')
       setFormError(message)
       toast.error(message)
     } finally {
-      setSubmitting(false)
+      if (active.current) setSubmitting(false)
     }
-  }
-
-  if (permissionsPending) return null
-  if (!canManage) {
-    return <CommissionAccessDenied tenantSlug={tenantSlug} />
   }
 
   return (

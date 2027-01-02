@@ -2472,15 +2472,19 @@ describe('work order money at the currency decimals (PGlite)', () => {
   }, 120_000)
 
   it('IV07-HOOKS notifies only after a committed completion and does not notify again on replay', async () => {
-    const [order] = await testDb.insert(schema.workOrders).values({
-      tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId,
-      vehicleId: KWD.vehicleId, warehouseId: KWD.warehouseId, createdBy: KWD.userId,
-      orderNo: 'IV07-HOOKS', status: 'in_progress', subtotal: '0.005', total: '0.005',
-    }).returning()
-    await testDb.insert(schema.workOrderServices).values({
-      tenantId: KWD.tenantId, workOrderId: order.id, serviceTypeId: KWD.serviceTypeId,
-      hours: '1.00', rate: '0.005', amount: '0.005',
-    })
+    const createOrder = async (orderNo: string) => {
+      const [order] = await testDb.insert(schema.workOrders).values({
+        tenantId: KWD.tenantId, branchId: KWD.branchId, customerId: KWD.customerId,
+        vehicleId: KWD.vehicleId, warehouseId: KWD.warehouseId, createdBy: KWD.userId,
+        orderNo, status: 'in_progress', subtotal: '0.005', total: '0.005',
+      }).returning()
+      await testDb.insert(schema.workOrderServices).values({
+        tenantId: KWD.tenantId, workOrderId: order.id, serviceTypeId: KWD.serviceTypeId,
+        hours: '1.00', rate: '0.005', amount: '0.005',
+      })
+      return order
+    }
+    const order = await createOrder('IV07-HOOKS')
     const snapshot = async () => ({
       invoice: await invoiceState(),
       services: await readServiceLines(KWD),
@@ -2493,9 +2497,9 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const before = await snapshot()
     expect(before.invoice.orders[0]).toMatchObject({ id: order.id, status: 'in_progress', saleId: null })
     expect(before.statement).toEqual([{ total: '0.005', labour: '0.005' }])
-    const complete = () => updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${order.id}`, {
+    const complete = (orderId = order.id) => updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${orderId}`, {
       method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'completed' }),
-    }), { params: Promise.resolve({ id: order.id }) })
+    }), { params: Promise.resolve({ id: orderId }) })
 
     const realDb = jest.requireActual<typeof import('@/lib/db')>('@/lib/db')
     const mockedDb = jest.requireMock<typeof import('@/lib/db')>('@/lib/db')
@@ -2565,6 +2569,17 @@ describe('work order money at the currency decimals (PGlite)', () => {
       await expect(replay.json()).resolves.toMatchObject({ id: order.id, status: 'completed', saleId: null })
       expect(notification).toHaveBeenCalledTimes(1)
       expect(commitsAtCall).toEqual([1])
+
+      const anotherOrder = await createOrder('IV07-HOOKS-SECOND')
+      const commitsBeforeSecondCompletion = completedCommits
+      const secondCompletion = await complete(anotherOrder.id)
+      expect(secondCompletion.status).toBe(200)
+      await expect(secondCompletion.json()).resolves.toMatchObject({ id: anotherOrder.id, status: 'completed' })
+      expect(notification).toHaveBeenCalledTimes(2)
+      expect(notification).toHaveBeenLastCalledWith(KWD.tenantId, 'work_order_completed', {
+        tenantId: KWD.tenantId, customerId: KWD.customerId, workOrderId: anotherOrder.id, vehicleId: KWD.vehicleId,
+      })
+      expect(commitsAtCall).toEqual([1, commitsBeforeSecondCompletion + 1])
     } finally {
       probe.mockRestore()
       wrapper.mockImplementation(previousWrapper)

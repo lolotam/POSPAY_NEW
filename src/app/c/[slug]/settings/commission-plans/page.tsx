@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
@@ -10,7 +9,7 @@ import { Input } from '@ui-sdk/react/input'
 import { Layers, Edit2, Loader2, Plus, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { CommissionAccessDenied } from '@/components/commissions/access-denied'
+import { CommissionManageAccess, useCommissionViewActive } from '@/components/commissions/manage-access'
 import { commissionErrorKey } from '@/components/commissions/errors'
 import { draftFromBody, type WirePlanBody } from '@/components/commissions/plan-body'
 import {
@@ -21,7 +20,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
-import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { cn } from '@/lib/utils'
 
 interface PlanRow {
@@ -73,19 +71,9 @@ function RuleSummary({ body }: { body: unknown }) {
  * of the rules, so an edit never reaches a staff member on its own.
  */
 function CommissionPlansPageInner() {
-  const { status: sessionStatus } = useSession()
   const { tenantSlug } = useCompany()
   const t = useTranslations('commissions')
-  const {
-    permissions,
-    loading: permissionsLoading,
-    hasPermission,
-    stale: permissionsStale,
-  } = useEffectivePermissions()
-
-  const permissionsPending =
-    sessionStatus === 'loading' || permissionsLoading || permissionsStale || !permissions
-  const canManage = !permissionsPending && hasPermission('manageCommissions')
+  const active = useCommissionViewActive()
 
   const [plans, setPlans] = useState<PlanRow[]>([])
   const [pagination, setPagination] = useState<PlansPagination>({
@@ -118,8 +106,9 @@ function CommissionPlansPageInner() {
   const requestSeq = useRef(0)
 
   const loadPlans = useCallback(async () => {
-    if (!canManage) return
+    if (!active.current) return
     const requestId = ++requestSeq.current
+    const isCurrent = () => active.current && requestId === requestSeq.current
     setRefreshing(true)
     try {
       const params = new URLSearchParams({
@@ -130,30 +119,30 @@ function CommissionPlansPageInner() {
       const res = await fetch(`/api/commission-plans?${params.toString()}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
-        if (requestId !== requestSeq.current) return
+        if (!isCurrent()) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
-      if (requestId !== requestSeq.current) return
+      if (!isCurrent()) return
       const rows: PlanRow[] = body?.data ?? []
       setPlans(rows)
       setPagination(body?.pagination ?? { page, pageSize, total: 0, totalPages: 0 })
       setPageError(null)
     } catch {
-      if (requestId !== requestSeq.current) return
+      if (!isCurrent()) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     } finally {
-      if (requestId === requestSeq.current) {
+      if (isCurrent()) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [canManage, messageOf, page, pageSize, search])
+  }, [active, messageOf, page, pageSize, search])
 
   // The search waits for the reader to stop typing.
   useEffect(() => {
@@ -165,15 +154,11 @@ function CommissionPlansPageInner() {
   }, [searchInput])
 
   useEffect(() => {
-    if (permissionsPending) return
-    if (!canManage) {
-      setLoading(false)
-      return
-    }
     void loadPlans()
-  }, [permissionsPending, canManage, loadPlans])
+  }, [loadPlans])
 
   async function handleSubmit(values: PlanFormValues) {
+    if (!active.current) return
     setSubmitting(true)
     setFormError(null)
     try {
@@ -185,6 +170,7 @@ function CommissionPlansPageInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
       })
+      if (!active.current) return
 
       if (res.ok) {
         toast.success(
@@ -194,22 +180,19 @@ function CommissionPlansPageInner() {
         await loadPlans()
       } else {
         const payload = await res.json().catch(() => null)
+        if (!active.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setFormError(message)
         toast.error(message)
       }
     } catch {
+      if (!active.current) return
       const message = messageOf('errors.networkError')
       setFormError(message)
       toast.error(message)
     } finally {
-      setSubmitting(false)
+      if (active.current) setSubmitting(false)
     }
-  }
-
-  if (permissionsPending) return null
-  if (!canManage) {
-    return <CommissionAccessDenied tenantSlug={tenantSlug} />
   }
 
   return (
@@ -449,7 +432,9 @@ function CommissionPlansPageInner() {
 export default function CommissionPlansPage() {
   return (
     <CompanyScopeGuard>
-      <CommissionPlansPageInner />
+      <CommissionManageAccess>
+        <CommissionPlansPageInner />
+      </CommissionManageAccess>
     </CompanyScopeGuard>
   )
 }

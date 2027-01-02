@@ -1413,7 +1413,8 @@ export async function PUT(
 
       // Notification triggers for status changes run after the commit
       let notification: WorkOrderPutOutcome['notification']
-      if (status === 'completed' || status === 'invoiced') {
+      const completedNow = status === 'completed' && prev.status !== 'completed' && result.workOrder.status === 'completed'
+      if (completedNow || status === 'invoiced') {
         notification = {
           event: status === 'completed' ? 'work_order_completed' : 'work_order_invoiced',
           context: {

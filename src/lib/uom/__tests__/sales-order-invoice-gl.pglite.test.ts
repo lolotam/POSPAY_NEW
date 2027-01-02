@@ -26,6 +26,11 @@ jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => mockPool, getSharedPool
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn(async () => mockSession), resolveUserIdRequired: jest.fn(async (s: CompanySession) => s.user.id) }))
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
 jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), broadcastChange: jest.fn() }))
+// Post-commit activity runs separately from the sale on a real connection pool.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 
 import { POST as createSalesOrderRoute } from '@/app/api/sales-orders/route'

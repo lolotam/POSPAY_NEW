@@ -171,7 +171,8 @@ function BulkPriceUpdatePageInner() {
   }
 
   async function handleApply() {
-    if (updates.length === 0) return
+    // The queue on screen is the old one while a replacement CSV is being read.
+    if (updates.length === 0 || csvReader.current) return
     if (!confirm(t('bulkPrice.applyConfirm', { countText: formatting.formatCount(updates.length) }))) return
     setApplying(true)
     try {
@@ -254,7 +255,7 @@ function BulkPriceUpdatePageInner() {
           <Button type="button" variant="outline" onClick={handlePreview} disabled={loading || readingCsv} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />} {t('bulkPrice.previewChanges')}
           </Button>
-          <Button type="button" variant="success" onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">
+          <Button type="button" variant="success" onClick={handleApply} disabled={applying || readingCsv} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">
             {applying && <Loader2 className="h-4 w-4 animate-spin" />} {t('bulkPrice.applyUpdates')}
           </Button>
           <Button type="button" variant="ghost" onClick={clearUpdates} className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg">

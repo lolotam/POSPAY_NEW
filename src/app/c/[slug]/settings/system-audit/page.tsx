@@ -1,11 +1,13 @@
 'use client'
 import { useFormatting } from '@/hooks/useFormatting'
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useTranslations } from 'next-intl'
+import { useSession } from 'next-auth/react'
 
 import { usePaginatedData, useRealtimeData } from '@/hooks'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@ui-sdk/react/button'
 import { toast } from '@/components/ui/toast'
@@ -14,7 +16,7 @@ import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { cn } from '@/lib/utils'
 import {
-  ShieldCheck, Play, Loader2, AlertTriangle, AlertCircle, Info,
+  ShieldCheck, ShieldX, Play, Loader2, AlertTriangle, AlertCircle, Info,
   CheckCircle, ChevronRight, Home, X, RefreshCw, Trash2, Clock,
   ShoppingCart, Package, BookOpen, Truck, Users,
   Building2, Wrench, CreditCard, Gift, Monitor,
@@ -76,24 +78,256 @@ const severityConfig = {
   low: { icon: Info, color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2', border: 'border-s-pp-border-strong' },
 }
 
-function SystemAuditPageInner() {
-  const formatting = useFormatting()
+/** What the access gate hands the reader with the confirmed grants. */
+interface AuditReaderGrants {
+  /** manageSettings alone: the start control of the screen, never its read. */
+  canStartAudit: boolean
+  /** Reads the grants again. The gate closes at once, so the reader unmounts until they confirm. */
+  reconfirmAccess: () => Promise<void>
+}
+
+/**
+ * The breadcrumb and the title of the screen. They stay on the page in every
+ * state, so the screen keeps its heading while the grants are read, refused
+ * or failed; the start control of an authorized reader sits in its action.
+ */
+function SystemAuditHeader({ action }: { action?: ReactNode }) {
   const { tenantSlug } = useCompany()
   const t = useTranslations('settings')
   const tNav = useTranslations('nav')
+
+  return (
+    <>
+      <nav aria-label={tNav('breadcrumb')} className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
+        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label={t('systemAudit.breadcrumb.home')}>
+          <Home size={14} aria-hidden="true" />
+        </Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-fg-soft transition-colors">
+          {t('systemAudit.breadcrumb.settings')}
+        </Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+        <span className="text-pp-fg font-medium">{t('systemAudit.title')}</span>
+      </nav>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-pp-fg flex items-center gap-2">
+            <ShieldCheck size={24} className="text-pp-accent" aria-hidden="true" />
+            {t('systemAudit.title')}
+          </h1>
+          <p className="text-sm text-pp-fg-muted mt-1">
+            {t('systemAudit.subtitle')}
+          </p>
+        </div>
+        {action}
+      </div>
+    </>
+  )
+}
+
+/** The title of the screen, with or without the start control, and what stands in place of the reader. */
+function SystemAuditFrame({ action, children }: { action?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="space-y-6">
+      <SystemAuditHeader action={action} />
+      {children}
+    </div>
+  )
+}
+
+/** The wait for the grants: announced, and the only thing the screen says. */
+function SystemAuditAccessPending() {
+  const t = useTranslations('settings')
+  return (
+    <div role="status" className="bg-pp-surface rounded border border-pp-border p-8 text-center text-pp-fg-muted">
+      <Loader2 size={20} className="animate-spin mx-auto mb-2" aria-hidden="true" />
+      {t('systemAudit.loading')}
+    </div>
+  )
+}
+
+function SystemAuditAccessDenied() {
+  const tAuth = useTranslations('auth')
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+      <ShieldX size={48} className="text-pp-fg-muted" aria-hidden="true" />
+      <h2 className="text-xl font-semibold text-pp-fg-soft">{tAuth('permissionGuard.denied')}</h2>
+      <p className="text-pp-fg-muted text-center max-w-md">{tAuth('permissionGuard.description')}</p>
+    </div>
+  )
+}
+
+/**
+ * A read the screen could not trust: the grants, or the results. It is said
+ * as an alert with an explicit retry, because the hooks retry on their own
+ * only a bounded number of times.
+ */
+function SystemAuditReadFailure({ onRetry }: { onRetry: () => Promise<void> }) {
+  const tErrors = useTranslations('errors')
+  return (
+    <div role="alert" className="bg-pp-danger-soft border border-pp-danger/30 rounded p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <AlertCircle size={16} className="text-pp-danger shrink-0" aria-hidden="true" />
+        <span className="text-sm font-medium text-pp-danger">{tErrors('fallback.unexpected')}</span>
+      </div>
+      <Button
+        type="button"
+        data-variant="primary"
+        pendingAnnouncement=""
+        onClick={() => onRetry()}
+        className={cn(hierarchyStyles.primaryButton, 'self-start sm:self-auto')}
+      >
+        <RefreshCw size={16} aria-hidden="true" />
+        {tErrors('actions.retry')}
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * The start control of the audit (POST /api/audit). manageSettings alone
+ * opens it: beside the reader, on a results read that failed, or on its own.
+ * One press is one request and its outcome is reported once. Nothing is read
+ * here, so a person who may only start never sees a result, a progress or a
+ * summary. While an audit the screen can already see is running, the control
+ * waits for it instead of posting.
+ */
+function SystemAuditStartControl({
+  running = false,
+  onStarted,
+}: {
+  /** True while an audit is running that the screen can already see. */
+  running?: boolean
+  /** Called once the server started the audit. */
+  onStarted?: () => void
+}) {
+  const t = useTranslations('settings')
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+  const [starting, setStarting] = useState(false)
+
+  async function startAudit() {
+    setStarting(true)
+    // Deliberately no finally and no return inside the try: either one around
+    // an await makes the React compiler lint skip this whole component.
+    try {
+      const res = await fetch('/api/audit', { method: 'POST' })
+      if (res.ok) {
+        toast.success(t('systemAudit.toasts.started'))
+        onStarted?.()
+      } else {
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
+      }
+    } catch {
+      toast.error(describeNetwork())
+    }
+    setStarting(false)
+  }
+
+  const busy = running || starting
+
+  return (
+    <Button
+      type="button"
+      data-variant="primary"
+      pendingAnnouncement=""
+      onClick={startAudit}
+      disabled={busy}
+      aria-busy={starting || undefined}
+      className={cn(hierarchyStyles.primaryButton, 'h-auto min-h-[44px] xl:min-h-0 self-start sm:self-auto')}
+    >
+      {busy ? (
+        <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+      ) : (
+        <Play size={16} aria-hidden="true" />
+      )}
+      {running ? t('systemAudit.actions.auditRunning') : t('systemAudit.actions.runAudit')}
+    </Button>
+  )
+}
+
+/**
+ * T03 (S112): the single gate of the audit screen. The reader mounts only
+ * for an authenticated person of this company whose fresh effective map
+ * carries viewActivityLogs. While the map is read again, is stale or failed,
+ * or the grant is gone, the reader is not mounted at all: no result or
+ * progress request starts, no subscription is held, and nothing read before
+ * stays on the screen. manageSettings opens the start control on its own and
+ * never opens the read. The 403 of the API stays the guard.
+ */
+function SystemAuditAccessGate() {
+  const { data: session, status } = useSession()
+  const { permissions, loading, stale, failed, refresh } = useEffectivePermissions(true)
+  const userId = session?.user?.id
+  const tenantId = session?.user?.tenantId
+
+  // A manual read is fresh, so the map on the screen turns stale at once and
+  // the reader unmounts before the answer arrives.
+  const reconfirmAccess = () => refresh({ source: 'manual', fresh: true })
+
+  // The failure is said before the wait: a failed read also marks the map
+  // stale, and as a wait it would ask the person to wait for nothing.
+  if (failed) {
+    return (
+      <SystemAuditFrame>
+        <SystemAuditReadFailure onRetry={reconfirmAccess} />
+      </SystemAuditFrame>
+    )
+  }
+  if (status !== 'authenticated' || !userId || !tenantId || loading || stale || !permissions) {
+    return (
+      <SystemAuditFrame>
+        <SystemAuditAccessPending />
+      </SystemAuditFrame>
+    )
+  }
+
+  const canStartAudit = permissions.manageSettings === true
+
+  // A person who may only start never mounts the reader, so the start posts
+  // once and reads nothing: no result, progress or summary reaches them.
+  if (permissions.viewActivityLogs !== true) {
+    if (canStartAudit) return <SystemAuditFrame action={<SystemAuditStartControl />} />
+    return (
+      <SystemAuditFrame>
+        <SystemAuditAccessDenied />
+      </SystemAuditFrame>
+    )
+  }
+
+  return (
+    <SystemAuditReader
+      key={`${userId}::${tenantId}`}
+      canStartAudit={canStartAudit}
+      reconfirmAccess={reconfirmAccess}
+    />
+  )
+}
+
+/**
+ * The audit reader. It is mounted only through the access gate, so its first
+ * request starts after the grants are confirmed, and it unmounts the moment
+ * they are read again or taken away: nothing read before survives.
+ */
+function SystemAuditReader({ canStartAudit, reconfirmAccess }: AuditReaderGrants) {
+  const formatting = useFormatting()
+  const { tenantSlug } = useCompany()
+  const t = useTranslations('settings')
+  const { describeNetwork } = useErrorDisplay()
 
   const [progress, setProgress] = useState<AuditProgress | null>(null)
   const [categoryFilter, setCategoryFilter] = useState('')
   const [severityFilter, setSeverityFilter] = useState('')
   const [categoryCounts, setCategoryCounts] = useState<CategoryCount[]>([])
-  const [starting, setStarting] = useState(false)
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const {
     data: findings,
     pagination,
     loading,
+    error: resultsError,
     setPage,
     setPageSize,
     refresh,
@@ -172,31 +406,38 @@ function SystemAuditPageInner() {
 
   useRealtimeData(fetchCategoryCounts, { entityType: 'ai-alert' })
 
-  // Poll progress while audit is running
-  const fetchProgress = useCallback(async () => {
+  /**
+   * The progress of the audit as the server reports it, or null when it
+   * cannot be read. It only reads; the state is written where the answer is
+   * used, so an effect never calls a function that sets state itself.
+   */
+  const readAuditProgress = useCallback(async (): Promise<AuditProgress | null> => {
     try {
       const res = await fetch('/api/audit/progress')
-      if (res.ok) {
-        const data = await res.json()
-        setProgress(data)
-        return data
-      }
+      return res.ok ? await res.json() : null
     } catch {
-      // Silently fail
+      return null
     }
-    return null
   }, [])
 
   useEffect(() => {
-    fetchProgress()
-  }, [fetchProgress])
+    let retired = false
+    void readAuditProgress().then((reported) => {
+      if (!retired && reported) setProgress(reported)
+    })
+    return () => {
+      retired = true
+    }
+  }, [readAuditProgress])
 
+  // Poll progress while audit is running
   useEffect(() => {
     if (progress?.status === 'running') {
       if (!pollingRef.current) {
         pollingRef.current = setInterval(async () => {
-          const p = await fetchProgress()
-          if (p && p.status !== 'running') {
+          const reported = await readAuditProgress()
+          if (reported) setProgress(reported)
+          if (reported && reported.status !== 'running') {
             if (pollingRef.current) {
               clearInterval(pollingRef.current)
               pollingRef.current = null
@@ -218,33 +459,19 @@ function SystemAuditPageInner() {
         pollingRef.current = null
       }
     }
-  }, [progress?.status, fetchProgress, refresh, fetchCategoryCounts])
+  }, [progress?.status, readAuditProgress, refresh, fetchCategoryCounts])
 
-  async function handleStartAudit() {
-    setStarting(true)
-    try {
-      const res = await fetch('/api/audit', { method: 'POST' })
-      if (res.ok) {
-        toast.success(t('systemAudit.toasts.started'))
-        setProgress({
-          status: 'running',
-          currentCategory: null,
-          completedCategories: 0,
-          totalCategories: 10,
-          totalFindings: 0,
-          startedAt: new Date().toISOString(),
-          completedAt: null,
-        })
-        return
-      }
-      const body = await res.json().catch(() => null)
-      const descriptor = resolveErrorDescriptor(body)
-      toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
-    } catch {
-      toast.error(describeNetwork())
-    } finally {
-      setStarting(false)
-    }
+  /** The audit this screen started: the reader follows its progress from here. */
+  function markAuditRunning() {
+    setProgress({
+      status: 'running',
+      currentCategory: null,
+      completedCategories: 0,
+      totalCategories: 10,
+      totalFindings: 0,
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+    })
   }
 
   async function handleDismiss(id: string) {
@@ -306,49 +533,26 @@ function SystemAuditPageInner() {
   const totalFindings = categoryCounts.reduce((sum, c) => sum + Number(c.count), 0)
   const isRunning = progress?.status === 'running'
 
+  const startAuditControl = canStartAudit ? (
+    <SystemAuditStartControl running={isRunning} onStarted={markAuditRunning} />
+  ) : undefined
+
+  // A results read that failed says so instead of showing rows or a summary
+  // read before it. The start control stays: it is the person's own grant and
+  // posts without reading. The retry reads the grants again first, so a grant
+  // that was taken away closes the screen instead of reading the results once
+  // more.
+  if (resultsError) {
+    return (
+      <SystemAuditFrame action={startAuditControl}>
+        <SystemAuditReadFailure onRetry={reconfirmAccess} />
+      </SystemAuditFrame>
+    )
+  }
+
   return (
     <div className="space-y-6">
-      {/* Breadcrumb */}
-      <nav aria-label={tNav('breadcrumb')} className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
-        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label={t('systemAudit.breadcrumb.home')}>
-          <Home size={14} aria-hidden="true" />
-        </Link>
-        <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-fg-soft transition-colors">
-          {t('systemAudit.breadcrumb.settings')}
-        </Link>
-        <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-        <span className="text-pp-fg font-medium">{t('systemAudit.title')}</span>
-      </nav>
-
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-pp-fg flex items-center gap-2">
-            <ShieldCheck size={24} className="text-pp-accent" aria-hidden="true" />
-            {t('systemAudit.title')}
-          </h1>
-          <p className="text-sm text-pp-fg-muted mt-1">
-            {t('systemAudit.subtitle')}
-          </p>
-        </div>
-        <Button
-          type="button"
-          data-variant="primary"
-          pendingAnnouncement=""
-          onClick={handleStartAudit}
-          disabled={isRunning || starting}
-          aria-busy={starting || undefined}
-          className={cn(hierarchyStyles.primaryButton, 'h-auto min-h-[44px] xl:min-h-0 self-start sm:self-auto')}
-        >
-          {isRunning || starting ? (
-            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Play size={16} aria-hidden="true" />
-          )}
-          {isRunning ? t('systemAudit.actions.auditRunning') : t('systemAudit.actions.runAudit')}
-        </Button>
-      </div>
+      <SystemAuditHeader action={startAuditControl} />
 
       {/* Progress Bar */}
       {isRunning && progress && (
@@ -503,7 +707,7 @@ function SystemAuditPageInner() {
       {/* Results Table */}
       <div className="bg-pp-surface rounded border border-pp-border">
         {loading ? (
-          <div className="p-8 text-center text-pp-fg-muted">
+          <div role="status" className="p-8 text-center text-pp-fg-muted">
             <Loader2 size={20} className="animate-spin mx-auto mb-2" aria-hidden="true" />
             {t('systemAudit.loading')}
           </div>
@@ -610,10 +814,15 @@ function SystemAuditPageInner() {
   )
 }
 
+/**
+ * The page mounts its reader only for a company-scope person with the
+ * current viewActivityLogs grant, keyed by identity. A branch-limited person
+ * gets <CompanyOnlyScreen /> and the reader never mounts.
+ */
 export default function SystemAuditPage() {
   return (
     <CompanyScopeGuard>
-      <SystemAuditPageInner />
+      <SystemAuditAccessGate />
     </CompanyScopeGuard>
   )
 }

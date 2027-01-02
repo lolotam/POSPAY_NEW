@@ -18,7 +18,8 @@ import { OfflineIdleSettings } from '@/components/pos/OfflineIdleSettings'
 import { ServiceChargeSettings } from '@/components/settings/ServiceChargeSettings'
 import { DeliveryPlatformSettings } from '@/components/restaurant/DeliveryPlatformSettings'
 import { useDeliveryPlatformAccess } from '@/hooks/usePermission'
-import { usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
+import { hasResolvedPermission, usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
@@ -88,9 +89,25 @@ function SettingsNavCard({ href, icon, iconBg, title, description }: NavCardProp
   )
 }
 
+/**
+ * True only while the fail-closed read of the effective grants is current
+ * and carries manageUsers (T02/S121).
+ *
+ * The read of `useEffectivePermissions(true)` marks itself stale the moment
+ * a change of the settings asks for it again, so this reads false for the
+ * whole refresh: the Staff card leaves the grid and the search at once, and
+ * it comes back only when the fresh answer of the server carries the literal
+ * true. Only the Staff card reads this: the other cards keep their own reads.
+ */
+function useCurrentStaffGrant(): boolean {
+  const { permissions, loading, stale, failed } = useEffectivePermissions(true)
+  if (loading || stale || failed || !permissions) return false
+  return hasResolvedPermission(permissions, 'manageUsers')
+}
+
 export default function SettingsPage() {
   const { data: session, update } = useSession()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, tenantId } = useCompany()
   const offlineLocale = useLocale()
   const registerText = useTranslations('pos.offlineRegister')
   const t = useTranslations('settings')
@@ -101,6 +118,13 @@ export default function SettingsPage() {
   // failed (station 1.9c, part C, R-C3).
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
+  const staffGrant = useResolvedPermission('manageUsers')
+  // The Staff card needs the grant of the authenticated person of the active
+  // company (the guard that was already here) and the same grant still
+  // current: a refresh retires the card at once, and only the fresh literal
+  // true of the server brings it back.
+  const staffGrantCurrent = useCurrentStaffGrant()
+  const canManageUsers = staffGrant && staffGrantCurrent && session?.user?.tenantId === tenantId
   const canManageServiceCharge = useResolvedPermission('manageSettings')
   const permissionsPending = usePermissionsPending()
   // 023 T022/T017: the delivery platform card answers to the server
@@ -342,7 +366,7 @@ export default function SettingsPage() {
   const allNavCards = useMemo(() => {
     const role = session?.user?.role || ''
     const cards: (NavCardProps & { visible: boolean })[] = [
-      { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.staff.title'), description: t('index.nav.staff.description'), visible: hasPermission(role, 'manageUsers') },
+      { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.staff.title'), description: t('index.nav.staff.description'), visible: canManageUsers },
       { href: `/c/${tenantSlug}/settings/role-permissions`, icon: <ShieldCheck size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: t('index.nav.rolePermissions.title'), description: t('index.nav.rolePermissions.description'), visible: role === 'owner' },
       { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('index.nav.commissions.title'), description: t('index.nav.commissions.description'), visible: hasPermission(role, 'manageCommissions') && !isSalon },
       { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.notifications.title'), description: t('index.nav.notifications.description'), visible: true },
@@ -367,7 +391,7 @@ export default function SettingsPage() {
       const screen = card.href.slice(`/c/${tenantSlug}`.length)
       return isCompanyScope || !COMPANY_ONLY_PATHS.has(screen)
     })
-  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, isSalon, t, isCompanyScope])
+  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, isSalon, t, isCompanyScope, canManageUsers])
 
   const filteredNavCards = useMemo(() => {
     if (!settingsSearch.trim()) return allNavCards

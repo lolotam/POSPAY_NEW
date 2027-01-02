@@ -464,7 +464,7 @@ describe('TenantShell', () => {
         canDispatchDelivery: null,
         canRecordRestaurantPickup: null,
         canConfigureDelivery: null,
-        canOverrideDeliveryException: null,
+        canOverrideDelivery: null,
         deliveryPlatformAccess: null,
         loading: permissions === null,
         hasPermission: (permission) => permissions?.[permission] === true,

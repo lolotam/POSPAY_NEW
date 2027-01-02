@@ -110,9 +110,12 @@ async function seedCompany(businessType: 'salon' | 'retail' = 'salon') {
   [income, company.tenantId, receivable, CURRENCY])
   await query(`UPDATE accounting_settings SET default_income_account_id=$2, default_receivable_account_id=$3
     WHERE tenant_id=$1`, [company.tenantId, income, receivable])
+  // The sale posts on today's UTC date. Seed a single open fiscal year for that date.
+  const postingYear = String(new Date().getUTCFullYear())
   const fiscalYear = randomUUID()
   await query(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
-    VALUES ($1,$2,'2026','2026-01-01'::date,'2026-12-31'::date,false)`, [fiscalYear, company.tenantId])
+    VALUES ($1,$2,$3,$4::date,$5::date,false)`,
+  [fiscalYear, company.tenantId, postingYear, `${postingYear}-01-01`, `${postingYear}-12-31`])
   await query('UPDATE accounting_settings SET current_fiscal_year_id=$2 WHERE tenant_id=$1',
     [company.tenantId, fiscalYear])
   if (businessType === 'salon') {

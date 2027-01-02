@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import assert from 'node:assert/strict'
 import { NextRequest } from 'next/server'
 import { POST as createTransfer } from '@/app/api/stock-transfers/route'
 import { PUT as transitionTransfer } from '@/app/api/stock-transfers/[id]/route'
@@ -37,8 +38,9 @@ function get(path: string, search: Record<string, string>) {
 function write(path: string, method: 'PUT' | 'POST', payload: object) {
   return new NextRequest(base + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
 }
-async function data(response: Promise<Response>) {
+async function data(response: Promise<Response | undefined>) {
   const result = await response
+  assert.ok(result, 'Expected the route to return a response')
   const body = await result.json()
   expect({ status: result.status, body }).toMatchObject({ status: 200 })
   return body

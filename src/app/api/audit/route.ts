@@ -52,6 +52,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  // T03 (S112): the results are read under the effective viewActivityLogs
+  // grant of the company, before any tenant context is opened, so a revoked
+  // grant or a company whose overrides cannot be read (503) reads nothing.
+  // manageSettings starts an audit (POST) and never grants this read.
+  const denied = requirePermission(session, 'viewActivityLogs')
+  if (denied) return denied
+
   const { searchParams } = new URL(request.url)
   const page = parseInt(searchParams.get('page') || '1')
   const pageSize = Math.min(parseInt(searchParams.get('pageSize') || '20'), 100)

@@ -1,12 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, type CompanySession } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { aiAlerts } from '@/lib/db/schema'
-import { desc, eq, and, sql, isNull } from 'drizzle-orm'
+import { desc, eq, and, sql, isNull, type SQL } from 'drizzle-orm'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateAlertSchema } from '@/lib/validation/schemas/ai'
+import { requirePermission } from '@/lib/auth/roles'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+
+/**
+ * T03 (S112): an alert that came out of a system audit is an audit result.
+ * It is read and changed under the effective viewActivityLogs grant, the
+ * grant of /api/audit; manageSettings never grants it. Only a positive grant
+ * permits those rows. A person without the grant is not refused the route,
+ * and neither is one whose grants cannot be read: SEC-PERM-2 fails closed
+ * for the protected permission alone. The ordinary alerts stay, and the
+ * audit rows are kept out of every predicate, so a row the person may not
+ * see is never listed, counted or changed. /api/audit itself keeps its 503.
+ */
+function auditAlertVisibility(session: CompanySession): SQL | undefined {
+  // The audit rows carry an audit id in their metadata: the discriminator of /api/audit, negated.
+  return requirePermission(session, 'viewActivityLogs') === null ? undefined : isNull(sql`${aiAlerts.metadata}->>'auditId'`)
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,6 +30,8 @@ export async function GET(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+
+  const auditVisibility = auditAlertVisibility(session)
 
   const { searchParams } = new URL(request.url)
   const page = parseInt(searchParams.get('page') || '1')
@@ -31,6 +49,10 @@ export async function GET(request: NextRequest) {
 
     // Don't show dismissed alerts
     conditions.push(isNull(aiAlerts.dismissedAt))
+
+    // T03 (S112): without a positive grant the audit rows are not there, in
+    // the rows and in every count alike.
+    conditions.push(auditVisibility)
 
     if (type) {
       conditions.push(eq(aiAlerts.type, type as 'anomaly' | 'insight' | 'error' | 'suggestion'))
@@ -70,7 +92,7 @@ export async function GET(request: NextRequest) {
     const [{ count: unreadCount }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(aiAlerts)
-      .where(and(isNull(aiAlerts.dismissedAt), isNull(aiAlerts.readAt)))
+      .where(and(isNull(aiAlerts.dismissedAt), isNull(aiAlerts.readAt), auditVisibility))
 
     return NextResponse.json({
       data: alerts,
@@ -99,6 +121,8 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  const auditVisibility = auditAlertVisibility(session)
+
   return await withTenant(session, async (db) => {
     // Station 1.9b: a screen with no branch dimension is a company screen:
     // a scoped person is refused before any read (B7, OD-3).
@@ -109,15 +133,18 @@ export async function PUT(request: NextRequest) {
 
     const targetIds = ids || (id ? [id] : [])
 
+    // T03 (S112): a row the person may not see answers like a row that is
+    // not there: the same statement, and the same success for an excluded
+    // id as for a missing one.
     for (const alertId of targetIds) {
       if (action === 'read') {
         await db.update(aiAlerts)
           .set({ readAt: new Date() })
-          .where(eq(aiAlerts.id, alertId))
+          .where(and(eq(aiAlerts.id, alertId), auditVisibility))
       } else if (action === 'dismiss') {
         await db.update(aiAlerts)
           .set({ dismissedAt: new Date() })
-          .where(eq(aiAlerts.id, alertId))
+          .where(and(eq(aiAlerts.id, alertId), auditVisibility))
       }
     }
 

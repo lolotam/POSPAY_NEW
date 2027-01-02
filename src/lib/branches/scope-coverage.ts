@@ -1174,7 +1174,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/ai/generate-letterhead/route.ts#POST": { d: 'T', reason: "The handler generates a letterhead from the payload and reads no row of the company; the AI data screens stay company-only." },
   "src/app/api/ai/generate-print-template/route.ts#POST": { d: 'T', reason: "The handler generates a print template from the payload and reads no row of the company; the AI data screens stay company-only." },
   "src/app/api/ai/status/route.ts#GET": { d: 'T', reason: "The handler reads no table and answers only the AI configuration flag of the company, which every screen needs; the AI data screens stay company-only." },
-  "src/app/api/audit/progress/route.ts#GET": { d: 'T', reason: "The handler reads the progress of the audit of the caller from memory and touches no table of the company." },
+  "src/app/api/audit/progress/route.ts#GET": { d: 'C', reason: "The audit progress covers the whole company and is read only after the company scope check." },
   "src/app/api/audit/route.ts#GET": { d: 'C', reason: "The audit runner reads every branch of the company, so the screen is company-only." },
   "src/app/api/audit/route.ts#POST": { d: 'C', reason: "The audit runner reads every branch of the company, so the screen is company-only." },
   "src/app/api/branches/[id]/route.ts#PATCH": { d: 'C', reason: "Creating a branch and changing a branch are company-wide administration writes." },

@@ -1,8 +1,11 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
+import { hasResolvedPermission } from '@/hooks/usePermission'
 import { moneyInputStep } from '@/lib/money'
 import { usePaginatedData } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -12,11 +15,10 @@ import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
 import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormField, FormInput, FormSelect, FormTextarea, FormSection } from '@/components/ui/form-elements'
-import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Users, Plus, Edit2, Loader2, Search, Filter } from 'lucide-react'
+import { Users, Plus, Edit2, Loader2, Search, Filter, ShieldX } from 'lucide-react'
 
 // ============================================
 // TYPES
@@ -360,7 +362,7 @@ function EmployeesPageInner() {
   // ============================================
 
   return (
-    <PermissionGuard permission="manageEmployees">
+    <>
       <div className="p-4 lg:p-6 space-y-4">
         {/* Breadcrumb */}
         <Breadcrumb
@@ -666,7 +668,7 @@ function EmployeesPageInner() {
                 onChange={(e) => updateForm('salaryFrequency', e.target.value)}
               >
                 <option value="monthly">{t('employees.salaryFrequencies.monthly')}</option>
-                <option value="bi_weekly">{t('employees.salaryFrequencies.biWeekly')}</option>
+                <option value="biweekly">{t('employees.salaryFrequencies.biWeekly')}</option>
                 <option value="weekly">{t('employees.salaryFrequencies.weekly')}</option>
                 <option value="daily">{t('employees.salaryFrequencies.daily')}</option>
               </FormSelect>
@@ -817,14 +819,50 @@ function EmployeesPageInner() {
           </FormSection>
         </form>
       </Modal>
-    </PermissionGuard>
+    </>
   )
+}
+
+function EmployeesAccessDenied() {
+  const tAuth = useTranslations('auth')
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+      <ShieldX size={48} className="text-pp-fg-muted" />
+      <h2 className="text-xl font-semibold text-pp-fg-soft">{tAuth('permissionGuard.denied')}</h2>
+      <p className="text-pp-fg-muted text-center max-w-md">
+        {tAuth('permissionGuard.description')}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * T02/S121: the single gate of the employee files. The page below mounts
+ * only for an authenticated person of this tenant whose current effective
+ * map carries manageEmployees. Anything else renders nothing (a session
+ * without an identity, or a map that is still loading, stale or failed) or
+ * Access Denied (a map that answers false), so no employee read can start
+ * from the default of a role or from a grant that is being read again.
+ *
+ * Hiding and guarding are UX only: the 403 of the API stays the guard.
+ */
+function EmployeesAccessGate() {
+  const { data: session, status } = useSession()
+  const { permissions, loading, stale, failed } = useEffectivePermissions(true)
+  const userId = session?.user?.id
+  const tenantId = session?.user?.tenantId
+
+  if (status !== 'authenticated' || !userId || !tenantId) return null
+  if (loading || stale || failed || !permissions) return null
+  if (!hasResolvedPermission(permissions, 'manageEmployees')) return <EmployeesAccessDenied />
+
+  return <EmployeesPageInner />
 }
 
 export default function EmployeesPage() {
   return (
     <CompanyScopeGuard>
-      <EmployeesPageInner />
+      <EmployeesAccessGate />
     </CompanyScopeGuard>
   )
 }

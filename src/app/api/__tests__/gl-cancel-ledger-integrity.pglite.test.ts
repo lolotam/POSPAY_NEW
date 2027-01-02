@@ -27,7 +27,7 @@ jest.mock('server-only', () => ({}), { virtual: true })
  */
 
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -533,6 +533,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
 
   it('forfeits a layaway whose deposit sits in one year and whose forfeit posts in another, and keeps the receipts', async () => {
     const layawayId = randomUUID()
+    const receiptAt = new Date('2025-06-30T09:00:00.000Z')
     await db.insert(schema.layaways).values({
       id: layawayId,
       tenantId: TENANT_ID,
@@ -548,6 +549,8 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       balanceDue: '2.000',
       status: 'active',
       createdBy: USER_ID,
+      createdAt: receiptAt,
+      updatedAt: receiptAt,
     })
     // The receipt of the layaway, and the advance leg the ledger wrote for
     // it: the leg that carries the party of the customer is the advance, and
@@ -571,6 +574,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       amount: '10.000',
       paymentMethod: 'cash',
       receivedBy: USER_ID,
+      createdAt: receiptAt,
     })
     await db.insert(schema.glEntries).values([
       {
@@ -600,13 +604,20 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     ])
 
     resetRecordedSql()
-    const response = await forfeitLayaway(
-      postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
-        refundPercentage: 0,
-        reason: 'The customer did not come back',
-      }),
-      { params: Promise.resolve({ id: layawayId }) },
-    )
+    const request = postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
+      refundPercentage: 0,
+      reason: 'The customer did not come back',
+    })
+    // Hold the application's posting date in the open 2026 fixture. The database and timers stay live.
+    jest.useFakeTimers({
+      now: new Date('2026-06-30T12:00:00.000Z'),
+      doNotFake: [
+        'nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval',
+        'clearInterval', 'queueMicrotask', 'performance', 'hrtime',
+      ],
+    })
+    const response = await forfeitLayaway(request, { params: Promise.resolve({ id: layawayId }) })
+      .finally(() => jest.useRealTimers())
 
     expect(response?.status).toBe(200)
     // The deposit of 2025 is NOT reversed: the money never left the drawer,
@@ -622,6 +633,20 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     // at all.
     const lockedYears = lockedFiscalYearIds()
     expect(lockedYears).toEqual([FY2026])
+
+    const entries = await db.select({
+      postingDate: schema.glEntries.postingDate,
+      fiscalYearId: schema.glEntries.fiscalYearId,
+      debit: schema.glEntries.debit,
+      credit: schema.glEntries.credit,
+    }).from(schema.glEntries).where(and(
+      eq(schema.glEntries.voucherType, 'layaway_forfeit'),
+      eq(schema.glEntries.voucherId, layawayId),
+    )).orderBy(schema.glEntries.debit)
+    expect(entries).toEqual([
+      { postingDate: '2026-06-30', fiscalYearId: FY2026, debit: '0.000', credit: '10.000' },
+      { postingDate: '2026-06-30', fiscalYearId: FY2026, debit: '10.000', credit: '0.000' },
+    ])
 
     const [layaway] = await db
       .select()

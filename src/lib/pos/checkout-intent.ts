@@ -19,9 +19,11 @@
  * the clock (injectable), so it can be unit tested.
  *
  * Client components import this module, so it imports nothing of the server: the unit
- * identity of a checkout (station 6.1, 018 T091) is read with the pure decimal helpers only.
+ * identity of a checkout (station 6.1, 018 T091) is read with the pure decimal helpers only,
+ * and the code of a refusal with the pure reader of `@/lib/pos/refusal`.
  */
 
+import { readRefusalCode } from '@/lib/pos/refusal'
 import {
   exactDecimalToString,
   formatConversionFactor,
@@ -369,7 +371,9 @@ export const CONFLICT_422_CODES: ReadonlySet<string> = new Set([
  * - 2xx with a readable body that carries the id of the sale: `done`;
  * - 2xx whose body could not be read, or that carries no sale id: `retry-same` (the write
  *   may have committed, so the attempt stays pending);
- * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`;
+ * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`
+ *   (a 403 that certainly refused the price of an ordinary sale is recognised
+ *   by {@link isDefinitivePriceRefusal} at the call site, never here);
  * - 422: `conflict` when the key was used with a different request (no code,
  *   IDEMPOTENCY_CONFLICT or a code of CONFLICT_422_CODES); `rejected` for every
  *   other code (the server wrote nothing; the code's own sentence is shown);
@@ -432,6 +436,47 @@ function hasSaleId(body: unknown): boolean {
   if (!body || typeof body !== 'object') return false
   const id = (body as Record<string, unknown>).id
   return typeof id === 'string' && id.length > 0
+}
+
+/**
+ * True when the server certainly refused the price of a line of an ordinary
+ * sale, so the attempt is settled as `rejected` (T12, OP07).
+ *
+ * The rule of the register runs inside the idempotent write of the sale: the
+ * key is reserved first, a completed key is answered with its stored response
+ * before anything runs, and only a 2xx is stored. A `403
+ * RATE_CHANGE_NOT_ALLOWED` is therefore the answer of the handler to this very
+ * request, never a replay, and the whole write was rolled back with it: no
+ * sale, no payment and no stock movement exists. The cart stays as it is and
+ * the cashier starts a new checkout with a new key; an attempt that was
+ * `unknown` until this answer is cleared by it.
+ *
+ * Only an ordinary sale to `/api/sales` is settled here. Every other 403 keeps
+ * the outcome of {@link classifyResponse}, because a refusal that carries no
+ * code may be an expired session.
+ *
+ * @param attempt - The attempt the answer belongs to
+ * @param reply - The answer of the server to that very request
+ */
+export function isDefinitivePriceRefusal(attempt: CheckoutAttempt, reply: SubmitCheckoutResult): boolean {
+  if (reply.networkError || reply.replay || reply.status !== 403) return false
+  if (readRefusalCode(reply.json) !== 'RATE_CHANGE_NOT_ALLOWED') return false
+  return isOrdinarySaleAttempt(attempt)
+}
+
+/**
+ * True when the attempt is an ordinary sale of the register to `/api/sales`.
+ *
+ * A restaurant payment, a split part, a protected terminal charge and a sale
+ * that applies the deposit of an appointment (station 4.11) are not ordinary:
+ * each of them recovers its own way and keeps the general classification.
+ */
+function isOrdinarySaleAttempt(attempt: CheckoutAttempt): boolean {
+  if (attempt.kind !== 'sale' || attempt.endpoint !== '/api/sales') return false
+  if (restaurantPayment(attempt) || isSplitAttempt(attempt) || protectedTerminalCheckout(attempt)) return false
+  const appointment = (attempt.body as { appointment?: unknown } | null | undefined)?.appointment
+  const appliesAppointmentDeposit = typeof appointment === 'object' && appointment !== null
+  return !appliesAppointmentDeposit
 }
 
 /**

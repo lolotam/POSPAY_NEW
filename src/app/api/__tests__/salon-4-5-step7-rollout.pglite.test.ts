@@ -60,6 +60,12 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastAccountChange: jest.fn(),
 }))
 
+// Detached activity logging must not share the single PGlite session with ledger reads.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log'),
+  logActivity: jest.fn(async () => {}),
+}))
+
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))

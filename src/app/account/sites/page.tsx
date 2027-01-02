@@ -29,6 +29,8 @@ import { Card } from '@/components/pospay/Card'
 import { toast } from '@/components/ui/toast'
 import { getBusinessTypeLabel, getBusinessTypeIcon } from '@/lib/constants/business-types'
 import { filterSites, type SiteFilter } from '@/lib/account/site-filter'
+import { accountCompanyHref } from '@/lib/navigation/account-company-href'
+import { DEFAULT_BASE_DOMAIN } from '@/lib/navigation/product-theme'
 
 interface Site {
   id: string
@@ -64,6 +66,18 @@ function getSubscriptionStatusTone(status: string): BadgeTone {
 }
 
 const FILTERS = ['all', 'active', 'free', 'owned'] as const
+
+// With no configured base domain, accountCompanyHref keeps the current origin, which serves the
+// local hosts only. The canonical production domain still serves companies on HTTPS subdomains.
+// The dot boundary keeps a look-alike host such as `xpospay.systems` off the default.
+function siteLoginHref(slug: string, location: Pick<Location, 'hostname' | 'port'>): string {
+  const onDefaultDomain = location.hostname === DEFAULT_BASE_DOMAIN
+    || location.hostname.endsWith(`.${DEFAULT_BASE_DOMAIN}`)
+  if (!process.env.NEXT_PUBLIC_BASE_DOMAIN && onDefaultDomain) {
+    return `https://${encodeURIComponent(slug)}.${DEFAULT_BASE_DOMAIN}/login`
+  }
+  return accountCompanyHref(slug, '/login', location)
+}
 
 export default function SitesPage() {
   const t = useTranslations('account')
@@ -140,16 +154,8 @@ export default function SitesPage() {
       const { transferToken, slug } = await res.json()
 
       // Navigate to company subdomain with transfer token
-      const baseDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'pospay.systems'
-      const isProduction = window.location.hostname.includes(baseDomain)
-
-      if (isProduction) {
-        // Production: redirect to subdomain
-        window.location.href = `https://${slug}.${baseDomain}/login#transfer=${encodeURIComponent(transferToken)}`
-      } else {
-        // Local dev: redirect to /c/slug/login with transfer token
-        window.location.href = `/c/${slug}/login#transfer=${encodeURIComponent(transferToken)}`
-      }
+      const loginUrl = siteLoginHref(slug, window.location)
+      window.location.href = `${loginUrl}#transfer=${encodeURIComponent(transferToken)}`
     } catch (error) {
       console.error('Failed to switch:', error)
       setSwitching(null)

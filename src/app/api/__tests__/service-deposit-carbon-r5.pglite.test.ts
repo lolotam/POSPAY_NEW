@@ -144,9 +144,11 @@ async function seedPostingCompany() {
   await query(`INSERT INTO commission_service_overrides (id,tenant_id,user_id,service_id,rule_kind,effective_from,created_by)
     VALUES ($1,$2,$3,$4,'ZERO','2026-01-01'::date,$5)`,
   [randomUUID(), company.tenantId, company.staff, company.item, company.actor])
+  const postingYear = String(new Date().getUTCFullYear())
   const fiscalYear = randomUUID()
   await query(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
-    VALUES ($1,$2,'2026','2026-01-01'::date,'2026-12-31'::date,false)`, [fiscalYear, company.tenantId])
+    VALUES ($1,$2,$3,$4::date,$5::date,false)`,
+  [fiscalYear, company.tenantId, postingYear, `${postingYear}-01-01`, `${postingYear}-12-31`])
   await query('UPDATE accounting_settings SET current_fiscal_year_id=$2 WHERE tenant_id=$1',
     [company.tenantId, fiscalYear])
   await seedBookingShift(query as never, company, { staffUserId: company.actor, day: '2099-06-01' })

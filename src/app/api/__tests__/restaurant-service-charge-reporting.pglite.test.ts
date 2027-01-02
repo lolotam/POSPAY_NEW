@@ -23,6 +23,11 @@ jest.mock('@/lib/ai/anomaly-detector', () => ({
 }))
 jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
+// Keep the deferred void logger off the scenario's only PGlite client.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual('@/lib/utils/activity-log'),
+  logActivity: jest.fn(),
+}))
 
 type Scenario = ReturnType<typeof splitScenario>
 

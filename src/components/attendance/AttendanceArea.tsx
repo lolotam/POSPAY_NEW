@@ -9,6 +9,7 @@ import { submission, type Submission } from './submission'
 
 const url = '/api/attendance/area'
 type Fields = { latitude: string; longitude: string; radiusM: string }
+type AreaSubmission = Submission & { branchId: string; acknowledgedVersion: number }
 const limits = { latitude: [-90, 90], longitude: [-180, 180], radiusM: [25, 500] } as const
 const names = Object.keys(limits) as (keyof Fields)[]
 
@@ -32,9 +33,10 @@ export function AttendanceArea() {
   const [version, setVersion] = useState(0)
   const [message, setMessage] = useState<Notice | ''>('')
   const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<Submission>()
+  const [pending, setPending] = useState<AreaSubmission>()
   const [revision, refresh] = useState(0)
   const mountedRef = useRef(true)
+  const savedValues = useRef<Fields | undefined>(undefined)
 
   useEffect(() => {
     mountedRef.current = true
@@ -63,15 +65,17 @@ export function AttendanceArea() {
       if (controller.signal.aborted) return
       if (!branchId) setBranches(data.branches)
       else if (data.branchId === branchId) {
+        const loadedValues = { latitude: String(data.latitude ?? ''), longitude: String(data.longitude ?? ''), radiusM: String(data.radiusM) }
+        savedValues.current = loadedValues
         setVersion(data.version)
-        setValues({ latitude: String(data.latitude ?? ''), longitude: String(data.longitude ?? ''), radiusM: String(data.radiusM) })
+        setValues(loadedValues)
       }
     }
     load().catch(() => { if (!controller.signal.aborted) setMessage('service') })
     return () => controller.abort()
   }, [branchId, revision])
 
-  async function save(intent: Submission) {
+  async function save(intent: AreaSubmission) {
     setBusy(true)
     setMessage('')
     try {
@@ -88,11 +92,14 @@ export function AttendanceArea() {
         setMessage('access')
         return
       }
-      const data = await response.json().catch(() => ({}))
+      const data = await response.json().catch(() => null)
       if (!mountedRef.current) return
+      if (response.ok && (data?.branchId !== intent.branchId || data.version !== intent.acknowledgedVersion)) {
+        throw new Error('Unconfirmed')
+      }
       setPending(undefined)
       setValues(undefined)
-      if (response.ok || data.code === 'STALE_VERSION') {
+      if (response.ok || data?.code === 'STALE_VERSION') {
         setMessage(response.ok ? 'policySaved' : 'policyStale')
         refresh(n => n + 1)
       } else setMessage('service')
@@ -138,8 +145,13 @@ export function AttendanceArea() {
           value={values[name]} onValueChange={value => setValues({ ...values, [name]: value })} />
       </label>)}
       <Button className={primary} disabled={disabled || !valid} data-agent-confirm={t('saveArea')}
-        onClick={() => save(submission({ branchId, expectedVersion: version, latitude: Number(values.latitude),
-          longitude: Number(values.longitude), radiusM: Number(values.radiusM) }))}>{t('saveArea')}</Button>
+        onClick={() => {
+          const saved = savedValues.current
+          const unchanged = version > 0 && saved && names.every(name => Number(values[name]) === Number(saved[name]))
+          const intent = submission({ branchId, expectedVersion: version, latitude: Number(values.latitude),
+            longitude: Number(values.longitude), radiusM: Number(values.radiusM) })
+          return save({ ...intent, branchId, acknowledgedVersion: unchanged ? version : version + 1 })
+        }}>{t('saveArea')}</Button>
     </div>}
   </section>
 }
