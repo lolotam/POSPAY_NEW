@@ -22,6 +22,12 @@ jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => mockPool, getSharedPool
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn(async () => mockSession), resolveUserIdRequired: jest.fn(async (s: CompanySession) => s.user.id) }))
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
 jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), broadcastChange: jest.fn() }))
+// Model the detached audit writer separately from this fixture's single PGlite session.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log'),
+  logActivity: jest.fn(async () => {}),
+}))
+
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 
 import { POST as createSalesOrderRoute } from '@/app/api/sales-orders/route'

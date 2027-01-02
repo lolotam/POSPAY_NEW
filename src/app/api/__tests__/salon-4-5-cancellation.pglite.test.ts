@@ -59,6 +59,12 @@ jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 
 jest.mock('@/lib/notifications/auto-trigger', () => ({ triggerNotification: jest.fn(async () => {}) }))
 
+// Model the detached audit writer separately from this fixture's single PGlite session.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log'),
+  logActivity: jest.fn(async () => {}),
+}))
+
 jest.mock('@/lib/utils/file-cleanup', () => ({
   deleteWorkOrderInspectionFiles: jest.fn(async () => {}),
   deleteFilesByDocument: jest.fn(async () => {}),

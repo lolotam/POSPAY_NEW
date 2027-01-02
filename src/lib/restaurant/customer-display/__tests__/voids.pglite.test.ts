@@ -74,6 +74,12 @@ jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
 jest.mock('@/lib/notifications/auto-trigger', () => ({ triggerNotification: jest.fn(async () => undefined) }))
 
+// Model the detached audit writer separately from this fixture's single PGlite session.
+jest.mock('@/lib/utils/activity-log', () => ({
+  ...jest.requireActual<typeof import('@/lib/utils/activity-log')>('@/lib/utils/activity-log'),
+  logActivity: jest.fn(async () => {}),
+}))
+
 import { PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
 import { PUT as updateOrderItem } from '@/app/api/restaurant-orders/[id]/items/[itemId]/route'
 import { POST as createSale } from '@/app/api/sales/route'
