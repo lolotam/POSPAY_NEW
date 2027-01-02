@@ -287,7 +287,7 @@ As a company owner, I want commission information restricted to authorized users
 | Employee self-service | `src/app/api/my/commissions/route.ts:18-37` |
 | Legacy commission accounting | `src/lib/accounting/auto-post.ts:2058-2139` |
 | Existing GL validation and persistence | `src/lib/accounting/gl.ts:84-201` |
-| Shared conditional posting contract | `docs/pospay/specs/station-layaway-cash.md:122-129`, R05, local `lay-cash` worktree draft dated 2026-12-12 |
+| Shared conditional posting contract | [Layaway cash design record](../../docs/pospay/specs/station-layaway-cash.md), R05, 2026-12-12 |
 | Shared posting helper implementation location | `src/lib/accounting/post-if-enabled.ts`, absent from the inspected salon checkout, supplied once by the first landing station |
 | Future drawer approval and pay-out path | [Station 3.5 design](../001-drawer-cash-movements/spec.md), Q1 and Q5 |
 | Retry ownership and replay checks | `src/lib/idempotency/server.ts:138-158,203-226,417-447` |
