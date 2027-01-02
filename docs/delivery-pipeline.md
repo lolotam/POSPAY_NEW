@@ -6,6 +6,8 @@ Binding delivery policy for POSPAY_NEW, owner-ratified on 2026-12-25. `G4` sets 
 
 ## SAM-20270101
 
+**Expired historical exception:** its exclusive cutoff `2027-01-02T00:00:00+03:00` has passed. It does not authorize new work, same-family substitutions or grandfathered completion. The ordinary family and role rules below apply unless superseded by a new owner decision recorded through the constitution's amendment process.
+
 [Constitution VII](../.specify/memory/constitution.md#vii-spec-driven-delivery) v2.0.0 records owner orders 3520 and 4697. This time-limited rule overrides **only** conflicting implementation eligibility and family-separation wording throughout this policy, the team protocol and subordinate routing guides. All other requirements below remain binding. The ordinary rules apply by default.
 
 - Local use on `E:/PosPay-Salon-Master` (`master` tracking `pospay/master`) starts only on the PM's verified synchronization receipt covering this policy, the station pipeline, pool, routing, workflow and quality gates. Match the registration, policy digests and admitted scope before use. No remote adoption by inference. The separate governance PR and PM-AI-001 remain outstanding delivery obligations, not local implementation gates. Chat 1 alone coordinates Git and the authoritative checklist. No release authorization.
@@ -52,7 +54,9 @@ Spec Kit is proportionate for `Medium` and full for `Heavy`: `specify → clarif
 
 ## CI scope (owner decision, 2026-12-27)
 
-**Owner update, 2027-01-02.** Use harness-neutral coordination across Codex, Claude Code and T3. A pending review, unrelated business decision or release gate blocks its own criterion; continue other authorized independent work. Master checkpoints follow C below. Main PR verification and production authority remain separate.
+**Owner update, 2027-01-02.** Use harness-neutral coordination across Codex, Claude Code and T3. A pending review, unrelated business decision or release gate blocks its own criterion; continue other authorized independent work. Master checkpoints follow C below. Main PR verification and production authority remain separate. Native Codex subagents are separate sessions, not evidence of distinct model families or qualified independent review; check the actual available model and role per assignment. No Codex-only routing exception is granted by harness choice.
+
+For Salon core checkpoints, run the affected functional, money, data integrity, isolation and replay checks and reuse applicable existing evidence. Defer nonessential performance, extra visual/UX, physical-device and additional hardening work to the milestone that requires it. This does not waive constitution V's four-size Arabic/English checks for each new or changed screen, other contract-mandated checks, the prescribed pre-review gates, independent review, CI, G4/G8 or release holds. Record a core criterion and its pending review or acceptance separately.
 
 Use the [selector](../scripts/ci/impact.mjs) for the Jest gate in [stage 6](pospay/PIPELINE.md). This changes Jest scheduling for bounded work only. Keep independent verification, risk-based reviews, G4, G8, migration safety, real PostgreSQL 18.7 checks, manual acceptance and release holds.
 
